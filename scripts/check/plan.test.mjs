@@ -46,9 +46,9 @@ test('通配：** 跨目录含零层，* 不跨目录，{a,b} 是或', () => {
   assert.ok(!globToRegExp('.*/**').test('src/a.mjs'));
 });
 
-test('改服务端源码：语法检查 + 引用它的单测 + 导出兼容，不跑前端的检查', () => {
+test('改服务端源码：语法检查、没引入的名字、引用它的单测、导出兼容，不跑前端的检查', () => {
   const p = plan(['src/collab/groups.mjs']);
-  assert.deepEqual(ids(p), ['syntax', 'unit:server', 'core-compat']);
+  assert.deepEqual(ids(p), ['syntax', 'names', 'unit:server', 'core-compat']);
   assert.deepEqual(check(p, 'unit:server').files, ['src/collab/groups.test.mjs', 'src/collab/groups/derive.test.mjs']);
   assert.match(check(p, 'unit:server').repro, /^node --import \.\/src\/modules\/register\.mjs --test /);
 });
@@ -65,7 +65,7 @@ test('子目录里的实现文件带上所在目录的入口单测', () => {
 
 test('改前端组件：多语言体检、演出台锚点、同目录的渲染测试、构建到临时目录', () => {
   const p = plan(['web/src/components/collab/Row.svelte']);
-  assert.deepEqual(ids(p), ['i18n', 'stage-anchors', 'unit:web', 'web-build']);
+  assert.deepEqual(ids(p), ['names', 'i18n', 'stage-anchors', 'unit:web', 'web-build']);
   assert.deepEqual(check(p, 'unit:web').files, ['web/src/components/collab/home.render.test.js']);
   assert.deepEqual(check(p, 'i18n').argv.slice(-2), ['--compile', 'web/src/components/collab/Row.svelte']);
   assert.deepEqual(check(p, 'web-build').env, { BRIDGE_APK_OUT: '{tmp}' });
@@ -89,7 +89,7 @@ test('改 dimensio：服务端走 harness 的测试跑法（cwd=harness），前
   assert.equal(c.cwd, 'harness');
   assert.ok(c.argv.includes('server/session-family.test.ts'));
   assert.match(c.repro, /^cd harness && node --import \.\/server\/test-setup\.ts/);
-  assert.deepEqual(ids(plan(['harness/web/src/components/feed/SessionCard.svelte'])), ['i18n', 'hx-svelte', 'web-build']);
+  assert.deepEqual(ids(plan(['harness/web/src/components/feed/SessionCard.svelte'])), ['names', 'i18n', 'hx-svelte', 'web-build']);
 });
 
 test('改样稿台：默认档不起浏览器，判据自测列为没跑；--full 才跑', () => {
@@ -137,9 +137,20 @@ test('--full：全量单测取代按文件挑的单测，全量项都跑；默�
   assert.match(quick.skipped.find((s) => s.id === 'unit-all:server').repro, /find src modules/);
 });
 
+test('没引入的名字：平常只查改到的，--full 查全仓', () => {
+  const argv = (opts) => check(plan(['src/collab/groups.mjs'], opts), 'names').argv.slice(1);
+  assert.deepEqual([argv({}), argv({ full: true })], [['scripts/check/names.mjs', 'src/collab/groups.mjs'], ['scripts/check/names.mjs', '--all']]);
+});
+
 test('重现命令：带空格、引号的参数加单引号；临时目录换成 mktemp', () => {
   assert.equal(quoteArg('src/a.mjs'), 'src/a.mjs');
   assert.equal(quoteArg('E:/bridge build/x'), "'E:/bridge build/x'");
   assert.equal(quoteArg("it's"), `'it'\\''s'`);
   assert.equal(reproOf({ argv: ['node', 'x.mjs', '--out', '{tmp}'], cwd: 'web' }), 'cd web && node x.mjs --out "$(mktemp -d)"');
+});
+
+test('--full 的意思传得到每条检查的命令里', () => {
+  const parity = (opts) => check(plan(['web/src/settings/x.js'], opts), 'settings#3').argv;
+  assert.ok(parity({}).includes('--changed'));
+  assert.ok(!parity({ full: true }).includes('--changed'));
 });

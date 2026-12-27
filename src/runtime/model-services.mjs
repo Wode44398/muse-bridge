@@ -41,6 +41,7 @@
 //   models[i].loaded  布尔：此刻已加载（插件状态变了 svc.update）；local 且 loaded === false 的不派给子 agent
 //   models[i].aliases 旧 id（≤8 个，小写字母数字 . _ -，≤64）：接替旧会话时按它认型号
 import { createHash } from 'node:crypto';
+import { HOST_OWNER } from './principal.mjs';
 
 export const MODEL_AGENTS = Object.freeze(['claude', 'dimensio', 'codex', 'agy']);
 // 不点名时给的去向：插件与老数据只知道这两家，codex、agy 要明确勾（codex 只走 Responses，见 responsesUrl）
@@ -70,6 +71,9 @@ export function setAutoResponsesUrl(fn) {
 }
 
 const services = new Map();   // `${插件}/${sid}` → 规范化后的记录
+// 成员自己那份模型中心发布的，单放一边：下面取服务的函数一概不带它们，只有点名要某个成员的 ownModelServices 才给——
+// 哪一处忘了分人，漏掉的是他自己看不到，不会是别人看到了
+const owned = new Map();      // owner → Map(同一种键 → 记录)
 const entries = new Map();    // 同一个键 → { plugin, pluginName, raw（插件给的原始 spec）, cur }：注入 Responses 地址时据此重算
 let rev = 0;
 const listeners = new Set();
@@ -147,6 +151,8 @@ function normalize(plugin, pluginName, spec) {
     ...(native ? { native } : {}),
     // 请求实际发到的上游主机（模型中心给的；baseUrl 是本机网关时靠它认官方 Anthropic / OpenRouter）
     ...(typeof s.upstream === 'string' && /^[a-z0-9.-]{1,253}$/.test(s.upstream) ? { upstream: s.upstream } : {}),
+    // 真实的接口地址（只有成员自己那份模型中心给）：子 agent 调用策略按它认套餐
+    ...(typeof s.realUrl === 'string' && httpUrl(s.realUrl) ? { realUrl: httpUrl(s.realUrl) } : {}),
     timeoutSec: Number.isFinite(s.timeoutSec) ? Math.min(1800, Math.max(10, Math.round(s.timeoutSec))) : 600,
     // 失败重试次数（0–5；模型中心的高级设置给的）。不给 = 各 agent 自己的默认
     ...(Number.isInteger(s.retries) && s.retries >= 0 && s.retries <= 5 ? { retries: s.retries } : {}),
@@ -183,11 +189,52 @@ function bump(structural = true) {
   for (const fn of listeners) { try { fn(rev); } catch (e) { console.error('[model-services] listener:', e?.message || e); } }
 }
 
+// 版本号与通知也各走各的：一个成员改自己的服务，不能让主机和别人的 Claude 会话跟着换签名、冷起
+const ownRevs = new Map(), ownListeners = new Set();
+function bumpOwn(owner) {
+  ownRevs.set(owner, (ownRevs.get(owner) || 0) + 1);
+  for (const fn of ownListeners) { try { fn(owner); } catch (e) { console.error('[model-services] listener:', e?.message || e); } }
+}
+/** 某个成员自己的服务（模型中心每人一份，model-hub/members.mjs）；agent 同 modelServices。 */
+export const ownModelServices = (owner, agent) => forAgent([...(owned.get(owner)?.values() || [])], agent);
+export const ownModelServicesRev = (owner) => ownRevs.get(owner) || 0;
+/** 哪个成员自己的服务变了：fn(owner)。返回取消订阅的函数。 */
+export function onOwnModelServicesChange(fn) { ownListeners.add(fn); return () => ownListeners.delete(fn); }
+function provideOwn(plugin, pluginName, spec, owner) {
+  let mine = owned.get(owner);
+  if (!mine) owned.set(owner, (mine = new Map()));
+  let raw = { ...spec }, cur = normalize(plugin, pluginName, raw), gone = false;
+  mine.set(cur.key, cur);
+  bumpOwn(owner);
+  return {
+    id: cur.sid,
+    update(patch) {
+      if (gone) throw new Error('这个模型服务已经撤掉了');
+      const next = normalize(plugin, pluginName, { ...raw, ...(patch || {}), id: cur.sid });
+      raw = { ...raw, ...(patch || {}), id: cur.sid };
+      if (sigOf(next) === sigOf(cur)) return;
+      cur = next;
+      mine.set(cur.key, cur);
+      bumpOwn(owner);
+    },
+    dispose() {
+      if (gone) return;
+      gone = true;
+      if (mine.get(cur.key) !== cur) return;
+      mine.delete(cur.key);
+      if (!mine.size && owned.get(owner) === mine) owned.delete(owner);
+      bumpOwn(owner);
+    },
+  };
+}
+
 /**
  * 登记一个模型服务（插件内核的 ctx.models.provide 调它）。同一插件同 id 再登记 = 整体替换。
  * 返回 { id, update(patch), dispose() }：update 合并进当前 spec 重新登记；dispose 撤掉（重复调没事）。
+ * owner：只有模型中心给——成员自己那份的服务，只有他本人用得到。
  */
-export function provideModelService(plugin, pluginName, spec) {
+export function provideModelService(plugin, pluginName, spec, { owner = HOST_OWNER } = {}) {
+  if (owner !== HOST_OWNER) return provideOwn(plugin, pluginName, spec, owner);
   const first = normalize(plugin, pluginName, spec);
   const e = { plugin, pluginName, raw: { ...spec }, cur: first };
   services.set(first.key, first);
@@ -223,8 +270,8 @@ export function provideModelService(plugin, pluginName, spec) {
  * 带 agent 时按模型级 agents 再筛一遍：筛掉了模型的返回副本（defaultModel 落在被筛掉的模型上就改成剩下的第一个），
  * 一个都不剩的整条不返回；一个都没筛掉的原样返回（老插件拿到的还是原来那条记录）。
  */
-export function modelServices(agent) {
-  const all = [...services.values()];
+export function modelServices(agent) { return forAgent([...services.values()], agent); }
+function forAgent(all, agent) {
   if (!agent) return all;
   const out = [];
   for (const s of all) {
@@ -262,7 +309,7 @@ export const modelServicesStructRev = () => structRev;
 /** 有服务登记 / 更新 / 撤掉时调 fn(rev)。返回取消订阅的函数。 */
 export function onModelServicesChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
-export function _resetModelServicesForTests() { services.clear(); entries.clear(); takeoverWarned.clear(); bump(); middlewares.length = 0; }
+export function _resetModelServicesForTests() { services.clear(); owned.clear(); entries.clear(); takeoverWarned.clear(); bump(); middlewares.length = 0; }
 
 // —— 模型请求中间件（ctx.models.middleware，插件接口四期）——
 // 本机模型代理（claude-providers-proxy.mjs）在按服务参数改写完、发给上游之前，依次交给中间件改请求体。

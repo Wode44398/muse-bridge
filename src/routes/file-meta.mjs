@@ -9,10 +9,10 @@
 // 软链（含 Windows junction）先 realpath 再判作用域：指到作用域外的不算、不探测（safeJoin 只做词法检查，
 // 别让这个端点成为读越界文件尺寸 / 时长 / 子项数的通道）；目录本身经软链落到作用域外时整页不补。
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { mkdir, readdir, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { requireReadCtx } from '../runtime/identity.mjs';
+import { boxed, imageSource, memberExecFile } from '../runtime/member-box.mjs';
 import { DATA_ROOT } from '../runtime/paths.mjs';
 import { safeJoin, withinRoot } from '../runtime/http-file.mjs';
 import { bad, hiddenInList, okJson, scopeCtx } from './file-core.mjs';
@@ -91,7 +91,7 @@ function remember(key, value, persist = true) {
 
 function probe(file) {
   return new Promise((resolve) => {
-    execFile('ffprobe', [
+    memberExecFile(file, 'ffprobe', [
       '-v', 'error', '-select_streams', 'v:0',
       '-show_entries', 'stream=width,height:stream_side_data=rotation:stream_tags=rotate:format=duration',
       '-of', 'json', file,
@@ -107,7 +107,7 @@ const round1 = (n) => Math.round(n * 10) / 10;
 async function imageMeta(file) {
   try {
     const sharp = (await import('sharp')).default;
-    const m = await sharp(file).metadata();
+    const m = await sharp(await imageSource(file)).metadata();
     if (!m.width || !m.height) return {};
     const swap = m.orientation >= 5 && m.orientation <= 8;
     return swap ? { w: m.height, h: m.width } : { w: m.width, h: m.height };

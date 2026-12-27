@@ -24,7 +24,7 @@ export async function switchAfterLimit(ctx, { route, threadId, histDir, model })
   if (!toId) return { route: null, limit: { ...limit, reason: 'no-switch' } };
   try {
     if (threadId) {
-      await migrateThread({ threadId, fromId: route.accountId, toId, onCopied: () => setThreadAccount(ctx, threadId, toId) });
+      await migrateThread({ ctx, threadId, fromId: route.accountId, toId, onCopied: () => setThreadAccount(ctx, threadId, toId) });
     }
     const next = await pool.serverForTurn(ctx, { accountId: toId, sessionId: threadId || null, model });
     return { route: next, limit: { ...limit, switched: true, to: toId } };
@@ -42,7 +42,7 @@ export async function moveOffFrozen(ctx, { threadId, fromId, model }) {
   const toId = p.accountId;
   if (!toId || toId === fromId) return null;
   try {
-    await migrateThread({ threadId, fromId, toId, onCopied: () => setThreadAccount(ctx, threadId, toId) });
+    await migrateThread({ ctx, threadId, fromId, toId, onCopied: () => setThreadAccount(ctx, threadId, toId) });
     return toId;
   } catch (e) {
     console.warn('[codex] 会话从冻结的号迁走失败：', e?.message || e);

@@ -23,6 +23,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DATA_ROOT } from './runtime/paths.mjs';
 import { resolveDeployProfile, describeDeploy } from './config/deploy-profile.mjs';
+import { fleetManaged, fleetTokenHash, FLEET_TOKEN_HINT } from './config/fleet.mjs';
 import { accessUrls, cliPrefix, probe, runPairing, serverInfo, waitHealthy, wantAnsi } from './cli/access.mjs';
 
 const CONFIG_PATH = path.join(DATA_ROOT, 'config.json');
@@ -31,7 +32,7 @@ const readJson = (f) => JSON.parse(readFileSync(f, 'utf8').replace(/^﻿/, ''));
 
 function loadConfig() {
   if (!existsSync(CONFIG_PATH)) {
-    console.error('找不到 ' + CONFIG_PATH + '——先启动一次服务端，它会自动生成。'
+    console.error('找不到 ' + CONFIG_PATH + '——先启动一次服务器，它会自动生成。'
       + (process.env.BRIDGE_DATA_ROOT ? '' : '\n（数据不在程序目录的话，先设 BRIDGE_DATA_ROOT=<数据目录>；install.sh 装的请用 sudo bridgectl。）'));
     process.exit(1);
   }
@@ -59,8 +60,9 @@ async function readStdin() {
 }
 
 // config.json 只存了令牌哈希（tokenHash）时，明文只在生成那一刻显示过——这些命令要从环境变量 / 标准输入拿。
-const HASH_ONLY_HINT = 'config.json 只存了访问令牌的哈希（tokenHash），明文只在生成时显示过一次：'
-  + '用 BRIDGE_TOKEN=<令牌> 调用，或 --token-stdin 从标准输入给；忘了就 ' + CLI + ' token --hash 重新生成（所有管理员登录会下线，重启服务端后生效）。';
+const managed = !!fleetTokenHash();
+const HASH_ONLY_HINT = managed ? FLEET_TOKEN_HINT : 'config.json 只存了访问令牌的哈希（tokenHash），明文只在生成时显示过一次：'
+  + '用 BRIDGE_TOKEN=<令牌> 调用，或 --token-stdin 从标准输入给；忘了就 ' + CLI + ' token --hash 重新生成（所有管理员登录会下线，重启服务器后生效）。';
 
 // 只有要读配置的命令才去读（help、token、认不出的命令不该先报「找不到 config.json」）。
 // pair --wait 例外：服务端刚起时 config.json 可能还没生成（Docker 新数据卷 `up -d` 后紧跟着 exec），cmdPair 里等它出现再读。
@@ -70,7 +72,7 @@ let cfg = NEEDS_CONFIG.has(cmd) && !PAIR_WAIT ? loadConfig() : null;
 const portOf = (c) => Number(process.env.PORT || (c && c.port) || 8787);
 let PORT = portOf(cfg);
 const STDIN_TOKEN = flags.has('--token-stdin') ? await readStdin() : '';
-const adminToken = () => process.env.BRIDGE_TOKEN || STDIN_TOKEN || (cfg && cfg.token) || '';
+const adminToken = () => process.env.BRIDGE_TOKEN || STDIN_TOKEN || (!managed && cfg && cfg.token) || '';
 
 async function admin(method, route, body) {
   const token = adminToken();
@@ -83,7 +85,7 @@ async function admin(method, route, body) {
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    console.error('连不上 http://127.0.0.1:' + PORT + '——服务端在跑吗？');
+    console.error('连不上 http://127.0.0.1:' + PORT + '——服务器在跑吗？');
     process.exit(1);
   }
   if (!r.ok) {
@@ -101,6 +103,7 @@ const deploy = () => resolveDeployProfile({ env: process.env, platform: process.
 
 // 公网地址：运行中的服务端说了算（快速隧道的地址只有它知道）；拿不到就看配置与 public-access.json 里写死的。
 function staticPublicOrigin() {
+  if (fleetManaged()) return String(process.env.BRIDGE_PUBLIC_ORIGIN || '').trim();
   const fromCfg = String(process.env.BRIDGE_PUBLIC_ORIGIN || (cfg && cfg.publicOrigin) || '').trim();
   if (fromCfg) return fromCfg;
   try {
@@ -137,16 +140,16 @@ async function cmdAccess() {
   const L = [];
   L.push('The Bridge · 访问信息');
   L.push('  部署形态  ' + describeDeploy({ ...d, audience: multi ? 'shared' : 'self' }));
-  L.push('  服务端    ' + (st.up ? '运行中（端口 ' + PORT + '）' : '未运行（无法连接 http://127.0.0.1:' + PORT + '）'));
+  L.push('  服务器    ' + (st.up ? '运行中（端口 ' + PORT + '）' : '未运行（无法连接 http://127.0.0.1:' + PORT + '）'));
   urls.forEach((u, i) => L.push('  ' + (i === 0 ? '地址' : '    ') + '      ' + u.url + '（' + u.note + '）'));
   if (st.up && d.profile !== 'docker' && !urls.some((u) => u.kind === 'lan')) {
-    L.push('            只听本机：手机在同一个 Wi-Fi 也连不上。对外开「设置 › 服务端 › 服务控制 › 公网访问」，或让它听局域网（BRIDGE_HOST=0.0.0.0）');
+    L.push('            只听本机：手机在同一个 Wi-Fi 也连不上。对外开「服务器管理 › 运行与网络 › 公网访问」，或让它听局域网（BRIDGE_HOST=0.0.0.0）');
   }
-  if (!urls.some((u) => u.kind === 'public')) L.push('  公网      没开：登录后在「设置 › 服务端 › 服务控制 › 公网访问」里选临时地址 / Cloudflare 隧道 / 自己的域名');
-  L.push('  管理员    ' + (cfg.token ? CLI + ' show-token 查看访问令牌' : 'config.json 只存令牌哈希：明文只在安装时显示过一次（忘了：' + CLI + ' token --hash）'));
+  if (!managed && !urls.some((u) => u.kind === 'public')) L.push('  公网      没开：登录后在「服务器管理 › 运行与网络 › 公网访问」里选临时地址 / Cloudflare 隧道 / 自己的域名');
+  L.push('  管理员    ' + (managed ? FLEET_TOKEN_HINT : cfg.token ? CLI + ' show-token 查看访问令牌' : 'config.json 只存令牌哈希：明文只在安装时显示过一次（忘了：' + CLI + ' token --hash）'));
   L.push('  手机      ' + CLI + ' pair 出配对二维码；App 下载：<地址>/download/android');
-  L.push('  给谁用    ' + (multi ? '也给别人用：' + CLI + ' invite 发邀请码，或在控制台「用户」页建号'
-    : '只给我自己。要给家人朋友开账号：在控制台打开「开放给其他人使用」，或 config.json 写 "features": { "multiUser": true } 后重启'));
+  L.push('  给谁用    ' + (managed ? '由托管平台决定' : multi ? '也给别人用：' + CLI + ' invite 发邀请码，或在「服务器管理 › 用户」建号'
+    : '只给我自己。要给家人朋友开账号：在「服务器管理 › 用户」打开「多用户模式」，或 config.json 写 "features": { "multiUser": true } 后重启'));
   console.log(L.join('\n'));
 }
 
@@ -158,12 +161,12 @@ async function cmdPair() {
     const secs = Number(flagValue('wait')) || 120;
     const until = Date.now() + secs * 1000;
     const tick = () => process.stderr.write('.');
-    process.stderr.write('等服务端起来');
+    process.stderr.write('等服务器起来');
     // 先等 config.json 出现（端口在里面）；写到一半读到坏 JSON 也接着等
     while (!readConfigSoft() && Date.now() < until) { tick(); await new Promise((r) => setTimeout(r, 1000)); }
     if (!readConfigSoft()) {
       process.stderr.write('\n');
-      if (!existsSync(CONFIG_PATH)) console.error(secs + ' 秒内没等到服务端生成 config.json（服务端起了吗？数据目录对吗？）');
+      if (!existsSync(CONFIG_PATH)) console.error(secs + ' 秒内没等到服务器生成 config.json（服务器起了吗？数据目录对吗？）');
       loadConfig();   // 报清楚是哪种（找不到 / 不是合法 JSON）并退出
       process.exit(1);
     }
@@ -187,6 +190,7 @@ async function cmdPair() {
 }
 
 if (cmd === 'show-token') {
+  if (managed) { console.error(FLEET_TOKEN_HINT); process.exit(1); }
   const t = adminToken();
   if (!t) { console.error(HASH_ONLY_HINT); process.exit(1); }
   console.log(t);
@@ -204,8 +208,8 @@ if (cmd === 'show-token') {
     ? '（config.json 只存这个令牌的哈希' + (flags.has('--hash') ? '' : '，沿用原来的存法') + '：上面的明文只显示这一次，请当场存好。）'
     : '（明文令牌写在 config.json 的 "token"；以后 ' + CLI + ' show-token 能再查到。）');
   const how = deploy().profile === 'docker' ? 'docker compose restart bridge'
-    : /bridgectl/.test(CLI) ? CLI + ' restart' : '重启服务端';
-  console.error('新令牌在服务端重启后生效：' + how + '。');
+    : /bridgectl/.test(CLI) ? CLI + ' restart' : '重启服务器';
+  console.error('新令牌在服务器重启后生效：' + how + '。');
 } else if (cmd === 'invite') {
   // 档位（S2-2）：普通 = 没有命令行；完全信任（存储值仍是 pro）= 有命令行、终端和浏览器，等同管理员——
   // 服务端要 ack:true 才发，这里要人显式加 --ack。
@@ -224,12 +228,12 @@ if (cmd === 'show-token') {
     + (r.expiresAt ? '，' + fmtTime(r.expiresAt) + ' 前有效' : '') + '。对方在登录页选「注册」填它。）');
 } else if (cmd === 'users') {
   const { users = [], invites = [], multiUser } = await admin('GET', '/api/admin/users');
-  if (multiUser === false) console.error('（多用户关着：只有管理员与服务账号能登录。要给别人用，在控制台打开「开放给其他人使用」。）');
+  if (multiUser === false) console.error('（多用户关着：只有管理员与服务账号能登录。要给别人用，在「服务器管理 › 用户」打开「多用户模式」。）');
   if (!users.length) console.log('还没有注册账号。');
   for (const u of users) console.log(`${u.name}\t${tierLabel(u)}${u.disabled ? '\t(已停用)' : ''}`);
   const open = invites.filter((i) => !i.usedBy && !i.used && !i.expired);
   if (open.length) {
-    console.log('\n未使用的邀请码：\n' + open.map((i) => `${i.code}\t${tierLabel(i)}${i.expiresAt ? '\t' + fmtTime(i.expiresAt) + ' 前有效' : ''}`).join('\n'));
+    console.log('\n未使用的邀请码：\n' + open.map((i) => `${i.code}\t${i.setupFor ? '只给 ' + (users.find((u) => u.id === i.setupFor)?.name || i.setupFor) + ' 设密码用' : tierLabel(i)}${i.expiresAt ? '\t' + fmtTime(i.expiresAt) + ' 前有效' : ''}`).join('\n'));
   }
 } else if (cmd === 'access' || cmd === 'info') {
   await cmdAccess();
@@ -238,13 +242,13 @@ if (cmd === 'show-token') {
 } else {
   console.error([
     '用法：' + CLI + ' <命令>',
-    '  access                     怎么连这台服务端（地址、令牌、配对、给谁用）',
+    '  access                     怎么连这台服务器（地址、令牌、配对、给谁用）',
     '  pair [--wait] [--once]     手机扫码配对：一次性二维码 + 配对码，等到手机连上（--json / --plain / --invert / --ascii /',
     '                             --origin=http://<局域网 IP>:<端口> 没开公网访问时码里放的地址；',
     '                             --force-wait 码里的地址看着连不上也照样等）',
     '  show-token                 打印管理员访问令牌',
-    '  token [--hash|--plain]     换一个新的访问令牌（重启服务端后生效；默认沿用现在的存法，只存哈希的仍只存哈希）',
-    '  invite [user] [--days=N]   一次性普通档邀请码（要先打开「也给别人用」；默认 7 天有效）',
+    '  token [--hash|--plain]     换一个新的访问令牌（重启服务器后生效；默认沿用现在的存法，只存哈希的仍只存哈希）',
+    '  invite [user] [--days=N]   一次性普通档邀请码（要先打开「多用户模式」；默认 7 天有效）',
     '  invite full --ack          完全信任档（旧名 pro）：有命令行，等同管理员',
     '  users                      已注册账号与未用的邀请码',
   ].join('\n'));

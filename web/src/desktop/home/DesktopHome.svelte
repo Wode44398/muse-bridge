@@ -1,24 +1,28 @@
 <script>
   // 桌面主页（批4）：沉浸启动器——壁纸全景 + 底部玻璃 Dock + Ctrl+K 命令面板。
-  // 玻璃策略（批2 双引擎按底材分工）：
-  //   静态壁纸（多洛米蒂/上传图）→ GlassScene GL 引擎画 Dock 玻璃体（真折射）；
-  //   动态底材（flux iframe / 空间视差 canvas）→ 每画完一帧同步拷给 FigmaGlassDock(live)；
-  //   WebGPU 不可用或还没画出第一帧时 Dock 走 domGlass backdrop。
+  // 玻璃：Dock 和协作通览同一个引擎、同一套果冻玻璃（components/collab/glass，Dock 用清一档的）；
+  //   静态壁纸给地址，动态底材（flux iframe / 空间视差 canvas）每画完一帧同步拷过去。
+  //   还没画出第一帧时：静态壁纸先由 GlassScene 画 GL 玻璃，动态底材先是一层 CSS 磨砂；WebGPU 不可用时静态壁纸一直由 GlassScene 画，动态底材走 domGlass。
   // 入口点击行为与手机 Home 同一套契约：登录门、noEnterAnim 直切、claude/studio
   // 转场把 Dock 图标 rect 交给 ui.enterOrigin。壁纸机制（flux 调参轮询/交叉淡出）
   // 与手机端同源复刻，数据仍是 wp/fluxParams 单一真相。
   import { untrack } from 'svelte';
-  import { ui, me, prefs, fluxParams, fluxProps } from '../../lib/state.svelte.js';
+  import { ui, me, noPages, prefs, fluxParams, fluxProps } from '../../lib/state.svelte.js';
   import { wp, wpDef, spatial, wpHasDepth, wpDepthUrl, wpDualActive, spatialActive } from '../../lib/wallpaper.svelte.js';
-  import { createDusk, dualReady, dualParallax, wpThemeSource } from '../../lib/dualWallpaper.js';
+  import { createDusk, dualReady, dualProgress, dualParallax, wpThemeSource } from '../../lib/dualWallpaper.js';
   import { sendTune, wpTunable } from '../../lib/wallpaperTune.svelte.js';
   import { wpCanvasBox } from '../../lib/wpCanvasBox.js';
-  import { clockOn, applyClock } from '../../lib/wpClock.js';
-  import { skyAt } from '../../lib/dayClock.js';
+  import { clockOn, applyClock, skyHeld, heldSky, skyKey } from '../../lib/wpClock.js';
+  import { arch, archUsable, bindArchSky } from '../../lib/archSky.svelte.js';
+  import { backLayerOpen } from '../../lib/nav.js';
   import SpatialLayer from '../../components/SpatialLayer.svelte';
   import { settingsNav } from '../settings/settingsNav.svelte.js';
   import GlassScene from '../glass/GlassScene.svelte';
-  import FigmaGlassDock from '../glass/figmaPort/FigmaGlassDock.svelte';
+  import { glass, glassRetry } from '../../components/collab/glass/engine.svelte.js';
+  import { calm } from '../../components/collab/calm.js';
+  import { wallpaperBitmap } from '../../lib/wallpaperBitmap.js';
+  import { homeGlass } from '../../lib/figmaHomeGlass.svelte.js';
+  import { held } from '../../lib/palette/held.svelte.js';
   import { dskGlass } from '../glass/domGlass.js';
   import { frameLevel, onFrameLevel } from '../glass/attention.js';
   import { GLASS } from '../glass/material.js';
@@ -53,38 +57,46 @@
   wpThemeSource(() => renderedSlot);   // 明暗通用的壁纸页挂上时来问：这一刻是明还是暗
   // 明暗通用的壁纸（月桥）占着两个槽时，换明暗不换壁纸：先让它把黄昏 / 黎明演起来，天色过半的那一刻 Dock 的图标、玻璃才换过去
   //（编排见 lib/dualWallpaper.js，和手机主页 Home.svelte 是同一套）。主页不在眼前时换的主题不演，露面时直接落到位。
-  const dusk = createDusk((s) => {
+  const duskApply = (s) => {
     if (renderedSlot === s) return;
     if (ui.morphing || ui.screen !== 'home') setSlot(s); else morphDusk(() => setSlot(s));
-  });
+  };
+  const dusk = createDusk(duskApply);
   // 跟着时间变化（lib/wpClock.js）：天色不演，直接摆在这会儿该在的地方，每 20 秒对一次；到点（天色过半）全局明暗跟着换，这里照旧在那一下换图标。
   // 壁纸页没有 setSky 接口时 dusk.sky 返回 false，按平常换主题的路走：到点照常演一遍。
-  const clocked = $derived(clockOn());
+  // 在主页上按住桥拱定住的天色（lib/archSky.svelte.js）走同一条路，只是不用隔一会儿对一次。
+  const clocked = $derived(skyHeld());
   let wasVisible = false, wasClocked = false;
   $effect(() => {
     if (!homeVisible) { wasVisible = false; return; }
     const s = wantSlot, ck = clocked;
+    skyKey();   // 都是「停着」，但换了地方或换了谁管，也要重送
     untrack(() => {
       const fresh = !wasVisible; wasVisible = true;
       const left = wasClocked && !ck; wasClocked = ck;   // 刚从「跟着时间」退出来：天色可能停在半路，得走到头
+      if (arch.dragging) return;   // 正按着桥拱拖：天色和换图标都由手势那边逐帧送
       if (wpDualActive() && dualReady(wpEl)) {
         const still = fresh || !ui.booted;
-        if (ck && dusk.sky(wpEl, skyAt(), s, { instant: still })) { if (still && renderedSlot !== s) setSlot(s); return; }
+        if (ck && dusk.sky(wpEl, heldSky(), s, { instant: still })) { if (still && renderedSlot !== s) setSlot(s); return; }
         if (still) { dusk.snap(wpEl, s); if (renderedSlot !== s) setSlot(s); return; }
         if (renderedSlot === s && !dusk.pending && !left) return;
         if (dusk.go(wpEl, s)) return;
+      } else if (left && renderedSlot === s && dualReady(wpEl)) {
+        // 另一个槽换成了别的壁纸：这一张还挂着、停在半路，走到头
+        if (fresh) dusk.snap(wpEl, s); else dusk.go(wpEl, s);
+        return;
       }
       if (renderedSlot !== s) setSlot(s);
     });
   });
   $effect(() => {
-    if (!clocked || !homeVisible) return;
+    if (!clockOn() || !homeVisible) return;
     const sync = () => {
       if (document.hidden) return;
       const was = ui.theme;
       applyClock();
       // 到点换了明暗的话，上面那个 effect 会跟着跑一遍，这里就不重复送了
-      if (ui.theme === was && wpDualActive() && dualReady(wpEl)) dusk.sky(wpEl, skyAt(), wantSlot);
+      if (ui.theme === was && wpDualActive() && dualReady(wpEl)) dusk.sky(wpEl, heldSky(), wantSlot);
     };
     const id = setInterval(sync, 20000);
     document.addEventListener('visibilitychange', sync);
@@ -222,15 +234,16 @@
     window.addEventListener('resize', measureDock);
     return () => { ro.disconnect(); window.removeEventListener('resize', measureDock); };
   });
-  // Dock 玻璃体优先走 Figma 源码移植（WebGPU，FigmaGlassDock）；它第一帧画出来才接管，
-  // 期间及 WebGPU 不可用时仍由 GlassScene 画 GL 玻璃。?oldglass 强制旧引擎。
-  const portWanted = !location.search.includes('oldglass');
-  // ?figmaedge：恢复 Figma 原稿的 LINEAR_BURN 细描边（默认去掉，亮壁纸上是一圈细黑边）
-  const figmaEdge = location.search.includes('figmaedge');
-  let portOn = $state(false);
-  let spatialLayer = $state(), fgdLive = $state();
+  // ?oldglass：强制走没有 WebGPU 时的老玻璃（排查用）
+  const jellyWanted = !location.search.includes('oldglass') && typeof navigator !== 'undefined' && !!navigator.gpu;
+  const jellyDock = $derived(jellyWanted && !gpuDead && !homeGlass.failed);
+  let portOn = $state(false);   // Dock 的玻璃画上了（引擎的 onshown）：GlassScene 那块让位
+  let spatialLayer = $state(), rowEl = $state();
+  const dockGlass = $derived({ radius: 30, tone: 'clear', ink: 'block', shadow: true, z: 5, touch: true, flow: 0, calm,
+    content: () => rowEl, track: () => [dockEl?.parentElement], onshown: (ok) => (portOn = ok),
+    off: held.dock });   // 命令面板开着时 Dock 变成了它的搜索框，这一块藏着，不画
   // 流体壁纸：main.js 每画完一帧（同一任务内，WebGPU/WebGL 缓冲还有效）调 __fluxFrame，
-  // 把 iframe 里的画布连同 iframe 在本页的位置交给 FigmaGlassDock 拷走 Dock 那块
+  // 把 iframe 里的画布连同它在本页的位置交给玻璃引擎拷走
   function hookFluxFrames() {
     try {
       const w = wpEl?.contentWindow, c = w?.document.getElementById('canvas');
@@ -238,29 +251,25 @@
       c.addEventListener('webglcontextlost', onGpuLost);   // flux 走 WebGL 时也接自愈（iframe 随 gpuEpoch 重载）
       // 主页隐藏时不再把流光帧拷进 WebGPU Dock 玻璃，避免后台持续提交纹理复制与 2× 离屏渲染
       w.__fluxFrame = () => {
-        if (!homeVisible || !wpEl || !(fgdLive || collabSubs.size)) return;
-        fgdLive?.onSourceDraw(c, wpEl.getBoundingClientRect());
-        if (collabSubs.size) { const box = wpCanvasBox(wpEl, c); for (const f of collabSubs) f(c, box); }
+        if (!homeVisible || !wpEl || !glassSubs.size) return;
+        const box = wpCanvasBox(wpEl, c);
+        for (const f of glassSubs) f(c, box);
       };
     } catch {}
   }
-  // 协作通览的块（components/collab：玻璃归它自己的引擎画）从哪取壁纸——和 Dock 的 Figma 玻璃同一个来源：
-  // 流体壁纸每画完一帧分一份（上面的 __fluxFrame），视差壁纸每画完一帧分一份（SpatialLayer 的 ondraw），静态壁纸给地址
-  //（GlassScene 铺的是视口 cover 居中，引擎缺省就按视口算）。没有 WebGPU、GPU 起不来时不给：块退回磨砂。
-  const collabSubs = new Set();
-  function onSpatialDraw(c) { fgdLive?.onSourceDraw(c); for (const f of collabSubs) f(c); }
-  const collabBg = $derived(gpuDead || typeof navigator === 'undefined' || !navigator.gpu ? null
-    : curWp.dyn ? { kind: 'live', subscribe(fn) { collabSubs.add(fn); return () => collabSubs.delete(fn); } }
-    : spatialOn ? { kind: 'live', subscribe(fn) { collabSubs.add(fn); spatialLayer?.redraw(true); return () => collabSubs.delete(fn); }, request() { spatialLayer?.redraw(true); } }
-    : curWp.url ? { kind: 'image', url: curWp.url } : null);
-  // 换壁纸形态时 FigmaGlassDock 会重挂，接管状态先归零，等新实例画出第一帧再报 true。
-  // 只认「形态」这几个布尔量，不直接读 curWp.dyn：curWp 是每次现拼的对象，换主题槽、在两张动态壁纸之间换时它也会变，
-  // 可形态没变、Dock 玻璃没重挂，也就不会再报一次就绪——这里一清零，Dock 就停在备用的 DOM 玻璃上回不来了
-  // （12-03 实遇：明暗通用的壁纸换一次明暗就中；在设置里从月桥换到月尘同样）。
-  const wpDyn = $derived(!!curWp.dyn);
-  $effect(() => { glMode; spatialOn; wpDyn; gpuEpoch; portOn = false; });
+  // 玻璃引擎从哪取壁纸（经 CollabHome 交过去，Dock 用的是同一份）：流体壁纸每画完一帧分一份（上面的 __fluxFrame），
+  // 视差壁纸每画完一帧分一份（SpatialLayer 的 ondraw），静态壁纸给地址与解好的位图（和 GlassScene 共用一份解码；
+  // GlassScene 铺的是视口 cover 居中，引擎缺省就按视口算）。没有 WebGPU、GPU 起不来时不给：Dock 走老玻璃，块退回磨砂。
+  const glassSubs = new Set();
+  function onSpatialDraw(c) { for (const f of glassSubs) f(c); }
+  const glassBg = $derived(!jellyDock ? null
+    : curWp.dyn ? { kind: 'live', subscribe(fn) { glassSubs.add(fn); return () => glassSubs.delete(fn); } }
+    : spatialOn ? { kind: 'live', subscribe(fn) { glassSubs.add(fn); spatialLayer?.redraw(true); return () => glassSubs.delete(fn); }, request() { spatialLayer?.redraw(true); } }
+    : curWp.url ? { kind: 'image', url: curWp.url, load: () => wallpaperBitmap(curWp.url) } : null);
+  // GPU 丢过、壁纸那几层换新画布重挂之后，玻璃引擎也重新起一次
+  $effect(() => { if (gpuEpoch) glassRetry(); });
   function panes() {
-    if (!glMode || !dockRect || portOn) return [];
+    if (!glMode || !dockRect || portOn || held.dock) return [];
     return [{ ...GLASS.dock, radius: 30, x: dockRect.x, y: dockRect.y, w: dockRect.w, h: dockRect.h }];
   }
 
@@ -330,10 +339,22 @@
     if (!items.length) return;
     entryMenu = { x: ev.clientX, y: ev.clientY, title: e.label, items };
   }
+
+  // 按住月尘的桥拱、顺着拱拖：亲手定天色（lib/archSky.svelte.js）。只在主页露着、没有别的层盖着时接手势
+  let homeEl = $state();
+  $effect(() => {
+    if (!homeEl || ui.screen !== 'home' || curWpId !== 'moondust' || !archUsable()) return;
+    return untrack(() => bindArchSky(homeEl, {
+      enabled: () => ui.booted && !ui.morphing && !ui.settingsOpen && !ui.loginOpen && !entryMenu && !moreOpen && !backLayerOpen('home') && dualReady(wpEl),
+      now: () => dualProgress(wpEl) ?? (renderedSlot === 'dark' ? 1 : 0),
+      paint: () => dusk.sky(wpEl, heldSky(), wantSlot, { instant: true }),
+      side: duskApply,
+    }));
+  });
 </script>
 
 <!-- entering：claude 入场期间桌面主页轻轻暗下去（面板从 Dock 升起时它还看得见） -->
-<div class="dh" class:dimbg={ui.settingsOpen} class:entering={ui.enterClaude} style:background={gpuDead ? deadBg : curWp.dual ? curWp.css : null}>
+<div class="dh" bind:this={homeEl} class:dimbg={ui.settingsOpen && !ui.settingsPreview && !ui.wpStage} class:entering={ui.enterClaude} style:background={gpuDead ? deadBg : curWp.dual ? curWp.css : null}>
   {#if gpuDead}
     <!-- GPU 起不来：不挂任何画布（死画布会盖成一片白），底图走 .dh 的 CSS 背景 -->
   {:else}
@@ -342,25 +363,13 @@
     <!-- 开机入场时一开始就挂：门洞里看到的就是它，推镜也由它自己做（lib/boot/intro.js） -->
     {#if ui.booted || ui.bootStage === 'gate'}
       <iframe class="wp" bind:this={wpEl} src={BASE + (curWp.page || 'wallpaper/drift.html?v=8')} title={t('背景')} scrolling="no" tabindex="-1" onload={onWpLoad}></iframe>
-      {#if portWanted && dockRect}
-        <!-- 流体壁纸：玻璃背景每帧从 iframe 里的 flux 画布同步拷取（flux 一直在画，不用向它要帧） -->
-        <FigmaGlassDock bind:this={fgdLive} live rect={dockRect} edgeLines={figmaEdge} onready={(ok) => (portOn = ok)} onlost={onGpuLost} />
-      {/if}
     {/if}
   {:else if spatialOn}
     <SpatialLayer bind:this={spatialLayer} imgUrl={curWp.url} depthUrl={wpDepthUrl(curWpId)} amp={spatial[homeSlot].amp}
                   ondraw={onSpatialDraw} onlost={onGpuLost} />
-    {#if portWanted && dockRect}
-      <!-- 视差壁纸：玻璃背景每帧从视差画布同步拷取，折射跟着视差走 -->
-      <FigmaGlassDock bind:this={fgdLive} live rect={dockRect} edgeLines={figmaEdge} requestSource={() => spatialLayer?.redraw(true)}
-                      onready={(ok) => (portOn = ok)} onlost={onGpuLost} />
-    {/if}
   {:else}
-    <!-- 静态壁纸：GL 统一合成——壁纸与 Dock 玻璃体同一场景真折射 -->
+    <!-- 静态壁纸：GL 画壁纸；没有 WebGPU、或 Dock 的玻璃还没画出第一帧时，Dock 那块也由它画 -->
     <GlassScene src={curWp.url} getPanes={panes} onlost={onGpuLost} />
-    {#if portWanted && dockRect}
-      <FigmaGlassDock src={curWp.url} rect={dockRect} edgeLines={figmaEdge} onready={(ok) => (portOn = ok)} onlost={onGpuLost} />
-    {/if}
   {/if}
   {/key}
   {/if}
@@ -368,6 +377,8 @@
 
   <div class="dock-wrap">
     {#snippet dockItems()}
+      <div class="drow" bind:this={rowEl}>
+      {#if noPages()}<span class="none" class:ink={lightIcons}>{t('管理员尚未向你开放任何分页。')}</span>{/if}
       {#each DOCK as e, i (e.key)}
         {@const badge = badgeOf(e)}
         <button class="ditem" class:hov={hov === i} style:--s={scaleOf(i)} use:tooltip={labelOf(e)}
@@ -410,12 +421,15 @@
         <!-- 两根推子：上面那根实、下面那根虚（像上面那根的倒影错开半拍）；悬停时两颗钮换边 -->
         <span class="dico dsys" class:ink={lightIcons} aria-hidden="true"><DockSysIcon kind="faders" on={hov === DOCK.length + 2} /></span>
       </button>
+      </div>
     {/snippet}
-    {#if !gpuDead && (glMode || ((spatialOn || curWp.dyn) && portOn))}
-      <!-- 玻璃体由 GL 场景 / Figma 玻璃（WebGPU）绘制，DOM 只承载图标 -->
-      <div class="dock" bind:this={dockEl} onpointerleave={() => (hov = -1)} role="toolbar" tabindex="-1">{@render dockItems()}</div>
+    {#if jellyDock}
+      <div class="dock jelly" class:frost={!glMode} data-home-dock bind:this={dockEl} use:glass={dockGlass} onpointerleave={() => (hov = -1)} role="toolbar" tabindex="-1">{@render dockItems()}</div>
+    {:else if !gpuDead && glMode}
+      <!-- 玻璃体由 GL 场景绘制，DOM 只承载图标 -->
+      <div class="dock" data-home-dock bind:this={dockEl} onpointerleave={() => (hov = -1)} role="toolbar" tabindex="-1">{@render dockItems()}</div>
     {:else}
-      <div class="dock domglass" bind:this={dockEl} use:dskGlass={{ ...GLASS.dock, radius: 30 }}
+      <div class="dock domglass" data-home-dock bind:this={dockEl} use:dskGlass={{ ...GLASS.dock, radius: 30 }}
            onpointerleave={() => (hov = -1)} role="toolbar" tabindex="-1">{@render dockItems()}</div>
     {/if}
   </div>
@@ -423,8 +437,8 @@
   <!-- 插件的主页卡片：桌面上抬到 Dock 上方（Dock 底 22 + 高 68 + 悬停放大余量），别压住 Dock -->
   <PluginHomeCards bottom="112px" />
 
-  <!-- 协作通览：一个工作空间一列，底边在 Dock 上沿之上（Dock 底 22 + 高 68 + 间距 16）；有插件卡片那一排时它自己改贴在那一排上面 -->
-  <CollabHome dark={!lightIcons} wide bottom="106px" bg={collabBg} veil={{ from: 0.55, a: 0.34 }} />
+  <!-- 协作通览：一个工作空间一列，底边在 Dock 上沿之上（Dock 底 22 + 高 68 + 间距 24：比卡和卡之间的 10 大一倍多，读成两组）；有插件卡片那一排时它自己改贴在那一排上面 -->
+  <CollabHome dark={!lightIcons} wide bottom="114px" bg={glassBg} veil={{ from: 0.55, a: 0.34 }} />
 
   <div class="hint">Ctrl + K</div>
 
@@ -440,7 +454,7 @@
 
 
 <style>
-  .dh { position: fixed; inset: 0; background: #0a0a0a; overflow: hidden;
+  .dh { position: fixed; inset: 0; background: #0a0a0a; overflow: hidden; touch-action: none;
         transition: opacity var(--mo-quick) var(--ea-fade); }
   /* claude 入场：主页退到后面去。比转场本身快（200ms），否则前半段还亮着、纵深白让 */
   .dh.entering { opacity: .5; }
@@ -453,14 +467,21 @@
              background: radial-gradient(125% 95% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,.34) 100%); }
 
   .dock-wrap { position: fixed; left: 0; right: 0; bottom: 22px; z-index: 6; display: flex; justify-content: center; pointer-events: none; }
-  /* 开机入场：门洞透明（流光）时，门开着的那一段藏着（Figma 玻璃画在 Dock 外面的画布上，一并藏），之后由 lib/boot/landing.js 落位 */
-  :global(html[data-boot='hide']) .dock-wrap, :global(html[data-boot='hide']) .hint,
-  :global(html[data-boot='hide'] .dh .fgd) { visibility: hidden; }
+  /* 开机入场：门洞透明（流光）时，门开着的那一段藏着，之后由 lib/boot/landing.js 落位 */
+  :global(html[data-boot='hide']) .dock-wrap, :global(html[data-boot='hide']) .hint { visibility: hidden; }
   .dock {
     pointer-events: auto;
     display: flex; align-items: center; gap: 10px;
     height: 68px; padding: 0 16px; border-radius: 30px;
   }
+  /* 图标自成一层：玻璃的形变由引擎画，这一层只跟着轻轻挪一点（引擎写它的 transform） */
+  .drow { display: flex; align-items: center; gap: 10px; }
+  /* 果冻玻璃：画布垫在条里（z-index:-1），条自成层叠上下文。动态底材上第一帧画出来之前先是一层磨砂 */
+  .none { padding: 0 10px; font-size: 14px; line-height: 20px; color: rgba(255, 255, 255, .92); }
+  .none.ink { color: rgba(29, 27, 24, .86); }
+  .dock.jelly { position: relative; isolation: isolate; touch-action: none; }
+  .dock.jelly.frost { -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3); }
+  :global(.dock.jelly.frost[data-glass]) { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .ditem {
     position: relative; width: 52px; height: 52px; display: grid; place-items: center;
     transform: scale(var(--s, 1)); transform-origin: 50% 100%;

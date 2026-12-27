@@ -8,8 +8,9 @@ import { manualToc, manualChapter, manualSearch, tocMarkdown, searchMarkdown } f
 import { text, fail, reword } from '../common.mjs';
 import '../../../agent-api/ops/index.mjs';   // 登记操作（服务端里 agent-api 插件也会 import，模块只求值一次）
 
-// api.*（12-13）：以用户本人身份调任意 /api 路由，能绕过本档不给的文件、连接器设置等，只给完全访问
-const FULL_ONLY = [/^devices\.run$/, /^files\./, /^api\./, /^plugins\.(install_github|link|scaffold|market_install|community_publish|reload)$/, /^modules\.install$/, /^server\.update$/];
+// api.*：以用户本人身份调任意 /api 路由，能绕过本档不给的文件、连接器设置等，只给完全访问。
+// keys.create 同理：生成的密钥等同本人登录，拿它直连就是完全访问（看、吊销不涉及越档，照给）
+const FULL_ONLY = [/^devices\.run$/, /^files\./, /^api\./, /^keys\.create$/, /^plugins\.(install_github|link|scaffold|market_install|community_publish|reload)$/, /^modules\.install$/, /^server\.update$/];
 export const fullOnlyOp = (name) => FULL_ONLY.some((re) => re.test(name));
 
 export function opEnv(conn, signal = null) {

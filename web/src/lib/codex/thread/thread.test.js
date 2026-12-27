@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { diffLines, splitPath, bar5 } from './diff.js';
-import { fmtDur, fmtSecs, clock, fmtUntil, summaryLine, exploreText, approvalTag, outLines, toolView, nsKey, mediaFromText, mediaKindOf, isWidgetRow, agentVerb, reviewOf, pickAccount, firstLine, sessionTargetOf, spawnedRows, spawnedInThread } from './words.js';
+import { fmtDur, fmtSecs, clock, fmtUntil, summaryLine, exploreText, approvalTag, outLines, toolView, nsKey, mediaFromText, mediaKindOf, isWidgetRow, agentVerb, reviewOf, pickAccount, switchText, firstLine, sessionTargetOf, spawnedRows, spawnedInThread } from './words.js';
 import { track, hitsIn } from './streamFade.js';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -80,6 +80,10 @@ test('收起后那一行', () => {
   assert.equal(summaryLine('stopped', { ...sum, files: [], commands: 0, explored: 0 }).text, '已停止 · 用时 1 分 12 秒');
   assert.equal(summaryLine('done', { commands: 0, explored: 2, files: [], a: 0, d: 0, ms: null }).text, '已查看 2 个文件');
   assert.equal(summaryLine('done', { commands: 0, explored: 0, files: [], a: 0, d: 0, ms: null }).text, '工作记录');
+  // 成员换过号的：收起来以后也写着换到了谁的
+  assert.equal(summaryLine('done', { commands: 1, explored: 0, files: [], a: 0, d: 0, ms: 2000, moved: { crossed: 'shared' } }).text, '用时 2 秒 · 已改用服务器账号 · 1 条命令');
+  assert.equal(summaryLine('done', { commands: 0, explored: 0, files: [], a: 0, d: 0, ms: 2000, moved: { crossed: '', chose: 'own' } }).text, '用时 2 秒 · 已改用自己的账号');
+  assert.equal(summaryLine('done', { commands: 0, explored: 0, files: [], a: 0, d: 0, ms: 2000, moved: { crossed: '', back: 'own' } }).text, '用时 2 秒 · 已恢复使用自己的账号');
   assert.equal(summaryLine('error', { commands: 1, explored: 0, files: [], a: 0, d: 0, ms: 2000 }).text, '发生错误 · 用时 2 秒 · 1 条命令');
 });
 
@@ -159,7 +163,26 @@ test('子智能体、自动审查、换号、原文第一行', () => {
   assert.equal(pickAccount(pool, 'a', now).id, 'e');
   assert.equal(pickAccount({ accounts: [{ id: 'a' }] }, 'a', now), null);
   assert.equal(pickAccount(null, 'a'), null);
+  // 进沙箱的成员：先在同一边找，这一边没有了才给另一边；冻着的、在冷却的都不给
+  const boxed = { boxed: true, accounts: [{ id: 's1' }, { id: 's2' }, { id: 'o1', own: true }, { id: 'o2', own: true, frozen: true }, { id: 'o3', own: true, cooling: { until: now + 1000 } }, { id: 'o4', own: true }] };
+  assert.equal(pickAccount(boxed, 'o1', now).id, 'o4'); assert.equal(pickAccount(boxed, 's1', now).id, 's2');
+  assert.equal(pickAccount({ boxed: true, accounts: boxed.accounts.slice(0, 5) }, 'o1', now).id, 's1');
   assert.equal(firstLine('error[E0063]: missing\n  --> v2.rs'), 'error[E0063]: missing');
+});
+
+test('换号那一行：成员换了边的写清从谁的换到谁的，自己的账号之间换的写原因；管理员的照旧', () => {
+  const m = (d) => switchText({ reason: 'member', ...d }, '公用');
+  assert.equal(m({ crossed: 'shared', because: '已达用量上限' }), '自己的账号不可用（已达用量上限），已改用服务器账号');
+  assert.equal(m({ crossed: 'own', own: true, label: '工作', because: '额度已用尽' }), '服务器账号不可用（额度已用尽），已改用自己的账号「工作」');
+  assert.equal(m({ own: true, label: '工作', because: '登录已失效' }), '登录已失效，已切换至「工作」继续运行');
+  assert.equal(m({ because: '原账号已冻结' }), '原账号已冻结，已切换至「公用」继续运行');
+  assert.equal(m({ back: 'own', own: true, label: '工作' }), '已恢复使用自己的账号「工作」');
+  assert.equal(m({ back: 'shared' }), '已恢复使用服务器账号');
+  assert.equal(m({ chose: 'shared' }), '已改用服务器账号');
+  assert.equal(m({ chose: 'own', own: true, label: '工作' }), '已改用自己的账号「工作」');
+  assert.equal(m({ own: true, label: '工作' }), '已切换至「工作」继续运行');
+  assert.equal(switchText({ reason: 'rate-limit' }, '乙'), '额度已用尽，已切换至 乙 继续运行');
+  assert.equal(switchText({ reason: 'frozen' }, '乙'), '原账号已被冻结，已切换至 乙 继续运行');
 });
 
 test('新字渐显：只记新长出来的那一截，过时的丢掉，变短时收回', () => {

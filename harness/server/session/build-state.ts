@@ -48,8 +48,9 @@ import { loadSessionImageBase64, sniffImageMime, storeSessionAudio, storeSession
 import { sniffVideoMime } from "../video.ts";
 import { sniffAudioMime } from "../audio.ts";
 import { CodedError, ERROR_CODES } from "../errors.ts";
-import { getCustomProvider, hostManagesBuiltins, isCustomProviderId } from "../custom-providers.ts";
+import { getCustomProvider, hostManagesBuiltins, isCustomProviderId, ownCredential } from "../custom-providers.ts";
 import { isLegacyLocal, LEGACY_LOCAL_MESSAGE, legacyThinking, resolveLegacyProvider } from "../legacy-local.ts";
+import { OWN_KEYS_CLOSED, ownKeysClosed, tenantMode } from "../tenant.ts";
 import { clampEffort, modelSpec } from "../catalog.ts";
 import { dispatchSection } from "../agent/dispatch-ladder.ts";
 import { registry } from "./registry.ts";
@@ -96,7 +97,9 @@ function ledgerFor(sessionId: string): UsageLedger {
   if (!l) registry.usageLedgers.set(sessionId, (l = {}));
   return l;
 }
-const usageSinkFor = (sessionId: string) => (d: UsageDelta) => addUsage(ledgerFor(sessionId), d);
+// 成员实例上每笔记明花的是谁的（bridge 的用量页分「自己的 / 服务器的」），看这次请求真带的是哪把 Key；别的实例没有这一项
+const usageSinkFor = (sessionId: string) => (d: UsageDelta) =>
+  addUsage(ledgerFor(sessionId), tenantMode() ? { ...d, src: d.own ? "own" : "shared" } : d);
 export function sessionUsage(sessionId: string): UsageRow[] {
   return ledgerRows(registry.usageLedgers.get(sessionId));
 }
@@ -136,6 +139,7 @@ export function buildState(
     throw new CodedError(ERROR_CODES.providerKeyMissing, "此对话使用的自定义模型服务已被删除。请在「模型服务」中选择其他服务，并新建对话继续。", 400);
   }
   if (!apiKey) {
+    if (ownKeysClosed() && ownCredential(cfg.provider)) throw new CodedError(ERROR_CODES.providerKeyMissing, `${OWN_KEYS_CLOSED}。可改用服务器提供的模型服务，并新建对话继续。`, 400);
     throw new CodedError(
       ERROR_CODES.providerKeyMissing,
       // 宿主的模型中心接管了自带厂商：这家在模型中心里没有服务（删了 / 停用了 / 没勾给 dimensio）

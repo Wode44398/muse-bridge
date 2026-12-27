@@ -1,4 +1,4 @@
-// 英文界面文案 · claude-chat（Claude 分页：侧栏 / 对话流 / 输入栏 / 分屏 / 独立窗口 / 聊天快照页 / chat 内核）（键 = 中文原文，见 lib/i18n.js）
+// 英文界面文案 · claude-chat（Claude 分页：侧栏 / 对话流 / 输入栏 / 分屏 / 独立窗口 / chat 内核）（键 = 中文原文，见 lib/i18n.js）
 export default {
   // —— 侧栏（ClaudePage）——
   'claude::添加到此对话': 'Attach to this session',
@@ -157,7 +157,7 @@ export default {
   '触发限流': 'Rate limited',
   '服务过载': 'Overloaded',
   '服务端出错': 'Server error',
-  '服务端异常': 'Server error',
+  '服务器异常': 'Server error',
   '接口异常': 'API error',
   '正在重试（{a}/{m}）': 'Retrying ({a}/{m})',
 
@@ -258,20 +258,6 @@ export default {
   'claude::对话': 'Session',
   'claude::新对话': 'New session',
   'claude::请先在主窗口登录 Bridge，再拖出对话。': 'Sign in to The Bridge in the main window, then drag the session out again.',
-
-  // —— 聊天快照页（SnapPage，/c/<token>）——
-  '快照已被关停': 'Snapshot shut down',
-  'Claude 判定该快照被恶意使用，已将其关停。': 'Claude found this snapshot was being misused and shut it down.',
-  '快照已过期': 'Snapshot expired',
-  '此对话快照超过 1 小时无新消息，已自动销毁。': 'This chat snapshot was deleted automatically after an hour with no new messages.',
-  '快照不存在': 'Snapshot not found',
-  'claude::输入消息…': 'How can I help you today?',
-  '临时对话 · 超过 1 小时无新消息将自动销毁 · 链接对群成员公开，请勿发送隐私信息': 'Temporary chat · Deleted automatically after 1 hour with no new messages · Visible to everyone in the group. Don’t share private information.',
-  '⛔ 此快照已被 Claude 关停：{reason}': '⛔ Claude shut down this snapshot: {reason}',
-  '⛔ 此快照已被 Claude 关停': '⛔ Claude shut down this snapshot',
-  '⏳ 快照已过期：超过 1 小时无新消息': '⏳ Snapshot expired: no new messages for over an hour',
-  '原因：{reason}': 'Reason: {reason}',
-  '在群聊中 @机器人 并发送 /chat 可新建对话。': 'To start a new chat, @mention the bot in the group and send /chat.',
 
   // —— chat 内核 / SSE / 回退重试（chat.svelte.js / sse.js / refusalRetry.js）——
   '文件': 'File',
@@ -431,7 +417,7 @@ export default {
   '将于 {when} 自动继续': 'Auto-resuming {when}',
   '限额已重置，正在继续会话…': 'Limits reset. Resuming session…',
   '限额已重置，正在继续会话': 'Your limit has reset. Resuming session.',
-  '服务意外重启，正在继续会话': 'The service restarted unexpectedly. Resuming session.',
+  '服务器意外重启，正在继续会话': 'The server restarted unexpectedly. Resuming session.',
   '限额重置后自动继续': 'Auto-continue when limits reset',
   '查看详情': 'View details',
   '请从中断的地方继续。': 'Please continue from where you left off.',

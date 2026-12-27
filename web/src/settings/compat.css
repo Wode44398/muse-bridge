@@ -1,0 +1,45 @@
+/* 旧令牌 → 多孔桥的令牌（look/tokens.css）。共用面板（模型中心、插件页、协作、调用策略……）和它们用的 ios27、desktop/kit 控件读的是
+   --i-*、--dsk-*、--sd-*、--sa-*、--cz-*，放进新外壳时靠这里换色，它们自己不用改。只在 .look 里生效，旧外壳没有这个类，不受影响。
+   等号左边等旧外壳删掉、面板改完再删。 */
+.look {
+  /* ios27 控件；调用策略的 --dp-* 是从它们取的，不用另写 */
+  --i-bg: var(--lk-sky); --i-card: var(--lk-raise); --i-list: var(--lk-raise); --i-label: var(--lk-ink); --i-label2: var(--lk-ink2); --i-label3: var(--lk-ink3); --i-label4: var(--lk-line);
+  --i-sep: var(--lk-line); --i-fill1: var(--lk-press); --i-fill2: var(--lk-press); --i-fill3: var(--lk-fill); --i-fill4: var(--lk-fill); --i-press: var(--lk-fill);
+  --i-seg-sel: var(--lk-seg); --i-field: var(--lk-fill); --i-accent: var(--lk-ink); --i-on-accent: var(--lk-on); --i-knob: var(--lk-knob); --i-knob-on: var(--lk-on);
+  --i-tile: var(--lk-fill); --i-tile-ink: var(--lk-ink); --i-ok: var(--lk-ok); --i-warn: var(--lk-warn); --i-red: var(--lk-red); --i-dim: var(--lk-veil);
+  --i-blue: var(--lk-ink); --i-green: var(--lk-ok); --i-orange: var(--lk-warn); --i-mono: var(--lk-mono); --i-btn: var(--lk-fill);
+  --i-av: var(--lk-press); --i-av-ink: var(--lk-ink);
+
+  /* 桌面控件。尺寸与时长原本只在 html[data-desktop] 下有，网页里用鼠标的人也要用这些控件，这里补齐 */
+  --dsk-font: var(--lk-sans); --dsk-fs-caption: 11px; --dsk-fs-sm: 12px; --dsk-fs-ui: 13px; --dsk-fs-body: 14px; --dsk-fs-md: 15px; --dsk-fs-lg: 17px; --dsk-fs-title: 21px; --dsk-fs-hero: 27px;
+  --dsk-s1: 4px; --dsk-s2: 8px; --dsk-s3: 12px; --dsk-s4: 16px; --dsk-s5: 20px; --dsk-s6: 24px; --dsk-s7: 32px; --dsk-s8: 40px;
+  --dsk-r-xs: 6px; --dsk-r-sm: 9px; --dsk-r-md: 12px; --dsk-r-lg: 16px; --dsk-r-xl: 20px; --dsk-r-full: 999px; --dsk-row-h: 44px; --dsk-ctl-h: 30px;
+  --dsk-bg: var(--lk-sky); --dsk-bg-raised: var(--lk-raise); --dsk-panel: var(--lk-raise); --dsk-panel-strong: var(--lk-fill);
+  --dsk-ink: var(--lk-ink); --dsk-ink-2: var(--lk-ink2); --dsk-ink-3: var(--lk-ink3); --dsk-line: var(--lk-line); --dsk-line-strong: var(--lk-line);
+  --dsk-hover: var(--lk-fill); --dsk-active: var(--lk-press); --dsk-sel: var(--lk-press); --dsk-accent: var(--lk-ink); --dsk-accent-hover: var(--lk-ink); --dsk-accent-ink: var(--lk-on);
+  --dsk-ok: var(--lk-ok); --dsk-warn: var(--lk-warn); --dsk-crit: var(--lk-red); --dsk-ctl: var(--lk-press); --dsk-knob: var(--lk-knob); --dsk-knob-on: var(--lk-on);
+  --dsk-sh-1: var(--lk-segsh); --dsk-sh-2: var(--lk-shadow); --dsk-sh-3: var(--lk-lifted);
+  --dsk-t-fast: 90ms; --dsk-t-med: 200ms; --dsk-t-slow: 280ms; --dsk-ease: cubic-bezier(.2, 0, 0, 1); --dsk-ease-out: cubic-bezier(.05, .7, .1, 1); --dsk-ease-spring: cubic-bezier(.34, 1.26, .5, 1);
+  --dsk-focus: 0 0 0 2px var(--lk-ink);
+  --sd-tile: var(--lk-fill); --sd-av: var(--lk-press); --sd-av-ink: var(--lk-ink); --sd-dim: var(--lk-veil);
+
+  /* 服务器管理 */
+  --sa-bg: var(--lk-sky); --sa-card: var(--lk-raise); --sa-sheet: var(--lk-raise); --sa-tx: var(--lk-ink); --sa-tx2: var(--lk-ink2); --sa-tx3: var(--lk-ink3);
+  --sa-hair: var(--lk-line); --sa-sep: var(--lk-line); --sa-fill: var(--lk-fill); --sa-fill2: var(--lk-press); --sa-soft: var(--lk-fill); --sa-press: var(--lk-fill); --sa-sel: var(--lk-press);
+  --sa-field: var(--lk-fill); --sa-track: var(--lk-press); --sa-tile: var(--lk-fill); --sa-tile-ink: var(--lk-ink); --sa-accent: var(--lk-ink); --sa-on-accent: var(--lk-on);
+  --sa-knob: var(--lk-knob); --sa-knob-on: var(--lk-on); --sa-ok: var(--lk-ok); --sa-warn: var(--lk-warn); --sa-red: var(--lk-red); --sa-mono: var(--lk-mono);
+  --sa-green: var(--lk-ok); --sa-amber: var(--lk-warn); --sa-blue: var(--lk-ink); --sa-code: var(--lk-fill); --sa-mask: var(--lk-veil); --sa-shadow: var(--lk-lifted);
+}
+/* 扩展页（components/ext/cz.css）把令牌声明在 .cz 自己身上，明暗各一份：要盖过它，选择器得更重 */
+.look.look .cz {
+  --cz-ink: var(--lk-ink); --cz-ink2: var(--lk-ink2); --cz-ink3: var(--lk-ink3); --cz-line: var(--lk-line); --cz-line2: var(--lk-line);
+  --cz-card: transparent; --cz-hover: var(--lk-fill); --cz-sel: var(--lk-press); --cz-tile: var(--lk-fill); --cz-field: var(--lk-fill); --cz-pop: var(--lk-raise);
+  --cz-accent: var(--lk-ink); --cz-on-accent: var(--lk-on); --cz-ok: var(--lk-ok); --cz-warn: var(--lk-warn); --cz-crit: var(--lk-red); --cz-shadow: var(--lk-lifted); --cz-mono: var(--lk-mono);
+}
+
+/* 直达、搜索跳过来的那一处亮 1.5 秒（shell/landing.js 加 data-hit）。只认属性，不认是哪个控件画的 */
+.look [data-hit] { position: relative; }
+.look [data-hit]::after { content: ''; position: absolute; inset: 0; border-radius: var(--lk-r-row); background: var(--lk-press); pointer-events: none; animation: ss-hit 1.5s cubic-bezier(.4, 0, .6, 1) both; }
+.look section[data-hit]::after { inset: 0 -12px; }
+@keyframes ss-hit { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .look [data-hit]::after { animation-duration: 1.5s !important; } }

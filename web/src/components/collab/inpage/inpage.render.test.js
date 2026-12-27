@@ -14,7 +14,7 @@ import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { loadHub } from '../../../../scripts/collab-qa/harness.mjs';
 import { T0, KEY, sid, ref, group, overview, AGENTS, collabWs } from '../../../../scripts/collab-qa/make.mjs';
-import { pageScene, pageSceneBackground, pageSceneVacant, pageSceneMany, pageScenePrefix, SPACE, GID, GOAL, PLANNER, memberSid, BRIEF, BACKGROUND, briefText, reportText } from '../../../../scripts/collab-qa/pages.mjs';
+import { pageScene, pageSceneBackground, pageSceneVacant, pageSceneMany, pageScenePrefix, pageSceneWork, pageScenePaused, SPACE, GID, GOAL, PLANNER, memberSid, BRIEF, BACKGROUND, briefText, reportText } from '../../../../scripts/collab-qa/pages.mjs';
 import { relayItems, outItem, sentItem, reportsForTurns } from '../../../lib/collab/relayCore.js';
 import { canOpenTarget, openTarget, isOpening } from './route.js';
 import { anchorBox, placePop } from './place.js';
@@ -35,7 +35,7 @@ writeFileSync(join(dir, 'stubs', 'long-press.js'), 'export const longPress = () 
 writeFileSync(join(dir, 'stubs', 'fade-overflow.js'), 'export const fadeOverflow = () => ({});');
 writeFileSync(join(dir, 'stubs', 'calm.js'), 'export const ctl = { calm: false };\nexport const calm = () => ctl.calm;');
 // 缺省的数据来源在测试里用不到（每次渲染都传 source）；给一个「功能没开」的空壳，漏传了也只是渲染为空
-writeFileSync(join(dir, 'stubs', 'wiring.js'), 'export const pageSource = { on: false, now: 0, view: () => ({ spaces: [], groups: {}, sess: {}, gmeta: {} }), canOpen: false };');
+writeFileSync(join(dir, 'stubs', 'wiring.js'), 'export const pageSource = { on: false, now: 0, view: () => ({ spaces: [], groups: {}, sess: {}, gmeta: {} }) };');
 const stub = (f) => pathToFileURL(join(dir, 'stubs', f)).href;
 const STUB = new Map([
   [join(SRC, 'lib', 'i18n.js'), stub('i18n.js')], [join(SRC, 'lib', 'longPress.js'), stub('long-press.js')], [join(SRC, 'lib', 'fadeOverflow.js'), stub('fade-overflow.js')],
@@ -43,10 +43,10 @@ const STUB = new Map([
 ]);
 // 组件可以直接引的纯模块（都没有 rune、不碰 DOM）。引了别的 = 把重的依赖拉进了共用组件，这里当场报错
 const PURE = new Set([
-  join(COLLAB, 'shape.js'), join(HERE, 'route.js'), join(HERE, 'place.js'), join(HERE, 'reveal.js'),
+  join(COLLAB, 'shape.js'), join(HERE, 'route.js'), join(HERE, 'place.js'), join(HERE, 'clamped.js'), join(HERE, 'reveal.js'),
   ...['viewCore.js', 'pagesCore.js', 'relayCore.js', 'agents.js'].map((f) => join(SRC, 'lib', 'collab', f)),
 ]);
-const PARTS = ['Mark.svelte', 'Row.svelte', ...readdirSync(HERE).filter((f) => f.endsWith('.svelte')).sort().map((f) => 'inpage/' + f)];
+const PARTS = ['Mark.svelte', 'Row.svelte', 'CtlButton.svelte', ...readdirSync(HERE).filter((f) => f.endsWith('.svelte')).sort().map((f) => 'inpage/' + f)];
 const outOf = (rel) => join(dir, rel.replace(/[\\/]/g, '__') + '.js');
 for (const rel of PARTS) {
   const file = join(COLLAB, rel);
@@ -105,7 +105,7 @@ function sourceOf(h, extra = {}) {
     groupOf: P.groupOf, sharedWith: P.sharedWith, statsOf: P.statsOf, chipOf: P.chipOf, toggleGroup: P.toggleGroup, onFx: P.onPageFx,
     awayRow: P.awayRow, homeOfGroup: P.homeOfGroup, awayMember: P.awayMember,
     useCalls: () => () => {}, callsOf: (agent, sessionId) => h.api.ctl.calls ? h.api.ctl.calls(sessionId, agent).map((c) => ({ ...c })) : [],
-    canOpen: true, open: (o) => { opened.push(o); }, opening: null, backLayer: () => () => {},
+    open: (o) => { opened.push(o); }, opening: null, backLayer: () => () => {},
     ...extra,
   };
 }
@@ -119,6 +119,15 @@ async function boot(t, scene, { connect = true } = {}) {
   h.pages.usePages();                                  // 页面的侧栏 / 输入框挂载时调的那一下（服务端渲染不跑 onMount）
   t.mock.timers.tick(0); await h.settle();
   return { h, P: h.pages, src: sourceOf(h) };
+}
+// 同一个用例里再起一份（时钟已经接管过）
+async function boot2(t, scene) {
+  const h = await loadHub({ pages: true, overview: scene.overview });
+  t.after(h.dispose);
+  h.api.ctl.groups = scene.groups;
+  h.emit({ type: 'hello', collabV: 5 }); await h.settle();
+  h.pages.usePages(); t.mock.timers.tick(0); await h.settle();
+  return sourceOf(h);
 }
 const folderOf = (scene, agent, i = 0) => scene.pages[agent].folders[i];
 const planOf = (P, scene, agent, i = 0) => { const f = folderOf(scene, agent, i); return P.planOf(agent, { id: f.id, path: f.path }, f.rows.map((r) => r.id)); };
@@ -415,9 +424,6 @@ test('派出卡：每项一行、状态是活的，卡头是「派出 · n 项�
   // 只派了一项：卡头不写「1 项」、不出进度
   const one = html(RelayCard, { item: outItem(item.rows.slice(0, 1)), agent: 'claude', sessionId: PLANNER, source: src });
   assert.equal(squash(/<div class="hd[\s\S]*?<\/div>/.exec(one)[0]), '派出');
-  // 聊天快照的访客：只看不跳
-  const snap = html(RelayCard, { item, agent: 'claude', sessionId: PLANNER, source: sourceOf(h, { canOpen: false }) });
-  assert.equal(rowsOf(snap).every((r) => r.ro && !/打开该会话/.test(r.label)), true);
   // 没有可画的行：不留一张空卡
   assert.equal(html(RelayCard, { item: { k: 'out', rows: [] }, agent: 'claude', sessionId: PLANNER, source: src }), '');
   assert.equal(html(RelayCard, { item: null, source: src }), '');
@@ -467,9 +473,8 @@ test('转来卡：卡头是来源与「打开来源」，正文只有任务标�
   assert.doesNotMatch(card, /<dl/, '详情默认收着');
   // 正文的「展开」要量出来才给：服务端渲染量不了，所以没有
   assert.doesNotMatch(card, />展开<|>收起</);
-  // 点不开的来源（调用号）、访客：不出「打开来源」
+  // 点不开的来源（调用号）：不出「打开来源」
   assert.doesNotMatch(html(RelayCard, { ...props, item: { ...items[0], from: { ...items[0].from, sessionId: 'call_0a1b2c3d', open: false } } }), /打开来源/);
-  assert.doesNotMatch(html(RelayCard, { ...props, source: sourceOf(h, { canOpen: false }) }), /打开来源/);
   // 本页自己的会话发来的：页面没给打开函数就不出
   const own = { ...items[0], from: { ...items[0].from, agent: 'codex' } };
   assert.doesNotMatch(html(RelayCard, { ...props, item: own }), /打开来源/);
@@ -508,9 +513,8 @@ test('回报卡：谁、这一轮的结局、结果的开头；用户直接聊�
   const mixed = html(RelayCard, { ...props, item: { k: 'back', receipt: false, notes } });
   assert.deepEqual([...mixed.matchAll(/class="st[^"]*"(?: data-st="(\w+)")?>([^<]*)</g)].map((m) => [m[1] || '', m[2]]),
     [['failed', '失败'], ['stopped', '已停止'], ['done', '已完成'], ['', '用户发起']]);
-  // 没开成的别家会话（来源是调用号）、访客：不出「打开」
+  // 没开成的别家会话（来源是调用号）：不出「打开」
   assert.doesNotMatch(html(RelayCard, { ...props, item: { k: 'back', receipt: false, notes: [{ ...three.notes[0], sessionId: 'call_0a1b2c3d', open: false }] } }), />打开</);
-  assert.doesNotMatch(html(RelayCard, { ...props, item: one, source: sourceOf(h, { canOpen: false }) }), />打开</);
   // 没有正文的回报：只有卡头
   assert.doesNotMatch(html(RelayCard, { ...props, item: { k: 'back', receipt: true, notes: [{ ...three.notes[0], text: '' }] } }), /class="bd/);
   assert.equal(html(RelayCard, { ...props, item: { k: 'back', receipt: false, notes: [] } }), '');
@@ -548,9 +552,9 @@ test('往来卡只认信封：数据层没连上、协作空间之外照样画�
   assert.match(pc, /<div class="tx[^"]*">把登录按钮改成蓝色<\/div>/);
 });
 
-test('点了去哪（route.js）：本页这一家的交给页面，别家的由数据来源跳过去；访客、没给打开函数、认不出是哪一家都点不开', () => {
+test('点了去哪（route.js）：本页这一家的交给页面，别家的由数据来源跳过去；没给打开函数、认不出是哪一家都点不开', () => {
   const opened = [], mine = [];
-  const source = { canOpen: true, open: (o) => opened.push(o), opening: { agent: 'agy', sessionId: 'a-1' } };
+  const source = { open: (o) => opened.push(o), opening: { agent: 'agy', sessionId: 'a-1' } };
   const onopen = (id, info) => mine.push([id, info.agent, info.el]);
   const ctx = { agent: 'claude', source, onopen };
   assert.equal(openTarget({ agent: 'claude', sessionId: 'c-1' }, ctx, 'EL'), true);
@@ -561,7 +565,6 @@ test('点了去哪（route.js）：本页这一家的交给页面，别家的由
   assert.equal(openTarget({ agent: 'claude', sessionId: '' }, ctx), false, '本页的没有 id：没有东西可开');
   assert.equal(openTarget({ agent: 'claude', sessionId: 'c-1' }, { agent: 'claude', source, onopen: null }), false, '页面没给打开函数');
   assert.equal(openTarget({ agent: '', sessionId: 'x' }, ctx), false, '规划者空缺的那一行没有 agent');
-  assert.equal(openTarget({ agent: 'codex', sessionId: 'cx-1' }, { agent: 'claude', source: { ...source, canOpen: false }, onopen }), false, '聊天快照的访客');
   assert.equal(openTarget(null, ctx), false);
   assert.deepEqual([mine.length, opened.length], [1, 2]);
   assert.deepEqual([canOpenTarget({ agent: 'codex', sessionId: 'x' }, { agent: 'claude', source }), canOpenTarget({ agent: 'claude', sessionId: 'x' }, { agent: 'claude', source }),
@@ -639,11 +642,11 @@ test('共用组件的纪律（读源码）：图形只有一套路径、核心�
     // 只看 import 语句（注释里提到别的文件不算）
     const imports = [...read(f).matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1]).join('\n');
     assert.doesNotMatch(imports, /lib\/agy\/|lib\/codex\/|AgentTile|components\/(agy|codex|claude)\//, `${f} 没有引扩展 / 某一页自己的东西`);
-    // 数据层、转场、导航、访客标记只在 wiring.js 一处引；组件自己不直接引
-    if (f !== 'inpage/wiring.js') assert.doesNotMatch(imports, /pages\.svelte\.js|calls\.svelte\.js|hub\.svelte\.js|collab\/open\.js|lib\/nav\.js|lib\/csnap\.js/, `${f} 不直接引数据层`);
+    // 数据层、转场、导航只在 wiring.js 一处引；组件自己不直接引
+    if (f !== 'inpage/wiring.js') assert.doesNotMatch(imports, /pages\.svelte\.js|calls\.svelte\.js|hub\.svelte\.js|collab\/open\.js|lib\/nav\.js/, `${f} 不直接引数据层`);
   }
   const wiring = read('inpage/wiring.js');
-  for (const k of ['on', 'now', 'view', 'use', 'groupOf', 'sharedWith', 'statsOf', 'chipOf', 'toggleGroup', 'onFx', 'useCalls', 'callsOf', 'canOpen', 'open', 'opening', 'backLayer']) {
+  for (const k of ['on', 'now', 'view', 'use', 'groupOf', 'sharedWith', 'statsOf', 'chipOf', 'toggleGroup', 'onFx', 'useCalls', 'callsOf', 'open', 'opening', 'backLayer']) {
     assert.match(wiring, new RegExp(`^\\s+(get )?${k}\\b`, 'm'), `数据来源有 ${k}`);
   }
   // 令牌：只挂在共用组件的根（.co-page）上，不挂 :root / html / body——主页通览的 Row / Mark 靠祖先没定义这些变量才逐字不变
@@ -663,4 +666,36 @@ test('共用组件的纪律（读源码）：图形只有一套路径、核心�
   // 主页通览的两个样式表口子：Row / Mark 里的颜色都带着回落到主页自己的令牌
   assert.doesNotMatch(row.replace(/var\(--co-[\w-]+,\s*[^)]+\)/g, ''), /var\(--co-(fg|fg2|fg3|hover|sel|mono)\)/, 'Row 里没有不带回落的 --co-*');
   assert.match(read('Mark.svelte'), /stroke-width: var\(--mk-sw, 1\.7\)/);
+});
+
+test('组员状态：在等的任务、请规划者决定、未回应的答复、断网、停滞各有说法', async (t) => {
+  const { src } = await boot(t, pageSceneWork());
+  const rows = rowsOf(html(SideGroups, { agent: 'claude', gids: [GID], source: src, onopen: () => {} }));
+  const by = Object.fromEntries(rows.map((r) => [r.title, r]));
+  const see = (n) => [by[n].st, by[n].tag, by[n].obj, by[n].meta];
+  assert.deepEqual(see('主循环与碰撞的回归测试'), ['bg', '', 'node scripts/regress.mjs --suite collision --seeds 200', '4 分钟']);
+  assert.match(html(SideGroups, { agent: 'claude', gids: [GID], source: src }), /class="tail[^>]*>等 4 项</);
+  assert.deepEqual(see('面粉颗粒的渲染方案'), ['seen', '待规划者确认', '两种方案都可行：A 快一倍，B 边缘更细。请选定一种。', '✓'], '✓ = 右侧是图形');
+  assert.deepEqual(see('显卡队列的占用排查').slice(0, 3), ['bg', '', '后台长时间无进展']);
+  assert.deepEqual(see('材质库整理').slice(0, 3), ['bg', '', '等待网络恢复']);
+  assert.deepEqual([by['湿润表面的高光调整'].label, by['补全界面文案词条'].label].map((x) => /待规划者处理/.test(x)), [true, false]);
+  assert.match(by['面粉颗粒的渲染方案'].label, /答复待规划者确认/);
+});
+
+test('暂停着的组：头行写已暂停、环不动，行尾有「继续」；芯片与它的卡同样；规划者还在跑时两样都写', async (t) => {
+  const { src } = await boot(t, pageScenePaused());
+  let ran = 0;
+  const on = { ...Object.getOwnPropertyDescriptors(src) };
+  const S = Object.create({}, { ...on, ctlOf: { value: (G) => (G.paused ? { act: 'resume', busy: false, run: () => ran++ } : null) } });
+  const h1 = html(SideGroups, { agent: 'claude', gids: [GID], selected: PLANNER, source: S, onopen: () => {} });
+  const rows = rowsOf(h1);
+  assert.deepEqual(rows.map((r) => r.st), ['paused', 'err', 'paused', 'paused', 'seen']);
+  assert.equal(rows[0].obj, '已暂停');
+  assert.equal((h1.match(/aria-label="继续全组"/g) || []).length, 1);
+  assert.doesNotMatch(html(SideGroups, { agent: 'claude', gids: [GID], selected: PLANNER, source: src, onopen: () => {} }), /继续全组/, '数据来源没给整组操作：不出');
+  const pop = html(CollabPop, { agent: 'claude', sessionId: PLANNER, space: SPACE, source: S });
+  assert.equal((pop.match(/继续全组/g) || []).length, 1, '卡头一枚，块的头行不重复');
+  assert.match(html(CollabChip, { agent: 'claude', sessionId: PLANNER, space: SPACE, source: S }), /已暂停，已回报 1 项，共 4 项/);
+  const busy = await boot2(t, pageScenePaused('busy'));
+  assert.match(text(html(SideGroups, { agent: 'claude', gids: [GID], source: busy, onopen: () => {} })), /已暂停 ?·/);
 });

@@ -229,7 +229,7 @@ test('预热接管：窄屏网页的第一条接走预热进程，签名不因�
     const sid = h.sid();
     const f = frames(sid, { cwd: ctx.cwd });
     const a = chatArgs(ctx, '', { prewarm: true });
-    delete a.origin; delete a.limitReplay; delete a.limitResume; delete a.restartResume; delete a.globalMax; delete a.family;
+    delete a.origin; delete a.limitReplay; delete a.limitResume; delete a.restartResume; delete a.family;
     const cli = h.script(async function* (io) {
       seen.procs = (seen.procs || 0) + 1;
       yield f.init(io);

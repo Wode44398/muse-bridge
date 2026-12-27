@@ -16,7 +16,8 @@ import {
   providerOf, providerInfo, classifyModality, vendorOf, guessModel, modelsUrlCandidates, parseModelList, modelIdOf, labelOf,
 } from '../../model-knowledge/index.mjs';
 import { directFetch, defaultAuthStyle, BAD_KEY_RE, BAD_KEY_MSG, BAD_HEADER_MSG, isBadHeader } from './pool.mjs';
-import { detectStudio, studioDialectFor, scrubKey, MEDIA_KINDS } from './studio-link.mjs';
+import { hostStudio, scrubKey, MEDIA_KINDS } from './studio-link.mjs';
+import { assertPublicUrl } from '../public-net.mjs';
 import { CATALOG_MAX } from './catalog.mjs';
 import { withProVariants, isOfficialOpenAI } from './pro-mode.mjs';
 import { ensurePublicKnown } from '../model-public-catalog.mjs';
@@ -124,7 +125,8 @@ const netWhy = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 
 
 /**
  * 识别 → { conn:{ kind, baseUrl, authStyle, name, brand }, models:[CatalogModel], media:{ dialect, kinds }|null, warnings }。
- * input：{ baseUrl, key, kind?（协议提示）, lockKind?（已存的服务：协议定了不改，只试它）, authStyle?, headers?:[{name,value}], useProxy? }
+ * input：{ baseUrl, key, kind?（协议提示）, lockKind?（已存的服务：协议定了不改，只试它）, authStyle?, headers?:[{name,value}], useProxy?,
+ *         publicOnly?（成员填的地址：只许公网）, studio?（问谁的 Media Studio，不给 = 主机的） }
  */
 export async function detectModels(input) {
   const key = typeof input?.key === 'string' ? input.key.trim() : '';
@@ -133,13 +135,14 @@ export async function detectModels(input) {
   const scrub = (s) => scrubKey(s, key);
   const deadline = Date.now() + TOTAL_MS;
   const left = () => deadline - Date.now();
-  const useProxy = input?.useProxy !== false;
+  const useProxy = input?.useProxy !== false, publicOnly = input?.publicOnly === true, link = input?.studio || hostStudio;
   const headers = Array.isArray(input?.headers) ? input.headers : [];
   const explicitAuth = AUTH_STYLES.includes(input?.authStyle) ? input.authStyle : '';
   const locked = input?.lockKind && PROTOCOLS.includes(input.kind) ? input.kind : '';
   // 已托管服务的 Studio 方言（只传给 Studio 的识别；空 = 让它按地址认）
   const mediaDialect = typeof input?.mediaDialect === 'string' && /^[a-z0-9-]{1,32}$/.test(input.mediaDialect) ? input.mediaDialect : '';
   const base0 = cleanBaseUrl(input?.baseUrl);
+  if (publicOnly) await assertPublicUrl(base0);   // 先说清楚，别等到最后混成「无法连接」
   // 协议提示：调用方给的优先，其次是贴进来的请求地址里的接口名（截成根地址以后就看不出来了，所以在这儿先记下）
   const hint = PROTOCOLS.includes(input?.kind) ? input.kind : pastedProtocol(input?.baseUrl);
   const host = hostOf(base0);
@@ -161,7 +164,7 @@ export async function detectModels(input) {
           if (left() < 300) break outer;
           let r;
           try {
-            r = await directFetch(url, { headers: headersFor(protocol, style, key, headers), useProxy, timeoutMs: Math.min(REQ_MS, left()) });
+            r = await directFetch(url, { headers: headersFor(protocol, style, key, headers), useProxy, publicOnly, timeoutMs: Math.min(REQ_MS, left()) });
           } catch (e) {
             if (isBadHeader(e)) throw fail(BAD_HEADER_MSG, 400);   // 自定义请求头的值不合法：换地址也一样，不回显原文
             lastNet = scrub(netWhy(e)).slice(0, 120);
@@ -181,7 +184,7 @@ export async function detectModels(input) {
     }
   }
 
-  const bridgeMedia = () => studioDialectFor(base0);
+  const bridgeMedia = () => link.dialectFor(base0);
   const firstProto = locked || protocolOrder(base0, hint, '')[0];
   let conn;
   if (win || soft) {
@@ -262,7 +265,7 @@ export async function detectModels(input) {
       jobs.push((async () => {
         try {
           if (left() < 300) throw new Error('timeout');
-          const r = await directFetch(url, { headers: headersFor('openai', win.style, key, headers), useProxy, timeoutMs: Math.min(REQ_MS, left()) });
+          const r = await directFetch(url, { headers: headersFor('openai', win.style, key, headers), useProxy, publicOnly, timeoutMs: Math.min(REQ_MS, left()) });
           if (!r.ok) { await r.body?.cancel?.().catch(() => {}); throw new Error('HTTP ' + r.status); }
           const list = parseModelList(await r.json().catch(() => null)) || [];
           for (const x of list) { const m = fromRaw(x, { hint: mod, source: 'catalog', protocol: 'openai' }); if (m) put(m, 2); }
@@ -280,7 +283,7 @@ export async function detectModels(input) {
     jobs.push((async () => {
       try {
         if (left() < 300) return;
-        const r = await directFetch(new URL(win.base).origin + '/provider/v1/models?view=client', { headers: headersFor('openai', win.style, key, headers), useProxy, timeoutMs: Math.min(REQ_MS, left()) });
+        const r = await directFetch(new URL(win.base).origin + '/provider/v1/models?view=client', { headers: headersFor('openai', win.style, key, headers), useProxy, publicOnly, timeoutMs: Math.min(REQ_MS, left()) });
         if (!r.ok) { await r.body?.cancel?.().catch(() => {}); return; }
         ccInfo = parseModelList(await r.json().catch(() => null));
       } catch { /* 补不到就照型号知识层猜，不打扰用户 */ }
@@ -289,7 +292,7 @@ export async function detectModels(input) {
   let studio = null, studioErr = null;
   jobs.push((async () => {
     try {
-      studio = await detectStudio({ baseUrl: conn.baseUrl, apiKey: key, authStyle: explicitAuth || (win ? win.style : undefined), headers, dialect: mediaDialect, useProxy }, Math.max(1, left()));
+      studio = await link.detect({ baseUrl: conn.baseUrl, apiKey: key, authStyle: explicitAuth || (win ? win.style : undefined), headers, dialect: mediaDialect, useProxy }, Math.max(1, left()));
     } catch (e) { studioErr = e; }
   })());
   await Promise.all(jobs);

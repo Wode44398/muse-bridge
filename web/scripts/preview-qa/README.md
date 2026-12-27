@@ -8,7 +8,7 @@
 # 1. 生成样张（一次就够，已有的跳过；首次约 1 分钟、约 470MB；缺省输出到 %TEMP%\bridge-preview-qa\vault\预览样张）
 python web/scripts/preview-qa/make-samples.py
 
-# 2. 起隔离的免鉴权后端 + vite（自动找空闲端口，--ttl 分钟后自己退，缺省 60）；用完按 PID 收掉
+# 2. 起隔离的免鉴权后端 + vite（自动找空闲端口，--ttl 分钟后自己退，缺省 60）；用完按 PID 收掉。不写 --name 就用工作树的目录名
 node web/scripts/preview-qa/dev.mjs start --name a
 node web/scripts/preview-qa/dev.mjs stop --name a
 
@@ -33,6 +33,9 @@ node web/scripts/preview-qa/dev.mjs stop --name new
 - `--exact`（run.mjs）：逐张比对用。截图改 PNG（无损）、连拍到前后两帧逐字节相同才落盘，另存同名 `.dom.json` 结构快照（元素位置尺寸、关键计算样式、文字，去掉作用域类名，端口 / 临时路径 / 地址里的时间参数抹掉）；并关动画与光标闪烁、把「现在」冻结在固定时刻。`--extra <目录>`：再加载仓库外的场景文件。手机暗色档 `p393-dark`（不在缺省档里）。
 - `--fresh`：起之前清掉该实例的数据根（服务端 Office 转 PDF 缓存、缩略图缓存都在里面），第一档的 docx / pptx 打开耗时才是「冷」的。
 - 长跑中途断了：同一个 `--out` 加 `--resume` 重跑，跑完过的档直接沿用，只补没跑完的档（前端来源或场景筛选对不上会拒绝拼接）。
+- `--auth`（start / stop）：起要登录的那种实例，缺省名是「工作树目录名-auth」，可以和免鉴权的同时开着。开多用户，只听回环，预建 `qa-member`（普通）、`qa-trusted`（完全信任）两个账号，管理员用访问令牌登录，登录页多一个假的外部登录（跳一圈回来是 `qa-member`）。令牌和密码每个实例随机生成，在 `pid.json` 的 `auth` 指的文件里。要从 vite 的地址打开：两种实例的登录 cookie 都挂在 127.0.0.1 上，不分端口，同一个浏览器里会互相顶掉。
+- 实例有自己的用户目录（`USERPROFILE`、`HOME`、`AGY_HOME_DIR`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME` 都指进去），启停 MCP 服务器、插件和会话登记都不会碰到这台电脑上的；里面的 Claude、Antigravity 都没有登录。Antigravity 的登录在系统凭据管理器里，换目录隔不开，靠 `SSH_CONNECTION` 让它只认目录里的文件凭据；去掉这个变量，发消息花的就是本机账号的额度，退出登录退的也是本机账号。少设一个，后端会拒绝启动（`lib/instance.mjs`）。`APPDATA` 没有改，那里的 Google Cloud 凭据实例读得到。
+- 同名实例要是别的工作树起的，`start`、`stop`、`run.mjs` 都会停下来说明，不会沿用或顶掉；`stop --force` 才硬停。
 - 多实例并存：`--name` 各起各的（数据根各自独立、共用样张 vault），端口自动错开；`stop --name x` 只收 x，`stop --all` 会收全部实例（别人在用时不要用）。
 
 ## 要点

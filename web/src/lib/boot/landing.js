@@ -54,9 +54,7 @@ export function land({ cx, cy }) {
     const so = { duration: SP.slab.duration, delay: t0, easing: SP.slab.easing };
     run(dock, slab, so);
     // DOM 玻璃 / 手机 Dock：玻璃就在它身上（或画在它里面的画布上），透明度加在它自己
-    if (dock.classList.contains('domglass') || dock.classList.contains('mdock')) fade(dock, t0, 160);
-    const fgd = document.querySelector('.dh .fgd');                 // Figma 玻璃画在 Dock 外面的画布上，跟着一起动
-    if (fgd) { run(fgd, slab, so); fade(fgd, t0, 160); }
+    if (['domglass', 'jelly', 'mdock'].some((k) => dock.classList.contains(k))) fade(dock, t0, 160);
     end = Math.max(end, t0 + SP.slab.duration);
     // 图标从中间往两边弹出：中间离门心最近，最先到
     for (const it of dock.querySelectorAll('.ditem, .dsep')) {

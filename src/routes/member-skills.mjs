@@ -2,7 +2,7 @@
 // 按身份切换接口前缀：成员看到的「扩展」页 = 只有技能、只有「我的 / 发现」、生效 agent 只有 Claude 与 dimensio。
 //
 // 门禁：已登录的注册用户（kind 'user'）。管理员有完整的扩展中心，这里对管理员回 403（避免两套入口管同一件事）；
-// 分享 / 快照访客、未登录一律拒。数据全落在他自己的那份注册表里（member-skills.mjs），够不到别人的、也够不到管理员的。
+// 分享 / 插件沙箱、未登录一律拒。数据全落在他自己的那份注册表里（member-skills.mjs），够不到别人的、也够不到管理员的。
 // 写操作受 server.mjs 全局 Origin CSRF 闸保护；上传走 raw body（Buffer）。
 import {
   listMemberSkills, getMemberSkill, installMemberSkill, installMemberSkillFromDir, updateMemberSkill, deleteMemberSkill,

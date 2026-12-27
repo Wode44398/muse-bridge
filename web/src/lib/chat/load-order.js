@@ -17,7 +17,6 @@ import '../uiReport.js';
 import '../fsSync.svelte.js';
 import '../store.js';
 import '../phonecmd.js';
-import '../csnap.js';
 import '../solo.js';
 import '../chatPrefs.js';
 import '../composerBridge.svelte.js';

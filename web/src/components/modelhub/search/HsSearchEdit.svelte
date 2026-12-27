@@ -1,19 +1,24 @@
 <script>
   // 单个搜索源的详情配置表单：宽屏由 SearchOverlays 对话框托管，窄屏由 ios27/Sheet 托管。
+  import { getContext, untrack } from 'svelte';
+  import Pick from '../../../look/Pick.svelte';
   import SToggle from '../../settings/SToggle.svelte';
   import Toggle from '../../ios27/Toggle.svelte';
   import Segmented from '../../ios27/Segmented.svelte';
   import HsSeg from '../HsSeg.svelte';
-  import { openHubSheet } from '../../../lib/modelHub.svelte.js';
+  import { openHubSheet, hubUi } from '../../../lib/modelHub.svelte.js';
   import {
     hubSearch, updateSearchSource, deleteSearchSource, reorderSearchSources, probeSearchSource,
   } from '../../../lib/modelHubSearch.svelte.js';
-  import { uiConfirm, uiAlert } from '../../../lib/dialogs.js';
+  import { uiAlert } from '../../../lib/dialogs.js';
+  import HubAsk from '../HubAsk.svelte';
+  import { hubConfirm } from '../confirm.svelte.js';
   import { showToast } from '../../../lib/toast.svelte.js';
   import { SEARCH_ICON } from './searchIcons.js';
   import { t, tr } from '../../../lib/i18n.js';
 
-  let { sourceId, narrow = false, onClose, bindSubmit = null } = $props();
+  let { sourceId, narrow = false, onClose, bindSubmit = null, bindDirty = null } = $props();
+  const look = getContext('hub-look');   // 新设置外壳里打开的：一排选项收成一格下拉
 
   const src = $derived(hubSearch.sources.find((s) => s.id === sourceId) || null);
   const enabledList = $derived(hubSearch.sources.filter((s) => s.enabled));
@@ -33,6 +38,8 @@
   let probeRes = $state(null);
   let probing = $state(false);
   let loadedId = '';
+  let was = '';                   // 打开时的样子：和它不同就是有没保存的
+  const sig = () => JSON.stringify([name, enabled, credMode, baseUrl, authStyle, lang, mode, useProxy, keys]);
 
   $effect(() => {
     const s = src;
@@ -50,6 +57,7 @@
     if (!keys.length && s.needsKey) keys = [{ id: '', label: t('默认 Key'), enabled: true, hasKey: false, keyTail: '', keyInput: '' }];
     err = '';
     probeRes = null;
+    was = untrack(sig);
   });
 
   const canSwitchCred = $derived(!!src && src.category === 'hub' && src.kind !== 'vertex');
@@ -114,7 +122,7 @@
     }
   }
 
-  $effect(() => { bindSubmit?.(save, () => saving); });
+  $effect(() => { bindSubmit?.(save, () => saving); bindDirty?.(() => !!was && sig() !== was); });
 
   async function moveOrder(delta) {
     if (!src || !src.enabled) return;
@@ -132,7 +140,7 @@
       await reorderSearchSources(allIds);
       showToast(t('顺序已更新'));
     } catch (e) {
-      uiAlert(e?.message || t('排序保存失败'), { type: 'error' });
+      if (hubUi.look) err = e?.message || t('排序保存失败'); else uiAlert(e?.message || t('排序保存失败'), { type: 'error' });
     }
   }
 
@@ -151,10 +159,11 @@
 
   async function removeSource() {
     if (!src) return;
-    const ok = await uiConfirm(t('移除搜索源「{name}」？', { name: src.name }), {
+    const ok = await hubConfirm(t('移除搜索源「{name}」？', { name: src.name }), {
       detail: t('仅从搜索资源中移除，模型中心的对话服务与 Key 不受影响。'),
       okLabel: t('移除'),
       danger: true,
+      at: 'search-remove',
     });
     if (!ok) return;
     try {
@@ -162,7 +171,7 @@
       showToast(t('已移除'));
       onClose?.();
     } catch (e) {
-      uiAlert(e?.message || t('移除失败'), { type: 'error' });
+      if (hubUi.look) err = e?.message || t('移除失败'); else uiAlert(e?.message || t('移除失败'), { type: 'error' });
     }
   }
 
@@ -289,7 +298,8 @@
     <div class="se-sec">
       <div class="se-sh">{t('语言路由与引擎档位')}</div>
       <div class="se-card">
-        <div class="se-row se-col">
+        {#if look?.()}<div class="se-row"><span class="se-lbl">{t('语言偏好')}</span><Pick label={t('语言偏好')} options={langOpts} value={lang} onchange={(v) => (lang = v)} /></div>
+        {:else}<div class="se-row se-col">
           <span class="se-fl">{t('语言偏好')}</span>
           <div class="se-chips" role="radiogroup" aria-label={t('语言偏好')}>
             {#each langOpts as opt (opt.value)}
@@ -297,10 +307,11 @@
                 onclick={() => (lang = opt.value)}>{opt.label}</button>
             {/each}
           </div>
-        </div>
+        </div>{/if}
 
         {#if src.modes?.length > 1}
-          <div class="se-row se-col">
+          {#if look?.()}<div class="se-row"><span class="se-lbl">{t('搜索模式 / 型号')}</span><Pick label={t('搜索模式 / 型号')} options={src.modes} value={mode} onchange={(v) => (mode = v)} /></div>
+          {:else}<div class="se-row se-col">
             <span class="se-fl">{t('搜索模式 / 型号')}</span>
             <div class="se-chips" role="radiogroup" aria-label={t('搜索模式 / 型号')}>
               {#each src.modes as m (m)}
@@ -308,7 +319,7 @@
                   onclick={() => (mode = m)}>{m}</button>
               {/each}
             </div>
-          </div>
+          </div>{/if}
         {/if}
 
         {#if src.enabled && enabledList.length > 1}
@@ -365,6 +376,7 @@
       <button type="button" class="se-rm" onclick={removeSource}>{t('移除此搜索源')}</button>
     </div>
 
+    <HubAsk at="search-remove" />
     {#if !narrow}
       <div class="se-foot">
         <button type="button" class="se-btn" onclick={onClose}>{t('取消')}</button>

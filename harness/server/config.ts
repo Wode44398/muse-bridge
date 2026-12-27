@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { atomicWriteFile } from "./atomic-write.ts";
 import { configFile, defaultWorkspace } from "./paths.ts";
-import { accessLock, assertInTenant, disabledProviders, tenantMode } from "./tenant.ts";
+import { OWN_KEYS_CLOSED, accessLock, assertInTenant, disabledProviders, ownKeysClosed, tenantMode } from "./tenant.ts";
 import type { ProviderId } from "./providers/types.ts";
 import { PERMISSION_MODES } from "./agent/permissions.ts";
 import type { PermissionMode, PermissionRules } from "./agent/permissions.ts";
@@ -439,8 +439,10 @@ export function defaultBaseUrl(provider: ProviderId): string | undefined {
 // 建 adapter 时（session.ts，子 agent 跟着会话走）再按 effectiveBaseUrl 兜一遍——落盘的会话配置、之前写进全局配置的地址都绕不过去。
 function usesOwnKey(provider: ProviderId): boolean {
   if (isCustomProviderId(provider)) return !isSharedProvider(provider) && Boolean(customProviderKey(provider));
-  return Boolean(overrideKeys[provider] || savedBuiltinProviderKey(provider));
+  return Boolean(ownBuiltinKey(provider));
 }
+// 自己填的那一把；成员实例上服主停用了自带 Key 时没有
+const ownBuiltinKey = (provider: ProviderId): string | undefined => (ownKeysClosed() ? undefined : overrideKeys[provider] || savedBuiltinProviderKey(provider));
 
 export function effectiveBaseUrl(provider: ProviderId, requested: string | undefined): string | undefined {
   if (!tenantMode() || usesOwnKey(provider)) return requested;
@@ -593,6 +595,7 @@ export function sessionConfigSnapshot(raw: unknown): RuntimeConfig {
 export function setConfig(patch: ConfigPatch): RuntimeConfig {
   settlePending();
   const { apiKey, ...given } = patch;
+  if (typeof apiKey === "string" && apiKey.trim() && ownKeysClosed()) throw new Error(OWN_KEYS_CLOSED);
   const rest = legacyPatch(given);
   if (typeof apiKey === "string" && apiKey.trim() && isSharedProvider(rest.provider ?? config.provider)) {
     throw new Error("此服务由管理员共享，仅管理员可修改");
@@ -625,6 +628,7 @@ export function setProviderKey(provider: unknown, apiKey: unknown): void {
   const id = String(provider ?? "");
   if (isCustomProviderId(id) || !knownProvider(id)) throw new Error(`unknown provider: ${id}`);
   if (disabledProviders().has(id)) throw new Error(`provider ${id} is not available on this server`);
+  if (ownKeysClosed()) throw new Error(OWN_KEYS_CLOSED);
   // 宿主的模型中心接管了自带厂商：Key 只在那里填（这里存了也不会用）
   if (hostManagesBuiltins()) throw new Error("这家厂商的 Key 在模型中心里管理：到「设置 › 模型中心」添加或修改它的服务");
   const key = typeof apiKey === "string" ? apiKey.trim() : "";
@@ -641,7 +645,7 @@ export function resolveKey(provider: ProviderId): string | undefined {
   // 宿主的模型中心接管了自带厂商（管理员实例）：只认它给的 Key——在模型中心删掉 / 停用这家的服务，这家就没有 Key。
   if (hostManagesBuiltins()) return hostBuiltin(provider)?.key;
   // 成员实例：自己填的 > 环境里的 > 管理员在模型中心里标了「共享给成员」的那一把
-  return overrideKeys[provider] || savedBuiltinProviderKey(provider) || envKeys[provider] || hostBuiltin(provider)?.key;
+  return ownBuiltinKey(provider) || envKeys[provider] || hostBuiltin(provider)?.key;
 }
 
 // 自定义服务被删了而全局正选着它：退回启动时的默认厂商（上次的选择文件也跟着改写）。

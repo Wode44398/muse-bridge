@@ -8,7 +8,9 @@
 //
 // 这里给每个 caller key 一条常驻 SSE（POST /api/stream），推四类事件：
 //   {type:'run.start',   sessionId, userText, startedAt, source}
-//   {type:'run.end',     sessionId, pending}   ← pending：同会话还有别的在等你（questions.mjs pendingFor）
+//   {type:'run.end',     sessionId, pending, unread?}   ← pending：同会话还有别的在等你（questions.mjs pendingFor）；unread 只有临时对话带（结局的时刻，0 = 看过了）
+//   {type:'quick.unread', id, at}              ← 临时对话刚答完、还没人看过（比 run.end 早几秒）
+//   {type:'quick.read',  ids}                  ← 这几条临时对话在某台设备上看过了（claude-quick-unread.mjs）
 //   {type:'session.touch', sessionId, mtime}  ← 含不经 bridge 的写入（CLI / 桌面 Claude Code / routines）
 //   {type:'question',    sessionId, pending}
 //   {type:'suggestion',  sessionId, text, at}  ← 定局后 CLI 预测的下一句（输入建议，见 runtime/suggestions.mjs）
@@ -43,7 +45,7 @@ export function busPublish(key, obj) {
   for (const res of set) sseWrite(res, obj);
 }
 
-// 全服广播（agent 开关这类「所有在线客户端都该知道」的变化）。含快照访客的 key——它们不认识的
+// 全服广播（agent 开关这类「所有在线客户端都该知道」的变化）。含每个成员的 key——它们不认识的
 // 事件类型前端直接忽略。
 export function busPublishAll(obj) {
   for (const set of _subs.values()) for (const res of set) sseWrite(res, obj);

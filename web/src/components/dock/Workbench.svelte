@@ -66,7 +66,7 @@
     host, tools = [], wide = false, overlay = false, multi = false, card = '',
     skin = 'claude', mobile = 'sheet', sizing = 'self', twoOk = null, two = $bindable(false), spanOk = null, span = $bindable(1),
     aside = 0, reserve = null, rowW = 0, planRef = null, widthKey = '', filesFloat = 'touch',
-    snap = false, theme = '', label = t('工作台'),
+    theme = '', label = t('工作台'),
     band = null, panel = null, icon = null, empty = null,
     popOut = null, onCardBack = null, keysOn = true, pageActive = true, backLayer = pushBackLayer, onShown = null,
   } = $props();
@@ -369,7 +369,7 @@
   // 这一下能不能拖成窗口：桌面壳走 openChat IPC（'old' = 老壳没有，松手提示更新）；网页走弹窗；
   // 壳里没挂 preload 的窗口（拖出来的对话窗）window.open 会被转给系统浏览器、那边没有登录态——不给拖。
   function popMode(v) {
-    if (!popOut || card || snap || !wide || (popOut.ok && !popOut.ok(v))) return '';
+    if (!popOut || card || !wide || (popOut.ok && !popOut.ok(v))) return '';
     const bd = bdOf();
     if (bd) return bd.window?.openChat ? 'shell' : 'old';
     return /\bElectron\//.test(navigator.userAgent) ? '' : 'web';
@@ -733,7 +733,7 @@
     if (!meta) { files = null; return; }
     if (ft) { files = { key: 't' + ft.seq, ws: ft.ws || '', rel: ft.rel || '', open: ft.open || '', home: ws }; return; }
     if (meta.rel == null) {
-      files = ws && !snap && meta.shell !== false ? { key: 'wsroot:' + ws, ws, rel: '', open: '', home: ws } : null;
+      files = ws && meta.shell !== false ? { key: 'wsroot:' + ws, ws, rel: '', open: '', home: ws } : null;
       return;
     }
     ui.filesPath = meta.rel;
@@ -749,7 +749,7 @@
   });
   const exitFiles = () => (wide ? host.closeView('files') : host.close());
   // 文件卡的标题行浮到页面上：整张卡是同一块底，标题行透明，页面拿它当「状态栏」让位
-  const filesFlt = $derived(!!files && (filesFloat === 'always' || !pointer.fine || snap));
+  const filesFlt = $derived(!!files && (filesFloat === 'always' || !pointer.fine));
 
   // —— 手机 ——
   let sheetHandle = $state();
@@ -820,7 +820,7 @@
     <!-- 文件卡带着定位目标时照样能开，不要求这个对话已经绑了工作空间 -->
     {#if empty}{@render empty(view)}{:else}<div class="wb-wait">{t('正在加载工作空间…')}</div>{/if}
   {:else}
-    <SharedPanel {host} {view} {wide} {snap} {theme} {files} active={Boolean(pageActive && cardActive)} onExitFiles={exitFiles} />
+    <SharedPanel {host} {view} {wide} {theme} {files} active={Boolean(pageActive && cardActive)} onExitFiles={exitFiles} />
   {/if}
 {/snippet}
 

@@ -69,8 +69,8 @@ export function probedInfo(id) {
   return p && typeof p.probedInfo === 'function' ? p.probedInfo(id) : null;
 }
 
-// 公开版：某个号「上次使用时」的额度（status.mjs 按号分槽的快照）；已过重置点的桶不算。
-function lastUse(id) {
+// 公开版：某个号「上次使用时」的额度（status.mjs 按号分槽的快照）；已过重置点的桶不算。成员自己的号也用它。
+export function lastUse(id) {
   const lim = accountLimits(id);
   const now = Date.now();
   const pick = (k) => {

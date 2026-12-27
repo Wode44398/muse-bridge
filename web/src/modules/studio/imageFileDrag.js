@@ -70,19 +70,26 @@ export function imageFileDrag(node, source, { dragOutReady, startDragOut }) {
     // 系统落盘可能在 dragend 之后才读取文件。
     if (!drag.url) setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
+  const dragging = () => !!active && active === session;
   node.addEventListener('pointerenter', enter);
   node.addEventListener('pointerleave', clear);
   node.addEventListener('dragstart', start);
   node.addEventListener('dragend', reset);
   return {
     arm, clear,
+    get dragging() { return dragging(); },
     release() { if (session && session !== active) reset(); },
     destroy() {
-      clear(); reset();
+      clear();
+      // 拖到一半所在的页面被切走：这一份还拎在手里，落点还要认它，等拖拽结束再清。
+      // 摘下来的节点不一定收得到 dragend，下一次真按下鼠标时补清
+      const held = dragging();
+      if (held) window.addEventListener('pointerdown', function off(e) { if (e.isTrusted) { window.removeEventListener('pointerdown', off, true); reset(); } }, true);
+      else reset();
       node.removeEventListener('pointerenter', enter);
       node.removeEventListener('pointerleave', clear);
       node.removeEventListener('dragstart', start);
-      node.removeEventListener('dragend', reset);
+      if (!held) node.removeEventListener('dragend', reset);
     },
   };
 }

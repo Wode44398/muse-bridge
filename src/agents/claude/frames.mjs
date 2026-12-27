@@ -25,6 +25,7 @@ import { cardOf } from '../../plugins/tool-card.mjs';
 import { saveToolImages } from '../../runtime/tool-images.mjs';
 import { emitTaskEvent, emitWorkflowLaunch } from './task-events.mjs';
 import { announceStart, recordPrefs, recordPhoneTools, recordOrigin } from './turn-ledger.mjs';
+import { noteClaudeSide } from './side.mjs';
 import { notePermMode } from './permission.mjs';
 import { onBgTasksChanged, noteTaskNotification, noteHoldStir } from './bg-hold.mjs';
 import { markPluginOrigin } from './plugin-origin.mjs';
@@ -123,6 +124,7 @@ function onInit(run, msg) {
   recordPrefs(run);     // 新会话此刻才有 id——把本轮选择器记忆落上
   recordPhoneTools(run); // 同上：本轮挂上的手机工具组粘到会话上
   recordOrigin(run);    // 同上：这条消息的发送端
+  noteClaudeSide(run);  // 同上：这个会话花的是谁的
   markBridgeSession(msg.session_id); // this conversation was started from the phone
   markPluginOrigin(run, msg.session_id);
   // 官方 Desktop 侧栏索引：会话 id 一定下来就登记（desktop-mirror.mjs），bridge 会话天生带 Desktop 索引
@@ -178,13 +180,13 @@ function onInit(run, msg) {
   // 斜杠命令表（输入栏「/」菜单用）：控制接口 supportedCommands() 给全表（内置 + 技能，
   // 带 description/argumentHint），init 帧的 terminal_slash_commands（SDK 0.3.257）标出
   // 绑定本地终端 UX 的命令（doctor/color），手机/远程 UI 该藏。表跟账号/技能走不跟会话，
-  // 按 caller key 缓存 10 分钟，不必每轮都走一趟控制通道。快照访客没有输入栏菜单，跳过。
+  // 按 caller key 缓存 10 分钟，不必每轮都走一趟控制通道。插件沙箱没有输入栏菜单，跳过。
   if (!snap && Date.now() - getCommands(ctx.key).at > 600_000) {
     const termCmds = Array.isArray(msg.terminal_slash_commands) ? msg.terminal_slash_commands : [];
     run.q.supportedCommands().then((list) => applyCommands(ctx.key, list, termCmds)).catch(() => {});
   }
   // 连接器（MCP）状态：init 帧自带全表 [{name,status}]——会话信息面板的「连接器」卡吃这份，
-  // 不必等进程活着时再走控制通道。快照访客没有面板，跳过。
+  // 不必等进程活着时再走控制通道。插件沙箱没有面板，跳过。
   // 同时登记这个活着的 CLI：连接器「授权」按钮直接借它发控制请求（runtime/mcp-oauth.mjs），不必另起进程
   if (!snap && msg.session_id && run.liveSid !== msg.session_id) { if (run.offLive) run.offLive(); run.offLive = noteLiveQuery(ctx.key, msg.session_id, run.q); run.liveSid = msg.session_id; }
   if (!snap && Array.isArray(msg.mcp_servers)) {
@@ -205,6 +207,7 @@ function onCommandLifecycle(run, msg) {
   // 我们自己正在撤回的那条报 cancelled，由 unsteer 按撤回结果销。
   if (awaited && (msg.state === 'started' || (msg.state === 'cancelled' && !run.steerItems.get(msg.command_uuid)?.pending))) {
     run.awaitingUser.delete(msg.command_uuid);
+    if (msg.state === 'started') run.gen.familyUnread?.delete(msg.command_uuid);   // 对方读到了，停下时不用再还回收件箱
   }
   if (msg.command_uuid && run.steerUuids.has(msg.command_uuid) && msg.state !== 'queued') {
     const si = run.steerItems.get(msg.command_uuid);
@@ -217,11 +220,12 @@ function onCommandLifecycle(run, msg) {
   }
 }
 
-// 自定义 API：第三方的限流跟官方号的额度窗口无关，不记账
+// 自定义 API：第三方的限流跟官方号的额度窗口无关，不记账。成员花服主的那份：服主的号的读数由门按上游的响应头记，
+// 不收他沙箱里的程序报的（服主给的是 API Key 时本来就没有读数）
 function onRateLimitEvent(run, msg) {
-  const { custom, servedAcct } = run.plan;
+  const { custom, pick, servedAcct } = run.plan;
   if (!custom) {
-    applyRateLimit(msg.rate_limit_info, servedAcct(run.gen.sessionId));
+    if (pick?.side !== 'shared') applyRateLimit(msg.rate_limit_info, servedAcct(run.gen.sessionId));
     if (msg.rate_limit_info && msg.rate_limit_info.status === 'rejected') run.turnRejection = msg.rate_limit_info;
     run.send(limitsFrame(run));
   }
@@ -489,12 +493,12 @@ export function onFrame(run, msg) {
     onCompactBoundary(run, msg);
   } else if (msg.type === 'system' && typeof msg.subtype === 'string' && msg.subtype.startsWith('model_')) {
     // 模型安全栅门 / 模型切换（refusal → 回退模型重试 → 提示卡 + 撤回半截正文）。聊天轮不再自动切：
-    // 先经 onRefusalDialog 暂停问人，选了「Switch to X」才走到这里；快照轮仍是 CLI 默认的自动切换。
+    // 先经 onRefusalDialog 暂停问人，选了「Switch to X」才走到这里；插件沙箱仍是 CLI 默认的自动切换。
     onModelNotice(run, msg);
   } else if (msg.type === 'system' && typeof msg.subtype === 'string' && msg.subtype.startsWith('task_')) {
     noteTaskNotification(run, msg);
     // Subagent / dynamic-workflow fan-out lifecycle -> Agent 卡 / 工作流卡（挂在对应工具行上）。
-    emitTaskEvent(run.send, msg, run.taskTypes, run.taskGuard, cpOwner ? (name) => autoServed(name, cpOwner, { official: !custom }) : null, run.wfLive);
+    emitTaskEvent(run.send, msg, run.taskTypes, run.taskGuard, cpOwner ? (name) => autoServed(name, cpOwner, { official: !custom }) : null, run.wfLive, run.plan.ctx);
   } else if (msg.type === 'stream_event' && !msg.parent_tool_use_id) {
     onStreamEvent(run, msg);
   } else if (msg.type === 'assistant') {

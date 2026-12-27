@@ -27,7 +27,6 @@
   import { agentName } from '../../lib/collab/agents.js';
   import AgentTile from './workspace/AgentTile.svelte';
   import { session } from '../../lib/state.svelte.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import ToolCard from './ToolCard.svelte';   // 插件工具的结果卡片（render:'card'，lib/toolCard）
   import { foldable, armToggle } from '../../lib/transitions.js';
 
@@ -48,7 +47,7 @@
   // 服务端 routes/claude-denied.mjs）。只给最新一条回答里的单行工具、这一轮已结束、手上有完整入参的；
   // 「始终允许」只给主机管理员（成员的规则只在本会话有效），且这个调用能写成精确规则。
   const inLatest = $derived(!!(chat.messages.at(-1)?.segments || []).some((s) => s && s.kind === 'tools' && (s.tools || []).includes(tool)));
-  const canAllow = $derived(!IS_CSNAP && autoBlocked && tools.length === 1 && !!session.id && !session.busy && !!tool.input && inLatest);
+  const canAllow = $derived(autoBlocked && tools.length === 1 && !!session.id && !session.busy && !!tool.input && inLatest);
   const canAlways = $derived(canAllow && me.kind === 'admin' && deniedRuleable(tool.name, tool.input));
   let allowing = $state('');   // '' | 'once' | 'always'
   let allowed = $state('');    // 成功后的范围
@@ -90,7 +89,7 @@
   // 跨 agent（12-06）：别家的会话（'agy:<id>'、自动开的、按 name 找到的）点了进那一家分页的那条会话，meta 前带那一家的标志；
   // 'grp_…' 显示那个工作组的目标、'call_…' 只显示——两种都不可点。Claude 自己的会话照旧在本页打开。
   // start_session 开出来的别家会话按这一行的调用号（tool.id）精确对上；按标题回退只在同一家里找。
-  const target = $derived(d.sessionRef && !IS_CSNAP ? sessionTarget(session.id, d.sessionRef, tool.id || '') : null);
+  const target = $derived(d.sessionRef ? sessionTarget(session.id, d.sessionRef, tool.id || '') : null);
   const refId = $derived(target && target.id ? target.id : '');
   const refAgent = $derived(target && target.agent && target.agent !== 'claude' ? target.agent : '');
   const groupGoal = $derived(target && target.group ? (hub.groups.find((g) => g && g.id === target.group)?.goal || '') : '');

@@ -2,6 +2,7 @@
 import { hourOfMs } from './cells.mjs';
 import { openLedger } from './ledger.mjs';
 import { records, synchronize } from './sync.mjs';
+import { legacySide } from './legacy.mjs';
 
 const TOKEN_AGENTS = ['claude', 'codex', 'agy', 'dimensio'];
 const CACHE_WRITE_AGENTS = ['claude', 'dimensio'];
@@ -10,7 +11,7 @@ const identity = ctx => JSON.stringify([ctx.dataDir, ctx.key, ctx.agents]);
 export function _resetUsageStatsForTest() { finished.clear(); writing.clear(); refresh.clear(); }
 
 function publish(ctx, results, now = Date.now()) {
-  const payload = assemble(results, { now });
+  const payload = assemble(results, { now, legacy: legacySide(ctx) });
   for (const key of finished.keys()) if (JSON.parse(key)[0] === ctx.dataDir) finished.delete(key);
   finished.set(identity(ctx), payload);
   return payload;
@@ -20,7 +21,7 @@ export function computeUsageStats(ctx, options = {}) {
   const key = ctx.dataDir;
   const job = (writing.get(key) || Promise.resolve()).catch(() => {}).then(async () => {
     const { results, complete } = await synchronize(ctx, options);
-    if (!complete) return assemble(results, { now: options.now ?? Date.now() });
+    if (!complete) return assemble(results, { now: options.now ?? Date.now(), legacy: legacySide(ctx) });
     return publish(ctx, results, options.now);
   });
   writing.set(key, job);
@@ -69,15 +70,17 @@ export async function settleUsage(ctx, agent, sessionId) {
   }
 }
 
-function assemble(results, { now }) {
+// legacy(agent, 模型) → 's' | 'o' | ''：没有来源记录的那些算谁的（legacy.mjs）；null = 不分（管理员）
+function assemble(results, { now, legacy = null }) {
   const maxHour = hourOfMs(now) + 24;
   let hour0 = hourOfMs(now);
   const lanes = [];
   const laneIdx = new Map();
-  const laneOf = (agent, model) => {
-    const k = agent + '\u0000' + model;
+  const laneOf = (agent, model, side) => {
+    const o = legacy ? side || legacy(agent, model) : '';
+    const k = agent + '\u0000' + model + '\u0000' + o;
     let i = laneIdx.get(k);
-    if (i === undefined) { i = lanes.length; lanes.push({ agent, model }); laneIdx.set(k, i); }
+    if (i === undefined) { i = lanes.length; lanes.push({ agent, model, ...(legacy ? { side: o } : {}) }); laneIdx.set(k, i); }
     return i;
   };
   const cells = new Map();      // 小时 → Map(车道 → [7 项])
@@ -89,7 +92,7 @@ function assemble(results, { now }) {
     if (!c) { c = [0, 0, 0, 0, 0, 0]; byLane.set(lane, c); }
     return c;
   };
-  const media = new Map();      // 小时 → [4 项]
+  const media = new Map();      // `小时|谁的` → [4 项]
   const inWindow = (h) => Number.isInteger(h) && h > 0 && h <= maxHour;
   const sources = {};
   const cacheWrite = new Set(CACHE_WRITE_AGENTS);
@@ -103,18 +106,20 @@ function assemble(results, { now }) {
       if (TOKEN_AGENTS.includes(src.id)) {
         for (const c of sum.c || []) {
           if (!inWindow(c[0])) continue;
-          const acc = cellOf(c[0], laneOf(src.id, modelOf(c[1])));
+          const acc = cellOf(c[0], laneOf(src.id, modelOf(c[1]), c[7]));
           for (let i = 0; i < 5; i++) acc[i] += c[2 + i];
           if (c[4] > 0) cacheWrite.add(src.id);
         }
-        if (sum.s && !cand.sub && inWindow(sum.s[0])) cellOf(sum.s[0], laneOf(src.id, modelOf(sum.s[1])))[5] += 1;
+        if (sum.s && !cand.sub && inWindow(sum.s[0])) cellOf(sum.s[0], laneOf(src.id, modelOf(sum.s[1]), sum.s[2]))[5] += 1;
         if (sum.approx) approx += sum.approx;
       }
       for (const m of sum.m || []) {
         if (!inWindow(m[0])) continue;
         hour0 = Math.min(hour0, m[0]);
-        let acc = media.get(m[0]);
-        if (!acc) { acc = [0, 0, 0, 0]; media.set(m[0], acc); }
+        const o = legacy ? m[5] || legacy('studio', '') : '';
+        const k = m[0] + '|' + o;
+        let acc = media.get(k);
+        if (!acc) { acc = [0, 0, 0, 0]; media.set(k, acc); }
         for (let i = 0; i < 4; i++) acc[i] += m[1 + i];
       }
     }
@@ -129,7 +134,7 @@ function assemble(results, { now }) {
     const byLane = cells.get(hour);
     for (const lane of [...byLane.keys()].sort((a, b) => a - b)) rows.push([hour, lane, ...byLane.get(lane)]);
   }
-  const mediaRows = [...media.keys()].sort((a, b) => a - b).map((h) => [h, ...media.get(h)]);
+  const mediaRows = [...media].map(([k, v]) => { const [h, o] = k.split('|'); return [Number(h), ...v, ...(legacy ? [o] : [])]; }).sort((a, b) => a[0] - b[0]);
   return {
     generatedAt: now,
     hour0,

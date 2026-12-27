@@ -1,4 +1,4 @@
-// 模型中心（设置 › 模型中心，只给服务器主机）的服务管理：列服务、改服务的地址 / 名字 / 启停 / 线路、测试连接。
+// 模型中心（设置 › 模型中心）的服务管理：列服务、改服务的地址 / 名字 / 启停 / 线路、测试连接。
 // 全是 /api/model-hub/* 的薄封装（经进程内请求；校验、Key 加密落盘、给 Claude / dimensio / Codex / agy / Studio 的推送都在路由与注册表里）。
 // 模型去向、高级调用配置、新建 / 删除服务仍只在设置页里做（那几步要看识别结果勾选，界面更合适）。
 // Key 不出服务端：视图里只有 hasKey；改 Key 只用用户在对话里明确给的。
@@ -6,9 +6,10 @@
 import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import { internalRequest, routeError } from '../internal.mjs';
 
-defineGroup('hub', '模型中心', '设置 › 模型中心里共用的模型服务（Claude、dimensio、Codex、Antigravity、Media Studio 都从这里取）：看服务、改接口地址 / 名字 / 启停 / 线路、测试连接。只有服务器主机能用。');
+defineGroup('hub', '模型中心', '设置 › 模型中心里共用的模型服务（Claude、dimensio、Codex、Antigravity、Media Studio 都从这里取）：看服务、改接口地址 / 名字 / 启停 / 线路、测试连接。管理员管服务器那一份；成员管他自己那一份（要服务器启用成员沙箱），看不到服务器的。');
 
-const NEED = ['server.manage'];
+// 谁动哪一份由路由按身份定（routes/model-hub.mjs）：成员没有自己那一份、或被停用时，路由回 403 和原因
+const NEED = [];
 // 12-13 起同机 agent 实例（dimensio / codex / agy）也能管模型中心（维护者：「不要再有不能操作的 bridge 内容」），以前这里拒
 const SECRET_RULE = 'Key 只用用户在对话里明确给的，填前先确认；返回里没有 Key（只有 hasKey）。';
 

@@ -23,6 +23,7 @@ import { stripRelay } from '../collab/envelope.js';
 import { relayView, fromOf } from '../collabRelay.js';
 import { relayItems, reportsForTurns, sentItem } from '../collab/relayCore.js';
 import { voiceMsOfName } from './voice/level.js';
+import { askReplyOf } from './ask-reply.js';
 
 let seq = 0;
 const key = () => 'k' + (++seq).toString(36) + Math.random().toString(36).slice(2, 6);
@@ -31,6 +32,7 @@ export function newTurn({ text = '', attachments = [], live = false, id = null }
   return {
     key: key(),
     id,
+    lastId: id,
     user: { text, attachments },
     rows: [],
     thinking: '',
@@ -143,7 +145,12 @@ export function parseTurnDiff(diff) {
   let cur = null;
   for (const l of String(diff || '').split(/\r?\n/)) {
     const m = /^diff --git a\/(.+?) b\/(.+)$/.exec(l);
-    if (m) { cur = { path: m[2], name: baseName(m[2]), a: 0, d: 0 }; files.push(cur); continue; }
+    if (m) {
+      // 停下来提问过的一轮，diff 是几段接起来的：同一个文件只算一个
+      cur = files.find((f) => f.path === m[2]);
+      if (!cur) { cur = { path: m[2], name: baseName(m[2]), a: 0, d: 0 }; files.push(cur); }
+      continue;
+    }
     if (!cur) continue;
     if (l.startsWith('+++') || l.startsWith('---')) continue;
     if (l[0] === '+') cur.a++;
@@ -309,6 +316,13 @@ export function applyMidMessage(turn, ev) {
   return row;
 }
 
+/** 停在异步提问上时点了停止：面板收走，提问正文留在记录里（重开对话从历史里读到的也是这样）。 */
+export function keepAsked(turn, ask) {
+  if (ask?.type !== 'question' || ask.codex?.requestId != null || !ask.codex?.itemId) return null;
+  return applyMidMessage(turn, { itemId: ask.codex.itemId, delivery: 'async',
+    questions: ask.questions.map((q) => ({ title: q.question, options: (q.options || []).map((o) => o.label) })) });
+}
+
 /** 用户中途插话（乐观上屏 + SSE 广播 + 跨端 / 重连回放）：按 id 或末尾 pending 同文本去重。 */
 export function applySteer(turn, ev) {
   const text = String(ev?.text || '').trim();
@@ -355,6 +369,12 @@ export function applyCommentary(turn, itemId, text) {
   }
   row.text += text || '';
   return row;
+}
+
+const movedBy = (e) => ({ because: e.because || '', crossed: e.crossed || '', chose: e.chose || '', back: e.back || '', own: !!e.own, label: e.label || '' });
+/** 历史里的一轮：侧车记着成员这一轮换过号，补回那几行 */
+function addSwitches(turn, list) {
+  if (Array.isArray(list)) turn.rows.unshift(...list.map((e, i) => ({ kind: 'note', id: 'n:switch:h' + i, code: 'switch', tone: 'info', data: { from: '', to: e.to || '', reason: 'member', ...movedBy(e) } })));
 }
 
 function note(turn, code, data = {}, tone = 'info') {
@@ -404,7 +424,8 @@ export function applyEvent(turn, ev) {
       if (ev.adopted) turn.adopted = true;
       return out;
     case 'turn':
-      if (ev.turnId) turn.id = ev.turnId;
+      // resumed：答完提问续上的，还是同一轮。id 认第一段（回退、侧车都按它），lastId 是 Codex 此刻在跑的那段（插话、打断按它）
+      if (ev.turnId) { if (!ev.resumed || !turn.id) turn.id = ev.turnId; turn.lastId = ev.turnId; }
       return out;
     case 'text':
       if (turn.answer && ev.itemId && turn.answerId && ev.itemId !== turn.answerId) turn.answer += '\n\n';
@@ -418,6 +439,10 @@ export function applyEvent(turn, ev) {
       return out;
     case 'steer':
       out.row = applySteer(turn, ev);
+      return out;
+    case 'steer-returned':
+      // 这一轮收尾前没来得及交给模型：服务端已放回队列，气泡撤掉，免得看着像已经送到
+      turn.rows = turn.rows.filter((r) => !(r.kind === 'steer' && !r.relay && r.id === ev.id));
       return out;
     case 'commentary':
       out.row = applyCommentary(turn, ev.itemId, ev.text);
@@ -459,7 +484,8 @@ export function applyEvent(turn, ev) {
       out.row = note(turn, 'warning', { message: ev.message || '' }, 'warn');
       return out;
     case 'account-switch':
-      out.row = note(turn, 'switch', { from: ev.from || '', to: ev.to || '', reason: ev.reason || '' });
+      // because / crossed / chose / back / own / label：进沙箱的成员换号时带，写清为什么换、从谁的换到谁的
+      out.row = note(turn, 'switch', { from: ev.from || '', to: ev.to || '', reason: ev.reason || '', ...(ev.reason === 'member' ? movedBy(ev) : {}) });
       out.accountSwitch = ev;
       return out;
     case 'approval-review':
@@ -474,7 +500,7 @@ export function applyEvent(turn, ev) {
     case 'perm_request':
     case 'question':
       if (turn.answer) archiveAnswer(turn);
-      if (ev.type === 'question') turn.asked = { qid: ev.qid, questions: Array.isArray(ev.questions) ? ev.questions : [] };
+      if (ev.type === 'question') turn.asked = { type: ev.type, qid: ev.qid, codex: ev.codex, questions: Array.isArray(ev.questions) ? ev.questions : [] };
       turn.status = 'ask';
       out.ask = ev;
       out.haptic = 'tick:ask:' + (ev.qid || '');
@@ -525,6 +551,9 @@ function markWaiting(turn, ev) {
 /** 答完的提问在记录里留一行「你答了：…」（处理完的决定都要在记录里看得到）。 */
 function answeredRow(turn, ev) {
   const asked = turn.asked?.qid === ev.qid ? turn.asked : null;
+  // 这一轮停了，不是用户跳过：留提问正文，不写「未回答」
+  const kept = ev.by === 'abort' || ev.by === 'closed' ? keepAsked(turn, asked) : null;
+  if (kept) return kept;
   const answers = Array.isArray(ev.answers) ? ev.answers : [];
   const picked = answers.flatMap((a) => [...(Array.isArray(a?.selected) ? a.selected : []), ...(a?.custom ? [a.custom] : [])]).map(String).filter(Boolean);
   const q = asked?.questions?.[0] || {};
@@ -584,12 +613,13 @@ function finish(turn, ev) {
 
 /** 统计一组工作记录行：用了多久、几条命令、改了几个文件、增删行数（单段 / 整轮共用）。 */
 export function rowsSummary(rows = [], { diff = null, ms = null } = {}) {
-  let commands = 0, explored = 0, tools = 0;
+  let commands = 0, explored = 0, tools = 0, moved = null;
   const files = new Map();
   for (const r of rows || []) {
     if (r.kind === 'cmd' && r.status !== 'deny') commands++;
     else if (r.kind === 'explore') explored += r.items.length;
     else if (r.kind === 'tool' || r.kind === 'mcp' || r.kind === 'web') tools++;
+    else if (r.code === 'switch' && r.data?.reason === 'member') moved = r.data;   // 成员换了号：收起来以后也要看得到换到了谁的
     else if (r.kind === 'edit') for (const f of r.files) {
       const cur = files.get(f.path) || { path: f.path, name: f.name, a: 0, d: 0 };
       cur.a += f.a; cur.d += f.d;
@@ -600,7 +630,7 @@ export function rowsSummary(rows = [], { diff = null, ms = null } = {}) {
   // 整轮 diff 是准的（多次编辑同一文件时逐次相加会重复算）：有就以它为准
   if (diff?.files?.length) list = diff.files;
   const a = list.reduce((s, f) => s + f.a, 0), d = list.reduce((s, f) => s + f.d, 0);
-  return { commands, explored, tools, files: list, a, d, ms };
+  return { commands, explored, tools, files: list, a, d, ms, ...(moved ? { moved } : {}) };
 }
 
 /** 收起来那一行要写的：用了多久、几条命令、改了几个文件、增删行数。 */
@@ -773,6 +803,8 @@ export function turnFromHistory(t) {
         else { flushFinalsToMid(); turn.rows.push(relayRow(item.id, txt)); }
         continue;
       }
+      const reply = sawUser ? null : askReplyOf(txt);
+      if (reply) { turn.reply = reply; turn.userRaw = txt; sawUser = true; continue; }
       if (!sawUser) { turn.user = { text: txt, attachments: [...userImages(item), ...userAudios(item)] }; sawUser = true; }
       else {
         const attachments = userImages(item);
@@ -829,6 +861,28 @@ export function turnFromHistory(t) {
 const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 /**
+ * 提问的答复在 Codex 那边是另起的一轮，对用户来说和提问的那一轮是同一轮：并回去，画法与实时一致（提问正文换成「已回答」那一行）。
+ * 提问的那一轮还在更早的一页里时先原样留着，翻出来之后再并（loadOlder 会对整串再调一次）。
+ */
+export function joinAskReplies(turns) {
+  const out = [];
+  for (const turn of turns) {
+    const head = out[out.length - 1];
+    if (!turn.reply || !head) { out.push(turn); continue; }
+    if (head.answer) archiveAnswer(head);
+    const from = head.rows.findLastIndex((r) => r.code === 'answered') + 1;
+    const asked = head.rows.slice(from).filter((r) => r.kind === 'mid' && r.questions?.length);
+    head.rows = head.rows.filter((r) => !asked.includes(r));
+    head.rows.push({ kind: 'note', id: 'answered:' + (turn.id || head.rows.length), code: 'answered', tone: 'info',
+      data: { question: String(asked[0]?.questions?.[0]?.title || ''), ...turn.reply, secret: false } }, ...turn.rows);
+    for (const k of ['answer', 'answerId', 'status', 'endedAt', 'error', 'lastId']) head[k] = turn[k];
+    if (turn.planText) head.planText = turn.planText;
+    if (turn.attachments.length) head.attachments = [...head.attachments, ...turn.attachments];
+  }
+  return out;
+}
+
+/**
  * 打开旧线程：以 Codex 的真实历史（带工作记录）为骨架，从 bridge 侧车补上附件和产物。
  * 侧车只记 bridge 发起的轮（认领的压缩 / 审查不在里面），按用户原话顺序对上。
  * 没有真实历史（读不到、hub 线程等）时退回侧车：只有你的话和回答。
@@ -840,7 +894,7 @@ export function mergeHistory(rawTurns, messages) {
     const m = msgs[i];
     if (m.role !== 'user') continue;
     const reply = msgs[i + 1]?.role === 'assistant' ? msgs[i + 1] : null;
-    side.push({ index: side.length, turnId: reply?.record?.turnId, text: m.text || '', attachments: m.attachments || [], reply: reply?.text || '', produced: reply?.attachments || [] });
+    side.push({ index: side.length, turnId: reply?.record?.turnId, switches: reply?.record?.switches, text: m.text || '', attachments: m.attachments || [], reply: reply?.text || '', produced: reply?.attachments || [] });
   }
   if (!Array.isArray(rawTurns) || !rawTurns.length) {
     return side.map((s) => {
@@ -850,10 +904,11 @@ export function mergeHistory(rawTurns, messages) {
       if (head.relay) turn.relay = head.relay;
       turn.answer = s.reply;
       turn.attachments = s.produced;
+      addSwitches(turn, s.switches);
       return turn;
     });
   }
-  const turns = rawTurns.map(turnFromHistory);
+  const turns = joinAskReplies(rawTurns.map(turnFromHistory));
   let j = 0;
   for (const turn of turns) {
     if (turn.adopted) continue;
@@ -868,7 +923,10 @@ export function mergeHistory(rawTurns, messages) {
     j = k + 1;
     if (s.attachments.length) turn.user.attachments = s.attachments;
     if (s.produced.length) turn.attachments = s.produced;
-    if (!turn.answer && s.reply && !sameAsLastMid(turn, s.reply)) turn.answer = s.reply;
+    addSwitches(turn, s.switches);
+    // 停在提问上被停掉的轮，侧车里存的就是提问正文加一句「已停止」：提问已经在记录里了，别再画一遍
+    const bare = s.reply.replace(/\n\n\*（任务已停止）\*$/, ''); // i18n-ignore：侧车里的原文
+    if (!turn.answer && s.reply && !sameAsLastMid(turn, bare)) turn.answer = s.reply;
   }
   return turns;
 }

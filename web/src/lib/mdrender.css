@@ -144,15 +144,17 @@
    （.mde-line-hN）、列表行上下 2.4px、代码块首末行的 8px 在边框里（= pre 的内边距）、表格 widget
    上下 6px。这里把阅读态的块外边距换成同样的数：上外边距清零、前一块下外边距清零，标题/列表的
    那几像素用 padding 给——padding 不和相邻外边距折叠，两块各出一份相加，同编辑态行内边距的叠法。
-   源码里有空行的块不受影响（「编辑态空行占一整行」是有意的差异）。 */
+   源码里有空行的块不受影响（「编辑态空行占一整行」是有意的差异）。
+   .nb-prev = 后面紧跟着 .nb 的那一块、li.pre-end = 以代码块收尾的列表项（重复写三遍是要压过下面的 li:last-child）：都由 obsmd 的 tagTight 挂类。
+   别写回 :has(+ .nb)：:has() 后面跟无类名的目标（li:last-child、+ li）会让全站每次增删节点都整页重算样式。 */
 :is(.doc-md, .mde .mde-callout-w) .nb { margin-top: 0; }
 :is(.doc-md, .mde .mde-callout-w) .co-body > p.nb { margin-top: 0; }   /* 压过卡内段落的 .45em */
-:is(.doc-md, .mde .mde-callout-w) :is(p, pre, blockquote, .callout):has(+ .nb) { margin-bottom: 0; }
-:is(.doc-md, .mde .mde-callout-w) h1:has(+ .nb) { margin-bottom: .15em; }
+:is(.doc-md, .mde .mde-callout-w) :is(p, pre, blockquote, .callout).nb-prev { margin-bottom: 0; }
+:is(.doc-md, .mde .mde-callout-w) h1.nb-prev { margin-bottom: .15em; }
 /* h2：编辑态下划线离字底只有 .12em，紧贴下一块时照编辑态收，下划线与下一块都同位 */
-:is(.doc-md, .mde .mde-callout-w) h2:has(+ .nb) { margin-bottom: 0; padding-bottom: .12em; }
-:is(.doc-md, .mde .mde-callout-w) h3:has(+ .nb) { margin-bottom: .1em; }
-:is(.doc-md, .mde .mde-callout-w) :is(h4, h5, h6):has(+ .nb) { margin-bottom: .08em; }
+:is(.doc-md, .mde .mde-callout-w) h2.nb-prev { margin-bottom: 0; padding-bottom: .12em; }
+:is(.doc-md, .mde .mde-callout-w) h3.nb-prev { margin-bottom: .1em; }
+:is(.doc-md, .mde .mde-callout-w) :is(h4, h5, h6).nb-prev { margin-bottom: .08em; }
 :is(.doc-md, .mde .mde-callout-w) h1.nb { padding-top: .35em; }
 :is(.doc-md, .mde .mde-callout-w) h2.nb { padding-top: .3em; }
 :is(.doc-md, .mde .mde-callout-w) h3.nb { padding-top: .25em; }
@@ -163,17 +165,17 @@
 /* 列表项以代码块/引用等块收尾：块自己的下外边距不再漏出项外（同 li > p:last-child 清零）；
    代码块收尾时编辑态只剩下一项行首的 2.4px，项距跟着收一半 */
 :is(.doc-md, .mde .mde-callout-w) :is(li, .task-body) > :is(pre, blockquote, table, .callout):last-child { margin-bottom: 0; }
-:is(.doc-md, .mde .mde-callout-w) li:has(> pre:last-child, > .task-body:last-child > pre:last-child) { margin-bottom: 2.4px; }
-:is(.doc-md, .mde .mde-callout-w) li:has(> pre:last-child, > .task-body:last-child > pre:last-child) + li { margin-top: 2.4px; }
+:is(.doc-md, .mde .mde-callout-w) li.pre-end.pre-end.pre-end { margin-bottom: 2.4px; }
+:is(.doc-md, .mde .mde-callout-w) li.pre-end.pre-end.pre-end + li { margin-top: 2.4px; }
 :is(.doc-md, .mde .mde-callout-w) :is(ul, ol).nb { padding-top: 2.4px; }
 :is(.doc-md, .mde .mde-callout-w) :is(ul, ol).nb > li:first-child { margin-top: 0; }
-:is(.doc-md, .mde .mde-callout-w) :is(ul, ol):has(+ .nb) { margin-bottom: 0; padding-bottom: 2.4px; }
-:is(.doc-md, .mde .mde-callout-w) :is(ul, ol):has(+ .nb) li:last-child { margin-bottom: 0; }
+:is(.doc-md, .mde .mde-callout-w) :is(ul, ol).nb-prev { margin-bottom: 0; padding-bottom: 2.4px; }
+:is(.doc-md, .mde .mde-callout-w) :is(ul, ol).nb-prev li:last-child { margin-bottom: 0; }
 :is(.doc-md, .mde .mde-callout-w) table.nb { margin-top: 6px; }
-:is(.doc-md, .mde .mde-callout-w) table:has(+ .nb) { margin-bottom: 6px; }
+:is(.doc-md, .mde .mde-callout-w) table.nb-prev { margin-bottom: 6px; }
 /* 分割线紧贴上下文：只剩编辑态 --- 那一行的上下半行（线在行正中） */
 :is(.doc-md, .mde .mde-callout-w) hr.nb { margin-top: .86em; }
-:is(.doc-md, .mde .mde-callout-w) hr:has(+ .nb) { margin-bottom: .8em; }
+:is(.doc-md, .mde .mde-callout-w) hr.nb-prev { margin-bottom: .8em; }
 
 /* ———— 脚注 ————
    上标 line-height 归零：不把所在行撑高（编辑态 .mde-fnref 同理）。 */

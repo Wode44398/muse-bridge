@@ -14,6 +14,8 @@
   import { goFrom } from '../lib/screenReturn.svelte.js';
   import { menuPop, menuNav, backdropOut } from '../lib/menuMotion.js';
   import { isOffline } from '../lib/server.js';
+  import { fleetPortal, returnToPortal } from '../lib/fleetPortal.js';
+  import { SI } from '../lib/settingsIcons.js';
   import { t } from '../lib/i18n.js';
   import { pluginUi, uiIcon } from '../lib/pluginUi.svelte.js';
   import { openApp, appIconUrl, appKey } from '../lib/pluginApps.svelte.js';
@@ -49,6 +51,12 @@
   <div class="um-h">{me.kind === 'none' ? t('未登录') : `${shownName} · ${roleLabel}`}</div>
   {#if onhome}
     <button class="um-i" role="menuitem" onclick={() => pick(onhome)}><span class="ic" aria-hidden="true">&#xe08a;</span><span class="um-l">{t('主页')}</span></button>
+  {/if}
+  {#if fleetPortal()}
+    <button class="um-i" role="menuitem" onclick={() => pick(returnToPortal)}>
+      <span class="ic svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6">{@html SI.users}</svg></span>
+      <span class="um-l">{t('返回成员门户')}</span>
+    </button>
   {/if}
   <!-- 不指定分区：宽屏落在「通用」，手机落在设置首页的列表 -->
   <button class="um-i" role="menuitem" onclick={() => pick(() => openSettings())}><span class="ic" aria-hidden="true">&#xe0d6;</span><span class="um-l">{t('设置')}</span></button>

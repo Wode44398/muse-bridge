@@ -2,7 +2,7 @@
   // 模型中心 › 搜索资源主视图（挂载于 HubHome 的第二页签，兼容桌面与手机双外壳）。
   //   shell='desk'：复用 --hh-* / --dsk-* 令牌、DSwitch、滑动筛选条、轻量锚定弹出菜单；
   //   shell='ios' ：复用 --i-* 令牌、ios27/Toggle、ios27/Segmented、ios27/MorphMenu。
-  import { onMount, tick, untrack } from 'svelte';
+  import { flushSync, onMount, tick, untrack } from 'svelte';
   import BrandLogo from '../BrandLogo.svelte';
   import AgentStack from '../AgentStack.svelte';
   import DSwitch from '../../../desktop/kit/DSwitch.svelte';
@@ -22,7 +22,9 @@
   import { SEARCH_ICON, searchKindIcon } from './searchIcons.js';
   import { t, tr } from '../../../lib/i18n.js';
 
-  let { shell = 'desk' } = $props();
+  // shell='look'：新设置外壳。这里只画搜索源一节（按语言看顺序、拖着排），接管、预算、抓取、共享都是清单里的行
+  let { shell = 'desk', kit: K = null, phone = false, ops = null } = $props();   // ops：新外壳里启停与次序走设置唯一的写入口（settings/panels/ops.js）
+  const look = untrack(() => shell) === 'look';
   const desk = $derived(shell !== 'ios');
 
   let view = $state('all');        // 'all' | 'zh' | 'en'
@@ -54,11 +56,15 @@
     };
   });
 
+  // 新外壳：次序已发出、还没有结果时照新的摆，结果写在挪动的那一行上
+  let moved = $state('');
+  const ord = $derived(look ? ops.at('order') : null);
   // 按顺序拆分启用源（可拖拽）与已停用源（沉底）
   const orderedAll = $derived.by(() => {
-    if (dragging && localOrder.length) {
+    const ids = dragging && localOrder.length ? localOrder : ord && ['saving', 'waiting'].includes(ord.state) ? ord.value : null;
+    if (ids) {
       const byId = new Map(hubSearch.sources.map((s) => [s.id, s]));
-      return localOrder.map((id) => byId.get(id)).filter(Boolean);
+      return ids.map((id) => byId.get(id)).filter(Boolean);
     }
     return hubSearch.sources;
   });
@@ -140,14 +146,14 @@
   // —— 拖拽排序（仅「全部源」视图下的启用项，带实时换位与 FLIP 补间） ——
   let dragCtx = null;
   function startDrag(e, src) {
-    if (view !== 'all' || !src.enabled || enabledSources.length < 2) return;
+    if (view !== 'all' || !src.enabled || enabledSources.length < 2 || (look && ops.at('order').disabled)) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const row = e.currentTarget.closest('[data-sid]');
     if (!row || !listEl) return;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
-    localOrder = hubSearch.sources.map((s) => s.id);
+    localOrder = orderedAll.map((s) => s.id);   // 前一次还没有结果时，在它上面接着排
     dragId = src.id;
     dragDy = 0;
     dragging = true;
@@ -159,6 +165,7 @@
     const stepDy = e.clientY - dragCtx.lastY;
     dragCtx.lastY = e.clientY;
     dragDy += stepDy;
+    flushSync();   // 下面按画面上的位置量，先让它跟上手
 
     const getRows = () => [...listEl.querySelectorAll('[data-sid][data-en="1"]')];
     // 循环处理快速拖动跨越多行的情况
@@ -182,7 +189,6 @@
 
       const targetId = rows[swapIdx].dataset.sid;
       const beforeTop = new Map(rows.map((el) => [el.dataset.sid, el.getBoundingClientRect().top]));
-      const curTopBefore = curRect.top;
       const next = [...localOrder];
       const a = next.indexOf(dragId);
       const b = next.indexOf(targetId);
@@ -191,8 +197,10 @@
       localOrder = next;
 
       // 立即补偿偏移量，再做邻居 FLIP 动画
-      const deltaH = (beforeTop.get(targetId) ?? curTopBefore) - curTopBefore;
+      // 换一次位，自己在版面里挪了对方那么高；从偏移里扣掉，画面上才停在手底下
+      const deltaH = rows[swapIdx].getBoundingClientRect().height * (swapIdx > idx ? 1 : -1);
       dragDy -= deltaH;
+      flushSync();   // 下一圈要按换过的位置量；不先落到画面上，会把同一对来回换十几次，等于没换
       if (!reduced()) {
         tick().then(() => {
           if (!listEl) return;
@@ -214,11 +222,12 @@
   async function endDrag(e) {
     if (!dragCtx || e.pointerId !== dragCtx.pointerId) return;
     const { startOrder } = dragCtx;
-    const finalOrder = [...localOrder];
+    const finalOrder = [...localOrder], id = dragId;
     dragCtx = null;
     dragging = false;
     dragId = '';
     dragDy = 0;
+    if (look) { if (finalOrder.join(',') !== startOrder.join(',')) { moved = id; ops.set('order', '', finalOrder); } localOrder = []; return; }
     if (finalOrder.join(',') !== startOrder.join(',')) {
       try {
         await reorderSearchSources(finalOrder);
@@ -369,6 +378,40 @@
   </div>
 {/snippet}
 
+{#snippet lookRow(src, idx, canDrag)}
+  {@const tag = healthTag(src)}
+  {@const sub = sourceSub(src)}
+  {@const said = tag && tag.tone !== 'on' && src.enabled ? tag.text : ''}
+  {@const isDrag = dragId === src.id}
+  {@const own = ops.at('source', src.id)}
+  {@const op = !own.state && moved === src.id && ord.state ? { ...own, state: ord.state, error: ord.error, onretry: ord.onretry, onrecheck: ord.onrecheck } : own}
+  <div class="hs-row hs-lkr" class:dragging={isDrag} data-sid={src.id} data-en={src.enabled ? '1' : '0'} style:transform={isDrag ? `translateY(${dragDy}px)` : null}>
+    <K.Row label={src.name} sub={phone && said ? said + ' · ' + sub.text : sub.text} value={phone ? '' : said} tone={said ? 'warn' : ''} off={!src.enabled} stale={own.stale} name={t('配置 {name}', { name: src.name })}
+      state={op.state} error={op.error} onretry={op.onretry} onrecheck={op.onrecheck}
+      chev="go" onclick={() => openHubSheet({ type: 'search-edit', id: src.id })}>
+      {#snippet lead()}
+        {#if canDrag && enabledSources.length > 1}<button type="button" class="hs-lkg" aria-label={t('拖动调整 {name} 的优先级', { name: src.name })} onpointerdown={(e) => startDrag(e, src)} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={endDrag}>{@html SEARCH_ICON.grip}</button>
+        {:else if view !== 'all' && src.enabled}<span class="hs-lkn">{idx + 1}</span>
+        {:else if src.category === 'hub' && src.logo}<BrandLogo plain logo={src.logo} name={src.name} size={20} />
+        {:else}<span class="hs-lki">{@html searchKindIcon(src.kind)}</span>{/if}
+      {/snippet}
+      {#snippet trail()}<K.Switch on={own.on} state={own.state} disabled={own.disabled} label={t('启用 {name}', { name: src.name })} onchange={(v) => ops.set('source', src.id, v)} />{/snippet}
+    </K.Row>
+  </div>
+{/snippet}
+
+{#if look}
+<div class="hs hsl">
+  {#if hubSearch.sources.length > 1}<div class="hs-lkbar"><K.Seg options={VIEWS} value={view} label={t('按语言查看顺序')} onchange={(v) => { view = v; }} /></div>{/if}
+  <div bind:this={listEl}>
+    {#if !hubSearch.ok && !hubSearch.err}{#each { length: 3 } as _, i (i)}<K.Row loading />{/each}
+    {:else}
+      {#each displayEnabled as src, i (src.id)}{@render lookRow(src, i, view === 'all')}{:else}<K.Empty text={view === 'all' ? t('暂无已启用的搜索源') : t('当前语言下暂无可用搜索源')} />{/each}
+      {#if view === 'all'}{#each disabledSources as src, i (src.id)}{@render lookRow(src, i, false)}{/each}{/if}
+    {/if}
+  </div>
+</div>
+{:else}
 <div class="hs" class:desk class:ios={!desk}>
   {#if hubSearch.err}
     <div class="hs-note" role="status">
@@ -573,8 +616,20 @@
     />
   {/if}
 </div>
+{/if}
 
 <style>
+  :global(.look .lk-flow > .tabs + .lk-sec:has(.hsl)) { margin-top: 14px; }
+  .hsl { --text: var(--lk-ink); color: inherit; font: inherit; container: none; }
+  .hs-lkbar { padding: 2px 0 10px; }
+  .hs-row.hs-lkr { display: block; min-height: 0; padding: 0; }
+  .hs-lkr.dragging { background: var(--lk-raise); box-shadow: var(--lk-shadow); border-radius: 10px; }
+  .hs-lkg { pointer-events: auto; display: grid; place-items: center; width: 34px; height: 44px; margin: 0 -7px; color: var(--lk-ink3); cursor: grab; touch-action: none; }
+  .hs-lkg :global(svg) { width: 16px; height: 16px; }
+  .hs-lkn { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--lk-ink2); }
+  .hs-lki { display: grid; }
+  .hs-lki :global(svg) { width: 20px; height: 20px; }
+
   .hs { container: hs / inline-size; color: var(--hh-ink); font-family: var(--hh-font); }
 
   /* 顶栏 */

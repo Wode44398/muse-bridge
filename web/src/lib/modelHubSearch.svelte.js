@@ -1,6 +1,7 @@
 // 模型中心 › 搜索资源的前端状态与接口层。
 // 后端：src/routes/model-hub-search.mjs（/api/model-hub/search*）。
 import { api } from './api.js';
+import { asked } from './latestRead.js';
 import { me } from './state.svelte.js';
 import { recall, remember } from './lastKnown.js';
 import { t, tr } from './i18n.js';
@@ -45,7 +46,7 @@ function humanErr(err) {
   if (err && !err.status && !err.body && (err.name === 'TypeError' || err.name === 'AbortError')) return t('无法连接服务器');
   if (err && err.status === 403 && !(err.body && err.body.error)) return t('没有权限');
   if (err && typeof err.body === 'string' && /^\s*</.test(err.body)) return t('服务器响应异常（HTTP {s}）', { s: err.status });
-  return (err && err.body && (err.body.error || (typeof err.body === 'string' ? err.body : ''))) || (err && err.message) || String(err);
+  return tr((err && err.body && (err.body.error || (typeof err.body === 'string' ? err.body : ''))) || (err && err.message) || String(err));
 }
 
 function adopt(data) {
@@ -71,8 +72,8 @@ export function loadHubSearch(force = false) {
     return (queued ||= inflight.then(() => { queued = null; return loadHubSearch(); }));
   }
   hubSearch.loading = true;
-  inflight = api.get('/api/model-hub/search')
-    .then((r) => adopt(r || {}))
+  inflight = asked(api.get('/api/model-hub/search'))
+    .then((r) => { if (queued && hubSearch.ok) return; adopt(r || {}); })   // 后面还排着一次的，这次多半是写入之前发出的
     .catch((e) => {
       if (e && [401, 403, 404].includes(e.status)) {
         hubSearch.ok = false;

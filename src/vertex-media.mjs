@@ -9,6 +9,7 @@ import { ID_RE, writeJson } from './jsonfile.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DATA_ROOT } from './runtime/paths.mjs';
+import { toolSpawn, withToolOutput } from './runtime/member-box.mjs';
 
 const ROOT = DATA_ROOT;
 export const MEDIA = path.join(ROOT, 'media'); // admin / default media dir
@@ -16,6 +17,19 @@ mkdirSync(MEDIA, { recursive: true });
 
 const metaFile = (id, dir) => path.join(dir, id + '.json');
 export const mediaPath = (id, ext, dir = MEDIA) => path.join(dir, id + '.' + ext);
+
+// 侧车在成员自己的目录里，他和他的 Claude 都能改：id 一律以文件名为准（不然 A 的侧车能冒充 B，校验查的是 B、拼路径用的是 A），
+// ext 只认字母数字，别的当没写。读侧车的都要过这一道，后面谁拿它们拼路径都出不了目录
+function trusted(rec, id) {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+  rec.id = id;
+  if (rec.ext !== undefined && !(typeof rec.ext === 'string' && /^[a-z0-9]{1,8}$/i.test(rec.ext))) delete rec.ext;
+  // 类型不对的也当没写：排序、搜索拿它们运算会抛错，一个坏侧车就让整个列表打不开
+  if (rec.created !== undefined && !Number.isFinite(rec.created)) delete rec.created;
+  for (const k of ['prompt', 'model']) if (rec[k] !== undefined && typeof rec[k] !== 'string') delete rec[k];
+  return rec;
+}
+const stem = (n) => n.slice(0, -5);
 
 export function newId() { return randomUUID(); }
 
@@ -35,16 +49,20 @@ export function save(id, buf, ext, meta, dir = MEDIA) {
 export function get(id, dir = MEDIA) {
   if (!ID_RE.test(id)) return null;
   if (!existsSync(metaFile(id, dir))) return null;
-  try { return JSON.parse(readFileSync(metaFile(id, dir), 'utf8')); } catch { return null; }
+  try { return trusted(JSON.parse(readFileSync(metaFile(id, dir), 'utf8')), id); } catch { return null; }
 }
 
+// 侧车里的 ext 拼出来的文件路径；出了 dir 回 null（侧车在成员自己的目录里，ext 不可信）
+function insideFile(id, ext, dir) {
+  const f = mediaPath(id, ext || 'mp4', dir);
+  return path.resolve(f).startsWith(path.resolve(dir) + path.sep) ? f : null;
+}
 // Resolve an id to its on-disk binary path, guarding traversal within `dir`.
 export function fileFor(id, dir = MEDIA) {
   const rec = get(id, dir);
   if (!rec) return null;
-  const f = mediaPath(id, rec.ext || 'mp4', dir);
-  if (!path.resolve(f).startsWith(path.resolve(dir) + path.sep)) return null;
-  return existsSync(f) ? f : null;
+  const f = insideFile(id, rec.ext, dir);
+  return f && existsSync(f) ? f : null;
 }
 
 // List media records in `dir`, optionally filtered by kind ('video' | 'image' | ...).
@@ -54,7 +72,7 @@ export function list(kind, dir = MEDIA) {
   const out = [];
   for (const n of names) {
     try {
-      const rec = JSON.parse(readFileSync(path.join(dir, n), 'utf8'));
+      const rec = trusted(JSON.parse(readFileSync(path.join(dir, n), 'utf8')), stem(n));
       const k = rec.kind || 'video';
       if (kind && k !== kind) continue;
       const st = statSync(path.join(dir, n));
@@ -71,8 +89,8 @@ export function listRecords(dir = MEDIA, kinds = null) {
   const out = [];
   for (const n of names) {
     try {
-      const rec = JSON.parse(readFileSync(path.join(dir, n), 'utf8'));
-      if (!rec || !ID_RE.test(String(rec.id || ''))) continue;
+      const rec = trusted(JSON.parse(readFileSync(path.join(dir, n), 'utf8')), stem(n));
+      if (!rec || !ID_RE.test(rec.id)) continue;
       rec.kind = rec.kind || 'video';
       if (kinds && !kinds.includes(rec.kind)) continue;
       if (!rec.created) { try { rec.created = statSync(path.join(dir, n)).mtimeMs; } catch { rec.created = 0; } }
@@ -106,7 +124,8 @@ export function remove(id, dir = MEDIA) {
   if (!ID_RE.test(id)) return false;
   const rec = get(id, dir);
   try {
-    if (rec) rmSync(mediaPath(id, rec.ext || 'mp4', dir), { force: true });
+    const f = rec && insideFile(id, rec.ext, dir);
+    if (f) rmSync(f, { force: true });
     rmSync(metaFile(id, dir), { force: true });
     for (const s of ['.thumb.webp', '.prev.webp', '.sig']) rmSync(path.join(dir, id + s), { force: true });  // 衍生缩略图、编辑签名一并清
     return true;
@@ -130,8 +149,8 @@ export function listImageChats(dir = MEDIA) {
   const groups = new Map();
   for (const n of names) {
     let rec, st;
-    try { rec = JSON.parse(readFileSync(path.join(dir, n), 'utf8')); st = statSync(path.join(dir, n)); } catch { continue; }
-    if ((rec.kind || 'video') !== 'image') continue;
+    try { rec = trusted(JSON.parse(readFileSync(path.join(dir, n), 'utf8')), stem(n)); st = statSync(path.join(dir, n)); } catch { continue; }
+    if (!rec || (rec.kind || 'video') !== 'image') continue;
     const key = rec.sessionId || rec.id;
     const created = rec.created || st.mtimeMs;
     let g = groups.get(key);
@@ -154,8 +173,8 @@ export function loadImageChat(key, dir = MEDIA) {
   const rows = [];
   for (const n of names) {
     let rec, st;
-    try { rec = JSON.parse(readFileSync(path.join(dir, n), 'utf8')); st = statSync(path.join(dir, n)); } catch { continue; }
-    if ((rec.kind || 'video') !== 'image') continue;
+    try { rec = trusted(JSON.parse(readFileSync(path.join(dir, n), 'utf8')), stem(n)); st = statSync(path.join(dir, n)); } catch { continue; }
+    if (!rec || (rec.kind || 'video') !== 'image') continue;
     if ((rec.sessionId || rec.id) !== key) continue;
     rows.push({ userText: rec.prompt || '', imageId: rec.id, at: rec.created || st.mtimeMs, batchId: rec.batchId, batchIndex: rec.batchIndex || 0,
       output: { id: rec.id, width: rec.width, height: rec.height, steps: rec.steps, seed: rec.seed, seconds: rec.seconds, cfg: rec.cfg, hasAlpha: rec.hasAlpha } });
@@ -183,8 +202,8 @@ export function removeImageChat(key, dir = MEDIA) {
   let any = false;
   for (const n of names) {
     let rec;
-    try { rec = JSON.parse(readFileSync(path.join(dir, n), 'utf8')); } catch { continue; }
-    if ((rec.kind || 'video') !== 'image') continue;
+    try { rec = trusted(JSON.parse(readFileSync(path.join(dir, n), 'utf8')), stem(n)); } catch { continue; }
+    if (!rec || (rec.kind || 'video') !== 'image') continue;
     if ((rec.sessionId || rec.id) !== key) continue;
     if (remove(rec.id, dir)) any = true;
   }
@@ -210,14 +229,12 @@ const _deriving = new Map();
 
 // ffmpeg 在 0.2s 处抽一帧（最长边 1280）。ffmpeg 不存在/失败时 reject，调用方回退。
 function extractFrame(src, framePng) {
-  return new Promise((resolve, reject) => {
-    import('node:child_process').then(({ spawn }) => {
-      const p = spawn('ffmpeg', ['-y', '-ss', '0.2', '-i', src, '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", framePng], { windowsHide: true });
-      p.on('error', reject);
-      p.stderr.on('data', () => {});   // 消费掉避免管道阻塞
-      p.on('close', (c) => (c === 0 && existsSync(framePng)) ? resolve() : reject(new Error('ffmpeg exit ' + c)));
-    }, reject);
-  });
+  return withToolOutput(src, framePng, (to, out) => new Promise((resolve, reject) => {
+    const p = toolSpawn(src, 'ffmpeg', ['-y', '-ss', '0.2', '-i', src, '-frames:v', '1', '-vf', "scale='min(1280,iw)':-2", to], { windowsHide: true }, { out });
+    p.on('error', reject);
+    p.stderr.on('data', () => {});   // 消费掉避免管道阻塞
+    p.on('close', (c) => (c === 0 && existsSync(to)) ? resolve() : reject(new Error('ffmpeg exit ' + c)));
+  }));
 }
 
 export async function derivedFor(id, dir = MEDIA, variant) {

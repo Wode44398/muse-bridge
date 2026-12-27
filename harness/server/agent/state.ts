@@ -885,6 +885,7 @@ export class AgentState {
     this.usageSink?.({
       provider: this.adapter.id,
       model: this.adapter.model,
+      own: this.adapter.own,
       task: this.usageTask,
       input: inputTokens,
       output: outputTokens,
@@ -907,11 +908,12 @@ export class AgentState {
   recordSideUsage(
     task: UsageTask,
     u: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number },
-    by: { id: string; model: string } = this.adapter,
+    by: { id: string; model: string; own?: boolean } = this.adapter,
   ): void {
     this.usageSink?.({
       provider: by.id,
       model: by.model,
+      own: by.own,
       task,
       input: u.inputTokens ?? 0,
       output: u.outputTokens ?? 0,

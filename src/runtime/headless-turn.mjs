@@ -14,6 +14,7 @@ import { emitBridgeEvent, ownerOf as eventOwner, clip as eventClip } from '../pl
 import { CLAUDE_MODELS, CLAUDE_EFFORTS } from '../config/capabilities.mjs';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { claudeCliOptions, cliCompatArgs } from './claude-cli.mjs';
+import { boxed, boxedClaudeOptions, readyBox } from './member-box.mjs';
 import { compactWindowFor } from './ctx-usage.mjs';
 import { markBridgeSession } from './gen.mjs';
 import { applyRateLimit, applyContext } from './status.mjs';
@@ -25,9 +26,10 @@ import { billingUser, memberRules } from './quota.mjs';
 import { makeCostMeter } from './usage-ledger.mjs';
 import { noteTurnUsage } from './audit-log.mjs';
 import { claudeEngineEnv, activeAccountId, CLI_COMPAT_ENV, TOOL_DEFAULT_ENV } from './claude-account.mjs';
-import { routeBeforeQuery, noteLimitHit, reasonText } from './account-router.mjs';
+import { routeBeforeQuery, reasonText } from './account-router.mjs';
+import { claudeLimitHit, claudeRefused, holdAdmitted, noteSource, pickClaude, sideReason, takeLent, usesPool } from './member-accounts.mjs';
 import { startupReason as startupReasonOf, startupLimitKind } from '../agents/claude/startup-failure.mjs';
-import { isUpstreamEnv, lastServedAccount } from './claude-upstream.mjs';
+import { isUpstreamEnv, lastServedAccount, memberSid, servedAccount } from './claude-upstream.mjs';
 import { withSessionLogin } from './claude-side-login.mjs';
 import { claudeExtensionsFor, sharedExtensionDirs } from '../extensions.mjs';
 import { memberClaudePlugins, memberSkillRootIfAny } from '../member-skills.mjs';
@@ -94,8 +96,17 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     agent: 'claude', kind: tbase.kind, plugin: tbase.plugin || '', owner: eventOwner(ctx), sessionId: o.resume || null, isNew: !o.resume,
     model: runModelBase || '', effort: o.effort || '', source: o.source || '', cwd: ctx.cwd || '', message: eventClip(o.prompt || '', 4000),
   });
+  // 进沙箱的成员：用自己的 Claude 账号还是服主提供的（同主聊天，agents/claude/plan.mjs）
+  const pick = pickClaude(ctx, { model: runModelBase });
+  if (pick?.side === 'none') {
+    o.signal?.removeEventListener?.('abort', onExternalAbort);
+    const why = pick.title + ' — ' + pick.message;
+    emitBridgeEvent('turn.end', { agent: 'claude', kind: tbase.kind, plugin: tbase.plugin || '', owner: eventOwner(ctx), sessionId, model: runModelBase || '', ok: false, stopped: false, error: eventClip(why, 1000), result: '', costUsd: 0, durationMs: Date.now() - t0, tools: [] });
+    return { sessionId, text: why, isError: true, files: [], answer: why, notes: [], costUsd: 0, aborted: false, startupReason: '' };
+  }
+  const own = pick?.side === 'own';
   // 号池智能路由（可选，默认关）：激活号已知用尽就先换号再开跑。
-  await routeBeforeQuery({ model: runModelBase });
+  if (usesPool(pick)) await routeBeforeQuery({ model: runModelBase });
   // 扩展中心与主聊天同源注入（管理员 = 自用 + 全服，注册用户 = 只有全服）。
   const ext = claudeExtensionsFor(ctx, { snap: !!clean });   // 净室：扩展中心一样都不给
   if (ctx.kind === 'user' && !clean) ext.plugins.push(...memberClaudePlugins(ctx.user));
@@ -108,7 +119,8 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   const turnInput = makeTurnInput(composed.prompt, composed.imageBlocks);
   // effort 经 claudeEffortOptions 翻译（Ultracode 与档位独立，合进 settings；旧写法 'ultracode' = xhigh + Ultracode）。
   // 成员（runtime/quota.mjs memberRules）没给开放 Ultracode / 1M 就不开、用裸模型 id；没有命令行的身份一律不开 Ultracode。
-  const caps = memberRules(ctx);
+  // 花他自己的账号时，替号池省的那几个开关不关（同主聊天）
+  const caps = { ...memberRules(ctx), ...(own ? { fast: true, ultracode: true, ctx1m: true } : {}) };
   const picked = splitUltracode(pOpts?.effort && CLAUDE_EFFORTS.has(pOpts.effort) ? pOpts.effort : o.effort, o.ultracode);
   const effortOpts = claudeEffortOptions(picked.effort, picked.ultracode && caps.ultracode && !(ctx.sandbox && !ctx.shell));
   const modelId = runModelBase ? (caps.ctx1m ? to1M(runModelBase) : String(runModelBase).replace(/\[1m\]$/i, '')) : '';
@@ -116,9 +128,13 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   const billTo = billingUser(ctx);
   const costMeter = makeCostMeter(0);
   const notes = [];   // model_* 系统帧（安全栅门切换等）的官方文案——无人值守没有 UI，记进结果
-  const engineAcct = activeAccountId();
-  const engineEnv = await withSessionLogin(claudeEngineEnv(ctx), { ctx, sid: sessionId || '', model: modelId });
-  const servedAcct = () => (isUpstreamEnv(engineEnv) && lastServedAccount(sessionId)) || engineAcct;
+  const engineAcct = usesPool(pick) ? activeAccountId() : pick.acct;
+  const engineEnv = await withSessionLogin(claudeEngineEnv(ctx, { pick }), { ctx, sid: sessionId || '', model: modelId });
+  const servedAcct = () => (!usesPool(pick) ? '' : pick ? servedAccount(memberSid(pick.member, sessionId)) : isUpstreamEnv(engineEnv) && lastServedAccount(sessionId)) || engineAcct;
+  // 用量来源台账：这个会话从这一轮起花的是谁的；按他打开的开关换到了另一边，写进结果的提示里
+  const noteSide = (sid) => noteSource(ctx, { agent: 'claude', sid, side: own ? 'own' : 'shared', ref: own ? pick.acct : '', auto: !!pick?.moved, at: t0 });
+  if (pick?.moved) notes.push(own ? `服务器账号不可用（${pick.reason}），本次使用自己的账号「${pick.label}」。` : `自己的账号不可用（${pick.reason}），本次使用服务器账号。`);
+  if (sessionId) noteSide(sessionId);
   // 插件给 Claude 的工具与提示段（kind 由调用方给：插件可据此决定无人值守的轮次里给不给）
   // 净室：只认发起的插件，它的常驻工具不挂（只剩这一轮的 runTools 与它的钩子）
   const plug = clean ? pluginClaudeTurn({ ...tbase, mode: 'clean', pluginScope: tbase.plugin || '-' }, o.runTools || null, { resident: false }) : pluginClaudeTurn(tbase, o.runTools || null);
@@ -135,7 +151,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
   };
   // 共用记忆（协作第 5 期 M2，agents/claude/collab-memory.mjs）：协作空间里的定时任务 / 插件代跑同样读写共用记忆目录——
   // settings 多 autoMemoryDirectory、挂写入回执、开工建目录；目录在工作目录外时管理员补附加目录。只补记忆，不补协作说明（D13）。
-  // 空间外 / 净室 / 插件沙箱（快照身份）：OFF，启动参数与以前逐字相同
+  // 空间外 / 净室 / 插件沙箱（ctx.snap）：OFF，启动参数与以前逐字相同
   const mem = claudeMemoryPlan(ctx, { cwd: ctx.cwd, snap: ctx.snap || null, clean });
   if (mem.on) startClaudeMemory(ctx, mem.info);
   const baseOptions = {
@@ -159,7 +175,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     // 沙箱身份同样套硬边界（PreToolUse hook 含只读 + 无 shell disallow + 设置隔离）；插件钩子排在后面。
     // 停进程闸全员挂（runtime/kill-guard.mjs）：无人值守、宿主一律放行，没有分类器把关，按端口 / 进程名停进程只能在这里拦。
     hooks: mergeHooks({
-      PreToolUse: [...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx, mem.fenceRoots.length ? { extraRoots: mem.fenceRoots } : {})] }] : []), { matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] }],
+      PreToolUse: [...(ctx.sandbox ? [{ hooks: [makeSandboxPreToolUse(ctx, mem.fenceRoots.length ? { extraRoots: mem.fenceRoots } : {})] }] : []), ...(boxed(ctx) ? [] : [{ matcher: 'Bash|PowerShell', hooks: [makeKillGuardHook()] }])],
       PostToolUse: [{ hooks: [toolEndHook] }, ...(mem.on ? memoryReceiptHooks({ ctx, cwd: ctx.cwd, sessionId: () => sessionId, origin: () => String(tbase.kind || 'routine') }) : [])],
     }, plug.hooks),
     ...(ctx.sandbox ? { settingSources: [] } : {}),
@@ -186,6 +202,8 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
       return { behavior: 'allow', updatedInput: input };
     },
   };
+  if (boxed(ctx)) await readyBox(ctx);
+  Object.assign(baseOptions, boxedClaudeOptions(ctx, { readable: [...baseOptions.additionalDirectories, ...ext.plugins.map((p) => p && p.path).filter(Boolean)] }));
   const q = queryImpl({
     prompt: turnInput.stream,
     options: clean ? cleanQueryOptions(baseOptions, { systemPrompt: String(o.append || '').trim(), tools: clean.tools }, { mcpServers: plug.mcpServers, allowedTools: plug.allowedTools }) : baseOptions,
@@ -240,6 +258,7 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     workingRef = ref;
     noteSessionWorking(ctx, ref, true);
   };
+  const letGo = billTo && pick?.member && !own ? holdAdmitted(pick.member) : null;   // 调用方已经过了额度闸：这一轮可以跑完
   try {
     markWorking(sessionId);
     for await (const msg of q) {
@@ -248,11 +267,12 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
         bgTasks = Array.isArray(msg.tasks) ? msg.tasks : [];
       } else if (msg.type === 'system' && msg.subtype === 'init') {
         sessionId = msg.session_id;
+        noteSide(sessionId);
         markBridgeSession(sessionId);
         markWorking(sessionId);
         try { o.onInit?.(sessionId); } catch {}
       } else if (msg.type === 'rate_limit_event') {
-        applyRateLimit(msg.rate_limit_info, servedAcct());
+        if (pick?.side !== 'shared') applyRateLimit(msg.rate_limit_info, servedAcct());   // 同主聊天：服主的号的读数由门记
         if (msg.rate_limit_info && msg.rate_limit_info.status === 'rejected') rejection = msg.rate_limit_info;
       } else if (msg.type === 'system' && typeof msg.subtype === 'string' && msg.subtype.startsWith('model_')) {
         // 模型安全栅门 / 模型切换通知：这里没有 UI，只把官方文案记下来，结果前缀「⚠」。子 agent 内的不记。
@@ -280,11 +300,14 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
         if (typeof msg.total_cost_usd === 'number') costUsd = msg.total_cost_usd;
         if (billTo) {
           const u = msg.usage || {};
-          const toks = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-          const turnCost = costMeter.turnCost(msg.total_cost_usd);
-          try { addUsage(billTo, { tokens: toks, costUsd: turnCost }); } catch {}
+          let toks = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+          let turnCost = costMeter.turnCost(msg.total_cost_usd);
+          const lent = pick?.member && !own ? takeLent(pick.member, sessionId) : null;   // 同主聊天：按代签的请求记过了
+          if (lent) { toks = lent.tokens; turnCost = lent.costUsd; }
+          if (!own) try { addUsage(billTo, lent ? {} : { tokens: toks, costUsd: turnCost }); } catch {}
           // 用量事件流（开源路线 C12，runtime/audit-log.mjs）：与 usage.json 同一口径，多带号与模型的维度
-          try { noteTurnUsage(ctx, { billTo, accountId: servedAcct(), model: modelId || runModelBase || '', tokens: toks, cost: turnCost, source: o.source || 'routine' }); } catch {}
+          if (own) try { noteTurnUsage(ctx, { own: true, tokens: toks }); } catch {}
+          else try { noteTurnUsage(ctx, { billTo, accountId: servedAcct(), model: modelId || runModelBase || '', tokens: toks, cost: turnCost, source: o.source || 'routine' }); } catch {}
         }
         applyContext(msg.modelUsage, msg.session_id, lastMainUsage || msg.usage, ctx.key);
         // gate 挂着输入流，stream 不会自然结束——不悬停就由我们收轮。
@@ -301,23 +324,30 @@ export async function runHeadlessTurn(ctx, o, attempt = 0) {
     turnInput.release();
     o.signal?.removeEventListener?.('abort', onExternalAbort);
     if (workingRef) { noteSessionWorking(ctx, workingRef, false); workingRef = ''; }
+    letGo?.();
   }
   // 号池智能路由：撞了额度墙 / token 失效就给这个号记冷却并换号；换成了且这次什么都没干成 → 用新号整条重跑
   //（最多换两次，防在全员用尽时来回打转——noteLimitHit 找不到可用号会回 null，本身也会停）。
-  const limitKind = !isError ? '' : startupLimitKind(startup) || ((apiStatus === 429 || rejection) ? 'rate_limit' : apiStatus === 401 ? 'auth' : '');
-  if (limitKind && !o.signal?.aborted) {
-    const sw = await noteLimitHit(servedAcct(), {
+  // 断在门上（服主换了认证的种类、不再提供，或额度用完）同样换个进程重跑，但不记到哪个号头上（member-accounts/claude.mjs claudeRefused）
+  const refused = isError ? claudeRefused(ctx, pick, { sid: sessionId, since: t0, model: runModelBase }) : null;
+  const limitKind = !isError || refused ? '' : startupLimitKind(startup) || ((apiStatus === 429 || rejection) ? 'rate_limit' : apiStatus === 401 ? 'auth' : '');
+  if ((limitKind || refused) && !o.signal?.aborted) {
+    const sw = refused ? refused.next : await claudeLimitHit(ctx, pick, servedAcct(), {
       kind: limitKind,
       type: rejection ? rejection.rateLimitType : '',
       resetsAt: rejection && rejection.resetsAt ? (rejection.resetsAt < 1e12 ? rejection.resetsAt * 1000 : rejection.resetsAt) : 0,
       model: runModelBase,
       sid: sessionId || '',
+      since: t0,
     });
     if (sw && !produced && attempt < 2) {
-      console.log(`[${label}] hit ${limitKind} on ${sw.fromLabel} — rerunning on ${sw.toLabel}`);
+      console.log(`[${label}] hit ${limitKind || 'a closed door'} on ${sw.fromLabel} — rerunning on ${sw.toLabel}`);
       return runHeadlessTurn(ctx, o, attempt + 1);
     }
-    if (sw) notes.push(`账号「${sw.fromLabel}」${reasonText(sw.reason)}，已自动切换到「${sw.toLabel}」。下次运行将使用新账号。`);
+    if (refused && !sw) text = `${refused.title} — ${refused.message}`;   // 官方程序只报得出一句 403
+    else if (sw?.changed) notes.push('服务器的 Claude 账号已变更。下次运行将使用新账号。');
+    else if (sw?.crossed) notes.push(sw.crossed === 'shared' ? `自己的账号不可用（${sideReason(sw.reason)}），下次运行将使用服务器账号。` : `服务器账号不可用（${sideReason(sw.reason)}），下次运行将使用自己的账号「${sw.toLabel}」。`);
+    else if (sw) notes.push(`账号「${sw.fromLabel}」${reasonText(sw.reason)}，已自动切换到「${sw.toLabel}」。下次运行将使用新账号。`);
   }
   const answer = text;
   if (notes.length) text = notes.map((n) => '⚠ ' + n).join('\n') + (text ? '\n\n' + text : '');

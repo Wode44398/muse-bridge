@@ -11,7 +11,7 @@ export default {
     'Desktop app: Settings → Connection & updates → Connect a phone, or Access details in the local server’s tray menu',
   '网页版：「设置 › 关于 › 让另一台设备扫码连接」': 'Web version: Settings → About → Let another device scan to connect',
   '装在 Linux 上的服务器：在服务器终端运行 bridgectl pair': 'Server installed on Linux: run bridgectl pair in a terminal on the server',
-  '扫码连接': 'Scan to connect',
+  '扫码登录': 'Sign in with QR code',
   '手动填写地址（有账号密码 / 配对码）': 'Enter the address manually (with a username and password, or a pairing code)',
   '或者手动填写': 'Or enter it manually',
   '服务器地址，例如：192.168.1.5:8787': 'Server address, e.g. 192.168.1.5:8787',
@@ -53,14 +53,14 @@ export default {
     'The server at this address isn’t the one that generated the pairing code, so the code wasn’t sent. Another Bridge server may be running on your network.',
   '配对码已过期或已使用，请在电脑上刷新后重试': 'The pairing code has expired or was already used. Refresh it on your computer and try again.',
   '尝试次数过多，请稍后重试': 'Too many attempts. Try again later.',
-  '服务端版本过旧，不支持扫码配对': 'This server is too old for QR pairing',
+  '服务器版本过旧，不支持扫码配对': 'This server is too old for QR pairing',
   '访问令牌无效。如需使用配对码，请输入电脑上二维码旁的 8 位数字。':
     'Invalid access token. To use a pairing code instead, enter the 8-digit number next to the QR code on your computer.',
   '配对码是 8 位数字，请对照电脑上显示的配对码重新输入': 'The pairing code has 8 digits. Check the code on your computer and enter it again.',
 
   // ——— 出示卡（ConnectQr）与入口 ———
-  '手机扫码连接': 'Connect a phone',
-  '显示配对二维码': 'Show pairing QR code',
+  '添加设备': 'Add a device',
+  '扫码切换服务器': 'Switch servers with QR code',
   '收起二维码': 'Hide QR code',
   '手机 App 首屏「扫码连接」扫一下就连上这台服务器，并以你现在的身份登录；不用抄地址和令牌。':
     'Tap Scan to connect on the phone app’s first screen to connect to this server and sign in as you, without copying addresses or tokens.',
@@ -77,8 +77,8 @@ export default {
   '已撤销此连接': 'Connection revoked',
   '该设备的登录已失效。': 'That device’s sign-in is no longer valid.',
   '要收回那台设备的登录：去控制台「管理员登录」或「设备」里单独吊销。':
-    'To revoke that device’s sign-in, go to “Admin sign-in” or “Devices” in the admin console.',
-  '如需撤销该设备的登录，请在控制台的「管理员登录」或「设备」中吊销。': 'To revoke that device’s sign-in, go to “Admin sign-in” or “Devices” in the admin console.',
+    'To revoke that device’s sign-in, go to “Admin sign-in” or “Devices” in Server admin.',
+  '如需撤销该设备的登录，请在「服务器管理」的「管理员登录」或「全部成员设备」中吊销。': 'To revoke that device’s sign-in, go to “Admin sign-in” or “All members’ devices” in Server admin.',
   '如需撤销该设备的登录，请在「设置 › 账户」中修改密码。修改后，其他设备将全部退出登录。':
     'To revoke that device’s sign-in, change your password in Settings → Account. This signs out all your other devices.',
   '重新生成': 'Regenerate',
@@ -91,15 +91,12 @@ export default {
   '此服务器仅允许本机访问，手机无法连接。请开启公网访问或允许局域网连接后，再生成二维码。': 'This server only accepts connections from this computer, so phones can’t reach it. Turn on public access or allow LAN connections, then show the code again.',
   '手机会连到 {host}': 'The phone will connect to {host}',
   '手机将连接到 {host}': 'The phone will connect to {host}',
-  '在手机 The Bridge App 首屏点击「扫码连接」扫描。未安装 App 时，用相机扫码可打开网页版；也可在 App 中输入地址和配对码。':
-    'Tap “Scan to connect” on the first screen of The Bridge app on your phone. Without the app, scan with your camera to open the web version. You can also enter the address and pairing code in the app.',
+  '在手机 The Bridge App 首屏点击「扫码登录」扫描。未安装 App 时，用相机扫码可打开网页版；也可在 App 中输入地址和配对码。': 'Tap “Sign in with QR code” on the first screen of The Bridge app on your phone. Without the app, scan with your camera to open the web version. You can also enter the address and pairing code in the app.',
   '请仅使用本人设备扫码，扫码者将以你的身份登录。': 'Only scan with your own devices. Anyone who scans it signs in as you.',
   '仅限本人设备扫描，扫码的设备将以你的身份登录。3 分钟内有效，仅可使用一次。':
     'Scan only with your own devices. The device that scans it signs in as you. Valid for 3 minutes, one-time use.',
-  '扫码连接服务器': 'Scan to connect to a server',
-  '供其他设备扫码连接': 'Connect another device',
   '显示二维码': 'Show QR code',
-  '二维码 配对码 手机 扫码 连接 App': 'QR code pairing code phone scan connect app',
+  '二维码 配对码 手机 扫码连接 扫码登录 连接 App': 'QR code pairing code phone scan connect sign in app',
 
   // ——— 控制台「接入新手机」（SaPairCard）———
   '接入新手机': 'Connect a new phone',
@@ -137,6 +134,7 @@ export default {
   '这个实例只允许本机访问，用不着配对': 'This instance only accepts connections from this computer, so it doesn’t need pairing',
   '此实例仅允许本机访问，无需配对': 'This instance only accepts connections from this computer, so it doesn’t need pairing',
   '这次配对已经撤销不了了：去「管理员登录」或「设备」里单独吊销那台设备': 'This pairing can no longer be revoked. Revoke that device in “Admin sign-in” or “Devices”.',
+  '本次配对已无法撤销。请在「服务器管理」的「管理员登录」或「全部成员设备」中吊销该设备。': 'This pairing can no longer be revoked. Revoke that device under Admin sign-ins or All members’ devices in Server admin.',
   '本次配对已无法撤销。请在「管理员登录」或「设备」中吊销该设备。': 'This pairing can no longer be revoked. Revoke that device in “Admin sign-in” or “Devices”.',
   '这次配对已经撤销不了了：在「设置 › 账户」改一次密码，别的设备上的登录会全部下线':
     'This pairing can no longer be revoked. Change your password in Settings → Account to sign out all your other devices.',

@@ -5,7 +5,7 @@
   // 已添加的行名字用重字（其余常规字重），几百行里一眼能挑出来；pinN > 0 时前 pinN 行是置顶的已添加段，段后画一道分隔。
   // 行尾的小按钮（11-15）：提示缓存时长、调用配置（改过的写「已自定义」、用正文色）；手动添加的模型标「手动」、带删除。
   // 改备注名（11-23）：已添加的行尾一支铅笔（悬停整行才显），点了名字就地变成输入框；回车 / 失焦保存，Esc 放弃，清空 = 恢复识别到的原名。
-  import { untrack } from 'svelte';
+  import { getContext, untrack } from 'svelte';
   import BrandLogo from './BrandLogo.svelte';
   import AgentStack from './AgentStack.svelte';
   import { G, svg, CHECK } from './HsKit.js';
@@ -17,6 +17,11 @@
     revealKey = '', narrow = false, listId = 'hs-list', label = '',
     onmanual, manualOk = true, pinN = 0, oncache, onadv, ondel, onrename,
   } = $props();
+
+  // 新设置外壳里打开的：行尾几枚小图标同一种大小、各占一格，对齐成列；「已自定义」写在上下文那一格
+  const look = getContext('hub-look');
+  const lk = $derived(!!look?.());
+  const most = $derived(lk ? Math.max(1, ...rows.map((r) => r.agents?.length || 0)) : null);   // 行尾 agent 图标最多几枚：这一格留同样宽，前面的按钮才对得成一列
 
   let box = $state();
   let fi = $state(-1);          // 键盘焦点行（rows 的下标）
@@ -184,8 +189,10 @@
   $effect(() => { if (adding) minput?.focus(); });
 </script>
 
+{#snippet del()}<button type="button" class="del" tabindex="-1" title={t('删除手动添加的模型')} aria-label={t('删除手动添加的模型')}>{@html svg(G.trash)}</button>{/snippet}
+
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="list" class:narrow class:card={narrow && (rows.length || busy)} id={listId} role="listbox" aria-multiselectable="true" aria-label={label || undefined}
+<div class="list" class:narrow class:card={narrow && (rows.length || busy)} id={listId} role="listbox" aria-multiselectable="true" aria-label={label || undefined} style:--agn={most}
   tabindex={rows.length ? 0 : -1} aria-activedescendant={focused && fi >= 0 && rows[fi] ? `hs-row-${fi}` : undefined}
   bind:this={box} onclick={click} onmousedown={down} onkeydown={key} onfocus={onFocus} onblur={() => { focused = false; }}>
   {#each rows as r, i (r.id)}
@@ -214,8 +221,9 @@
         {/if}
         <span class="sub">
           {#if !same || renId === r.id}<span class="id" title={r.id}>{r.id}</span>{/if}
-          {#if r.ctx || r.manual || r.proOf}<span class="ctx">{#if r.proOf}<span class="mt pro" title={t('{model} 的 Pro 推理模式：推理时间更长，用量更大', { model: r.proOf })}>Pro</span>{/if}{#if r.manual}<span class="mt" title={t('手动添加的模型 ID，接口未列出')}>{t('手动')}</span>{/if}{#if r.ctx}<span title={t('上下文')}>{r.ctx}</span>{/if}</span>{/if}
-          {#if (r.cache && oncache) || (r.adv && onadv) || (r.ren && onrename)}<span class="rb">
+          {#if r.ctx || r.manual || r.proOf || (lk && r.custom)}<span class="ctx">{#if lk && r.custom}<span>{t('已自定义')}</span>{/if}{#if r.proOf}<span class="mt pro" title={t('{model} 的 Pro 推理模式：推理时间更长，用量更大', { model: r.proOf })}>Pro</span>{/if}{#if r.manual}<span class="mt" title={t('手动添加的模型 ID，接口未列出')}>{t('手动')}</span>{/if}{#if r.ctx}<span title={t('上下文')}>{r.ctx}</span>{/if}</span>{/if}
+          {#if (r.cache && oncache) || (r.adv && onadv) || (r.ren && onrename) || (lk && r.manual && ondel)}<span class="rb">
+            {#if lk && r.manual && ondel}{@render del()}{/if}
             {#if r.ren && onrename}<button type="button" class="ren" class:hide={renId === r.id} tabindex="-1" title={t('修改备注名')} aria-label={t('修改备注名')}>{@html svg(G.pen)}</button>{/if}
             {#if r.cache && oncache}<button type="button" class="cache" class:set={r.cache.set} title={r.cache.title} aria-label={r.cache.title} tabindex="-1">
               <svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6 3.4V6l1.7 1.1" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>{r.cache.text}</button>{/if}
@@ -223,11 +231,11 @@
               title={r.media ? (r.custom ? t('调用配置：已自定义') : t('调用配置：参数、调用配方、预演与试运行'))
                 : r.custom ? t('调用配置：已自定义') : t('调用配置：上下文、输出上限、思考写法、温度等')}
               aria-label={r.custom ? t('调用配置（已自定义）') : t('调用配置')}>
-              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h5M9.5 3.5h1M1.5 8.5h1.5M6 8.5h4.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="8" cy="3.5" r="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="4.5" cy="8.5" r="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>{#if r.custom}{t('已自定义')}{/if}</button>{/if}
+              {#if lk}{@html svg(G.tune)}{:else}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h5M9.5 3.5h1M1.5 8.5h1.5M6 8.5h4.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="8" cy="3.5" r="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="4.5" cy="8.5" r="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>{/if}{#if r.custom && !lk}{t('已自定义')}{/if}</button>{/if}
           </span>{/if}
         </span>
       </span>
-      {#if r.manual && ondel}<button type="button" class="del" tabindex="-1" title={t('删除手动添加的模型')} aria-label={t('删除手动添加的模型')}>{@html svg(G.trash)}</button>{/if}
+      {#if r.manual && ondel && !lk}{@render del()}{/if}
       {#if !r.can}<span class="na-t" title={r.why || undefined}>{t('暂不支持')}</span>{/if}
       <span class="ags"><AgentStack agents={r.agents} size={16} /></span>
     </div>

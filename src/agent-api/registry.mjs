@@ -65,7 +65,7 @@ export const getOp = (name) => OPS.get(name) || null;
 export const allOps = () => [...OPS.values()].map((op, i) => [op, i]).sort((a, b) => rank(a[0].group) - rank(b[0].group) || a[1] - b[1]).map(([op]) => op);
 export const allGroups = () => [...GROUPS.values()].sort((a, b) => rank(a.id) - rank(b.id));
 
-// 只有登录身份（主机 / 账号）能用这套接口；分享与快照访客一律不行。
+// 只有登录身份（主机 / 账号）能用这套接口；分享访客与插件沙箱一律不行。
 export const apiAllowed = (ctx) => !!ctx && (ctx.kind === 'admin' || ctx.kind === 'user');
 
 // 这个调用者能不能用某个操作：返回 null（能）或一句原因。

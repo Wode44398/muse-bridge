@@ -52,9 +52,9 @@
         <Icon name="chevronR" size={14} />
       </button>
     {:else if app.compat?.clientTooOld}
-      <p class="note err" role="alert" in:rise={{ y: 6, delay: 260 }}><Icon name="alert" size={15} /><span>{t("App 版本过旧，服务端已不再支持，请更新到最新版")}</span></p>
+      <p class="note err" role="alert" in:rise={{ y: 6, delay: 260 }}><Icon name="alert" size={15} /><span>{t("App 版本过旧，服务器已不再支持，请更新到最新版")}</span></p>
     {:else if app.compat?.serverTooOld}
-      <p class="note" role="status" in:rise={{ y: 6, delay: 260 }}><Icon name="info" size={15} /><span>{t("服务端版本较旧，部分功能可能无法使用，请更新服务端")}</span></p>
+      <p class="note" role="status" in:rise={{ y: 6, delay: 260 }}><Icon name="info" size={15} /><span>{t("服务器版本较旧，部分功能可能无法使用，请更新服务器")}</span></p>
     {:else if app.config && !hasKey}
       <button class="note" in:rise={{ y: 6, delay: 260 }} onclick={fixKey}>
         <Icon name="key" size={15} />

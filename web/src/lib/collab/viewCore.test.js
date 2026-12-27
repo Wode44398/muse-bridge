@@ -706,3 +706,89 @@ test('只有组说它在干活的成员：接上时节奏照样往前走，wakeA
   assert.equal(row(v, 'codex', 'm1').step.t, 'git status', '排着的那个值到点换上');
   assert.equal(v.wakeAt, 0);
 });
+
+test('全组暂停：因暂停停下的组员与规划者画成已暂停，不画成失败；暂停之前就失败的、没停下来的照原样', () => {
+  const at = T0 - 60_000;
+  const stopped = (t) => ({ state: 'stopped', endedAt: t, result: '' });
+  const make = (o = {}) => ({ ...group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [
+    member('codex', 'm1', { call: stopped(at + 500) }), member('agy', 'm2', { call: stopped(at - 5000) }),
+    member('claude', 'm3', { reported: true, call: { state: 'done', endedAt: at - 9000, result: '好' } }), member('claude', 'm4', { live: 'working' }),
+  ]), ...o });
+  const v = deriveView(base({ groups: [make({ paused: true, pausedAt: at })], runs: [run('claude', 'm4', { ws: KEY.bb })] }));
+  const st = (view) => ['p1', 'm1', 'm2', 'm3', 'm4'].map((n) => row(view, { p1: 'claude', m1: 'codex', m2: 'agy' }[n] || 'claude', n).st);
+  assert.deepEqual(st(v), ['paused', 'paused', 'err', 'seen', 'run']);
+  assert.deepEqual([v.groups.g.paused, v.groups.g.pausedAt, row(v, 'claude', 'p1').step, row(v, 'claude', 'p1').t0], [true, at, { k: 'pause', t: '已暂停', mono: false, w: 'paused' }, at]);
+  // 停下不留最近结局：暂停之后冒出来的未读结局是真的（用户直接和它说了话），不盖成已暂停
+  const rec = deriveView(base({ groups: [make({ paused: true, pausedAt: at })], recent: [
+    recent('claude', 'p1', { ws: KEY.bb, outcome: 'error', at: at + 900 }), recent('codex', 'm1', { ws: KEY.bb, at: at + 900 })] }));
+  assert.deepEqual([row(rec, 'claude', 'p1').st, row(rec, 'claude', 'p1').halt, row(rec, 'codex', 'm1').st], ['err', true, 'done']);
+  // 继续之后还没轮到叫起来的组员：调用仍是 stopped，不闪成失败、不敲一下；之后真的又失败了照样画
+  const g2 = make(), back = deriveView(base({ groups: [g2] }), v), again = deriveView(base({ groups: [g2] }), back);
+  assert.deepEqual([row(back, 'codex', 'm1').st, row(again, 'codex', 'm1').st, row(again, 'agy', 'm2').st], ['idle', 'idle', 'err']);
+  assert.ok(!diffFx(v, back).some((e) => e.type === 'knock' && e.sid === ref('codex', 'm1')));
+  const twice = deriveView(base({ groups: [make({ paused: true, pausedAt: at + 60_000 })] }), again);
+  assert.deepEqual([row(twice, 'codex', 'm1').st, row(twice, 'agy', 'm2').st], ['paused', 'err'], '还没叫起来又暂停一次：仍是已暂停');
+  assert.equal(row(deriveView(base({ groups: [g2], recent: [recent('codex', 'm1', { ws: KEY.bb, at: at + 900 })] }), rec), 'codex', 'm1').st, 'done', '暂停期间的新结果，继续之后还在');
+  const g3 = make(); g3.members[0].call = { state: 'failed', endedAt: at + 8000, result: 'x' };
+  assert.equal(row(deriveView(base({ groups: [g3] }), again), 'codex', 'm1').st, 'err');
+  // 项目对话的组不带 pausedAt：还有组员在跑时照原来的画
+  const proj = deriveView(base({ groups: [make({ kind: 'project', paused: true })], runs: [run('claude', 'm4', { ws: KEY.bb })] }));
+  assert.deepEqual([row(proj, 'claude', 'p1').st, row(proj, 'claude', 'p1').halt, row(proj, 'codex', 'm1').st], ['bg', true, 'err']);
+  // 规划者自己来停的，它这一轮还在跑；未读的结果也不盖掉：照原样画，另带 halt
+  const busy = deriveView(base({ groups: [make({ paused: true, pausedAt: at })], runs: [run('claude', 'p1', { ws: KEY.bb })] }));
+  assert.deepEqual([row(busy, 'claude', 'p1').st, row(busy, 'claude', 'p1').halt], ['run', true]);
+  const idle = make({ paused: true, pausedAt: at });
+  idle.members.pop(); idle.counts.working = 0;
+  const done = deriveView(base({ groups: [idle], recent: [recent('claude', 'p1', { ws: KEY.bb })] }));
+  assert.deepEqual([row(done, 'claude', 'p1').st, row(done, 'claude', 'p1').halt], ['done', true]);
+  // 没有 paused（老服务端、没暂停）：和原来一样
+  const old = deriveView(base({ groups: [make()], runs: [run('claude', 'm4', { ws: KEY.bb })] }));
+  assert.deepEqual([st(old), 'paused' in old.groups.g, 'halt' in row(old, 'claude', 'p1')], [['bg', 'err', 'err', 'seen', 'run'], false, false]);
+  assert.deepEqual(diffFx(old, v).filter((e) => e.type !== 'spawn'), [], '暂停不敲一下、不演回报');
+});
+
+test('组员在等什么：写第一项任务，多于一项带总数；停滞的照旧写停滞；断网等恢复的不算失败、不计入运行中', () => {
+  const g = group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [
+    { ...member('codex', 'm1', { live: 'background' }), tasks: ['npm test', 'build'] },
+    { ...member('agy', 'm2', { live: 'background' }), tasks: ['录像票'] },
+    { ...member('claude', 'm3', { live: 'background' }), tasks: ['npm test'] },
+    { ...member('claude', 'm4', { call: { state: 'failed', endedAt: T0 - 5000, result: '403' } }), offline: true },
+  ]);
+  const bg = (a, n, o) => ({ ...run(a, n, { ws: KEY.bb, state: 'background' }), ...o });
+  const v = deriveView(base({ groups: [g], runs: [bg('codex', 'm1', { bg: 5 }), bg('agy', 'm2', { bg: 1, bgSince: T0 - 9000 }), bg('claude', 'm3', { bgSince: T0 - 9000, bgStalled: true })],
+    recent: [recent('claude', 'm4', { ws: KEY.bb, outcome: 'error' })] }));
+  assert.deepEqual(['codex:m1', 'agy:m2', 'claude:m3', 'claude:m4'].map((x) => { const r = row(v, ...x.split(':')); return [r.st, [r.step.t, r.step.tail].filter(Boolean).join(' '), !!r.step.task]; }),
+    [['bg', 'npm test 等 5 项', true], ['bg', '录像票', true], ['bg', '后台长时间无进展', false], ['bg', '等待网络恢复', false]]);
+  assert.equal(v.spaces[0].stats.run, 3);
+  assert.equal(awaitingReports(row(v, 'claude', 'p1')), true, '规划者仍在等回报');
+  // 恢复后又在跑：以在跑表为准
+  const again = deriveView(base({ groups: [g], runs: [run('claude', 'm4', { ws: KEY.bb })] }), v);
+  assert.equal(row(again, 'claude', 'm4').st, 'run');
+  // 恢复后组表先说它在等后台、在跑表还没跟上：不再写「等待网络恢复」
+  const g4 = group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [member('claude', 'm4', { live: 'background' })]);
+  assert.equal(row(deriveView(base({ groups: [g4] }), v), 'claude', 'm4').step.t, '后台运行中');
+  // 只剩断网的组员：规划者不当成已经收尾
+  const only = group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [g.members[3]]);
+  assert.equal(row(deriveView(base({ groups: [only], recent: [recent('claude', 'p1', { ws: KEY.bb, unread: false })] })), 'claude', 'p1').step.t, '等待 1 项回报');
+});
+
+test('组员的答复：请规划者决定的一直标着；普通的交付在全组收尾后不再标；没有这几个字段时不带', () => {
+  const m = (n, kind, o = {}) => ({ ...member('codex', n, { reported: true, call: { state: 'done', endedAt: T0 - 5000, result: 'r' }, ...o }), ...(kind ? { answer: { at: T0 - 5000, text: 'x' + n, kind }, todo: true } : {}) });
+  const V = (members, o = {}) => deriveView(base({ groups: [group('g', KEY.bb, { agent: 'claude', id: 'p1' }, members)], ...o }));
+  const going = V([m('m1', 'deliver'), m('m2', 'ask'), m('m3', null, { reported: false, live: 'working', call: null }), { ...m('m4', 'deliver'), todo: false }, { ...m('m5', ''), via: 'joined' }]);
+  const todo = (v) => ['m1', 'm2', 'm4', 'm5'].map((n) => row(v, 'codex', n)?.todo);
+  assert.deepEqual(todo(going), ['deliver', 'ask', undefined, undefined]);
+  assert.deepEqual([row(going, 'codex', 'm2').answer, row(going, 'codex', 'm5').joined, 'joined' in row(going, 'codex', 'm1')], ['xm2', true, false]);
+  const all = [m('m1', 'deliver'), m('m2', 'ask')];
+  assert.deepEqual(todo(V(all)).slice(0, 2), [undefined, 'ask']);
+  assert.deepEqual(todo(V(all, { runs: [run('claude', 'p1', { ws: KEY.bb })] })).slice(0, 2), ['deliver', 'ask'], '规划者正在处理时还标着');
+});
+
+test('全组暂停：调用记录看不出来的（用户自己开的那一轮被停下、早已回报又被叫起来）凭服务端的 halted 画成已暂停；没带的照旧', () => {
+  const done = { state: 'done', endedAt: T0 - 90_000, result: '好' };
+  const g = { ...group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [
+    { ...member('claude', 'j1'), halted: true }, { ...member('claude', 'k1', { reported: true, call: done }), halted: true }, member('claude', 'l1', { reported: true, call: done }),
+  ]), active: true, paused: true, pausedAt: T0 - 60_000 };
+  const v = deriveView(base({ groups: [g] }));
+  assert.deepEqual(['j1', 'k1', 'l1'].map((id) => row(v, 'claude', id).st), ['paused', 'paused', 'seen']);
+});

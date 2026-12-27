@@ -36,7 +36,7 @@
       else if (c) applyConnect(await loginWithToken(origin, c));
       else {
         const s = await probeServer(origin);
-        if (s !== 'ok') return fail(s === 'unreachable' ? t('无法连接该地址，请确认电脑上的服务端正在运行且地址正确') : t('连接异常（HTTP {status}），请检查地址', { status: s.slice(5) }), 'addr');
+        if (s !== 'ok') return fail(s === 'unreachable' ? t('无法连接该地址，请确认电脑上的服务器正在运行且地址正确') : t('连接异常（HTTP {status}），请检查地址', { status: s.slice(5) }), 'addr');
         setServerBase(origin);
       }
     } catch (e) {

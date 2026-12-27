@@ -114,22 +114,3 @@ scenario('运行模式（净室）：系统提示词换成模式给的、只剩�
   await flushEvents(h);
   h.snapshot();
 });
-
-scenario('插件系统启动：快照访客不过插件的每轮参数 / 消息改写 / 审批策略', async (h) => {
-  const dir = path.join(h.dirs.data, 'chat-snapshots', 'snap-plug');
-  mkdirSync(dir, { recursive: true });
-  const ctx = h.ctx({ kind: 'snap', token: 'snap-plug-1', dir });
-  const sid = h.sid();
-  const f = frames(sid, { cwd: ctx.cwd });
-  h.script(async function* (io) {
-    await io.user();
-    yield f.init(io);
-    await io.canUseTool('Bash', { command: 'ls' }, { toolUseID: 'toolu_s1' });
-    yield* closing(io, f, '访客你好。');
-    await io.user();
-  }, CONTROL);
-  const call = h.chat(chatArgs(ctx, '/probe 访客', { origin: null, limitReplay: null, chatPrefs: null, globalMax: 3 }));
-  await h.done(call);
-  await flushEvents(h);
-  h.snapshot();
-});

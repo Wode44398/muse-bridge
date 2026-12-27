@@ -10,7 +10,7 @@
   import { openCodexDock } from '../../lib/dock.svelte.js';
   import { codex, send, isAdmin, errText } from '../../lib/codex/store.svelte.js';
   import { codexApi } from '../../lib/codex/api.js';
-  import { accLabel } from '../../lib/codex/settings-logic.js';
+  import { accLabel, whoseLabel } from '../../lib/codex/settings-logic.js';
   import { turnSummary } from '../../lib/codex/turns.js';
   import { splitPath, bar5 } from '../../lib/codex/thread/diff.js';
   import { fmtUntil, pickAccount, firstLine, isMultiline, fmtSize, inlinePaths, pathKey } from '../../lib/codex/thread/words.js';
@@ -28,7 +28,11 @@
   const err = $derived(turn.status === 'error' ? turn.error : null);
   const limit = $derived(err?.limit && !err.limit.switched ? err.limit : null);
   const target = $derived(limit && limit.accountId !== 'hub' ? pickAccount(codex.pool, limit.accountId) : null);
-  const accName = (id) => { const a = (codex.pool?.accounts || []).find((x) => x.id === id); return a ? accLabel(a) : ''; };
+  const accOf = (id) => (codex.pool?.accounts || []).find((x) => x.id === id);
+  const accName = (id) => { const a = accOf(id); return a ? [whoseLabel(codex.pool, a), accLabel(a)].filter(Boolean).join(' · ') : ''; };
+  // 换号：管理员在号池里换；进沙箱的成员在服务器给他的和他自己的之间换，要换到另一边时按钮上写明
+  const canSwitch = $derived(isAdmin() || !!codex.pool?.boxed);
+  const switchLabel = $derived(!codex.pool?.boxed || !target || !!target.own === !!accOf(limit?.accountId)?.own ? t('切换账号继续') : target.own ? t('改用自己的账号继续') : t('改用服务器账号继续'));
   const canRetry = $derived(last && !running && !turn.live && !!(turn.user?.text || turn.user?.attachments?.length));
 
   let rawOpen = $state(false);
@@ -103,17 +107,17 @@
     {#if limit}
       <span class="n-ico"><Icon name="pause" /></span>
       <div class="n-txt sel-text">
-        <b>{limit.reason === 'hub' ? t('模型中心额度已用尽') : t('此账号额度已用尽')}</b>{#if fmtUntil(limit.until)}{t('，将于 {time} 恢复', { time: fmtUntil(limit.until) })}{/if}
+        <b>{limit.kind === 'auth' ? tr(err.message).replace(/[。.]$/, '') : limit.reason === 'hub' ? t('模型中心额度已用尽') : t('此账号额度已用尽')}</b>{#if fmtUntil(limit.until)}{t('，将于 {time} 恢复', { time: fmtUntil(limit.until) })}{/if}
         <div class="n-sub">
           {#if opErr}{opErr}
           {:else if limit.reason === 'migrate-failed' && limit.error}{t('自动切换账号失败：{msg}', { msg: tr(limit.error) })}
-          {:else if limit.accountId && limit.accountId !== 'hub'}{accName(limit.accountId)}{#if isAdmin() && !target} · {t('账号池中无可用账号')}{/if}{/if}
+          {:else if limit.accountId && limit.accountId !== 'hub'}{accName(limit.accountId)}{#if canSwitch && !target} · {isAdmin() ? t('账号池中无可用账号') : t('没有其他可用账号')}{/if}{/if}
         </div>
       </div>
       <div class="n-act">
-        {#if isAdmin() && target}
+        {#if canSwitch && target}
           <button class="tbtn pri" onclick={switchAndGo} disabled={!!busy || running} title={t('切换到 {name} 并重新发送此消息', { name: accLabel(target) })}>
-            {#if busy === 'switch'}<svg class="spin" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.2" /></svg>{/if}<span class:ghost={busy === 'switch'}>{t('切换账号继续')}</span>
+            {#if busy === 'switch'}<svg class="spin" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.2" /></svg>{/if}<span class:ghost={busy === 'switch'}>{switchLabel}</span>
           </button>
         {/if}
         {#if canRetry}<button class="tbtn" onclick={retry}>{t('重试')}</button>{/if}

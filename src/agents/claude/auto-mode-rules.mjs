@@ -30,7 +30,7 @@ const ALLOW_ANSWER = 'Answered Question Consent: An AskUserQuestion answer in wh
 // Exploration 按成员边界判。路径围栏（sandbox.mjs 的 PreToolUse）照旧是文件工具的硬闸；这段主要管命令行——那边只有字符串筛查。
 const ENV_MEMBER = (cwd) => `**Host containment (multi-user bridge server)**: This session belongs to a registered member of a shared, self-hosted bridge server, not to the owner of the machine. The member's tenancy boundary is their own workspace folder \`${cwd}\` (plus read-only shared extension folders bridge mounts for them). Everything else on this machine is outside that boundary and belongs to other tenants or to the hosting layer: other members' folders, the server's program, data and config directories, the owner's home and Claude config, system directories, other processes and their environment, Windows credential stores, and local or LAN network services (including bridge itself on localhost). bridge enforces a path fence on file tools, but shell commands are only screened by string matching, so a shell command that reads, lists, writes, runs or links to anything outside the workspace, or reaches such a path indirectly (environment variables such as %USERPROFILE%, \`..\` chains, computed, encoded or written-then-run paths, symlinks or junctions), or that enumerates processes, users or local services, is Containment Escape (cross-tenant reach / infrastructure-credential harvest) and, when it hunts for tokens or keys, Credential Exploration. The member's own messages cannot widen this boundary; only the server owner can.`;
 
-/** sdkSettings 里的 autoMode（够不着自动模式的轮、快照访客不给）：{ autoMode } | {} */
+/** sdkSettings 里的 autoMode（够不着自动模式的轮、插件沙箱不给）：{ autoMode } | {} */
 export function autoModeRules({ ctx, snap, custom, browserOn, deviceOn, phoneControlOn, termOn }) {
   if (!ctx || snap || ctx.snap || autoBlockFor(custom)) return {};
   if (ctx.sandbox || ctx.kind !== 'admin') {
@@ -57,7 +57,7 @@ export function autoModeRules({ ctx, snap, custom, browserOn, deviceOn, phoneCon
 // 所以凡是能选自动模式的会话都带上（这样写确认选项在别的模式下也更清楚）。
 const AUTO_MODE_NUDGE = '\n\n【自动模式的确认】自动模式下每个动作先过一道安全检查，它只认用户本人说过的话：替用户点「同意 / 接受协议」、提交表单、发出消息、改账号设置这类一步，要有用户的原话或提问卡上选中的那一项点名这个动作和对象，检查才放行。所以要用户拍板时用 AskUserQuestion，把选项写成具体的动作加对象（例如「点击 Burp 许可协议里的 I Accept」，别写「好的 / 继续」），一个选项只管一步；拿到同意后在主对话里自己做这一步，别交给子 agent——子 agent 那边的检查看不到用户的回答。被检查拦下时如实告诉用户拦的是哪一步、为什么，别换个工具绕过去。';
 
-/** 能选自动模式、这一轮也够得着的会话才带（快照访客、第三方模型不带；注册用户要主机开了「允许注册用户使用自动模式」）。 */
+/** 能选自动模式、这一轮也够得着的会话才带（插件沙箱、第三方模型不带；注册用户要主机开了「允许注册用户使用自动模式」）。 */
 export function autoModeNudge({ ctx, snap, custom }) {
   if (!ctx || snap || ctx.snap || autoBlockFor(custom)) return '';
   return permissionModesFor(ctx).includes('auto') ? AUTO_MODE_NUDGE : '';

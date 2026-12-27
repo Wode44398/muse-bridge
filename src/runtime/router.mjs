@@ -83,7 +83,7 @@ export function createRouter() {
         else if (!res.writableEnded && e && e.name === 'StoreUnreadableError') {
           // 账号数据文件读坏、写入被拦（runtime/system-store.mjs）：回 503 和原因，控制台能看出来；不带文件路径（注册等接口对外）
           res.writeHead(503, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: '账号数据文件读取失败，写入已暂停，本次操作未执行。请管理员查看服务端日志并修复该文件。' }));
+          res.end(JSON.stringify({ error: '账号数据文件读取失败，写入已暂停，本次操作未执行。请管理员查看服务器日志并修复该文件。' }));
         }
         else if (!res.writableEnded) { res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end('internal error'); }
       }

@@ -106,7 +106,8 @@ const isFable = (model) => /fable/i.test(String(model || CLAUDE_MODEL_DEFAULT));
 
 // 这个号此刻对该模型是否不可用：返回 { until, type } 或 null。只看已知数据，不发请求。
 // soft：把「快满」（≥ SOFT_SWITCH_PCT）也算不可用——无缝模式默认这样判，好在用满前就换走。
-export function accountBlock(id, model, { soft = seamlessActive() } = {}) {
+// plan：他自己手动标过的套餐（成员自己的号不在号池注册表里，由调用方带来）。
+export function accountBlock(id, model, { soft = seamlessActive(), plan = '' } = {}) {
   const now = Date.now();
   const full = soft ? SOFT_SWITCH_PCT : 100;
   let until = 0, type = '';
@@ -127,7 +128,7 @@ export function accountBlock(id, model, { soft = seamlessActive() } = {}) {
     if (info.at + AUTH_COOLDOWN > until) { until = info.at + AUTH_COOLDOWN; type = 'auth'; }
   }
   // Pro 本来没有 Fable 额度；参加了体验 Fable 活动的 Pro 会带 Fable 周桶（seven_day_overage_included），那就照常用。
-  if (isFable(model) && planOf(id) === 'pro' && !accountLimits(id).seven_day_overage_included) return { until: Infinity, type: 'no_fable' };
+  if (isFable(model) && (plan || planOf(id)) === 'pro' && !accountLimits(id).seven_day_overage_included) return { until: Infinity, type: 'no_fable' };
   return until > now ? { until, type } : null;
 }
 
@@ -232,6 +233,32 @@ export async function routeBeforeQuery({ model } = {}) {
   try { const r = await routing; return smartActive() ? null : r; } catch (e) { console.error('[account-router] route failed:', (e && e.message) || e); return null; }
 }
 
+// 给一个号记冷却：到点之前 accountBlock 判它不可用。返回记下的理由。成员自己的号也用它（member-accounts/claude.mjs）。
+export function noteCooldown(acct, { kind = 'rate_limit', type = '', resetsAt = 0, model } = {}) {
+  const whole = kind === 'auth' || kind === 'terms';
+  const why = whole ? kind : (type || 'limit');
+  const until = kind === 'auth' ? Date.now() + AUTH_COOLDOWN : kind === 'terms' ? Date.now() + TERMS_COOLDOWN
+    : (resetsAt && resetsAt > Date.now() ? resetsAt : Date.now() + GENERIC_COOLDOWN);
+  // 条款单占一格（同样挡整个号）：和额度冷却分开记，谁也不盖掉谁，撤条款时额度冷却还在
+  const scope = kind === 'terms' ? 'terms' : whole ? '*' : limitScope(acct, type, model);
+  const cds = cooldown.get(acct) || {};
+  if (!cds[scope] || cds[scope].until < until) cds[scope] = { until, type: why };
+  cooldown.set(acct, cds);
+  return why;
+}
+
+/** 整个号池此刻对这个模型是不是都用不了：路由开着看每个能选的号，关着只看激活号。回最早恢复的那个 { until, type }，有能用的 → null。 */
+export function poolBlock(model) {
+  const ids = settings.enabled && listAccounts().length >= 2 ? routableAccounts().map((a) => a.id) : [activeAccountId()];
+  let first = null;
+  for (const id of ids) {
+    const b = accountBlock(id, model, { soft: false });
+    if (!b) return null;
+    if (!first || b.until < first.until) first = b;
+  }
+  return first;
+}
+
 // 一轮撞了额度墙 / 认证失败后调用。acct=这一轮启动时注入的号；kind='rate_limit'|'auth'；
 // resetsAt=被拒那个桶的恢复时刻（毫秒，可为 0）。给该号记冷却；它仍是激活号就立刻换到可用号。
 // 返回切换记录（调用方可据此无缝重发）或 null。功能关着时什么都不做。
@@ -242,15 +269,7 @@ export async function noteLimitHit(acct, { kind = 'rate_limit', type = '', reset
   if (!acct || !(settings.enabled || kind === 'terms')) return null;
   // 自定义 API（custom:<服务>:<模型>）的 401 / 429 是第三方服务的事，跟官方号的额度、登录态无关——不记冷却、不换号
   if (typeof model === 'string' && model.startsWith('custom:')) return null;
-  const whole = kind === 'auth' || kind === 'terms';
-  const why = whole ? kind : (type || 'limit');
-  const until = kind === 'auth' ? Date.now() + AUTH_COOLDOWN : kind === 'terms' ? Date.now() + TERMS_COOLDOWN
-    : (resetsAt && resetsAt > Date.now() ? resetsAt : Date.now() + GENERIC_COOLDOWN);
-  // 条款单占一格（同样挡整个号）：和额度冷却分开记，谁也不盖掉谁，撤条款时额度冷却还在
-  const scope = kind === 'terms' ? 'terms' : whole ? '*' : limitScope(acct, type, model);
-  const cds = cooldown.get(acct) || {};
-  if (!cds[scope] || cds[scope].until < until) cds[scope] = { until, type: why };
-  cooldown.set(acct, cds);
+  const why = noteCooldown(acct, { kind, type, resetsAt, model });
   if (!settings.enabled || listAccounts().length < 2) return null;
   if (smartActive()) {
     if (!sid) return null;
@@ -305,13 +324,17 @@ export function poolAvailableAt(model) {
 // 手动切到某号 = 管理员明确要用它：清掉路由给它记的冷却（额度桶里的满额记录照旧算）。
 export function clearCooldown(id) { cooldown.delete(id); }
 
-// 这个号又跑通了一轮：之前记的「待同意条款」作废（额度类冷却不动——它们有自己的重置时刻）。
-export function clearTermsHold(id) {
+// 只摘某一类冷却，别的不动——额度类的有自己的重置时刻。
+function dropCooldown(id, type) {
   const cds = id ? cooldown.get(id) : null;
   if (!cds) return;
-  for (const [scope, cd] of Object.entries(cds)) if (cd && cd.type === 'terms') delete cds[scope];
+  for (const [scope, cd] of Object.entries(cds)) if (cd && cd.type === type) delete cds[scope];
   if (!Object.keys(cds).length) cooldown.delete(id);
 }
+/** 这个号又跑通了一轮：之前记的「待同意条款」作废。 */
+export const clearTermsHold = (id) => dropCooldown(id, 'terms');
+/** 这个号换了新的登录：之前记的「登录已失效」作废。 */
+export const clearAuthHold = (id) => dropCooldown(id, 'auth');
 
 // ---- 智能分派（实现在 account-router/，这里只接线：额度判断用上面的 accountBlock，状态落数据根）----
 const dispatchStore = createStore(path.join(DATA_ROOT, 'claude-pool-dispatch.json'));

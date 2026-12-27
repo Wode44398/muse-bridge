@@ -33,7 +33,8 @@ export function notificationEvent(method, params, state) {
     case 'turn/plan/updated':
       return { type: 'plan', explanation: params.explanation || '', plan: Array.isArray(params.plan) ? params.plan : [] };
     case 'turn/diff/updated': {
-      const diff = String(params.diff || '');
+      // 答完提问续上的是 Codex 的新一轮，它的 diff 从头算起：接在之前那几段后面
+      const diff = (state.diffBase || '') + String(params.diff || '');
       // 每次改文件都会推一份整轮的 diff，内容没变就不重发
       if (state.lastDiff === diff) return null;
       state.lastDiff = diff;
@@ -67,9 +68,10 @@ export function notificationEvent(method, params, state) {
  * runTurn 的回调集合。
  * @param {{ send:(ev:object)=>void, gen:any, cwd:string, artifacts:any, meta:object, onThread:(id:string)=>void, ctx?:object }} o
  *   meta：session 事件里带的 model / effort / serviceTier / accountId；
+ *   quiet(itemId)：这条中途消息已经画成提问卡了，正文不再发；
  *   ctx：这一轮的身份——改文件条目完成时交给 onCodexFileChange 的钩子（共用记忆的即时回执）；不给就不调
  */
-export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx = null }) {
+export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx = null, quiet = null }) {
   const state = { acc: '', sessionSent: false, threadSeen: null, lastDiff: null };
   const measure = turnUsageMeter(gen.startedAt);
   let turnUsage;
@@ -83,11 +85,17 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
       try { onThread?.(tid); } catch {}
       send({ type: 'session', sessionId: tid, ...meta });
     },
-    onTurnStarted: (turnId) => { gen.turnId = turnId; send({ type: 'turn', sessionId: gen.sessionId, turnId }); },
+    onTurnStarted: (turnId) => {
+      gen.turnId = turnId;
+      if (!state.resumed) gen.rootTurnId = '';
+      send({ type: 'turn', sessionId: gen.sessionId, turnId, ...(state.resumed ? { resumed: true } : {}) });
+      state.resumed = false;
+    },
     onText: (d, m = {}) => { state.acc += d; send({ type: 'text', ...(m.itemId ? { itemId: m.itemId } : {}), text: d }); recordStep(gen, 'write', null, gen.ctxKey); },
     onUsage: (contextUsage) => send({ type: 'context-usage', sessionId: gen.sessionId, contextUsage, turnUsage }),
     onCommentary: (d, m = {}) => send({ type: 'commentary', itemId: m.itemId || '', text: d }),
     onMidMessage: (d, m = {}) => {
+      if (quiet?.(m.itemId)) return;
       send({
         type: 'mid-message', itemId: m.itemId || '', text: d,
         ...(m.phase ? { phase: m.phase } : {}),
@@ -118,7 +126,7 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
     },
     onNotification: (method, params) => {
       // 原始通知先于 onUsage，保留整轮快照仅供直播，避免把它混进持久化的上下文窗口数据。
-      if (method === 'thread/tokenUsage/updated') turnUsage = measure(params.tokenUsage);
+      if (method === 'thread/tokenUsage/updated') state.turnUsage = turnUsage = measure(params.tokenUsage);
       const ev = notificationEvent(method, params || {}, state);
       if (!ev) return;
       // Codex 的警告里常带服务器上号的 home 绝对路径：给成员看时换成占位
@@ -126,5 +134,12 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
       send(ev);
     },
   };
-  return { callbacks, state };
+  // 提问有了答复、要续 Codex 的下一轮：对外还是同一轮，编号认第一段的（回退、侧车都按它）
+  const resume = () => {
+    gen.rootTurnId ||= gen.turnId;
+    state.resumed = true;
+    const diff = state.lastDiff || '';
+    state.diffBase = diff && !diff.endsWith('\n') ? diff + '\n' : diff;
+  };
+  return { callbacks, state, resume };
 }

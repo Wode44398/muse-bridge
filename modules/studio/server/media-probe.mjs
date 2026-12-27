@@ -6,9 +6,9 @@
 // 写回走 media.updateMeta（writeJson 先写 .tmp 再 rename）：侧车是硬链接时 rename 换掉的是这一侧的目录项，另一侧的文件不受影响。
 // ffmpeg / ffprobe 不在、文件坏了：这一件这次进程里不再试（记在内存里），接口照常回，只是缺这几个字段。
 
-import { spawn } from 'node:child_process';
 import { openSync, readSync, closeSync, readFileSync, statSync } from 'node:fs';
 import * as media from '@bridge/core/vertex-media.mjs';
+import { toolSpawn } from '@bridge/core/runtime/member-box.mjs';
 import { imageDims } from './adapters/openrouter-image.mjs';
 
 // —— 图像文件头 ——
@@ -139,10 +139,10 @@ export function wavPeaks(buf) {
 // —— 子进程 ——
 // 解码上限：4kHz 单声道 16-bit 一小时约 28.8MB，再长的只看前一小时
 const DECODE_MAX = 4000 * 2 * 3600;
-function run(cmd, args, { timeoutMs, maxBytes = 4 * 1024 * 1024 }) {
+function run(file, cmd, args, { timeoutMs, maxBytes = 4 * 1024 * 1024 }) {
   return new Promise((resolve) => {
     let p;
-    try { p = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); }
+    try { p = toolSpawn(file, cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); }
     catch { resolve(null); return; }
     const chunks = []; let got = 0, capped = false, done = false;
     const finish = (v) => { if (done) return; done = true; clearTimeout(timer); resolve(v); };
@@ -160,7 +160,7 @@ function run(cmd, args, { timeoutMs, maxBytes = 4 * 1024 * 1024 }) {
 
 /** ffprobe 一个媒体文件：{ w?, h?, duration? }（竖拍视频按旋转角换过宽高）；ffprobe 不在 / 失败回 null */
 export async function probeFile(file) {
-  const r = await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=codec_type,width,height:stream_tags=rotate:stream_side_data=rotation:format=duration', file], { timeoutMs: 10_000 });
+  const r = await run(file, 'ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=codec_type,width,height:stream_tags=rotate:stream_side_data=rotation:format=duration', file], { timeoutMs: 10_000 });
   if (!r) return null;
   try {
     const o = JSON.parse(r.out.toString('utf8'));
@@ -178,7 +178,7 @@ export async function probeFile(file) {
 
 /** ffmpeg 把任意音频解成 4kHz 单声道 s16le 再算波形：{ peaks, duration }；ffmpeg 不在 / 解不了回 null */
 export async function decodePeaks(file) {
-  const r = await run('ffmpeg', ['-v', 'error', '-nostdin', '-i', file, '-vn', '-ac', '1', '-ar', '4000', '-f', 's16le', '-'], { timeoutMs: 30_000, maxBytes: DECODE_MAX });
+  const r = await run(file, 'ffmpeg', ['-v', 'error', '-nostdin', '-i', file, '-vn', '-ac', '1', '-ar', '4000', '-f', 's16le', '-'], { timeoutMs: 30_000, maxBytes: DECODE_MAX });
   if (!r || r.out.length < 2) return null;
   const peaks = peaksFromS16(r.out, 0, r.out.length, 1);
   return { peaks, ...(r.capped ? {} : { duration: Math.round((r.out.length / 2 / 4000) * 100) / 100 }) };

@@ -125,7 +125,7 @@
   function onBarsDown(e) {
     if (e.button !== 0) return;
     dragging = true;
-    barsEl.setPointerCapture?.(e.pointerId);
+    try { barsEl.setPointerCapture(e.pointerId); } catch {}
     seekTo(e.clientX);
   }
   function onBarsMove(e) { if (dragging) seekTo(e.clientX); }

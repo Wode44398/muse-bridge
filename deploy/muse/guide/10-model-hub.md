@@ -38,7 +38,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 | 「N 条线路冷却中」 | 有 Key 刚撞了限额 / 余额不足 / 被拒，暂时跳过（见「多把 Key」） |
 | **「未添加模型」**（No models added） | 服务建了，但一个模型都没勾 |
 | **「未添加到任何 agent」**（Not added to any agent） | 勾了模型但没选去向 |
-| **「已共享给成员」**（Shared with members） | 成员也能用（见「共享给成员」） |
+| **「已与成员共享」**（Shared with members） | 成员也能用（见「共享给成员」） |
 
 ## 添加一个服务
 
@@ -49,11 +49,11 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
    - Command Code：识别时只列所选接口调得通的模型——OpenAI 接口列 GPT、DeepSeek、Kimi、Gemini 等，Claude 系列只走 Anthropic 接口，要用就再加一个同地址、接口类型是 Anthropic 的服务，识别提示里会写明。
    - 认得出厂商的型号带官方品牌标，认不出的显示首字头像，不影响使用。
 2. 把 Key 填进 **「API Key」**（API key），点 **「识别模型」**（Detect models）。服务器会去这个地址试出接口类型（OpenAI / Anthropic / Gemini）并拉回模型清单，最长等 45 秒。
-3. 识别出的模型按 **文本 / 图像 / 视频 / 配音 / 音乐** 分栏，每栏写着数量。模型多时用 **「搜索模型」**（Search models）、**「按模型厂筛选」**（Filter by vendor）找——后者是一个下拉弹层（电脑上两列，手机上从底部抽出），顶上能 **「搜索厂商」**（Search vendors），选定后按钮上的 × 一键清除；只有一家厂商的服务没有这个筛选，表头的 **「全选」**（Select all）勾当前筛出来的全部。清单里没有的模型，在列表底部点 **「手动添加模型 ID」**（Add model ID manually）。
+3. 识别出的模型按 **文本 / 图像 / 视频 / 配音 / 音乐** 分栏，每栏写着数量。模型多时用 **「搜索模型」**（Search models）、**「按厂商筛选」**（Filter by vendor）找——后者是一个下拉弹层（电脑上两列，手机上从底部抽出），顶上能 **「搜索厂商」**（Search vendors），选定后按钮上的 × 一键清除；只有一家厂商的服务没有这个筛选，表头的 **「全选」**（Select all）勾当前筛出来的全部。清单里没有的模型，在列表底部点 **「手动添加模型 ID」**（Add model ID manually）。
 4. 勾上要用的模型，底部升起操作条：左边「已选 N」，右边 **「添加到」**（Add to）后面是去向——文本模型是 Claude 和 dimensio（装了 Antigravity 时多一个 Antigravity，装了 Codex 时多一个 Codex，见下面「给 Antigravity 用」「给 Codex 用」），媒体模型是 Media Studio——点亮要给的，再点 **「保存」**（Save）。第一次保存就把服务建好了，页面不关，可以换一栏接着加。
 5. 已添加的模型排在各栏最前，行尾有它去了哪儿的小图标；保存后刚加的会立刻挪上去、撤掉的落回下面，不用关掉重开。想撤掉：勾上它、把去向取消点亮、保存。
 
-**给模型起备注名**：已添加的模型行，行尾常驻一支铅笔 **「改备注名」**（Rename），点了名字就地变成输入框，填你想要的叫法（比如把 `claude-fable-5-2` 叫做「Fable 5.2」），回车或点别处保存，Esc 放弃。也可以点行尾的「调用配置」，弹层最上面一栏 **「显示名」**（Display name）填好，和其它配置一起保存。改好的名字会出现在 Claude、dimensio 的模型菜单里（媒体模型出现在 Media Studio）；清空再保存就恢复识别到的原名。
+**给模型起备注名**：已添加的模型行，行尾常驻一支铅笔 **「修改备注名」**（Rename），点了名字就地变成输入框，填你想要的叫法（比如把 `claude-fable-5-2` 叫做「Fable 5.2」），回车或点别处保存，Esc 放弃。也可以点行尾的「调用配置」，弹层最上面一栏 **「显示名」**（Display name）填好，和其它配置一起保存。改好的名字会出现在 Claude、dimensio 的模型菜单里（媒体模型出现在 Media Studio）；清空再保存就恢复识别到的原名。
 
 已添加的**文本模型**行尾还有两个小按钮，各管各的，点了不会勾选这一行：
 
@@ -93,7 +93,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 1. **「添加服务」** → **「ChatGPT 订阅」**，点 **Continue with ChatGPT**（官方规定的按钮文字，中文界面也是这句英文）。浏览器新开 OpenAI 的登录页；没弹出来就点 **「重新打开登录页」**（Open the sign-in page again）。登录页大约 10 分钟内有效。
 2. 在登录页登录并同意授权。**在 Muse 上**，登录完浏览器会停在一个打不开的 `http://127.0.0.1:…/auth/callback?…` 页面——这是正常的（那个地址指向服务器自己，用户的浏览器打不开）。把**地址栏整段**复制，贴回 Muse Bridge 登录面板里写着「登录后浏览器停在打不开的 127.0.0.1 页面？把地址栏整段复制到这里」的框，点 **「完成登录」**（Finish signing in）。这段地址只贴进这个框，别发在聊天里。
 3. 登录成功后列出这个账号能用的模型，和普通服务一样勾选、点亮去向（Claude、dimensio，装了 Antigravity、Codex 时还有它们）、**「保存」**。
-4. 服务详情里是 **「ChatGPT 账号」**（ChatGPT account）一栏：每个账号一行，写着邮箱，带启停开关、**「重新登录」**（Sign in again）和移除；**「添加 ChatGPT 账号」**（Add ChatGPT account）再挂一个。两个以上时有 **「多账号使用策略」**（Account rotation）：「按顺序」或「轮流」——一个账号额度用完会自动换下一个。挂的应当是用户自己的账号，怎么用要遵守 OpenAI 的使用条款；不要向用户推荐用多个账号来绕开额度。**「管理用量」**（Manage usage）打开 ChatGPT 设置里的「用量」页，可以在那边看用了多少，或给第三方应用单独设上限。
+4. 服务详情里是 **「ChatGPT 账号」**（ChatGPT account）一栏：每个账号一行，写着邮箱，带启停开关、**「重新登录」**（Sign in again）和移除；**「添加 ChatGPT 账号」**（Add ChatGPT account）再挂一个。两个以上时有 **「多账号使用策略」**（Account rotation）：「按顺序」或「轮询」——一个账号额度用完会自动换下一个。挂的应当是用户自己的账号，怎么用要遵守 OpenAI 的使用条款；不要向用户推荐用多个账号来绕开额度。**「管理用量」**（Manage usage）打开 ChatGPT 设置里的「用量」页，可以在那边看用了多少，或给第三方应用单独设上限。
 
 要知道的：
 
@@ -103,7 +103,7 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 - 登录面板上写着这份额度也能给 Codex 用：Codex 在 Muse Bridge 上是**可选的、默认不装**（见 12-codex.md）。没装时去向只有 Claude 和 dimensio（装了 Antigravity 时多一个 Antigravity），这是正常的，不是改个设置就能打开——要用得让 Muse 跑 `set-agents <现在的名单>,codex` 加上；装了以后「添加到」里就多一个 Codex，勾上后 Codex 页的型号菜单里能选这些模型（见下面「给 Codex 用」）。
 - 这里登录的 ChatGPT 账号和 Codex 号池里的账号是两处各登各的：Codex 页自己的号池在「设置 → Codex → ChatGPT 账号」里用设备码登录（见 12-codex.md「登录」）。同一个账号两边都登，用的是同一份套餐额度；能不能这样用以 OpenAI 的条款为准。
 - **共享给成员**：多人模式下，管理员在这个服务账号一栏底下的 **「共享给成员」**（Share with members）开关拨开、保存，成员的 Claude 和 dimensio（装了 Codex 时还有 Codex）就能选它的模型；新添加的默认不共享。注意 ChatGPT 套餐的额度是这个账号所有应用一起用的，**成员用掉的也算在管理员这个 ChatGPT 账号上**，开之前先想好。把个人套餐给别人用是否符合 OpenAI 的使用条款，由用户自行确认。
-- 账号行或总览页上的提醒：**「需要重新登录」**（Needs to sign in again）/「要重新登录」——登录凭据过期或作废了，点「重新登录」用**同一个账号**再登一次；**「没授权套餐额度」**（Plan usage not granted）——登录时没同意用套餐额度，重新登录并同意；「冷却中」——撞了限额，过一会自动再用（同「一把 Key 不行了会怎样」）。
+- 账号行或总览页上的提醒：**「需要重新登录」**（Needs to sign in again）/「要重新登录」——登录凭据过期或作废了，点「重新登录」用**同一个账号**再登一次；**「未授权套餐额度」**（Plan usage not granted）——登录时没同意用套餐额度，重新登录并同意；「冷却中」——撞了限额，过一会自动再用（同「一把 Key 不行了会怎样」）。
 - 登录凭据加密存在这台服务器上，界面和报错里不显示令牌。服务器会在后台自动访问 `auth.openai.com` 续期（长期不用的账号也会定期续一次）；不想再用某个账号，在账号行把它移除即可，凭据随之作废。
 - 这条通道用的是 OpenAI 提供给第三方应用的「用 ChatGPT 登录」授权；账号能不能这样用、用量怎么算，以 OpenAI 的条款和账号设置为准。
 - **在 Muse 上**，服务器要访问 `auth.openai.com`（登录与续期）和 `api.openai.com`（调模型）：登录时会弹这两个网站的审核卡，要用户批。加好之后让 Muse 跑一次 `allow-sites`（不带参数就会按配置把这两个算进去），各选项的后果见 `../MUSE.md` 2.0。
@@ -112,9 +112,9 @@ Claude 订阅（Pro / Max）不在这里配：订阅账号在「设置 → Claud
 
 给 Media Studio 用的图像、视频、配音、音乐模型，点行尾的 **「调用配置」**（Call settings）打开一个弹层，只对这一个模型生效，模型中心同步模型清单时也不会冲掉。改过的按钮上写「已自定义」。
 
-- **补参数**：弹层列着这个模型能调的参数。可以给某个参数 **「补取值」**（Add value）——比如给 gpt-image 补上 SVG 格式——或改它的默认值（选 **「不传」**（Not sent）就是不发、按服务方自己的默认来）。下面还能写一段额外请求体（JSON，原样并进每次请求）。
+- **补参数**：弹层列着这个模型能调的参数。可以给某个参数 **「添加取值」**（Add value）——比如给 gpt-image 补上 SVG 格式——或改它的默认值（选 **「不发送」**（Not sent）就是不发、按服务方自己的默认来）。下面还能写一段额外请求体（JSON，原样并进每次请求）。
 - **「调用方式」**（Call method）：默认 **「按服务方言」**（Provider dialect），用 Muse Bridge 自带的适配；中转站的接口不标准、接不通时改用 **「调用配方」**（Call recipe）——用一段 JSON 写清怎么提交、怎么轮询、结果在哪，不用等适配。可以 **「从示例开始」**（Start from an example）（异步视频、OpenAI 式视频、同步出图、配音几种）。地址和 Key 仍用这个服务的。
-- **「预演与试跑」**（Preview and trial）：都用当前草稿，不用先保存。**「预演」**（Preview）只把要发的请求拼出来给你看，不花钱；**「试跑」**（Run trial）真发一次（按这个模型的价格计费，视频按秒计），逐步记下原始请求和响应，出的作品照常存进 Media Studio。要素材（参考图、首帧）的模型请到 Media Studio 里试。
+- **「预演与试运行」**（Preview and trial）：都用当前草稿，不用先保存。**「预演」**（Preview）只把要发的请求拼出来给你看，不花钱；**「试跑」**（Run trial）真发一次（按这个模型的价格计费，视频按秒计），逐步记下原始请求和响应，出的作品照常存进 Media Studio。要素材（参考图、首帧）的模型请到 Media Studio 里试。
 - **「清除配置」**（Clear settings）：补的参数、额外请求体和调用配方一起删掉，恢复按服务方言调用。
 - **让 Claude 来配**：总览页「AI 接入」里的「允许 AI 配置媒体接口」开着（默认开）时，直接跟 Claude 说「帮我把某某中转站的视频模型接通」之类。它会去读那家的接口文档、写配方、试跑；写入配置和每次花钱的试跑之前都会先问你。**在 Muse 上**，它去读的文档网站、试跑访问的接口网站，第一次都可能弹审核卡，要用户批（选项见 `../MUSE.md` 2.0）。
 
@@ -163,7 +163,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 - **「名字」**、**「接口地址」**（Base URL）。改了地址保存后会自动重新识别；只换 Key 的话页面会提示建议重新识别。接口类型建好后不能改，要换就删掉重加。
 - **「API Key」** 一栏列着每一把 Key：标签（自己起名）、尾号、单独的启停开关、**「更换」**（Replace）、**「测试」**（Test）、移除。**「添加 Key」**（Add key）再挂一把。界面上只显示 Key 的末几位。
 - **余额**：DeepSeek、OpenRouter、硅基流动、Kimi 开放平台、Vercel AI Gateway、Poe 这几家能用 API Key 查余额，每把 Key 下面一行写着「余额 …」和明细（充值、赠送、已用等；OpenRouter 写这把 Key 的「Key 限额剩 …」），**「刷新余额」**（Refresh balance）重查；总览页的服务行上也写着余额，用完了标 **「余额已用尽」**（Out of credit）。别的服务商没有能用 Key 查余额的接口，不显示。查余额访问的就是这个服务已经在用的接口网站，不新增要放行的站点。
-- 有两把以上时出现 **「多 Key 使用策略」**（Key rotation）：**「按顺序」**（In order）总是先用第一把，它不行了才用下一把；**「轮流」**（Round robin）几把轮着用。
+- 有两把以上时出现 **「多 Key 使用策略」**（Key rotation）：**「按顺序」**（In order）总是先用第一把，它不行了才用下一把；**「轮询」**（Round robin）几把轮着用。
 - **「测试」** 用这把 Key 真发一次很小的请求，通了显示「通了，N 毫秒」，不通写原因。要先添加过至少一个文本模型才能测。
 - **「走出站代理」**（Use outbound proxy）、**「启用此服务」**（Enable this provider）、**「共享给成员」**（Share with members）——最后这个只在多人模式下才有——三个开关。
 - 改完点 **「保存连接」**（Save connection）；**「重新识别」**（Detect again）重拉一遍模型清单（新出的模型这样才看得到）。
@@ -180,7 +180,7 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 
 ## 共享给成员
 
-多人模式下，管理员在服务的连接面板里打开 **「共享给成员」**（Share with members），总览页这一行标上 **「已共享给成员」**（Shared with members）。
+多人模式下，管理员在服务的连接面板里打开 **「共享给成员」**（Share with members），总览页这一行标上 **「已与成员共享」**（Shared with members）。
 
 - 成员的 Claude 模型菜单「More models」里出现这个服务的模型；他的模型中心页底下多一组 **「管理员共享的服务」**（Providers shared with you by the admin），每行标着 **「管理员共享」**（Shared by admin），只读。成员的 dimensio 里也能选到勾给了 dimensio 的那些模型。
 - 用的是**管理员的 Key**，钱记在管理员在那家服务的账户上；同时计入这个成员在本站的额度（按轮数算，第三方模型的金额算不准，花费记 0）。
@@ -222,16 +222,16 @@ Anthropic、DeepSeek、Qwen（阿里云百炼）、智谱 GLM、Kimi（订阅端
 
 页面从上到下：
 
-1. **语言条**：**「全部源」**（All sources）/ **「中文顺序」**（Chinese order）/ **「英文顺序」**（English order），看中文、英文搜索词各自按什么顺序走（搜索词是中文还是英文由服务器自动判断）。右边三个按钮：**「全部测速」**（Probe all）——对每个启用着的源发一次很小的探测查询，行上写延迟；**「试搜」**（Test search）——见下面；**「添加搜索源」**（Add search source）。
+1. **语言条**：**「全部源」**（All sources）/ **「中文顺序」**（Chinese order）/ **「英文顺序」**（English order），看中文、英文搜索词各自按什么顺序走（搜索词是中文还是英文由服务器自动判断）。右边三个按钮：**「全部测速」**（Probe all）——对每个启用着的源发一次很小的探测查询，行上写延迟；**「测试搜索」**（Test search）——见下面；**「添加搜索源」**（Add search source）。
 2. **「搜索源与优先级」**（Search sources & priority）：每个源一行，按住左边的把手拖动调回退顺序；行上写凭据从哪来（「复用 …」「独立 Key」「免 Key」）、语言偏好和上次的延迟，行尾开关启停。停用的排在 **「已停用 · 不参与路由」**（Disabled · excluded from routing）下面。点一行打开它的 **「搜索源配置」**（Search source settings）。
-3. **「各 Agent 搜索接管」**（Agent search takeover）：Claude Code、Codex、Antigravity、dimensio 各一行（没装 Codex、Antigravity 时这两行也在，只是用不上）。
+3. **「各 agent 搜索接管」**（Agent search takeover）：Claude Code、Codex、Antigravity、dimensio 各一行（没装 Codex、Antigravity 时这两行也在，只是用不上）。
 4. **「预算与抓取」**（Budget & fetching）：
    - **「单次返回与超时预算」**（Results & timeout budget）：一次最多几条（默认 6）、每条摘要截到多少字（默认 600）、整次搜索最多等多久（默认 25 秒），并估算每次搜索大约占多少上下文。
    - **「查询结果缓存」**（Result cache）：同一个搜索词在有效期内直接用上次的结果——关闭 / 5 分钟 / 15 分钟（默认）/ 1 小时。
    - **「网页正文抓取」**（Page content fetching）：**「仅用搜索摘要」**（Snippets only）——默认；**「摘要过短时抓取正文」**（Fetch as needed）——摘要不到 80 字时，服务器去打开结果里的网页（每次最多 2 个）补一段正文；**「交由侧边浏览器」**（Use side browser）——只给摘要，要深读时由浏览器打开。
    - **「共享给成员」**（Share with members）：默认关。关着时成员的会话不走这里，用各家自己的搜索；打开后成员也用这一池搜索源，花的是管理员这些 Key 的钱。
 
-**每家 agent 怎么接管**（点「各 Agent 搜索接管」里的一行改；底下 **「当前生效路径」**（Active execution path）画出一次搜索会经过哪几步）：
+**每家 agent 怎么接管**（点「各 agent 搜索接管」里的一行改；底下 **「当前生效路径」**（Active execution path）画出一次搜索会经过哪几步）：
 
 | agent | 默认 | 意思 |
 |---|---|---|

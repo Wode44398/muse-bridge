@@ -27,7 +27,7 @@ import * as users from '../users.mjs';
 import { sessionsDir, sessionPaths } from '../runtime/paths.mjs';
 import { readSessionTitle, readSessionMessages, trimTitle } from './sessions.mjs';
 import { getLiveGens, listGens } from '../runtime/gen.mjs';
-import { contextFor, userIdentity } from '../runtime/identity.mjs';
+import { contextFor, openToTier, userIdentity } from '../runtime/identity.mjs';
 import { HOST_OWNER, ownerKey, parseOwnerKey } from '../runtime/principal.mjs';
 import { appendAudit } from '../runtime/audit-log.mjs';
 import { busPublish } from '../runtime/bus.mjs';
@@ -37,14 +37,17 @@ import * as accountRouter from '../runtime/account-router.mjs';
 import * as limitResets from '../runtime/limit-resets.mjs';
 import { pendingQuestions, permAnswerFields } from '../runtime/questions.mjs';
 import { getPolicy, setPolicy, registrationOpen } from '../runtime/policy.mjs';
-import { quotaState, quotaBlock, billingUser, snapMinterIds } from '../runtime/quota.mjs';
+import { ownKeyHolders } from '../runtime/own-keys-holders.mjs';
+import { quotaState, quotaBlock, billingUser } from '../runtime/quota.mjs';
 import { consentsOf, accessAllowed, ownerAllows, logAccess, deniedMessage, PROXY_PREFIX, proxyOnlyConversation } from '../runtime/admin-access.mjs';
 import { writeSseHeaders, sseWrite } from '../runtime/sse.mjs';
-import { setAccountDisabled, setAccountTier, deleteAccount } from '../runtime/account-lifecycle.mjs';
+import { setAccountAgents, setAccountDisabled, setAccountTier, deleteAccount } from '../runtime/account-lifecycle.mjs';
 import { accessState, registerAccountAdminRoutes } from './admin-accounts.mjs';
 import { registerVaultAdminRoutes } from './admin-vault.mjs';
+import { registerPublicLineAdminRoutes } from './public-lines.mjs';
 import { serviceInfo, requestRestart, supervisor, startUpdate, refreshExtraLive } from '../runtime/service-control.mjs';
 import { recentLogs } from '../runtime/log-ring.mjs';
+import { isLocalDirect } from '../runtime/local-direct.mjs';
 import { publicAccess, NO_PROBE } from '../runtime/public-access.mjs';
 import { serverUpdateInfo } from '../runtime/client-release.mjs';
 import { serverUpdateStatus, startServerUpdate } from '../runtime/server-update.mjs';
@@ -149,21 +152,15 @@ export { lanIPs };
 
 export function registerAdminRoutes(router, { authOk, adminCredential = null, adminGen = '' }) {
   // —— 本地管理员门 ——————————————————————————————————————————
-  // 「本机直连」的判据（localAdmin），NO_AUTH 调试台恒真；三重硬条件缺一不可：
+  // 「本机直连」的判据（localAdmin），NO_AUTH 调试台恒真；四个条件缺一不可（①–③ 见 runtime/local-direct.mjs）：
   //   ① TCP 对端是回环地址——LAN/0.0.0.0 直连的 socket 远端不是 127.0.0.1；
   //   ② 不带任何代理/转发痕迹头——经 cloudflared/反代来的请求必带
   //      cf-*/x-forwarded-*（公网攻击者无法让边缘替它摘头），本机直连天然没有；
-  //   ③ authOk 过：admin token 的 Bearer/cookie；多用户 bridge_user 会话恒 false。
+  //   ③ Host 不是公网域名、公网 IP 或已登记的地址（反代漏写转发头时靠它兜底）；
+  //   ④ authOk 过：admin token 的 Bearer/cookie；多用户 bridge_user 会话恒 false。
   // remoteAdmin 关时整个 admin 面只认它；remoteAdmin 开（默认）时 admin 面对管理员身份远程开放，
   // 只有会切断自己连接的动作还要求它（停服务 / 停隧道 / 开机自启、关掉正在用的公网隧道，见下）。
-  const PROXY_MARKS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'cf-connecting-ip', 'cf-ray', 'x-real-ip', 'forwarded'];
-  const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
-  const localAdmin = (req) => {
-    if (NO_AUTH) return true;
-    if (!isLoopback(String((req.socket && req.socket.remoteAddress) || ''))) return false;
-    for (const h of PROXY_MARKS) if (req.headers[h] != null) return false;
-    return authOk(req);
-  };
+  const localAdmin = (req) => NO_AUTH || (isLocalDirect(req) && authOk(req));
   // remoteAdmin 开（默认）：admin 身份即可，不论从哪来。
   const adminOk = (req) => (FEATURES.remoteAdmin && !NO_AUTH ? authOk(req) : localAdmin(req));
   const gate = (req, res) => {
@@ -281,7 +278,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     // 动开机自启是改那台机器的常驻配置。重启类动作会自己回来，照常放行——经快速隧道临时地址连着的除外（svcSelfCut）。
     if (SELF_CUT_ACTIONS.has(body.action) && !localAdmin(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: '远程管理无法执行会中断自身连接的操作（停止服务、停止隧道、安装或移除开机自启），请在服务器本机上操作' }));
+      res.end(JSON.stringify({ error: '远程管理无法执行会中断自身连接的操作（停止服务器、停止隧道、安装或移除开机自启），请在服务器本机上操作' }));
       return;
     }
     if ((body.action === 'restart-server' || body.action === 'restart-both') && svcSelfCut(req, res)) return;
@@ -306,7 +303,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
   };
   const paReply = (res, r) => {
     const pa = publicAccess();
-    const st = pa ? pa.status() : { mode: 'off', status: 'stopped', url: '', lastProbe: { ...NO_PROBE }, cloudflared: { available: false, version: '', path: '', downloading: false }, log: [], hint: '服务端尚未就绪，请稍后重试。', available: false };
+    const st = pa ? pa.status() : { mode: 'off', status: 'stopped', url: '', lastProbe: { ...NO_PROBE }, cloudflared: { available: false, version: '', path: '', downloading: false }, log: [], hint: '服务器尚未就绪，请稍后重试。', available: false };
     res.writeHead(r && r.error ? 400 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(r && r.error ? { ...st, error: r.error } : st));
   };
@@ -320,14 +317,14 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     const cut = paSelfCut(req, b);
     if (cut) { res.writeHead(409, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: cut })); return; }
     const pa = publicAccess();
-    paReply(res, pa ? await pa.apply(b) : { error: '服务端尚未就绪，请稍后重试' });
+    paReply(res, pa ? await pa.apply(b) : { error: '服务器尚未就绪，请稍后重试' });
   });
   router.on('POST', '/api/admin/public-access/restart', async (req, res) => {
     if (!gate(req, res)) return;
     const cut = paSelfCut(req, {}, true);
     if (cut) { res.writeHead(409, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: cut })); return; }
     const pa = publicAccess();
-    paReply(res, pa ? await pa.restart() : { error: '服务端尚未就绪，请稍后重试' });
+    paReply(res, pa ? await pa.restart() : { error: '服务器尚未就绪，请稍后重试' });
   });
 
   // ---- Multi-user management（同上面的闸：remoteAdmin 关时只在本机，开着时管理员远程可用）。
@@ -336,9 +333,7 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     if (!gate(req, res)) return;
     // quotaNow：生效额度 + 今天 / 最近 7 天用量（控制台表格里「今天 3/20 轮」那一格）
     // adminAccess：这个成员允许了管理员什么（看内容 / 代聊代答 / 看他的电脑，runtime/admin-access.mjs），控制台据此置灰入口
-    // snapMinter：手上有聊天快照的号（QQ 机器人这类）；还没标服务账号的，「改用推荐值」前控制台点名提醒
-    const minters = snapMinterIds();
-    const list = users.listUsers().map((u) => ({ ...u, usage: users.getUsage(u.name), quotaNow: quotaState(u.name), adminAccess: consentsOf(u.id || u.name), snapMinter: minters.has(u.id || u.name) }));
+    const list = users.listUsers().map((u) => ({ ...u, usage: users.getUsage(u.name), quotaNow: quotaState(u.name), adminAccess: consentsOf(u.id || u.name) }));
     const { agentStatusList } = await import('../runtime/agent-status.mjs');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     // access：「给别人用」开关的已存 / 运行中取值、隔离等级与可放心发的档位（routes/admin-accounts.mjs）
@@ -370,9 +365,9 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     const wantTier = users.normTier(b.tier);
     // 直接建完全信任账号同样要 ack（见上面邀请码）。
     if (wantTier === users.TIER_FULL && b.ack !== true) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: users.FULL_TRUST_NEEDS_ACK, needAck: true })); return; }
-    const r = await users.createUser(String(b.name || ''), String(b.password || ''), wantTier, { trustAck: wantTier === users.TIER_FULL ? Date.now() : 0 });
-    if (!r.error && service) users.setService(r.name, true);
-    if (!r.error && Array.isArray(b.agents)) users.setAgents(r.name, b.agents);
+    const r = await users.createUser(String(b.name || ''), String(b.password || ''), wantTier, { trustAck: wantTier === users.TIER_FULL ? Date.now() : 0, service });
+    // 表单里此刻勾不了的几家（没开沙箱时普通档的 Codex、Antigravity）不会发回来：那不是管理员关掉的，默认给了就留着，别记成关掉
+    if (!r.error && Array.isArray(b.agents)) setAccountAgents(r.name, [...b.agents, ...users.userGrants(users.getUser(r.name)).agents.filter((a) => !openToTier(a, r.tier))]);
     if (!r.error) audit(req, 'user/create', { target: userKey(r.name), meta: { tier: r.tier, service } });
     res.writeHead(r.error ? 400 : 200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(r.error ? r : { ...r, service }));
@@ -427,12 +422,11 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
   router.on('POST', '/api/admin/user/tier', userAction(async (b) => touched(b, await setAccountTier(String(b.name || ''), String(b.tier || ''), { ack: b.ack === true }))));
   // 停用 = 登录失效 + 设备挂起 + 在跑的轮中止；启用即恢复（runtime/account-lifecycle.mjs）。
   router.on('POST', '/api/admin/user/disable', userAction((b) => touched(b, setAccountDisabled(String(b.name || ''), b.disabled !== false))));
-  // 按人授权：agents = 统一 id 列表（claude/studio/dimensio…）；snapshot = 能否铸公开聊天快照；
+  // 按人授权：agents = 统一 id 列表（claude/studio/dimensio…）；
   // service = 服务账号（主机关掉多用户后仍能登录，QQ 机器人这类）。
-  router.on('POST', '/api/admin/user/agents', userAction((b) => touched(b, users.setAgents(String(b.name || ''), Array.isArray(b.agents) ? b.agents : []))));
-  router.on('POST', '/api/admin/user/snapshot', userAction((b) => touched(b, users.setSnapshotGrant(String(b.name || ''), b.snapshot === true))));
+  router.on('POST', '/api/admin/user/agents', userAction((b) => touched(b, setAccountAgents(String(b.name || ''), Array.isArray(b.agents) ? b.agents : []))));
   router.on('POST', '/api/admin/user/service', userAction((b) => touched(b, users.setService(String(b.name || ''), b.service === true))));
-  // 删号联动清理（S2-4）：会话、设备（留墓碑）、端口转发、在跑的轮、聊天快照、邀请记录、用量一并收掉；
+  // 删号联动清理（S2-4）：会话、设备（留墓碑）、端口转发、在跑的轮、邀请记录、用量一并收掉；
   // 数据 mode:'purge'（连目录删，默认）| 'archive'（挪进 <usersRoot>/_archive/）。老界面传 purge:true/false → 删 / 归档。
   router.on('POST', '/api/admin/user/delete', userAction((b) => deleteAccount(String(b.name || ''), {
     mode: b.mode === 'archive' || (b.mode == null && b.purge === false) ? 'archive' : 'purge',
@@ -441,11 +435,14 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
   registerAccountAdminRoutes(router, { gate, userAction, touched });
   // 默认文件夹（config.json 的 vaultPath）：写配置、重启后生效（routes/admin-vault.mjs）
   registerVaultAdminRoutes(router, { gate, audit });
+  // 公网线路：登记、停用、检查、实测状态（routes/public-lines.mjs）
+  registerPublicLineAdminRoutes(router, { gate, audit });
 
   // ---- 额度与注册（三端拆分 P4）：注册开关、注册用户默认额度、全服同时轮数上限、换日时区 ----
   router.on('GET', '/api/admin/policy', (req, res) => {
     if (!settingsGate(req, res)) return;
-    J(res, { policy: getPolicy(), multiUser: FEATURES.multiUser, registrationOpen: registrationOpen() });
+    // ownKeyMembers：几个成员存着自己的 API Key（停用这一项的确认框里要写）
+    J(res, { policy: getPolicy(), multiUser: FEATURES.multiUser, registrationOpen: registrationOpen(), ownKeyMembers: FEATURES.multiUser ? ownKeyHolders() : 0 });
   });
   router.on('POST', '/api/admin/policy', settingsAction((b) => {
     const patch = {};
@@ -617,11 +614,11 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     J(res, { ok: true, agy });
   });
 
-  // 按 key（'admin' / 'u:<name>'）中止任意用户的活跃生成（多对话并发：全停；
-  // 可选 b.sessionId 只停某一轮）
+  // 按 key（'admin' / 'u:<name>'）中止任意用户的活跃生成。只给 key 是全停（多对话并发）；b.sessionId 只停那段会话的；
+  // 刚起步的一轮还没有会话编号，靠 b.startedAt 指明，不然会把这个人别的对话一起停掉
   router.on('POST', '/api/admin/stop', userAction((b) => {
-    const want = String(b.sessionId || '');
-    const live = getLiveGens(String(b.key || '')).filter((g) => !want || g.sessionId === want);
+    const want = String(b.sessionId || ''), at = Number(b.startedAt) || 0;
+    const live = getLiveGens(String(b.key || '')).filter((g) => (!want || g.sessionId === want) && (!at || g.startedAt === at));
     if (!live.length) return { ok: false, error: '该 key 无活跃生成' };
     for (const g of live) { try { g.abort.abort(); } catch {} }
     return { ok: true, stopped: live.length };

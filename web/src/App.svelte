@@ -23,6 +23,7 @@
   import { initCollab } from './lib/collab/hub.svelte.js';
   import { warmThemeWallpapers } from './lib/homeTheme.js';
   import { reportUi } from './lib/uiReport.js';
+  import { bootPerf } from './lib/perf/watch.svelte.js';
   import { restoreOnBoot, openSession, newConversation } from './lib/chat.svelte.js';
   import BootGate from './components/BootGate.svelte';
   import { setBootAttr, dropFirstFrame } from './lib/boot/intro.js';
@@ -31,7 +32,7 @@
   import ComingSoon from './components/ComingSoon.svelte';
   import FilesPanel from './components/FilesPanel.svelte';
   import FilesDesktop from './components/FilesDesktop.svelte';
-  import { isNativeDesktop, hasNativeWorkspaceOps, pushNativeOverlay } from './lib/nativeDesktop.js';
+  import { isNativeDesktop, hasNativeWorkspaceOps, pushNativeOverlay, serverOnThisMachine } from './lib/nativeDesktop.js';
   import { pointer, layout } from './lib/layout.svelte.js';
   // Gemini / Codex / dimensio 的页面属于功能扩展：一律懒加载（modules/pages.js），基础版主包里没有它们。
   import { loadPage, resolvedPage } from './modules/pages.js';
@@ -49,6 +50,7 @@
   import { rememberCurrent, syncDeviceOwner } from './lib/account.js';   // 本机账号保险箱：启动认到的身份连同令牌收进去，之后能一键切回
   import Settings from './components/Settings.svelte';
   import SettingsDesktop from './desktop/settings/SettingsDesktop.svelte';
+  import { host as settingsHost, hostSettings, SettingsWait, shellProps } from './settings/index.js';   // 新设置外壳：开关是新版时才下载
   import DesktopHome from './desktop/home/DesktopHome.svelte';
   import ServerAdmin from './components/admin/ServerAdmin.svelte';
   import { hubUi } from './lib/modelHub.svelte.js';
@@ -66,6 +68,7 @@
   import { autoCheckUpdate } from './lib/appUpdate.js';
   import { updateInfo } from './lib/updateStore.svelte.js';   // serverRestart：服务器为重启 / 装更新正在下线（S1-5），离线条据此不报「电脑没应答」
   import { startAddressHeal } from './lib/serverAddress.js';
+  import { fleetNap, startFleetWake, wakeInstance, openPortal } from './lib/fleetWake.svelte.js';   // 平台托管的实例睡着时叫醒它；自己部署的用不到
   import PairScan from './components/PairScan.svelte';
   import { parsePairPayload } from './lib/pair.js';
   import LoginDialog from './components/LoginDialog.svelte';
@@ -75,7 +78,7 @@
   import ConnectorAsk from './components/connector/ConnectorAsk.svelte';   // bridge 连接器的批准卡片（连接请求、会改东西的工具调用）
   import { initNotices } from './lib/notices.svelte.js';
   import { registerPluginHostRelay, pluginHostReady, pluginHostIdle } from './lib/pluginHostRelay.js';   // 手机 App 插件页面的宿主中转（授权框 / 选择器 / 跳转）
-  import { t } from './lib/i18n.js';
+  import { t, tr } from './lib/i18n.js';
   import { syncPluginUi, pluginUi } from './lib/pluginUi.svelte.js';   // 插件界面扩展（主页卡片、工作台标签、各处菜单、主题变量）
   import { isAppKey, appByKey } from './lib/pluginApps.svelte.js';   // 插件应用：应用键 'app:<插件>:<应用>' 也是 ui.screen 的取值
   import PluginAppPage from './components/apps/PluginAppPage.svelte';
@@ -106,6 +109,7 @@
     const appTitle = isAppKey(WINDOW_PAGE) ? (appByKey(WINDOW_PAGE)?.title || '') : '';
     document.title = pageTitleFor(WINDOW_PAGE, appTitle);
   });
+  hostSettings();   // 设置打开时定下这一次用哪套外壳
   // 设置页是整窗浮层：桌面壳的原生浏览器视图恒在 DOM 之上，开着时必须让位（关掉后各面板经 onNativeOverlayChange 自行挂回）
   // 模型中心浮层（hubUi.sheet）同理：可以从 dimensio 页的型号菜单直接打开，不经设置页
   // 先归成一个布尔：两者交替开合时 effect 不重跑，免得中途松开一帧让面板把网页挂回来又收走
@@ -135,9 +139,12 @@
   // 离线壳（apk）首次启动或地址失效时，先让用户填电脑地址，再加载数据。
   // 在线壳 / dev 下 isOffline() 恒为 false，needConfig 恒 false，行为完全不变。
   let needConfig = $state(isOffline() && !getServerBase());
-  // 桌面壳的服务进程桥（新壳才有）：离线条上的「服务控制台」按钮据此显隐。
-  const srvProcCtl = typeof window !== 'undefined' ? window.BridgeDesktop?.serverProcess : null;
+  // 离线条上的「服务控制台」：开的是这台电脑上的服务窗口，连着别处的服务器时对它没用，不出。
+  const srvProcCtl = typeof window !== 'undefined' && serverOnThisMachine() ? window.BridgeDesktop?.serverProcess : null;
   // 这次掉线前最后一次连上电脑的时刻（0 = 冷启动就没连上过）：离线条写「从 HH:MM 起」，不一律归因于网络
+  // 离线条占掉顶上多高：字多时在手机上折成三行，会把新设置外壳的返回钮整个盖住，它据此往下让
+  let offH = $state(0);
+  $effect(() => { document.documentElement.style.setProperty('--offline-h', (ui.offline ? offH : 0) + 'px'); });
   let offlineAt = $state(0);
   const offSrv = $derived(hostIsServer());   // 离线条说「服务器」还是「电脑」（部署形态，/api/auth 的 hosting）
   const hhmm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -154,6 +161,8 @@
   $effect(() => { if (ui.screen === 'agy') mountAgy = true; });
   // 工作区协同：上报用户所在页面（agent 的 workspace.view 用）。没登录不报（接口要鉴权）；登录后补报一次。
   $effect(() => { if (me.kind !== 'none') reportUi({ page: ui.screen }); });
+  // 性能监控（安卓 App，设置 › 通用）：上次开着的接着记。等入场演完再挂，不给开机添事
+  $effect(() => { if (ui.booted) untrack(bootPerf); });
   // 地址自愈（S1-1）：登录后学这台服务器的身份 / 公网地址 / 候选地址，地址变了自动跟（见 lib/serverAddress.js）
   $effect(() => { if (me.kind && me.kind !== 'none') untrack(() => startAddressHeal()); });
   // 插件界面扩展：登录 / 换人就重拉 /api/plugins/ui，退出登录清空（连同插件设的主题变量）
@@ -336,6 +345,7 @@
     // 离线态由可达性状态机【双向】维护（断网亮、恢复自动灭）。必须在 auth 之前订阅：
     // boot 那次 auth 若因断网失败，正是经这条链路把 ui.offline 置起来的。
     onReachabilityChange((down, why) => { ui.offline = down; ui.offlineWhy = why || ''; offlineAt = down ? offlineSince() : 0; });
+    startFleetWake();
     startReachabilityWatch();
     // 先用已知 LAN 解析路由（在家免隧道；隧道换域名/挂了也不掉线），再开后台学习/周期重探。
     try { await initRoute(); } catch {}
@@ -610,15 +620,21 @@
 {/if}
 
 <!-- 离线模式提示条：连不上 PC、正浏览本地缓存时显示（pointer-events:none 不挡交互）。
-     桌面壳里多一颗按钮：这台电脑就是主机，"连不上"往往是服务停了——控制台走 IPC 不走
+     服务器装在这台电脑上时多一颗按钮："连不上"往往是服务停了——控制台走 IPC 不走
      bridge，是此刻唯一还能把服务拉起来的入口。 -->
 {#if ui.offline}
-  <div class="offline-banner">
+  <div class="offline-banner" bind:offsetHeight={offH}>
     <!-- 原因见 lib/server.js offlineWhy()：断网 / 临时地址换了（Cloudflare 回 530）/ 电脑那头没应答 / 说不清。
          -manual：这台设备回家连 Wi-Fi 也不会自己找回来（网页、桌面页、没有局域网候选的 App），只能去电脑上看新地址。
          offSrv：服务端跑在服务器上（/api/auth 的 hosting，lib/deployFlags.js serverHosted），「电脑」换成「服务器」、不说睡眠和客户端 -->
     {#if ui.offlineWhy === 'network'}{t('离线 · 此设备未联网。可浏览本地缓存，联网后将自动重新连接。')}
     {:else if updateInfo.serverRestart?.phase === 'going'}{updateInfo.serverRestart.reason === 'update' ? t('服务器正在更新，将在 1–2 分钟后自动重新连接') : t('服务器正在重启，稍后将自动重新连接')}
+    {:else if ui.offlineWhy === 'fleet'}
+      {#if fleetNap.error}{tr(fleetNap.error)}
+      {:else if fleetNap.state === 'starting'}{t('实例正在启动，完成后将自动连接。可浏览本地缓存。')}
+      {:else if fleetNap.state === 'busy'}{t('实例正在维护，完成后将自动连接。可浏览本地缓存。')}
+      {:else if fleetNap.state === 'asleep'}{t('实例已停止运行。可浏览本地缓存。')}
+      {:else}{t('实例暂不可用，请联系平台管理员。可浏览本地缓存。')}{/if}
     {:else if ui.offlineWhy === 'address'}{offSrv ? t('无法连接 · 服务器临时地址可能已变更。连接到与服务器相同的 Wi-Fi 后将自动更新，或在服务器上查看新地址。') : t('无法连接 · 服务器临时地址可能已变更。连接到与电脑相同的 Wi-Fi 后将自动更新，或在电脑上查看新地址。')}
     {:else if ui.offlineWhy === 'address-manual'}{offSrv ? t('无法连接 · 服务器临时地址可能已变更。请在服务器上查看新地址，然后用新地址重新打开，或在设置中填写。') : t('无法连接 · 服务器临时地址可能已变更。请在电脑上查看新地址，然后用新地址重新打开，或在设置中填写。')}
     {:else if ui.offlineWhy === 'computer' && offlineAt}{offSrv ? t('离线 · 服务器自 {time} 起无响应，可能正在重启、已关机或发生故障。恢复后将自动重新连接。', { time: hhmm(offlineAt) }) : t('离线 · 电脑自 {time} 起无响应，可能已睡眠、关机或退出客户端。恢复后将自动重新连接。', { time: hhmm(offlineAt) })}
@@ -627,6 +643,12 @@
     {:else if ui.offlineWhy === 'unreachable-temp-manual'}{offSrv ? t('离线 · 无法连接服务器：网络中断或服务器临时地址已变更。如地址已变更，请在服务器上查看新地址。可浏览本地缓存。') : t('离线 · 无法连接电脑：网络中断或服务器临时地址已变更。如地址已变更，请在电脑上查看新地址。可浏览本地缓存。')}
     {:else if offlineAt}{offSrv ? t('离线 · 自 {time} 起无法连接服务器：服务器可能正在重启、已关机或发生故障，也可能是网络中断。可浏览本地缓存，恢复后将自动重新连接。', { time: hhmm(offlineAt) }) : t('离线 · 自 {time} 起无法连接电脑：电脑可能已睡眠、关机或退出客户端，也可能是网络中断。可浏览本地缓存，恢复后将自动重新连接。', { time: hhmm(offlineAt) })}
     {:else}{offSrv ? t('离线 · 无法连接服务器。可浏览本地缓存，网络恢复后将自动重新连接。') : t('离线 · 无法连接电脑。可浏览本地缓存，网络恢复后将自动重新连接。')}{/if}
+    {#if ui.offlineWhy === 'fleet' && fleetNap.state === 'asleep' && !fleetNap.denied}
+      <button class="ob-btn" onclick={wakeInstance}>{t('启动实例')}</button>
+    {/if}
+    {#if ui.offlineWhy === 'fleet' && fleetNap.portal && (fleetNap.denied || fleetNap.state === 'unavailable')}
+      <button class="ob-btn" onclick={openPortal}>{t('打开成员门户')}</button>
+    {/if}
     {#if srvProcCtl}
       <button class="ob-btn" onclick={() => srvProcCtl.open()}>{t('服务控制台')}</button>
     {/if}
@@ -648,10 +670,13 @@
 <!-- 设置页：桌面壳走双栏逻辑板（批3 重构），手机/网页是 iOS 风 sheet。单页模式也是这两套
      （入口在侧栏账户卡；直达分区走 lib/settingsNav，两套外壳各自认全部分区名） -->
 {#if ui.settingsOpen}
-  {#if isNativeDesktop()}<SettingsDesktop />{:else}<Settings />{/if}
+  <!-- 新旧两套不会同时挂着，换的时候由 settings/host.svelte.js 先放空一拍 -->
+  {#if settingsHost.show === 'new'}<settingsHost.Shell {...shellProps} />
+  {:else if settingsHost.show === 'old'}{#if isNativeDesktop()}<SettingsDesktop />{:else}<Settings />{/if}
+  {:else if settingsHost.waiting}<SettingsWait />{/if}
 {/if}
 
-<!-- 服务端控制台（桌面服务端形态，设置页右上角进入；磨砂借下层设置页的罩） -->
+<!-- 服务端控制台：不透明的整页，盖在设置上面；新旧两套设置外壳都叠它 -->
 {#if ui.serverAdminOpen}<ServerAdmin />{/if}
 
 <!-- 模型中心的浮层：首页在 设置 › 模型中心；添加 / 服务详情 / 老编辑器是全局浮层（设置页、dimensio 的「模型服务」都经 lib/modelHub 唤起） -->

@@ -11,14 +11,13 @@
   import { authHeaders } from '../../lib/api.js';
   import { t, tr } from '../../lib/i18n.js';
   import { pushBackLayer } from '../../lib/nav.js';
-  // readonly=聊天快照访客：只看直播，不给任何操作（地址栏/前进后退/标签/设备/输入转发全撤）。
-  // 页面由 Claude 用 mcp__browser__browser 开；后端对 snap 身份也只放 state/stream 两个读接口。
+
   // active=面板此刻展开：收起 / 页面隐藏超过 10 秒就断流，把连接槽让给普通请求（见 lib/dock/streamGate.js）
-  let { dockState = dock, readonly = false, active = true } = $props();
+  let { dockState = dock, active = true } = $props();
   // 原生视图只在服务端就在这台电脑上时成立（服务端的浏览器会话落在本壳里）；连远端服务端时它的浏览器在服务器上，走直播画面。
-  // 服务端还会在 state 事件里说这份浏览器在不在壳里（desktop）：成员 / 快照访客的是无头浏览器，壳里没有它——
+  // 服务端还会在 state 事件里说这份浏览器在不在壳里（desktop）：成员的是无头浏览器，壳里没有它——
   // 在服务器本机的桌面客户端里登成员账号时也得走直播画面。老服务端不带这个字段，照原来的判断。
-  const nativeCapable = $derived(isNativeDesktop() && serverOnThisMachine() && !readonly);
+  const nativeCapable = $derived(isNativeDesktop() && serverOnThisMachine());
   let notInShell = $state(false);
   const nativeBrowser = $derived(nativeCapable && !notInShell);
   // 新壳的同层浏览器：网页画在 stage 里的画布上，菜单 / 弹层天然盖在它上面，不用定格让位
@@ -381,7 +380,7 @@
     vpApply({ width: w, height: h });
   }
   async function loadIsolated() {
-    if (!sid || readonly) { isolated = false; return; }
+    if (!sid) { isolated = false; return; }
     const want = sid;
     try {
       const r = await api.get(`/api/claude/browser/state?ws=${enc(dockState.ws)}${sq()}`);
@@ -414,7 +413,7 @@
   }
 
   // —— 标签条：点选切换 / × 关闭 / ＋ 新建（空白页并聚焦地址栏）——
-  const tabOp = (body) => (readonly ? null : api.post('/api/claude/browser/tab', { ws: dockState.ws, session: sid, ...body }).catch(() => {}));
+  const tabOp = (body) => api.post('/api/claude/browser/tab', { ws: dockState.ws, session: sid, ...body }).catch(() => {});
   const selectTab = (tab) => { if (!tab.active) tabOp({ op: 'select', id: tab.id }); };
   const closeTabX = (e, tab) => { e.stopPropagation(); tabOp({ op: 'close', id: tab.id }); };
   async function newTab() {
@@ -436,8 +435,7 @@
       y: Math.round(((e.clientY - r.top) / r.height) * frameH),
     };
   }
-  // 只读模式在这里统一断流——下面每个手势处理器就不必各自记得判 readonly。
-  // 原生模式一并断流：真 WebContentsView 自己收鼠标/键盘，画布只是被盖住的占位——
+  // 原生模式在这里统一断流：真 WebContentsView 自己收鼠标/键盘，画布只是被盖住的占位——
   // 落在 letterbox 留白上的点击若按比例映射回页面，会打在完全不相干的位置。
   //
   // 输入按顺序一条条发（上一条回来再发下一条）：经隧道并发的 POST 到达顺序不保证，打字会
@@ -445,7 +443,7 @@
   const inputQ = [];
   let inputBusy = false;
   function fire(body) {
-    if (readonly || nativeBrowser) return Promise.resolve(null);
+    if (nativeBrowser) return Promise.resolve(null);
     const last = inputQ[inputQ.length - 1];
     if (body.type === 'wheel' && last?.body.type === 'wheel') {
       last.body.deltaX += body.deltaX; last.body.deltaY += body.deltaY; last.body.x = body.x; last.body.y = body.y;
@@ -490,7 +488,7 @@
   // 滚轮 50ms 合并；hover 45ms 节流（dimensio 同款）。
   let wheelAcc = null, wheelTimer = 0;
   function onWheel(e) {
-    if (dead || !frameW || readonly) return;
+    if (dead || !frameW) return;
     e.preventDefault();
     const { x, y } = mapCoords(e);
     if (!wheelAcc) wheelAcc = { x, y, dy: 0, dx: 0 };
@@ -581,7 +579,7 @@
   let imeField = $state('');
   let composing = false;
   function openIme(field = '') {
-    if (!imeEl || readonly || nativeBrowser) return;
+    if (!imeEl || nativeBrowser) return;
     // 后端给的是「input[text]「搜索」 #q」这种工具用描述，给人看只留名字
     imeField = /「(.+?)」/.exec(field)?.[1] || '';
     imePos = null;
@@ -597,7 +595,7 @@
   // 输入框挪到点击处，输入法候选窗才会出现在光标附近；不弹「键盘已连到页面」提示条。
   let imePos = $state(null);
   function focusKeys(e) {
-    if (!imeEl || readonly || nativeBrowser) { stageEl?.focus(); return; }
+    if (!imeEl || nativeBrowser) { stageEl?.focus(); return; }
     const r = imeEl.parentElement.getBoundingClientRect();
     imePos = { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) };
     imeEl.value = IME_SENT;
@@ -605,7 +603,7 @@
     try { imeEl.setSelectionRange(1, 1); } catch {}
   }
   function imePaste(e) {
-    if (dead || !frameW || readonly) return;
+    if (dead || !frameW) return;
     const txt = e.clipboardData?.getData('text');
     if (!txt) return;
     e.preventDefault();
@@ -658,7 +656,7 @@
   });
 
   function onKey(e) {
-    if (dead || !frameW || readonly) return;
+    if (dead || !frameW) return;
     if (e.target === urlEl) return;
     // Ctrl+V 不拦：拦了 paste 事件就不来了，变成在服务器上按 Ctrl+V（粘服务器的剪贴板）
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') return;
@@ -671,7 +669,7 @@
     fire({ type: 'key', key: [...mods.filter((m) => m !== 'shift' || !named), base].join('+') });
   }
   function onPaste(e) {
-    if (dead || !frameW || readonly || e.target === urlEl) return;
+    if (dead || !frameW || e.target === urlEl) return;
     const txt = e.clipboardData?.getData('text');
     if (txt) { e.preventDefault(); fire({ type: 'text', text: txt }); }
   }
@@ -682,35 +680,19 @@
     <!-- 标签条只在多标签时出现：单标签时它只是把标题再写一遍，白占一行 -->
     <div class="bw-tabs">
       {#each tabs as tab (tab.id)}
-        {#if readonly}
-          <div class="btab ro" class:on={tab.active} title={tab.url}><span class="btab-t">{tabLabel(tab)}</span></div>
-        {:else}
-          <div class="btab" class:on={tab.active} role="button" tabindex="0" title={tab.url}
-            onclick={() => selectTab(tab)} onkeydown={(e) => { if (e.key === 'Enter') selectTab(tab); }}>
-            <span class="btab-t">{tabLabel(tab)}</span>
-            <button class="btab-x" aria-label={t('关闭标签')} onclick={(e) => closeTabX(e, tab)}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>
-            </button>
-          </div>
-        {/if}
+        <div class="btab" class:on={tab.active} role="button" tabindex="0" title={tab.url}
+          onclick={() => selectTab(tab)} onkeydown={(e) => { if (e.key === 'Enter') selectTab(tab); }}>
+          <span class="btab-t">{tabLabel(tab)}</span>
+          <button class="btab-x" aria-label={t('关闭标签')} onclick={(e) => closeTabX(e, tab)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>
+          </button>
+        </div>
       {/each}
-      {#if !readonly}
-        <button class="btab-new" aria-label={t('新建标签')} onclick={newTab}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
-      {/if}
+      <button class="btab-new" aria-label={t('新建标签')} onclick={newTab}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
     </div>
   {/if}
-  {#if readonly}
-    <!-- 只读直播条：地址只读展示 + 明确告诉访客这是 Claude 的浏览器 -->
-    <div class="bw-nav ro">
-      <div class="urlbar" class:live={!dead}>
-        <span class="dot"></span>
-        <span class="urltext sel-text">{url || 'about:blank'}</span>
-      </div>
-      <span class="ro-tag">{t('只读实时画面')}</span>
-    </div>
-  {:else}
   <div class="navwrap">
     <div class="bw-nav">
       <button class="nbtn" aria-label={t('后退')} disabled={dead} onclick={() => nav('back')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.5L8.5 12l6.5 6.5"/></svg></button>
@@ -752,7 +734,7 @@
         <svg class="dk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5 5 5-5"/></svg>
       </button>
     </div>
-    {#if menuShown && !readonly}
+    {#if menuShown}
       <button class="menu-bd" aria-label={t('关闭视口选项')} onclick={() => (menuOpen = false)}></button>
       <div class="vmenu" role="menu">
         <div class="seg" role="group" aria-label={t('设备')}>
@@ -808,7 +790,6 @@
       </div>
     {/if}
     </div>
-  {/if}
   {#if urlHint}<div class="bw-hint">{urlHint}</div>{/if}
 
   <div class="bw-stage" bind:this={stageEl} tabindex="0" role="application" aria-label={t('浏览器画面')}
@@ -816,9 +797,9 @@
     {#if dead}
       <div class="bw-empty">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5M12 3.5C9.6 5.8 8.4 8.6 8.4 12s1.2 6.2 3.6 8.5"/></svg>
-        <div class="bw-t1">{readonly ? t('浏览器未打开') : t('开始浏览')}</div>
-        <div class="bw-t2">{connecting ? t('正在连接…') : readonly ? t('Claude 打开网页后，画面将在此实时显示。') : t('在上方输入网址。agent 使用浏览器时，画面也将在此显示。')}</div>
-        {#if sid && !readonly}
+        <div class="bw-t1">{t('开始浏览')}</div>
+        <div class="bw-t2">{connecting ? t('正在连接…') : t('在上方输入网址。agent 使用浏览器时，画面也将在此显示。')}</div>
+        {#if sid}
           <!-- 打开之前就能选：这个对话要不要和别的对话分开 cookie / 存储 -->
           <button class="bw-iso" class:on={isolated} disabled={isoBusy} aria-pressed={isolated}
             onclick={toggleIsolated}>
@@ -827,7 +808,7 @@
         {/if}
       </div>
     {:else}
-      <div class="cwrap" class:portrait class:ro={readonly} class:nat={nativeBrowser} class:frozen style="width:{fitDims.w}px;height:{fitDims.h}px">
+      <div class="cwrap" class:portrait class:nat={nativeBrowser} class:frozen style="width:{fitDims.w}px;height:{fitDims.h}px">
         <canvas bind:this={canvasEl}
           onclick={onClick} oncontextmenu={onContext} onwheel={onWheel} onpointermove={(e) => { onMove(e); onPointerMove(e); }}
           onpointerdown={onPointerDown} onpointerup={onPointerUp} onpointercancel={() => (touch = null)}></canvas>
@@ -853,7 +834,7 @@
     {:else if key === 'mobile'}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 18.3h2"/></svg>
     {:else}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/></svg>{/if}
   {/snippet}
-  {#if !readonly && !nativeBrowser}
+  {#if !nativeBrowser}
     <textarea bind:this={imeEl} class="ime" aria-hidden="true" tabindex="-1" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter"
       style={imePos ? `left:${imePos.x}px;top:${imePos.y}px;bottom:auto` : undefined}
       oninput={imeFlush} onkeydown={imeKey} onpaste={imePaste}
@@ -889,7 +870,6 @@
   .btab-new svg { width: 14px; height: 14px; }
   .btab-new:active { background: var(--hover); }
   @media (hover: hover) { .btab-new:hover { background: var(--hover); color: var(--text); } }
-  .btab.ro { cursor: default; padding-right: 10px; }
 
   /* —— 工具栏 —— */
   .navwrap { flex: none; position: relative; z-index: 9; }
@@ -927,13 +907,6 @@
   .devkey:disabled { opacity: .32; }
   .devkey:not(:disabled):active { background: var(--hover); }
   @media (hover: hover) { .devkey:not(:disabled):hover { background: var(--hover); color: var(--text); } }
-
-  /* —— 只读直播（聊天快照访客）—— */
-  .bw-nav.ro .urlbar { cursor: default; }
-  .urlbar .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: none; transition: background .2s ease; }
-  .urlbar.live .dot { background: var(--ok); }
-  .urltext { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12.5px; }
-  .ro-tag { flex: none; margin-left: 2px; padding: 3px 8px; border-radius: 7px; background: var(--hover); color: var(--muted); font-size: 11.5px; }
 
   /* —— 视口菜单 —— */
   .menu-bd { position: fixed; inset: 0; z-index: 1; cursor: default; }
@@ -1006,7 +979,6 @@
   .cwrap.nat.frozen { visibility: visible; }
   .cwrap:not(.portrait) { border-radius: 4px; overflow: hidden; }
   .cwrap.portrait { border-radius: 18px; overflow: hidden; box-shadow: 0 0 0 1px var(--hover-strong), 0 10px 30px rgba(0,0,0,.28); }
-  .cwrap.ro canvas { pointer-events: none; }
   canvas { width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
   .aptr { position: absolute; width: 18px; height: 18px; margin: -2px 0 0 -2px; pointer-events: none; z-index: 3; transition: left .12s ease, top .12s ease; }
   .aptr svg { width: 100%; height: 100%; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }

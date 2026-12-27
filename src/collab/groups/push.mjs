@@ -32,7 +32,7 @@ let settleMs = GROUPS_SETTLE_MS;
 /** 测试用：换掉补看的间隔（不给 = 复原）。 */
 export function _setGroupsSettle(ms) { settleMs = Number.isFinite(ms) && ms >= 0 ? ms : GROUPS_SETTLE_MS; }
 const hasSpaces = (ctx) => { try { return readSpaces(ctx).length > 0; } catch { return false; } };
-export const GROUPS_WATCHED = new Set(['collab.call', 'family', 'run.start', 'run.end', 'agy.run', 'codex.run', 'dimensio.run', 'notice', 'collab.runs', 'collab.space']);
+export const GROUPS_WATCHED = new Set(['collab.call', 'family', 'run.start', 'run.end', 'agy.run', 'codex.run', 'dimensio.run', 'notice', 'collab.runs', 'collab.space', 'net_resume']);
 
 const BOOT_REV = Date.now();
 // key → { rev, sig, timer, allRev, allSig, allPub, settle }
@@ -59,7 +59,7 @@ export function allSigOf(views) {
     const members = (Array.isArray(v.members) ? v.members : []).map((m) => [
       m.ref, m.title || '', m.reported === true, m.callId || '', (m.call && m.call.state) || '', m.live === 'gone',
     ]);
-    rows.push([v.id, v.goal || '', v.kind || '', v.strict === true, (v.planner && v.planner.ref) || '', members]);
+    rows.push([v.id, v.goal || '', v.kind || '', v.strict === true, (v.planner && v.planner.ref) || '', members, v.paused === true]);
   }
   rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   return JSON.stringify(rows);

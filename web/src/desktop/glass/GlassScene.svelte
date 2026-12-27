@@ -60,7 +60,7 @@
     let texW = 0, texH = 0, ready = false;
     const dynamic = () => Boolean(source);
     // src 会变（静态壁纸换静态壁纸时组件不重建）：新图加载完才换纹理，旧图撑到那一刻不闪；
-    // 加载期间又切了就丢弃。之前只在挂载时读一次 src → 换壁纸只有 Dock 那块（FigmaGlassDock 自己响应 src）变了。
+    // 加载期间又切了就丢弃。之前只在挂载时读一次 src → 换壁纸只有 Dock 那块（它自己响应 src）变了。
     // 图走 wallpaperBitmap：解码在浏览器后台线程、与 Dock 玻璃共用一份。之前 onload 里直接拿 <img> 去 texImage2D，
     // 主线程当场同步解码 1200 万像素原图（~90ms），是主页暗→明掉帧的第一刀。
     loadSrc = (url) => {

@@ -15,6 +15,7 @@
   import { icon } from '../../../modules/studio/icons.js';
   import { RATIO_GUESS, ratioOf } from '../../../modules/studio/masonry.js';
   import { anim, quiet, ease, EIN, EOUT, SPRING, SPRING_SOFT, glyph } from './fx.js';
+  import Sources from './Sources.svelte';
   import { mmss, stamp, tookOf } from './when.js';
 
   let { page, scroller = null, onlift = null, onmenu = null } = $props();
@@ -41,10 +42,11 @@
     mo.observe(cf, { attributes: true, attributeFilter: ['style'] });
     return () => mo.disconnect();
   });
+  const SRCS_H = 90;   // 素材那一行（56 的块 + 角色小字 + 行距）
   const box = $derived.by(() => {
     const maxW = Math.max(120, Math.min(colW || 0, 920));
     const H = stageH || 600;
-    const maxH = Math.max(160, Math.min(H * (compact ? 0.52 : 0.62), H - dockH - (compact ? 212 : 234)));
+    const maxH = Math.max(160, Math.min(H * (compact ? 0.52 : 0.62), H - dockH - (compact ? 212 : 234) - (shown?.inputs?.length ? SRCS_H : 0)));
     let w = maxW, h = w * ratio;
     if (h > maxH) { h = maxH; w = h / ratio; }
     return { w: Math.round(w), h: Math.round(h) };
@@ -153,7 +155,7 @@
     const bar = e.currentTarget;
     const go = (ev) => { const r = bar.getBoundingClientRect(); if (vid && vDur) vid.currentTime = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * vDur; };
     go(e);
-    bar.setPointerCapture?.(e.pointerId);
+    try { bar.setPointerCapture(e.pointerId); } catch {}
     const mv = (ev) => go(ev), up = () => { bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); };
     bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   }
@@ -225,6 +227,7 @@
         <div class="sf-info" bind:this={infoEl}>
           {#if shown.prompt}<div class="sf-prompt sel-text" class:open={promptOpen} role="button" tabindex="0" aria-expanded={promptOpen}
             onclick={() => (promptOpen = !promptOpen)} onkeydown={(e) => { if (e.key === 'Enter') promptOpen = !promptOpen; }}>{shown.prompt}</div>{/if}
+          <Sources asset={shown} />
           <div class="sf-meta mono">{#each bits as b, i (i)}<span>{b}</span>{/each}</div>
           {#if pending}
             <div class="sf-meta" role="status"><span>{jobStateText(pending)}</span>

@@ -35,27 +35,32 @@
 // 改 / 删 / 测试 / 拉列表都只认他自己那份（getProvider），够不着。管理员取消共享或停用，成员那边立刻没了。
 // 用共享服务的轮花的是管理员的 Key：计入成员的额度（轮数），不像他自己的 Key 那样免额度（agents/claude.mjs）。
 import path from 'node:path';
+import { existsSync, rmSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { readJson, writeJson } from '../jsonfile.mjs';
 import { ROOT, config as bootConfig } from '../config/index.mjs';
 import { readSecrets, writeSecrets } from '../extension-secrets.mjs';
-import { HOST_OWNER, parseOwnerKey } from './principal.mjs';
+import { HOST_OWNER, isLentKey, lentKey, parseOwnerKey, plainKey, ranByAdmin } from './principal.mjs';
+import { OWN_KEYS_CLOSED, ownHubGate, ownKeysGate, ownKeysOpen } from './own-keys.mjs';
 // 型号知识（已知型号表、思考模板、档位 ID 规则）和 dimensio 的自定义服务共用：src/model-knowledge/
 import { guessKind, tableEntry, thinkingTemplate, fixKnownBaseUrl, TIER_ID_RE, MAX_TIERS, OFF_TIER_IDS } from '../model-knowledge/knowledge.mjs';
 // 插件提供的模型服务（ctx.models.provide，2026-11-01）：勾了 claude 的并进主机（勾了 members 时连成员）能用的服务，见文末「插件提供的服务」
-import { modelServices, modelServicesRev, modelServicesStructRev, onModelServicesChange, serviceHash } from './model-services.mjs';
+import { modelServices, modelServicesRev, modelServicesStructRev, onModelServicesChange, onOwnModelServicesChange, ownModelServices, ownModelServicesRev, serviceHash } from './model-services.mjs';
 // 模型中心发布的服务：子 agent 调用策略按它真实的上游地址认 plan（subagentServiceUrl）
-import { listHubServices, HUB_PLUGIN } from './model-hub/registry.mjs';
+import { listHubServices, savedHubOf, HUB_PLUGIN } from './model-hub/registry.mjs';
 
 export const PROVIDERS_DIR = path.join(ROOT, 'claude-providers');
 export { HOST_OWNER };
 export const MEMBER_MAX_PROVIDERS = 10;
 
-/** 这个身份能不能用 / 管自定义 API，能的话回它的 owner 键（快照、分享、没开 Claude 的成员回 null）。 */
+/**
+ * 这个身份能不能用自定义 API，能的话回它的 owner 键（快照、分享、没开 Claude 的成员回 null）。
+ * 管理员代他发起的轮回的是带 #lent 的键：只看得到管理员共享的，他自己填 Key 的一个都没有。
+ */
 export function customOwner(ctx) {
   if (!ctx || ctx.snap) return null;
   if (ctx.kind === 'admin') return HOST_OWNER;
-  if (ctx.kind === 'user' && ctx.key && ctx.allowClaude !== false) return ctx.key;
+  if (ctx.kind === 'user' && ctx.key && ctx.allowClaude !== false) return ranByAdmin(ctx) ? lentKey(ctx.key) : ctx.key;
   return null;
 }
 export const isMemberOwner = (owner) => !!owner && owner !== HOST_OWNER;
@@ -360,8 +365,10 @@ function dropSpeedExtra(p) {
 
 // —— 存储（按 owner 一份）——
 const regs = new Map();   // owner → { rev, providers }
+const NONE = Object.freeze({ rev: 0, providers: Object.freeze([]) });
 function load(owner) {
   owner = ownerOf(owner);
+  if (isLentKey(owner)) return NONE;
   const hit = regs.get(owner);
   if (hit) return hit;
   const raw = readJson(path.join(dirOf(owner), 'providers.json'), {});
@@ -396,8 +403,11 @@ function changed(owner) { for (const fn of listeners) { try { fn(owner); } catch
 export const loadedOwners = () => [...regs.keys()];
 // 插件服务变了也要换签名（下一条消息冷起 CLI，env 里的输出上限 / 模型名跟着换）
 // 插件服务只按「结构」版本号算（modelServicesStructRev）：本机模型加载 / 卸载只翻 loaded，不该让 Claude 会话冷起
-export function providersRev(owner) { const r = load(owner).rev, pr = modelServicesStructRev(); return pr ? `${r}+${pr}` : r; }
+export function providersRev(owner) { const r = load(owner).rev, pr = modelServicesStructRev(), own = ownModelServicesRev(ownerOf(owner)); return pr || own ? `${r}+${pr}${own ? '+' + own : ''}` : r; }
+/** 只认自己那份（改 / 删 / 测试用）。成员的 Key 没放行时照样找得到——他要能删；取 Key 另有闸（providerKey）。 */
 export function getProvider(id, owner) { return load(owner).providers.find((p) => p.id === id) || null; }
+// 真拿来用的自己那份：成员的 Key 没放行（服主没开、没有隔离、别人代跑）就当一个都没有
+const ownUsable = (owner) => (ownKeysOpen(ownerOf(owner)) ? load(owner).providers : []);
 
 // —— 插件提供的服务（ctx.models.provide，src/runtime/model-services.mjs）——
 // 只在内存里：id = p-<10 位哈希>（随插件与服务 id 固定，和随机的 8 位 id 不会撞），owner = 主机（代理按主机取 Key、不查公网），
@@ -442,7 +452,7 @@ export function providerFromModelService(s) {
         ...(cleanSpeeds(m.speeds).length ? { speeds: cleanSpeeds(m.speeds) } : {}),
       }]));
     const pm = flags.size ? { ...p, models: p.models.map((m) => (flags.has(m.id) ? { ...m, ...flags.get(m.id) } : m)) } : p;
-    return { provider: { ...pm, owner: HOST_OWNER, plugin: { id: s.plugin, name: s.pluginName }, members: s.members, ...(s.upstream ? { upstream: s.upstream } : {}) }, skipped, error: '' };
+    return { provider: { ...pm, owner: HOST_OWNER, plugin: { id: s.plugin, name: s.pluginName }, members: s.members, ...(s.upstream ? { upstream: s.upstream } : {}), ...(s.realUrl ? { realUrl: s.realUrl } : {}) }, skipped, error: '' };
   } catch (e) { return { provider: null, skipped, error: String(e?.message || e) }; }
 }
 function pluginProviders() {
@@ -461,10 +471,22 @@ function pluginProviders() {
   return list;
 }
 const pluginProvidersFor = (owner) => pluginProviders().filter((p) => !isMemberOwner(owner) || p.members);
+// 成员自己那份模型中心发布的（model-hub/members.mjs）：算他自己的（花他自己的 Key），地址是本机网关（viaGateway），线路与 Key 在网关那头
+const hubCache = new Map();   // owner → { rev, list }
+function hubProviders(owner) {
+  if (!isMemberOwner(owner) || isLentKey(owner)) return [];
+  const rev = ownModelServicesRev(owner), hit = hubCache.get(owner);
+  if (hit && hit.rev === rev) return hit.list;
+  const list = ownModelServices(owner, 'claude').map((s) => providerFromModelService(s).provider).filter(Boolean)
+    .map(({ plugin: _p, members: _m, note: _n, ...p }) => ({ ...p, note: '', owner, viaGateway: true }));
+  if (rev) hubCache.set(owner, { rev, list });
+  return list;
+}
 /** 这个服务是插件提供的：回 { id, name }，否则 null。 */
 export function providerPlugin(id) { return pluginProviders().find((p) => p.id === id)?.plugin || null; }
 // 插件服务登记 / 撤掉：推给在线页面刷新选择器（路由层订阅了 onProvidersChange，主机变了顺带推给成员）
 onModelServicesChange(() => changed(HOST_OWNER));
+onOwnModelServicesChange((owner) => { load(owner); changed(owner); });
 
 // —— 管理员共享给成员 ——
 /** 这个 owner 能用的管理员共享服务（只有成员有；管理员自己的本来就在他那份里）。 */
@@ -473,19 +495,20 @@ export function sharedProviders(owner) {
 }
 /** 解析模型、列菜单、派子 agent 用：先找自己的，成员再找管理员共享的。改 / 删 / 测试一律用 getProvider（只认自己的）。 */
 export function findProvider(id, owner) {
-  return getProvider(id, owner) || sharedProviders(owner).find((p) => p.id === id) || pluginProvidersFor(owner).find((p) => p.id === id) || null;
+  return ownUsable(owner).find((p) => p.id === id) || hubProviders(owner).find((p) => p.id === id) || sharedProviders(owner).find((p) => p.id === id) || pluginProvidersFor(owner).find((p) => p.id === id) || null;
 }
 /** 自己的服务在前、管理员共享的其次、插件提供的最后（id 撞了算前面的）。 */
 function usableProviders(owner) {
-  const own = load(owner).providers;
-  const extra = [...sharedProviders(owner), ...pluginProvidersFor(owner)];
+  const own = ownUsable(owner);
+  const extra = [...hubProviders(owner), ...sharedProviders(owner), ...pluginProvidersFor(owner)];
   if (!extra.length) return own;
   const seen = new Set(own.map((p) => p.id));
   return [...own, ...extra.filter((p) => !seen.has(p.id) && seen.add(p.id))];
 }
 /** 设置页给成员看的共享服务（管理员共享的 + 插件开给成员的）：只有名字、预设（品牌标）、协议和模型名，不给地址、请求头、Key。 */
 export function sharedProvidersView(owner) {
-  const list = isMemberOwner(owner) ? [...sharedProviders(owner), ...pluginProvidersFor(owner)] : [];
+  // 不进模型菜单的不列：并进模型中心的原件还留着给老会话用，和它在模型中心的那份会成两条
+  const list = (isMemberOwner(owner) ? [...sharedProviders(owner), ...pluginProvidersFor(owner)] : []).filter((p) => p.showInPicker !== false);
   return list.map((p) => ({
     id: p.id, name: p.name, note: p.note, preset: p.preset, protocol: p.protocol, enabled: p.enabled,
     models: p.models.filter((m) => m.enabled && m.kind === 'chat').map((m) => ({ id: m.id, label: m.label })),
@@ -497,10 +520,12 @@ export function sharedProvidersView(owner) {
 function secrets(owner) {
   try { return readSecrets(dirOf(owner)); } catch (e) { console.error('[claude-providers] secrets unreadable:', e && e.message); return {}; }
 }
+const storedKey = (id, owner) => { const s = secrets(owner)[id]; return s && typeof s.key === 'string' ? s.key : ''; };
+/** 发请求时取 Key。成员自己的 Key 没放行就取不出来，不管是从哪条路走到这里的。 */
 export function providerKey(id, owner) {
   // 插件提供的服务：Key 在插件给的 spec 里（内存），不进加密存储
   if (pluginProviders().some((p) => p.id === id)) return pluginCache.keys.get(id) || '';
-  const s = secrets(owner)[id]; return s && typeof s.key === 'string' ? s.key : '';
+  return ownKeysOpen(ownerOf(owner)) ? storedKey(id, owner) : '';
 }
 function setKey(id, key, owner) {
   const map = { ...secrets(owner) };
@@ -510,10 +535,11 @@ function setKey(id, key, owner) {
 
 /** 给前端的视图：不带完整密钥，只给尾 4 位供辨认。 */
 export function publicProvider(p) {
-  const key = providerKey(p.id, p.owner);
+  const key = storedKey(p.id, p.owner);
   return { ...withoutOwner(p), hasKey: !!key, keyTail: key ? key.slice(-4) : '' };
 }
 export function listProviders(owner) { return load(owner).providers.map(publicProvider); }
+export const holdsProviders = (owner) => load(owner).providers.length > 0;
 /** 这个 owner 能看到的预设（成员没有「本机模型」：只许连公网）。 */
 export const presetsFor = (owner) => (isMemberOwner(owner) ? PRESETS.filter((p) => p.id !== 'local') : PRESETS);
 
@@ -525,7 +551,7 @@ export function createProvider(input, owner, opts = {}) {
   const max = isMemberOwner(owner) ? MEMBER_MAX_PROVIDERS : 30;
   if (d.providers.length >= max) throw bad(`模型服务最多 ${max} 个`);
   // 连管理员共享过来的一起避开（成员的模型 id 里服务 id 撞了，会话就分不清是谁的）
-  const taken = new Set(usableProviders(owner).map((x) => x.id));
+  const taken = new Set([...d.providers, ...usableProviders(owner)].map((x) => x.id));
   let id = typeof opts.id === 'string' && /^p-[0-9a-f]{6,12}$/.test(opts.id) && !taken.has(opts.id) ? opts.id : '';
   while (!id || taken.has(id)) id = 'p-' + randomBytes(4).toString('hex');
   const p = { ...normalizeProvider({ ...input, id, ...(isMemberOwner(owner) ? { shared: false } : {}) }), owner };
@@ -583,6 +609,41 @@ export function resolveCustomModel(s, owner) {
   if (!provider || !provider.enabled) return null;
   const model = provider.models.find((m) => m.id === r.mid && m.enabled);
   return model ? { provider, model } : null;
+}
+
+/** 解析不到时怎么跟他说：是他自己的服务（在 Claude 里填的，或他模型中心里的）、只是现在不给用，就说不给用的原因；别的（删了、停用了）回 ''。 */
+export function customClosedReason(s, owner) {
+  const r = parseCustomModel(s), key = plainKey(ownerOf(owner));
+  if (!r || !isMemberOwner(key)) return '';
+  const inHub = savedHubOf(key)?.listHubServices().some((x) => 'p-' + serviceHash(HUB_PLUGIN, x.id, 10) === r.pid);
+  if (!inHub && !getProvider(r.pid, key)) return '';
+  const g = (inHub ? ownHubGate : ownKeysGate)(owner);
+  return g.ok ? '' : OWN_KEYS_CLOSED[g.why];
+}
+
+/** 这个模型是不是他自己服务里的（花他自己的 Key，不是管理员共享的那份）。官方模型、认不出的都回 false。 */
+export function ownsCustomModel(model, ctx) {
+  const owner = isCustomModelId(model) ? customOwner(ctx) : null;
+  const r = owner ? resolveCustomModel(model, owner) : null;
+  return !!r && (r.provider.owner || owner) === owner;
+}
+
+/**
+ * 用量页给旧记录归类用：这个成员加过自己的服务没有，哪些型号只在他自己的服务里有。从没加过 → null。
+ * 删光了服务也算加过（文件还在）：以前那些记录说不准花的是谁的。
+ */
+export function memberProviderModels(owner) {
+  if (!existsSync(path.join(dirOf(owner), 'providers.json'))) return null;
+  const names = (list) => new Set(list.flatMap((p) => (p.models || []).map((m) => m.id)));
+  const lent = names(sharedProviders(owner));
+  return { only: new Set([...names(load(owner).providers)].filter((m) => !lent.has(m) && !/^claude[-_.]/i.test(m))) };
+}
+
+/** 删号：他自己填的服务连同 Key 一起删（不论他的数据是删还是归档）。只认成员，管理员那份动不了。 */
+export function dropMemberProviders(owner) {
+  if (!isMemberOwner(owner)) return;
+  rmSync(dirOf(owner), { recursive: true, force: true });
+  regs.delete(owner);
 }
 
 /** 模型档位表里最高的「开着」的一档（Ultracode = 这一档 + 动态工作流）；表空 / 只有关闭档 → ''（厂商默认）。 */
@@ -670,7 +731,9 @@ export function customModelsView(owner) {
     for (const m of p.models) {
       if (!m.enabled || m.kind !== 'chat') continue;
       out.push({
-        id: customModelId(p.id, m.id), name: m.label, provider: p.id, providerName: p.name, preset: p.preset, baseUrl: managed ? '' : p.baseUrl,
+        id: customModelId(p.id, m.id), name: m.label, provider: p.id, providerName: p.name, preset: p.preset,
+        // 自己那份模型中心的服务，地址是带键的本机网关：给界面认品牌用的换成真实上游主机
+        baseUrl: managed ? '' : p.viaGateway ? (p.upstream ? 'https://' + p.upstream : '') : p.baseUrl,
         ...(managed ? { managed: true } : {}), ...(p.plugin ? { plugin: p.plugin.name } : {}),
         thinking: m.thinking, vision: m.vision, contextWindow: m.contextWindow,
         // 上下文窗口的来源（api / probe / user 实打实；table / guess / default 是估的）：菜单徽章据此加「≈」，同编辑器
@@ -752,6 +815,7 @@ export function subagentServiceUrl(providerId, owner) {
   if (typeof providerId !== 'string' || !providerId) return null;
   const p = findProvider(providerId, ownerOf(owner));
   if (!p) return null;
+  if (p.viaGateway) return p.realUrl || null;
   if (!p.plugin || p.plugin.id !== HUB_PLUGIN) return p.baseUrl || null;
   const s = modelServices('claude').find((x) => x.plugin === HUB_PLUGIN && 'p-' + serviceHash(x.plugin, x.sid, 10) === p.id);
   return (s && hubRealUrls().get(s.sid)) || null;   // Vertex（vertex-c / vertex-d）不在模型中心的服务列表里 → null

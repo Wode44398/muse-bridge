@@ -1,0 +1,4 @@
+{
+  "web/src/components/ext/PluginsPanel.svelte": {"from":"558f7c716d1c","batch":["B13"],"taken":{"plugins/manage":{"blob":"95732b08faed236ec8d68e9d9c943113a9782c50","what":"面板共用，分成几节"}}},
+  "web/src/components/ext/plugins/BuiltinDrawer.svelte": {"from":"558f7c716d1c","batch":["B13"],"taken":{"plugins/manage":{"blob":"fe28ee4b4f0fc552aab6b83bff8500b5e910dde1","what":"面板共用，分成几节"}}}
+}

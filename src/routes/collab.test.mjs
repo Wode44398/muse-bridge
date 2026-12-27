@@ -1,8 +1,8 @@
-// /api/collab/*：账号隔离（甲看不到乙的在跑与协作空间）、快照访客 403、路径越界被拒；hello 帧带 collabV。
+// /api/collab/*：账号隔离（甲看不到乙的在跑与协作空间）、插件沙箱 403、路径越界被拒；hello 帧带 collabV。
 // 第 3 期 S6：/api/collab/calls、/api/collab/family、/api/collab/seen 的账号隔离与快照 403，「看过」的读写、过期与上界，总线 collab.call 到得了订阅者。
 // 第 4 期 G3：总览带 groups 与 agents[].hint（协作空间外 groups 为空）；/api/collab/groups、board、group、group/set、group/handover、agents 的
 // 账号隔离、快照 403、用户写看板（by:'user'）与改组。
-// 前端落地方案：GET /api/collab/spaces（S4）的形状、账号隔离与快照 403；collabV 为 4（S10）。
+// 前端落地方案：GET /api/collab/spaces（S4）的形状、账号隔离与快照 403；collabV 为 5（S10）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -72,7 +72,7 @@ test('总览：形状齐全；只回自己的在跑轮（甲看不到乙的）',
   } finally { clearCurrentGenIfMatches('u:alice', g); }
 });
 
-test('快照访客 403；没登录 401', async () => {
+test('插件沙箱 403；没登录 401', async () => {
   assert.equal((await call('GET', '/api/collab/overview', 'snap')).status, 403);
   assert.equal((await call('POST', '/api/collab/space', 'snap', { path: path.join(tmp, 'vault'), on: true })).status, 403);
   assert.equal((await call('GET', '/api/collab/overview', 'nobody')).status, 401);
@@ -97,9 +97,9 @@ test('协作空间：成员只能开自己空间里的（越界 403）；甲开�
 });
 
 // hello 帧：直接跑 /api/stream 会给管理员挂上 ~/.claude/projects 的目录监听（真实家目录），这里只核对帧里那一行与版本号
-test('hello 帧带 collabV: 4（前端落地方案 S1–S10：collab.runs 带组表与工作空间、活动与待处理结构化、GET /api/collab/spaces …）', async () => {
+test('hello 帧带 collabV: 5（前端落地方案 S1–S10：collab.runs 带组表与工作空间、活动与待处理结构化、GET /api/collab/spaces …）', async () => {
   const { COLLAB_V } = await import('../collab/presence.mjs');
-  assert.equal(COLLAB_V, 4);
+  assert.equal(COLLAB_V, 5);
   const src = readFileSync(new URL('./overview.mjs', import.meta.url), 'utf8');
   const hello = src.slice(src.indexOf("type: 'hello'"), src.indexOf('rememberCollabCtx(ctx);'));
   assert.match(hello, /collabV: COLLAB_V/, 'hello 帧里带 collabV');
@@ -277,7 +277,7 @@ test('「看过」落盘：合并写、重启读回；7 天没更新的丢；超
 // —— 第 4 期 G3：工作组 ——
 const GP = 'abababab-0000-4000-8000-00000000a0a1';   // 甲的规划者
 const GK = 'cdcdcdcd-0000-4000-8000-00000000c0c1';   // 甲的组员
-test('工作组接口：甲的组乙看不到；快照访客 403；用户写看板（goalBy:user）、改组、看总览里 active 的组', async () => {
+test('工作组接口：甲的组乙看不到；插件沙箱 403；用户写看板（goalBy:user）、改组、看总览里 active 的组', async () => {
   const { invalidateGroups, groupIdFor } = await import('../collab/groups.mjs');
   const a = ctxOf('alice');
   const space = path.join(tmp, 'users', 'alice', 'proj');
@@ -291,7 +291,7 @@ test('工作组接口：甲的组乙看不到；快照访客 403；用户写看�
   assert.equal(list.json.groups[0].planner.ref, 'claude:' + GP);
   assert.deepEqual(list.json.groups[0].members.map((m) => m.ref), ['claude:' + GK]);
   assert.deepEqual((await get('/api/collab/groups?path=' + encodeURIComponent(path.join(tmp, 'outside')), 'alice')).json.groups, [], '别的路径（不是协作空间）没有组');
-  // 乙看不到；快照访客 403
+  // 乙看不到；插件沙箱 403
   assert.deepEqual((await get('/api/collab/groups', 'bob')).json.groups, []);
   assert.equal((await get('/api/collab/board?group=' + gid, 'bob')).status, 404);
   for (const [m, p, b] of [['GET', '/api/collab/groups'], ['GET', '/api/collab/board?group=' + gid], ['POST', '/api/collab/board', { group: gid, plan: 'x' }],

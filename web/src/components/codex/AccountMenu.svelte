@@ -9,7 +9,7 @@
   import { codex, isAdmin, switchAccount, activeAccount, errText } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop } from '../../lib/codex/ui.svelte.js';
   import { haptic } from '../../lib/codex/feedback.js';
-  import { accLabel, planLabel, visibleCodexAccounts } from '../../lib/codex/settings-logic.js';
+  import { accLabel, planLabel, visibleCodexAccounts, whoseLabel } from '../../lib/codex/settings-logic.js';
   import { isFrozenNow } from '../../lib/poolFreeze.svelte.js';
   import { fiveHourLeft, weeklyLeft } from '../../lib/codex/picker/format.js';
   import { openSettingsFromChat, canOpenSettingsFromChat } from '../../lib/settingsNav.svelte.js';
@@ -29,7 +29,8 @@
   const routing = $derived(!!pool?.router?.enabled);
   // 停用的号不列，除非它正是当前号
   const list = $derived(all.filter((a) => !a.disabled || a.id === activeId));
-  const cur = $derived(activeAccount());
+  // 进沙箱的成员：activeId 是他下一条消息会用的那个；空着 = 服务器的和自己的此刻都用不了
+  const cur = $derived(pool?.boxed && !pool.activeId ? null : activeAccount());
 
   let busy = $state('');
   let err = $state('');
@@ -79,7 +80,7 @@
     <div class="who"><b>{name}</b><span>{roleLabelOf(me)}</span></div>
   </div>
 
-  {#if list.length}
+  {#if list.length || pool?.boxed}
     <div class="pop-sep"></div>
     <div class="pop-cap">{t('ChatGPT 账号')}</div>
     <div class="pop-sec" style="padding-top:2px">
@@ -130,10 +131,11 @@
         {/each}
       {:else if cur}
         {@const q = quotaOf(cur)}
-        <!-- 成员：只看在用的是哪个号，换号是管理员的事 -->
+        {@const desc = [whoseLabel(pool, cur), planLabel(cur.plan)].filter(Boolean).join(' · ')}
+        <!-- 成员：只看在用的是哪个号，换号是管理员的事；有自己账号的在设置里选用谁的 -->
         <div class="mi static">
           <span class="avatar sm">{mark(cur)}</span>
-          <span class="lb nm">{accLabel(cur)}{#if planLabel(cur.plan)}<span class="desc">{planLabel(cur.plan)}</span>{/if}</span>
+          <span class="lb nm">{accLabel(cur)}{#if desc}<span class="desc">{desc}</span>{/if}</span>
           {#if q.h5 != null || q.wk != null}
             <span class="sub ac-left">
               {#if q.h5 != null}<span>{t('5 小时剩余 {n}%', { n: q.h5 })}</span>{/if}
@@ -141,6 +143,8 @@
             </span>
           {/if}
         </div>
+      {:else if pool?.boxed}
+        <div class="mi static"><span class="lb">{t('当前无可用账号')}</span></div>
       {/if}
       {#if err}<p class="ac-err">{err}</p>{/if}
     </div>

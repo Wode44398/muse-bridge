@@ -8,8 +8,9 @@
 //   spaces: [{ id /* 工作空间键 */, name, path, collab, temp, open, groups: [gid], loose: [sid], stats, live }],
 //   groups: { [gid]: { id, ws, goal, planner /* sid */, members: [sid], open, vacant, kind, strict, progress: { done, total } } },
 //   sess:   { [sid]: { id, ref, agent, sessionId, ws, group, role: 'planner' | 'member' | null, title,
-//                      st: 'run' | 'need' | 'bg' | 'done' | 'seen' | 'err' | 'idle',
+//                      st: 'run' | 'need' | 'bg' | 'paused' | 'done' | 'seen' | 'err' | 'idle',
 //                      need: null | { kind: 'permission' | 'question' | 'vacant', text, mono },
+//                      todo?: 'deliver' | 'ask', answer?, joined?, halt?   // 见下面「组员的答复」「全组暂停」
 //                      step: null | { k, t, mono, w }, t0, calledBy, result, unreadAt, depth } },
 //   wakeAt,        // > 0：到那一刻要再派生一次（有活动在排队等最短停留）
 //   unknownWs,     // 总览与 wsInfo 里都没有的工作空间键（调用方据此重拉一次总览）
@@ -23,6 +24,13 @@
 //   成员不在 runs 里：会话没了（live: gone）→ 不显示；已回报 → seen；最近结局是失败且未读、或调用失败 / 被停 / 被拒 → err；
 //                    最近结局是完成且未读 → done；组那边说它还在干活（两份推送差了一拍）→ run / bg；否则 idle。
 //   散会话不在 runs 里：最近结局未读 → done / err（看过的不出现）。
+// 全组暂停（组的 paused）：因暂停而停下的组员、没在跑的规划者 → paused。停下会在调用台账里记成 stopped，不单列这一态的话整组
+//   都画成「失败」。停下不留最近结局，所以暂停之后出现的未读结局是真的（用户又直接和它说了话）：照原样画，暂停之前就失败的、
+//   没停下来还在跑的也是；规划者那一行这时带 halt，界面在第二行前面补上「已暂停」。
+//   继续之后组员逐个叫起来，还没轮到的那几个调用仍是 stopped：从 paused 过来的先画成没有动静，不闪一下「失败」。
+// 因断网停下的组员（offline）→ bg，step.w 是 'offline'：它会自己接着做，不是失败；没有在跑，所以不计入运行中的个数。
+// 组员的答复（todo / answer）：todo = 交回了答复、派它的那一方还没回应；'ask' 是请规划者决定。全组都已回报、规划者也没在忙时，
+//   普通的交付不再标——规划者收尾时不会逐个回话，照标的话做完的组里每一行都挂着「未处理」。
 // 同一个会话只出现一次：规划者身份优先于成员身份（它在别的组里又被列成成员时，那边不画）；同一个会话被列成两个组的规划者时
 // 只认先到的那个组，后到的那个组整组不画（它的成员照散会话处理）；同一个成员被列进两个组时只算先到的那个组。服务端保证不给，这里是防御。
 // 右侧那一栏的起点 t0 =「进入当前状态的时刻」：运行中是这一轮的开始；待处理 / 后台是看到它变成这样的那一刻
@@ -48,6 +56,9 @@ const DEFAULT_WORDS = {
   bgReports: (n) => `后台运行中 · 待回报 ${n} 项`, // i18n-ignore
   stalledReports: (n) => `后台停滞 · 待回报 ${n} 项`, // i18n-ignore
   reports: (n) => `等待 ${n} 项回报`, // i18n-ignore
+  more: (n) => `等 ${n} 项`, // i18n-ignore
+  paused: () => '已暂停', // i18n-ignore
+  offline: () => '等待网络恢复', // i18n-ignore
   temp: () => '临时对话', // i18n-ignore
   relayed: () => '来自其他会话的消息', // i18n-ignore
   tr: (s) => s,                        // 服务端给的句子（报错、题面、认不出类型的活动）过一遍运行时翻译
@@ -66,6 +77,11 @@ const FRESH_RE = /^[a-z][a-z0-9-]*:new:/;   // 还没拿到会话 id 的引用�
 
 /** 这一行是「规划者自己这一轮已经结束、只是在等成员回报」（环按成员分段、第二行「等待 {n} 项回报」）。 */
 export const awaitingReports = (s) => !!s && s.role === 'planner' && s.st === 'bg' && !!s.step && s.step.w === 'reports';
+
+/** 因断网停下、等恢复后自动继续。 */
+export const waitingNet = (s) => !!s && s.st === 'bg' && !!s.step && s.step.w === 'offline';
+/** 算作「运行中」的行：本体在跑，或本体已停、后台任务还在跑（等回报的规划者、等网络恢复的组员不算）。 */
+export const isRunning = (s) => !!s && (s.st === 'run' || (s.st === 'bg' && !awaitingReports(s) && !waitingNet(s)));
 
 function wsInfoMap(v) {
   if (v instanceof Map) return v;
@@ -262,10 +278,13 @@ export function deriveView(input = {}, prev = null) {
       id: g.id, ws, goal: String(g.goal || ''), planner: pSid, members: [], open: foldG[g.id] !== false, vacant,
       kind: g.kind || 'goal', strict: !!g.strict, createdAt: num(g.createdAt),
       progress: { done: num(counts.reported), total: num(counts.sent) },
+      ...(g.paused === true ? { paused: true, pausedAt: num(g.pausedAt) } : {}),
       _unread: [],
       _gone: [],   // 会话已经没了、不画那一行的直属成员：各自在环上那一段的状态（segsOf 用，环的段数才和「已回报 / 派出」对得上）
     };
     into(ws, g.cwd).groups.push(g.id);
+    // 这个时刻的结局是不是暂停造成的（服务端先记下暂停再动手停）。项目对话的组不带 pausedAt，分不清先后，照原来的画
+    const byPause = (at) => !!G.pausedAt && at >= G.pausedAt;
 
     const was = prevSess[pSid];
     const run = vacant ? null : runByRef.get(p.ref);
@@ -279,7 +298,7 @@ export function deriveView(input = {}, prev = null) {
     sess[pSid] = P;
 
     // 折叠时只看得见规划者：等成员状态落定再写等待原因，不能只看工作组那份计数。
-    let background = 0, stalled = false;
+    let background = 0, stalled = false, offline = 0;
     const mem = [];
     for (const m of arr(g.members)) {
       if (!m || !m.ref) continue;
@@ -302,8 +321,25 @@ export function deriveView(input = {}, prev = null) {
         depth: num(m.depth) || 2, unreadAt: mrec && mrec.unread ? num(mrec.at) : 0,
         // 成员自己的工作目录（服务端补了才有；在跑的取在跑表里的）：认「住在组的协作空间外面」用（pagesCore.memberAway）
         ...((m.cwd || (mrun && mrun.cwd)) ? { cwd: String(m.cwd || mrun.cwd) } : {}),
+        ...(m.via === 'joined' ? { joined: true } : {}),
+        ...(m.todo && m.answer ? { todo: m.answer.kind === 'ask' ? 'ask' : 'deliver', answer: words.tr(String(m.answer.text || '')) } : {}),
       });
-      if (mrun) applyRun(M, mrun, mwas, ctx);
+      const live = m.live === 'working' || m.live === 'background';
+      // 因暂停停下的调用：记住它（_due = 停下的时刻），直到这条会话有了新的调用——继续之后、再次暂停都还认得，不当成失败
+      const end = num(call && call.endedAt);
+      if (!mrun && !live && !m.reported && call && call.state === 'stopped' && (byPause(end) || (mwas && mwas._due > 0 && mwas._due === end))) {
+        M._due = end;
+        if (mrec && mrec.unread && num(mrec.at) > end) applyOutcome(M, mrec, words);   // 停下之后它自己又有了没看过的结局
+        else if (G.paused) { M.st = 'paused'; M.t0 = G.pausedAt || end; }
+        else M.st = 'idle';
+      }
+      // 被暂停停下、但调用记录看不出来的：用户自己开的那一轮，或早已回报、又被用户叫起来的
+      else if (G.paused && m.halted === true && !mrun && !live) { M.st = 'paused'; M.t0 = G.pausedAt || now; }
+      else if (m.offline === true && !(mrun && (mrun.need || mrun.state !== 'background'))) {
+        M.st = 'bg';
+        M.step = { k: 'offline', t: words.offline(), mono: false, w: 'offline' };
+        M.t0 = waitingNet(mwas) ? mwas.t0 : num(call && call.endedAt) || num(mrec && mrec.at) || now;
+      } else if (mrun) applyRun(M, mrun, mwas, ctx);
       else if (m.reported) { M.st = 'seen'; M.result = words.tr(String((call && call.result) || (mrec && mrec.text) || '')); M.t0 = num(call && call.endedAt) || num(mrec && mrec.at); }
       else if ((mrec && mrec.outcome === 'error' && mrec.unread) || (call && FAILED_CALL.has(call.state))) {
         M.st = 'err';
@@ -313,31 +349,42 @@ export function deriveView(input = {}, prev = null) {
       // 在跑表里没有、组那边却说它在干活（两份推送差了一拍）：照组说的画，免得规划者写着「等待 1 项回报」而它显示成闲置。
       // 上一份里它就是这个状态的话，起点、这一轮的开始、正显示的活动都原样接着——在「在跑表里」与「只有组说它在干活」之间
       // 来回时是同一轮，时长不能从 5 分钟跳成刚刚再跳回去，第二行也不该空一拍
-      else if (m.live === 'working' || m.live === 'background') {
+      else if (live) {
         M.st = m.live === 'working' ? 'run' : 'bg';
-        if (mwas && mwas.st === M.st) {
+        if (mwas && mwas.st === M.st && !waitingNet(mwas)) {
           M._turn = mwas._turn; M.step = mwas.step; M.t0 = mwas.t0 || now;
           // 节奏照样往前走一拍：排着的那个值到点就换上，due 不会停在过去（否则 wakeAt 落在过去，调用方会一直重算）
           if (mwas._shown) { M._shown = nextShown(mwas._shown, null, now); M.step = showStep(M._shown.cur, words) || mwas.step; }
         } else M.t0 = now;
       }
       else { M.st = 'idle'; M.t0 = mwas ? mwas.t0 : 0; }
-      if (M.st === 'bg') {
+      if (waitingNet(M)) offline++;
+      else if (M.st === 'bg') {
         background++;
         stalled ||= M.step?.bgPhase === 'stalled';
         // 在跑表比组表先到时，旧一轮的已回报不能算作这次后台任务的最终回报。
         if (m.reported && !m.noCall && M.depth === 2 && G.progress.done > 0) G.progress.done--;
         M.step ||= { k: 'wait', t: words.bgRunning(), mono: false, w: 'bg', n: 0 };
+        // 知道在等什么就写它（停滞的照旧写停滞）。服务端最多给 3 条，总数以在跑表的为准
+        const tasks = arr(m.tasks).filter(Boolean);
+        // 总数单独放在 tail：任务的说明往往是一整条命令，接在后面会先被截掉
+        const n = Math.max(tasks.length, num(mrun && mrun.bg));
+        if (tasks.length && M.step.bgPhase !== 'stalled') M.step = { ...M.step, k: 'wait', t: String(tasks[0]), task: true, ...(n > 1 ? { tail: words.more(n) } : {}) };
       }
       sess[sid] = M;
       mem.push(sid);
     }
     if (run) applyRun(P, run, was, ctx);
     else if (rec && rec.outcome === 'error' && rec.unread) applyOutcome(P, rec, words);
-    else if (num(counts.working) > 0 || background) {
+    // 项目对话的组不带 pausedAt，暂停也不一定停下在跑的：还有组员在跑时照原来的画，只补 halt
+    else if (G.paused && !vacant && !(rec && rec.outcome === 'done' && rec.unread) && (G.pausedAt || !(num(counts.working) > 0 || background))) {
+      P.st = 'paused';
+      P.step = { k: 'pause', t: words.paused(), mono: false, w: 'paused' };
+      P.t0 = G.pausedAt || enteredAt(was, 'paused', 0, now, num(g.lastAt));
+    } else if (num(counts.working) > 0 || background || offline) {
       P.st = 'bg';
       // 还没回报的直属成员数（= 派出 − 已回报）；直属的都回报了、只剩更深一层的成员在干活时，用服务端数的在干活的数
-      const n = Math.max(0, G.progress.total - G.progress.done) || num(p.waiting) || num(counts.working) || background;
+      const n = Math.max(0, G.progress.total - G.progress.done) || num(p.waiting) || num(counts.working) || background || offline;
       const text = stalled ? words.stalledReports(n) : background ? words.bgReports(n) : words.reports(n);
       P.step = { k: 'wait', t: text, mono: false, w: 'reports', n, ...(background && { bgPhase: stalled ? 'stalled' : 'running' }) };
       P.t0 = enteredAt(was, 'bg', 0, now, num(g.lastAt) || num(g.createdAt));
@@ -353,6 +400,10 @@ export function deriveView(input = {}, prev = null) {
     else if (vacant) { P.st = 'need'; P.need = { kind: 'vacant', text: '', mono: false, raw: 'vacant', tool: '' }; P.t0 = enteredAt(was, 'need', 0, now, num(g.lastAt)); }
     else if (rec) { P.st = 'seen'; P.result = words.tr(String(rec.text || '')); P.t0 = num(rec.at); }
     else { P.st = 'idle'; P.t0 = was ? was.t0 : 0; }
+    if (G.paused && P.st !== 'paused') P.halt = true;
+    if (G.progress.total > 0 && G.progress.done >= G.progress.total && P.st !== 'run' && P.st !== 'need' && P.st !== 'bg') {
+      for (const id of mem) if (sess[id].todo === 'deliver') { delete sess[id].todo; delete sess[id].answer; }
+    }
     G.members = reorder(mem, prevG && prevG.members);
     outGroups[g.id] = G;
   }
@@ -421,8 +472,8 @@ export function deriveView(input = {}, prev = null) {
 const isView = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.spaces) && !!v.sess;
 const pair = (a, b) => (isView(a) ? [a, b] : [b, a]);
 
-const RANK = { need: 0, err: 1, run: 2, bg: 3, done: 4, seen: 5, idle: 6 };
-/** 行的先后只按「轮到谁」排：待处理最前，失败、运行中、后台、已完成未读、已回报、闲置依次往后；同一档保持原来的先后。 */
+const RANK = { need: 0, err: 1, run: 2, bg: 3, done: 4, paused: 4.5, seen: 5, idle: 6 };
+/** 行的先后只按「轮到谁」排：待处理最前，失败、运行中、后台、已完成未读、已暂停、已回报、闲置依次往后；同一档保持原来的先后。 */
 export function byUrgency(a, b) {
   const [view, ids] = pair(a, b);
   const sess = (view && view.sess) || {};
@@ -441,7 +492,7 @@ export function spaceStats(a, b) {
   for (const id of ids) {
     const s = view.sess[id];
     const st = s && s.st;
-    if (st === 'run' || (st === 'bg' && !awaitingReports(s))) run++;
+    if (isRunning(s)) run++;
     else if (st === 'need') need++;
     else if (st === 'done') done++;
     else if (st === 'err') err++;

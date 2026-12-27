@@ -5,7 +5,7 @@ import { findGenBySession } from '../gen.mjs';
 import { resetAutoStarts, settleAcceptedOffers } from '../session-proposals.mjs';
 import { driverAvailable, labelOf } from '../../collab/drivers.mjs';
 import { updateCall, callById, isCollecting, CALL_RE } from '../../collab/calls.mjs';
-import { crossAgent, composeInbox } from './envelopes.mjs';
+import { classify, crossAgent, composeInbox } from './envelopes.mjs';
 import { isProjectSession } from '../project-mode.mjs';
 import { NOTE_CHARS, REPORT_CHARS, withArtifacts, PARENT_AGENT_RE, K, inbox, streak, replayByKey, setStreak, ensureFamilyLoaded, persistSoon, enabled, startedForeign } from './state.mjs';
 // 要长汇报时读多少正文来找后文提到的文件（withArtifacts）；只是读的上限，交出去的仍按 REPORT_CHARS 截
@@ -14,9 +14,11 @@ const FULL_REPORT_READ = 20_000;
 const clipReport = (raw, max) => (max > NOTE_CHARS ? withArtifacts(raw, max) : String(raw || '').slice(0, NOTE_CHARS));
 import { familyLink, driverFor, ownInboxOf, isThenable, dirOf, linkExtra, resolveTargetEx } from './links.mjs';
 import { stateOf, lastReport } from './status.mjs';
-import { currentInbox, insertRunning, msgCalls, wakeSoon, push, scheduleWake } from './wake.mjs';
+import { currentInbox, haltInbox, insertRunning, msgCalls, wakeSoon, push, scheduleWake } from './wake.mjs';
+import { laneKey } from '../principal.mjs';
 import { withBoard, groupAttached, memberGroup } from './group-hooks.mjs';
 import { limitsFor } from './limits.mjs';
+import { holdNetReport } from '../net-resume.mjs';
 
 // 消息信封（拼法、防伪、回执块）在 session-family/envelopes.mjs
 
@@ -32,7 +34,7 @@ export function familyTurnStart(ctx, sid, family, limitReplay, { auto = false } 
     if (family.origin.kind === 'inbox') { setStreak(k, (streak.get(k) || 0) + 1); persistSoon(ctx.key); }
     return null;
   }
-  if (limitReplay && limitReplay.headers) replayByKey.set(ctx.key, limitReplay);
+  if (limitReplay && limitReplay.headers) replayByKey.set(laneKey(ctx), limitReplay);
   if (streak.delete(k)) persistSoon(ctx.key);
   if (!auto) resetAutoStarts(ctx, sid);   // 「直接开始」档每条用户消息之后的自动名额（session-proposals.mjs，默认不限）
   attachedCalls.delete(k);
@@ -68,7 +70,7 @@ export function notifyChildState(ctx, link, sid, working) {
 
 // 真人发起的轮也记一下身份——没有子会话的会话以后被唤醒（别的会话给它发消息）时要用
 export function rememberReplay(ctx, limitReplay) {
-  if (ctx && limitReplay && limitReplay.headers) replayByKey.set(ctx.key, limitReplay);
+  if (ctx && limitReplay && limitReplay.headers) replayByKey.set(laneKey(ctx), limitReplay);
 }
 
 // 官方 Desktop / 终端会话经 CLI 自带通道发来的消息自己开了一轮（claude.mjs 停放的 CLI 接住它，见 session-peers.mjs）：
@@ -208,12 +210,26 @@ export function backgroundGroup(ctx, gen) {
   return memberGroup(ctx, 'claude', gen.sessionId);
 }
 
+// 这份答复的开头与类别记到它回答的那次调用上（看板的「最近答复」从这里来）
+function noteAnswer(ctx, call, text) {
+  const { kind, line } = classify(text);
+  if (call && line) updateCall(ctx, call, { note: { at: Date.now(), text: line, kind } });
+  return kind;
+}
+
 export function familyBackground(ctx, gen, info) {
   const sid = gen.sessionId, link = familyLink(ctx, sid);
   if (!link || !info.group || backgroundGroup(ctx, gen) !== info.group) return false;
   const agent = link.parentAgent || 'claude';
-  const note = { kind: 'note', from: sid, name: link.name, title: link.title, ...info,
+  const { full, ...rest } = info;
+  const text = full === undefined ? rest.text : `${rest.text}\n${withArtifacts(String(full).trim(), REPORT_CHARS)}`;
+  const note = { kind: 'note', from: sid, name: link.name, title: link.title, ...rest, text,
     call: answeredCall(ctx, gen, sid, link), at: Date.now() };
+  if (full !== undefined) {
+    gen.familyStageText = String(full).trim();
+    // 只是报进展、活还在往下干：记到看板上，不叫醒对方；对方下次开工时一起看到
+    if (noteAnswer(ctx, note.call, full) === 'progress' && !gen.familyAsked) note.quiet = true;
+  }
   if (ownInboxOf(agent)) noteToOwn(ctx, agent, link.parent, note);
   else {
     push(ctx, link.parent, note);
@@ -222,7 +238,102 @@ export function familyBackground(ctx, gen, info) {
   return true;
 }
 
-function turnEndedCore(ctx, { agent, sid, gen, outcome }) {
+/**
+ * 一段答完了、后台任务还在跑（agents/claude/bg-hold.mjs 挂起时调）：这一段处理过的会话间消息就此答复——
+ * 不是父会话发来的当场结案、发回执；父会话的由阶段回报（group-wait.mjs）交回。收件箱里还压着的，趁会话闲下来送进去。
+ */
+export function familySegmentEnded(ctx, gen, { text = '', failed = false, more = false } = {}) {
+  const sid = gen && gen.sessionId;
+  if (!enabled(ctx) || !sid) return;
+  const link = familyLink(ctx, sid);
+  const answered = (gen.familyAnswered ||= new Map());
+  const now = Date.now();
+  const fresh = [];
+  gen.familyAsked = false;   // 这一段是不是在答父会话的话：是的话哪怕只报进展也要让它知道
+  const unread = unreadCalls(gen);
+  for (const id of turnCalls(ctx, gen, sid)) {
+    if (answered.has(id) || unread.has(id)) continue;   // 还没读到的不算答过
+    const c = callById(ctx, id);
+    answered.set(id, { text, failed, sent: !!(c && gen.familySent?.has(c.from.sid)) });
+    if (link && c?.from.sid === link.parent) gen.familyAsked = true;
+    if (!c || (c.to.sid && c.to.sid !== sid) || (link && c.from.sid === link.parent)) continue;
+    updateCall(ctx, id, { state: c.state === 'collected' ? 'collected' : failed ? 'failed' : 'done', turns: (c.turns || 0) + 1, endedAt: now, result: String(text).trim().slice(0, NOTE_CHARS) });
+    // 正有人等着它（chat.send 带 wait）：等的人自己看到这一段的结果，不另发回执
+    if (c.receipt && c.state !== 'collected' && !isCollecting(ctx, id) && !c.from.gone && !gen.familySent?.has(c.from.sid)) fresh.push(c);
+  }
+  sendReceipts(ctx, { agent: 'claude', sid, link, calls: fresh, status: failed ? 'failed' : 'done', text: String(text).trim().slice(0, NOTE_CHARS) });
+  gen.familySent = null;   // 「主动发过消息就不补回执」只管同一段
+  // 用户接力过来的一轮：只有答父会话那条的这一段交给它，之后都是用户自己的事
+  const carried = gen.familyCarried && gen.familyAsked;
+  if ((carried || (more && !gen.userTouched)) && text.trim() && drivenByParent(gen, link) && !parentGone(ctx, link)) {
+    const agent = link.parentAgent || 'claude';
+    const note = { kind: 'note', from: sid, name: link.name, title: link.title, status: 'background', ...(carried ? { driver: 'user' } : {}), text: withArtifacts(text.trim(), REPORT_CHARS), call: answeredCall(ctx, gen, sid, link), at: now };
+    noteAnswer(ctx, note.call, text);
+    if (carried) {
+      // 交出去了就当场结案；都答完了，这一轮往后就只是用户自己的事
+      const mine = [...turnCalls(ctx, gen, sid)].filter((id) => callById(ctx, id)?.from.sid === link.parent);
+      for (const id of mine) if (answered.has(id) && !answered.get(id).sent) { answered.get(id).sent = true; updateCall(ctx, id, { state: failed ? 'failed' : 'done', turns: (callById(ctx, id).turns || 0) + 1, endedAt: now, result: text.trim().slice(0, NOTE_CHARS) }); }
+      if (mine.every((id) => answered.has(id))) gen.familyTouched.delete(link.parent);
+    }
+    if (ownInboxOf(agent)) noteToOwn(ctx, agent, link.parent, note);
+    else { push(ctx, link.parent, note); if (!insertRunning(ctx, link.parent)) scheduleWake(ctx, link.parent); }
+  }
+  if (inbox.get(K(ctx.key, sid))?.length) scheduleWake(ctx, sid);
+}
+
+const unreadCalls = (gen) => new Set(gen.familyUnread ? msgCalls([...gen.familyUnread.values()].flat()) : []);
+
+/** 挂起中被用户的消息接力（controls.mjs handoff）：把还没答复的会话间消息从旧轮摘下来，返回要并进新轮的字段（没有就 null）。 */
+export function takeUnanswered(ctx, gen) {
+  const calls = [...(gen.familyCalls || [])].filter((id) => !gen.familyAnswered?.has(id));
+  const unread = gen.familyUnread && gen.familyUnread.size ? gen.familyUnread : null;
+  if (!calls.length && !unread) return null;
+  for (const id of calls) gen.familyCalls.delete(id);
+  gen.familyUnread = null;
+  const from = [...calls.map((id) => callById(ctx, id)?.from.sid), ...(unread ? [...unread.values()].flat().filter((i) => i.kind === 'message').map((i) => i.from) : [])].filter(Boolean);
+  return { ...(calls.length ? { familyCalls: new Set(calls) } : {}), ...(unread ? { familyUnread: unread } : {}), familyTouched: new Set(from) };
+}
+
+/** 后台完成通知晚到、收轮之后才另开的一轮（parking.mjs 接住）：接上刚收尾那一轮是谁派的，结果照样汇报回去。不是会话派的回 null。 */
+export function followFamily(gen) {
+  const o = gen.family?.origin;
+  const from = [...new Set([...(Array.isArray(o?.from) ? o.from : []), ...(gen.familyTouched || [])])].slice(0, 20);
+  if (!from.length || gen.userTouched) return null;
+  return { origin: { kind: 'auto', from }, calls: [...new Set([...(gen.family?.calls || []), ...(gen.familyCalls || [])])].slice(0, 20), inherited: true };
+}
+
+// 这一轮挂着的调用：开轮带的、在跑时插进来的、用户发话时附上的
+function turnCalls(ctx, gen, sid) {
+  const ids = new Set(gen.family && Array.isArray(gen.family.calls) ? gen.family.calls : []);
+  if (gen.familyCalls) for (const id of gen.familyCalls) ids.add(id);
+  for (const id of attachedCalls.get(K(ctx.key, sid)) || []) ids.add(id);
+  return ids;
+}
+
+// 插进来却没来得及读的（这一轮被停下、出错、或挂起到点被收掉）：放回收件箱，调用不结案
+function returnUnread(ctx, gen, sid, status) {
+  const lost = gen.familyUnread;
+  if (!lost || !lost.size) return;
+  gen.familyUnread = null;
+  if (status === 'done' && !gen.familyCut) return;   // 正常答完：名单里剩下的是没有「已读」回执的老 CLI，按读过算
+  const items = [...lost.values()].flat();
+  for (const id of msgCalls(items)) gen.familyCalls?.delete(id);
+  const k = K(ctx.key, sid);
+  inbox.set(k, [...items, ...(inbox.get(k) || [])].slice(-30));
+  persistSoon(ctx.key);
+}
+
+function turnEndedCore(ctx, { agent, sid, gen, outcome: ended }) {
+  const endStatus = ended(false).status;
+  returnUnread(ctx, gen, sid, endStatus);
+  // 读到了消息、还没答就被掐断（进程没了、封顶收轮）：手上只有更早的答复，不能拿它当这条的结果
+  const cut = gen.familyCut && gen.familyAnswered && [...turnCalls(ctx, gen, sid)].some((id) => !gen.familyAnswered.has(id));
+  const outcome = !cut ? ended : (full, max = NOTE_CHARS) => ({ status: 'failed', text: `处理最近这条消息时意外结束，没有答复。它之前的答复是：\n${ended(full, max).text}`.slice(0, max) });
+  // 被人停下的：收件箱里的先扣住，停下之后不再自己开轮（下面几处 scheduleWake 判到都是扣住的就不送）
+  // 用户重发顶掉的那种不算：新的一轮已经开了，照常送
+  if (endStatus === 'stopped' && !gen.familyPreempted) haltInbox(ctx, sid);
+  // 断在网络上、排好了自动续：这一轮不算完，不汇报、不结案，由续跑的那一轮接着答；放弃续跑时再从这里走一遍
+  if (endStatus === 'failed' && agent === 'claude' && holdNetReport(ctx.key, sid, { family: turnFamilyOf(gen), text: outcome(false).text })) return;
   const link = familyLink(ctx, sid);
   const parentDriven = drivenByParent(gen, link);
   const pAgent = link ? link.parentAgent || 'claude' : 'claude';
@@ -237,7 +348,12 @@ function turnEndedCore(ctx, { agent, sid, gen, outcome }) {
   if (parentDriven && !parentGone(ctx, link)) {
     // 协作空间 / 跨 agent 的汇报给规划者看得更长一些（REPORT_CHARS），并补上正文后半截里提到的文件链接（withArtifacts）
     const { status, text } = extra() ? full(REPORT_CHARS) : full();
-    const note = { kind: 'note', from: sid, name: link.name, title: link.title, status, text, quiet: status === 'stopped', at: Date.now() };
+    // 后台一结束就收轮、没有新正文时，最后这份和刚交过的阶段答复一字不差：只留开头，别让对方把同一份再读一遍
+    const stage = gen.familyStageText;
+    const seen = !!stage && !parentOwn && text === clipReport(stage, extra() ? REPORT_CHARS : NOTE_CHARS)
+      && !(inbox.get(K(ctx.key, link.parent)) || []).some((x) => x.status === 'background' && x.from === sid);
+    const note = { kind: 'note', from: sid, name: link.name, title: link.title, status, text: seen && text.length > 200 ? `${text.slice(0, 160)}…\n（正文同上一份阶段答复。）` : text, quiet: status === 'stopped', at: Date.now() };
+    if (status !== 'stopped') noteAnswer(ctx, answeredCall(ctx, gen, sid, link), text);
     // 信封上的调用号 = 这一轮实际回答的那次（父会话后来用 send_message 追问的那条），不是开它的那次（12-09 协作反馈第 1 条）
     if (cross) { if (agent !== 'claude') note.fromAgent = agent; const ans = answeredCall(ctx, gen, sid, link); if (ans) note.call = ans; }
     if (gen.userTouched && extra()) note.driver = 'user';
@@ -290,12 +406,8 @@ function parentGone(ctx, link) {
 // 这一轮处理过的调用（开轮挂的、在跑时插进来的、用户发话时附上的）里，发起方是父会话、发给它的最新一条；没有（派活那一轮）就是开它的那次
 function answeredCall(ctx, gen, sid, link) {
   try {
-    const ids = new Set();
-    for (const id of (gen.family && Array.isArray(gen.family.calls) ? gen.family.calls : [])) ids.add(id);
-    if (gen.familyCalls) for (const id of gen.familyCalls) ids.add(id);
-    for (const id of attachedCalls.get(K(ctx.key, sid)) || []) ids.add(id);
     let best = null;
-    for (const id of ids) {
+    for (const id of turnCalls(ctx, gen, sid)) {
       const c = callById(ctx, id);
       if (!c || !c.from || c.from.sid !== link.parent || (c.to && c.to.sid && c.to.sid !== sid)) continue;
       if (!best || (c.at || 0) >= (best.at || 0)) best = c;
@@ -304,13 +416,12 @@ function answeredCall(ctx, gen, sid, link) {
   } catch { return link.call || ''; }
 }
 function closeCalls(ctx, { agent, sid, gen, link, parentDriven, outcome, full, followUp = false }) {
-  const ids = new Set();
-  for (const id of (gen.family && Array.isArray(gen.family.calls) ? gen.family.calls : [])) ids.add(id);
-  if (gen.familyCalls) for (const id of gen.familyCalls) ids.add(id);
-  const ak = K(ctx.key, sid);
-  const att = attachedCalls.get(ak);
-  if (att) { attachedCalls.delete(ak); for (const id of att) ids.add(id); }
+  const ids = turnCalls(ctx, gen, sid);
+  attachedCalls.delete(K(ctx.key, sid));
   if (!ids.size) return;
+  const answered = gen.familyAnswered;
+  const latest = parentDriven && link ? answeredCall(ctx, gen, sid, link) : '';
+  const due = [], again = [];
   let cheapMemo = null;
   const cheap = () => cheapMemo || (cheapMemo = outcome(false));
   const now = Date.now();
@@ -319,6 +430,12 @@ function closeCalls(ctx, { agent, sid, gen, link, parentDriven, outcome, full, f
     // 这一轮自己挂着的调用就认（极短的一轮可能在开它的那边补上 to.sid 之前就收尾了）
     if (!c || (c.to.sid && c.to.sid !== sid)) continue;
     const covered = parentDriven && link && c.from.sid === link.parent;
+    // 前面某一段已经答复过的：结局以那时为准，别因为整轮最后断网、被停下就改记成失败。父会话最近的那一条除外——它就是这一轮的活
+    if (answered?.has(id) && id !== latest) {
+      if (covered) { const a = answered.get(id); updateCall(ctx, id, { state: c.state === 'collected' ? 'collected' : a.failed ? 'failed' : 'done', turns: (c.turns || 0) + 1, endedAt: now, result: String(a.text).trim().slice(0, NOTE_CHARS) }); }
+      else if (c.receipt && !answered.get(id).sent && !c.from.gone && !gen.familySent?.has(c.from.sid) && cheap().status === 'done' && String(full().text).trim() !== String(answered.get(id).text).trim().slice(0, NOTE_CHARS)) again.push(c);
+      continue;
+    }
     const sentBack = !!(gen.familySent && gen.familySent.has(c.from.sid));
     // collected / 正有人在等它的结果（chat.send 带 wait，collab/calls.mjs setCollecting）：等的人自己拿到了，不发回执
     // 发起方已经删掉了（gone）：结案照做，回执不投、不唤醒（审查 K7）。
@@ -328,13 +445,30 @@ function closeCalls(ctx, { agent, sid, gen, link, parentDriven, outcome, full, f
     const { status, text } = wantReceipt ? full() : cheap();
     const state = c.state === 'collected' ? 'collected' : status === 'done' ? 'done' : status === 'stopped' ? 'stopped' : 'failed';
     updateCall(ctx, id, { state, turns: (c.turns || 0) + 1, endedAt: now, result: text, ...(gen.userTouched ? { userTouched: true } : {}), ...(c.to.sid ? {} : { to: { sid } }) });
-    if (!wantReceipt) continue;
-    const item = { kind: 'receipt', from: sid, name: (link && link.name) || c.to.name || '', title: (link && link.title) || c.to.title || '', status, text, call: id, at: now };
+    if (wantReceipt) due.push(c);
+  }
+  if (due.length) sendReceipts(ctx, { agent, sid, link, calls: due, ...full(), followUp });
+  // 答复过之后这一轮又往下干出了新结果：补一份最终的（同一批调用只留最新一份）
+  if (again.length) sendReceipts(ctx, { agent, sid, link, calls: again, ...full(), followUp: true });
+}
+
+// 发回执：同一个发起方这次答复了它几条消息，也只发一份（covers 写明条数）
+function sendReceipts(ctx, { agent, sid, link, calls, status, text, followUp = false }) {
+  const byTo = new Map();
+  for (const c of calls) {
+    // 收件箱在自己那边的那家（dimensio）按调用号逐条结案，合不了
+    const k = ownInboxOf(c.from.agent) ? c.id : c.from.agent + '|' + c.from.sid;
+    if (!byTo.has(k)) byTo.set(k, []);
+    byTo.get(k).push(c);
+  }
+  for (const list of byTo.values()) {
+    const c = list.reduce((a, b) => ((b.at || 0) >= (a.at || 0) ? b : a));
+    const to = c.from;
+    const item = { kind: 'receipt', from: sid, name: (link && link.name) || c.to.name || '', title: (link && link.title) || c.to.title || '', status, text, call: c.id, ...(list.length > 1 ? { calls: list.map((x) => x.id) } : {}), at: Date.now() };
     if (agent !== 'claude') item.fromAgent = agent;
     // 发起方解析不到这个会话（空间外 chat.send 直接点名的）：回执块别叫它用 read_session 看全文
-    try { if (!resolveTargetEx(ctx, c.from.sid, sid, { agent: c.from.agent, cwd: dirOf(ctx, c.from.agent, c.from.sid) })) { item.replyVia = 'chat'; item.replyAgent = agent; } } catch {}
+    try { if (!resolveTargetEx(ctx, to.sid, sid, { agent: to.agent, cwd: dirOf(ctx, to.agent, to.sid) })) { item.replyVia = 'chat'; item.replyAgent = agent; } } catch {}
     if (followUp) item.followUp = true;   // 续跑补的后续回执：同一次调用只留最新一条（审查 K6）
-    const to = c.from;
     if (ownInboxOf(to.agent)) noteToOwn(ctx, to.agent, to.sid, { ...item, receipt: true });
     else {
       push(ctx, to.sid, item);
@@ -345,7 +479,7 @@ function closeCalls(ctx, { agent, sid, gen, link, parentDriven, outcome, full, f
 
 // 汇报 / 回执交给收件箱在自己那边的那一家（driver.note）。送不到（对方实例正在重启）就过一会儿再送，几次都不行才放弃
 export function noteToOwn(ctx, agent, sid, item, attempt = 0) {
-  if (item.waitId && attempt && findGenBySession(ctx.key, item.from)?.bgWait?.id !== item.waitId) return;
+  if (item.waitId && item.status !== 'background' && attempt && findGenBySession(ctx.key, item.from)?.bgWait?.id !== item.waitId) return;
   if (!attempt) item = withBoard(ctx, agent, sid, item);   // 第 4 期：规划者的看板摘要块（空就不带 board）
   const d = driverFor(agent);
   if (!d || typeof d.note !== 'function' || !driverAvailable(ctx, d)) return;

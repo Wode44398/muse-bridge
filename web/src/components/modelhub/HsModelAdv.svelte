@@ -4,18 +4,21 @@
   // 思考写法与调用参数复用 Claude 外接编辑器的 ThinkingTiers / ParamsEditor（同一套规则、同一套措辞）。
   // 这段脚本的纯逻辑（草稿 ↔ 提交体）在 HsKit.js 的 advDraft / advPayload，有单测。
   import HsSheet from './HsSheet.svelte';
+  import { getContext } from 'svelte';
   import HsSeg from './HsSeg.svelte';
+  import Pick from '../../look/Pick.svelte';
   import ThinkingTiers, { tierProblem } from '../claude/providers/ThinkingTiers.svelte';
   import ParamsEditor from '../claude/providers/ParamsEditor.svelte';
   import { fmtCtx, fmtCacheMin, advDraft, advPayload, advProblem, CACHE_STEPS } from './HsKit.js';
   import { hubPost, AGENT_NAME } from '../../lib/modelHub.svelte.js';
-  import { uiConfirm } from '../../lib/dialogs.js';
+  import { hubConfirm } from './confirm.svelte.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
 
   // svc：服务视图；model：服务视图里的这一条（带 auto / eff / over / params / cacheTtl / cacheAuto）
   let { svc, model, narrow = false, onclosed, onsaved } = $props();
 
+  const look = getContext('hub-look');   // 新设置外壳里打开的：下拉换成多孔桥那一种
   const plan = $derived(svc?.kind === 'chatgpt');
   const protocol = $derived(plan ? 'openai' : svc?.kind || 'openai');
   const auto = $derived(model?.auto || {});
@@ -130,7 +133,7 @@
   }
   async function onclose() {
     if (!dirty || saving) return !saving;
-    return uiConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
+    return hubConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
   }
 </script>
 
@@ -147,6 +150,7 @@
 {/snippet}
 
 <HsSheet bind:this={sheet} title={t('{model} 的调用配置', { model: model.label || model.id })} sub={model.label && model.label !== model.id ? model.id : ''}
+  page={{ title: model.label || model.id, sub: [t('调用配置'), model.label && model.label !== model.id ? model.id : ''].filter(Boolean).join(' · ') }}
   {narrow} {onclose} {onclosed} {foot} width={680}>
   {#if !agents.length}
     <p class="note">{t('此模型尚未添加到任何 agent，更改将在添加后生效。')}</p>
@@ -204,9 +208,9 @@
     {/if}
     <div class="row">
       <div class="lab"><div class="nm">{t('提示缓存')}</div>{#if model.cacheAuto?.note}<div class="hint">{tr(model.cacheAuto.note)}</div>{/if}</div>
-      <div class="ctl"><select class="sel" value={draft.cache} onchange={(e) => (draft.cache = e.currentTarget.value)} aria-label={t('提示缓存')}>
+      <div class="ctl">{#if look?.()}<Pick label={t('提示缓存')} options={cacheOpts.map((o) => ({ value: o.v, label: o.label }))} value={draft.cache} onchange={(v) => (draft.cache = v)} />{:else}<select class="sel" value={draft.cache} onchange={(e) => (draft.cache = e.currentTarget.value)} aria-label={t('提示缓存')}>
         {#each cacheOpts as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
-      </select></div>
+      </select>{/if}</div>
     </div>
   </section>
 

@@ -24,15 +24,15 @@
 //     管理员取消共享 / 删掉，成员那边下一次读就没了。
 //   · 成员自己也能加服务（以前租户一律 403），存在他自己的数据目录里；但只能连公网地址（endpoint-guard.ts）。
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { atomicWriteFileSync } from "./atomic-write.ts";
 import { coreUrl } from "./core-link.ts";
-import { assertPublicEndpoint } from "./endpoint-guard.ts";
+import { assertPublicEndpoint, guardedExit } from "./endpoint-guard.ts";
 import { MK, type Source, type Tier, type TierValue } from "./model-knowledge.ts";
 import { cleanCustomParams, type CustomParams } from "./custom-params.ts";
 import { customProvidersDir, sharedProvidersDir } from "./paths.ts";
-import { tenantMode } from "./tenant.ts";
+import { ownKeysClosed, tenantMode } from "./tenant.ts";
 import { slotView, tierForLevel } from "./custom-tiers.ts";
 import { cleanSpeeds } from "./speed-tier.ts";
 import type { ThinkingLevel } from "./agent/turn.ts";
@@ -430,7 +430,7 @@ function sharedProviders(): CustomProvider[] {
 // 插件停用 / 改配置后 bridge 重写这个文件，这边按 mtime 下一次读就换。只能用、不能改（同管理员共享的处理：不下发地址、编辑器拒）。
 const PLUGIN_FILE = "plugin-providers.json";
 type PluginInfo = { id: string; name: string; sid?: string; logo?: string };
-type PluginRec = { provider: CustomProvider; plugin: PluginInfo; key: string };
+type PluginRec = { provider: CustomProvider; plugin: PluginInfo; key: string; own?: true }; // own：成员自己模型中心里的（bridge 按人生成的清单才有）
 // 自带专门适配的厂商（anthropic、openai、kimi……）由宿主的模型中心接管（2026-11-11）：同一个文件里的 builtins { 厂商 id → 绑定 }。
 // 有 builtins 这一项 = 宿主接管了——管理员实例上只有列在里面的厂商能用（Key、地址取这里的，菜单只列这里给的型号），
 // 这一家在 dimensio 里的厂商 id 与适配都不变。没有这一项（老 bridge、独立运行）= 照老样子，各厂商用自己存的 Key。
@@ -568,6 +568,7 @@ function pluginRecs(): PluginRec[] {
             ...(typeof pl.logo === "string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(pl.logo) ? { logo: pl.logo } : {}),
           },
           key: typeof r.apiKey === "string" ? r.apiKey : "",
+          ...(r.own === true ? { own: true as const } : {}),
         });
       }
     } catch {
@@ -606,7 +607,7 @@ export function isSharedProvider(id: string): boolean {
 const ownProvider = (id: string) => ownProviders().find((p) => p.id === id);
 const managedByAdmin = (id = "") => {
   const pl = id ? customProviderPlugin(id) : undefined;
-  const msg = pl ? `此服务由 bridge 插件「${pl.name}」提供，请在 bridge 的「设置 › 功能扩展」中修改` : "此服务由管理员共享，仅管理员可修改";
+  const msg = pl ? `此服务由 bridge 插件「${pl.name}」提供，请在 bridge 的「设置 › 扩展 › 功能扩展」中修改` : "此服务由管理员共享，仅管理员可修改";
   return Object.assign(new Error(msg), { status: 403 });
 };
 
@@ -706,6 +707,7 @@ export function customProviderKey(id: string): string | undefined {
     const pl = pluginRecs().find((r) => r.provider.id === id);
     return pl ? pl.key || NO_AUTH_KEY : undefined;
   }
+  if (ownKeysClosed()) return undefined;
   const k = keys.get(id);
   if (k) return k;
   return own.authStyle === "none" ? NO_AUTH_KEY : undefined;
@@ -716,6 +718,8 @@ async function writeKeys(): Promise<void> {
   const map: Record<string, { headers: Record<string, string> }> = {};
   for (const [id, k] of keys) map[id] = { headers: { apiKey: k } };
   mod.writeSecrets(customProvidersDir(), map); // 失败就抛——绝不退回明文存
+  // 成员实例：一把都不剩就不留空文件，bridge 按它在不在认「这个成员存着自己的 Key」
+  if (tenantMode() && !keys.size) rmSync(path.join(customProvidersDir(), "connector-secrets.json"), { force: true });
 }
 
 // ── 地址 ─────────────────────────────────────────────────────────────────────
@@ -810,7 +814,7 @@ async function send(url: string, init: RequestInit, timeoutMs = 20_000): Promise
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...init, signal: ctl.signal, redirect: "manual" });
+    const res = await fetch(url, { ...init, signal: ctl.signal, redirect: "manual", ...guardedExit() });
     const text = await res.text().catch(() => "");
     return { status: res.status, text, url, ms: Date.now() - t0 };
   } catch (e) {
@@ -1283,7 +1287,14 @@ export function setBuiltinProviderKey(id: string, apiKey: string): void {
 }
 
 export function savedBuiltinProviderKey(id: string): string | undefined {
-  return BUILTIN_ID_RE.test(id) ? keys.get(id) : undefined;
+  return BUILTIN_ID_RE.test(id) && !ownKeysClosed() ? keys.get(id) : undefined;
+}
+
+/** 这个厂商 / 服务用的是成员自己填的东西（不管现在给不给用）：记用量来源、停用时挡住已经建好的适配器都看它。非成员实例恒 false。 */
+export function ownCredential(id: string): boolean {
+  if (!tenantMode()) return false;
+  if (!isCustomProviderId(id)) return BUILTIN_ID_RE.test(id) && keys.has(id);
+  return Boolean(ownProvider(id)) || pluginRecs().some((r) => r.own && r.provider.id === id);
 }
 
 export function customKeysError(): string {

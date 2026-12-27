@@ -324,6 +324,12 @@ function checkDict(map) {
 const files = flag('--dict') ? [] : listTargets();
 for (const f of files) scanFile(f);
 
+// 没并进主应用字典的分区（web/src/i18n/en/index.js 里用 '!./x.js' 排除的）：只有 web/src/x/ 下的文件能靠它，别处的文案只写在那里等于没有英文
+const ALONE = [...readFileSync(join(WEB_DICT, 'index.js'), 'utf8').matchAll(/'!\.\/([\w-]+)\.js'/g)].map((m) => m[1]).filter((n) => n !== 'index');
+const reachable = (entry, file) => {
+  const name = ALONE.find((n) => entry.file === join(WEB_DICT, n + '.js'));
+  return !name || file.startsWith(join(WEB_SRC, name) + sep);
+};
 const webDict = await loadDict(WEB_DICT);
 const hxDict = await loadDict(HX_DICT);
 if (!targets.length || flag('--dict')) { checkDict(webDict); checkDict(hxDict); }
@@ -335,7 +341,8 @@ else {
 for (const k of tKeys) {
   const map = k.hx ? hxDict : webDict;
   const full = k.ctx ? k.ctx + '::' + k.key : k.key;
-  if (!map.has(full) && !map.has(k.key)) results.push({ file: k.file, kind: 'MISSING', line: k.line, col: 1, text: full, msg: `英文字典（${k.hx ? 'harness/web/src/i18n/en' : 'web/src/i18n/en'}）里没有这个键` });
+  const hit = [full, k.key].some((w) => map.get(w)?.some((e) => k.hx || reachable(e, k.file)));
+  if (!hit) results.push({ file: k.file, kind: 'MISSING', line: k.line, col: 1, text: full, msg: `英文字典（${k.hx ? 'harness/web/src/i18n/en' : 'web/src/i18n/en'}）里没有这个键` });
   else if (targets.length) {
     const arr = map.get(full) || map.get(k.key);
     const f = arr[0].val;

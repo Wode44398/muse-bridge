@@ -206,7 +206,7 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 | 位置 | 里面有什么 |
 |---|---|
 | 顶上 | 在用的那个号本周的 Gemini、Claude / GPT 用量；「启用 Antigravity」开关——只有管理员能改，CLI 没装好时写着不可用 |
-| **「Google 账号」**（Google accounts）——只有管理员 | 点进去是 **「订阅账号池」**（Subscription pool）：每个 Google 账号一行，带 Gemini、Claude / GPT 的 5 小时和每周用量；**「添加 Google 账号」**（Add Google account）——由本机 `agy` 托管登录，Muse 上还没实测；从 v0.17.0 起没有本机登录时，对话会自动借这样加的号登录（以前用不上，Issue #10），见上面「设置里的「订阅账号池」」。点进一个账号：用量、「冻结」一组、**「设为当前」**（Switch to this account）、**「编辑账号」**（Edit account）、顺序、删除账号或「退出本机登录」。号池下面的 **「撞上限额时」**（When you hit a usage limit）一组是号池里有两个以上账号时的切换方式，最后是 **「最近的分派」**（Recent dispatches）/ **「最近的自动切换」**（Recent automatic switches）记录 |
+| **「Google 账号」**（Google accounts）——只有管理员 | 点进去是 **「订阅账号池」**（Subscription pool）：每个 Google 账号一行，带 Gemini、Claude / GPT 的 5 小时和每周用量；**「添加 Google 账号」**（Add Google account）——由本机 `agy` 托管登录，Muse 上还没实测；从 v0.17.0 起没有本机登录时，对话会自动借这样加的号登录（以前用不上，Issue #10），见上面「设置里的「订阅账号池」」。点进一个账号：用量、「冻结」一组、**「设为当前」**（Switch to this account）、**「编辑账号」**（Edit account）、顺序、删除账号或「退出本机登录」。号池下面的 **「达到用量上限时」**（When a usage limit is reached）一组是号池里有两个以上账号时的切换方式，最后是 **「最近分派」**（Recent dispatches）/ **「最近自动切换」**（Recent automatic switches）记录 |
 | **「常用」**（Common） | **「默认运行模式」**（Default execution mode）、**「默认项目工作空间」**（Default project workspace）——默认 **「不指定（新对话不归入项目）」**（None (new chats aren’t added to a project)），也可以选一个项目，只管侧栏「新建对话」建出来的对话；**「界面主题」**（Theme）：跟随 Bridge（默认）/ Azure（深色）/ Daylight（浅色）——只管 Antigravity 页；**「对话字号」**（Chat font size）：小 / 标准 / 大。**没有「默认模型」「默认思考档位」**：新对话沿用上次在输入框里选的 |
 | **「更多」** › **「扩展与工具」**（Extensions & tools） | **「Bridge 工具协同」**（Bridge tools）——总开关 **「允许 Antigravity 使用 Bridge 工具」**（Allow Antigravity to use Bridge tools）和逐类开关（见上一节）；**「MCP 服务器」**（MCP servers）、**「CLI 插件」**（CLI plugins）——只有管理员，管的是 CLI 自己的配置，加的 MCP 服务器要上网的话，先让 Muse 跑 `allow-sites <它的地址>`。同一页下面是 **「权限与附加工作目录」**（Permissions & additional directories）：**「附加工作目录」**（Additional working directories）——主文件夹之外，允许它读取和交付文件的文件夹，新对话生效；**「追加提示词（Bridge 协作约定）」**（Appended instructions (Bridge conventions)）——每个新对话开头带上的说明，自带一份默认的，改过会标出来 |
 | **「更多」** › **「会话管理」**（Session management） | **「已隐藏的会话」**（Hidden sessions）有几条，**「全部恢复」**（Unhide all） |
@@ -218,8 +218,9 @@ Google 账号由**用户自己**在网页里登录，Muse 不替他登录，也�
 
 ## 给成员用
 
-- **只能开给「完全信任」档的成员**：Antigravity 自带的工具直接作用在服务器上，还会执行工作文件夹里的钩子脚本，相当于命令行权限。普通档成员在名单里会写「只能开给完全信任档」，勾不上。
-- 管理员在服务端控制台的用户名单里，展开那个人，在 **「能用的 agent」**（Available agents）里勾上 Antigravity（见 06-users-admin.md）。
+- **只能开给「完全信任」档的成员**：Antigravity 自带的工具直接作用在服务器上，还会执行工作文件夹里的钩子脚本，相当于命令行权限。普通档成员在名单里会写「仅限完全信任档」，勾不上。
+- 管理员在服务器管理的用户名单里，展开那个人，在 **「可用 agent」**（Available agents）里勾上 Antigravity（v0.32.0 起新建的账号默认勾着）。
+- **还要打开「允许成员使用服务器的 Antigravity 账号」**（控制台「额度与注册」页，新装的默认关、升级前就有成员的保持开着；Google 的条款不允许把个人额度分给多个用户，由管理员决定），见 06-users-admin.md「成员用谁的 Claude」。成员用自己的 Google 账号要靠成员沙箱，这台 VM 上用不了。
 - 每个成员一个单独的 Antigravity 进程和一份自己的对话，看不到管理员和别人的对话；他的每一次工具调用都经 bridge 的守卫检查，读写文件只能在他自己的文件夹里，守卫不认识的工具一律拦下。守卫自己出了错（连不上 bridge、20 秒内没给出结论等）时，这次调用同样拦下，成员会看到「工具调用守卫出错，为安全起见已拒绝这次调用」，稍后重试即可，一直这样就照实报告（v0.18.0 起；以前新版 Antigravity 遇到守卫出错会照常执行）。闲置 10 分钟后他的进程会被收掉，下次用时再起。
 - **守卫对几样工具的处理**（上游已做、Muse 上还没实测）：
   - **经 `call_mcp_tool` 调工具**：新版 Antigravity 有时不直接调 bridge 给它的工具，而是经通用的 `call_mcp_tool` 转一手。守卫会认出调的是不是 bridge 自己那份工具：是的话，按直接调那个工具的同一套规则判（该先审批的照样审批）；调别的 MCP 服务、或参数认不出来的，一律拦下，成员看到「经 call_mcp_tool 调用的「…」服务在这个环境里不可用」。以前这类调用会被当成不认识的工具拦下，成员那边 bridge 工具时灵时不灵。

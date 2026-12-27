@@ -17,6 +17,8 @@ import { providerLogo } from '../../lib/providerLogos.js';
 import { STUDIO_SETTINGS, STUDIO_SETTING_BY_KEY, STUDIO_SETTING_GROUPS, studioSettingDefaults, studioSettingVisible, isPersonal } from './settingsRegistry.js';
 import { KIND } from './icons.js';
 import { recall, remember, forget } from '../../lib/lastKnown.js';
+import { latestRead } from '../../lib/latestRead.js';
+import { onWhoChange } from '../../lib/whoChange.svelte.js';
 
 export { STUDIO_SETTINGS, STUDIO_SETTING_BY_KEY, STUDIO_SETTING_GROUPS };
 
@@ -37,7 +39,8 @@ async function call(method, path, body) {
   }
   return method === 'GET' ? api.get(path) : api.post(path, body);
 }
-const msg = (e) => trErr((e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e));
+/** 接口报错写成给人看的一句 */
+export const msg = (e) => trErr((e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e));
 
 // —— 服务端报错的英文显示 ——
 // 适配器的报错常是「<服务名> <HTTP 状态>：<说明>（<上游原话>）」（modules/studio/server/adapters/http.mjs）。服务名可能带空格，
@@ -56,6 +59,12 @@ export function trErr(s) {
   if (!m) return trTail(str);
   return (m[1] ? tr(m[1]) + ' ' : '') + m[2] + ': ' + trTail(m[3]);
 }
+/** 新设置外壳（settings/ext/studio）写设置时自己发请求、收回包，和这里读的是同一份 @param {string} path @param {any} body */
+export const send = (path, body) => call('POST', path, body);
+/** @param {any} r 设置接口的回包 */
+export function takeSettings(r) { adoptSettings(r); ss.err = ''; if (r && typeof r === 'object') remember(LK_S, r); }
+/** @param {any} p 一个服务改好以后的样子 */
+export function takeProvider(p) { if (p?.id) sp.providers = sp.providers.map((x) => (x.id === p.id ? p : x)); }
 async function post(path, body) {
   try { return await call('POST', path, body); }
   catch (e) { throw new Error(msg(e)); }
@@ -77,6 +86,7 @@ export const sp = $state({
   maxProviders: 0,
   canShare: false,    // 多用户服务器上的管理员：编辑器里出「共享给成员」开关
   shared: [],         // 成员：管理员共享给他的服务（只读：名字、预设、方言、模型名）
+  own: null,          // 成员：自己的 Key 现在给不给用 { ok, why, text }；不给用时只能看和删。管理员、老服务端 null
   providers: [],
   presets: [],
   rev: 0,
@@ -90,7 +100,11 @@ export const sp = $state({
   importResult: null, // 刚点完「导入」的逐项结果 { items, importedAt }
   err: '',
 });
-let pLoading = null;
+let pLoading = null, turn = 0;   // turn：换过几次登录的人，上一个人的请求晚到了不拿来画
+onWhoChange(() => sp.ok || !!pLoading, () => {
+  turn++; pLoading = null;
+  Object.assign(sp, { ok: false, loaded: false, member: false, maxProviders: 0, canShare: false, shared: [], own: null, providers: [], syncing: {}, vertexImport: null, importResult: null, err: '' });
+}, () => loadAll());
 
 function adoptProviders(r) {
   if (Array.isArray(r?.providers)) sp.providers = r.providers;
@@ -98,6 +112,7 @@ function adoptProviders(r) {
   if (typeof r?.member === 'boolean') { sp.member = r.member; sp.maxProviders = r.maxProviders || 0; }
   if (typeof r?.canShare === 'boolean') sp.canShare = r.canShare;
   if (Array.isArray(r?.shared)) sp.shared = r.shared;
+  if (r?.own && typeof r.own === 'object') sp.own = r.own; else if (typeof r?.member === 'boolean') sp.own = null;
   if (r?.dialects && typeof r.dialects === 'object') sp.dialects = r.dialects;
   if (Array.isArray(r?.authStyles)) sp.authStyles = r.authStyles;
   if (r?.dialectAuth && typeof r.dialectAuth === 'object') sp.dialectAuth = r.dialectAuth;
@@ -110,17 +125,17 @@ function adoptProviders(r) {
 // 快照只是「先画」用的：loaded 仍表示「这次网络拿到过」
 { const s = recall(LK_P); if (s && typeof s === 'object') { adoptProviders(s); sp.loaded = false; } }
 
+const readProviders = latestRead();
 export function loadProviders(force = false) {
   if (pLoading && !force) return pLoading;
-  pLoading = call('GET', '/api/studio/providers')
-    .then((r) => { adoptProviders(r); sp.err = ''; if (r && typeof r === 'object') remember(LK_P, r); })
-    .catch((e) => {
-      sp.loaded = true;
-      if (gone(e)) { forget(LK_P); sp.providers = []; sp.shared = []; sp.vertexImport = null; }
-      if (e && (e.status === 403 || e.status === 401)) sp.ok = false; else sp.err = msg(e);
-    })
-    .finally(() => { pLoading = null; });
-  return pLoading;
+  const mine = turn;
+  const p = readProviders(() => call('GET', '/api/studio/providers'), (r) => { if (mine !== turn) return; adoptProviders(r); sp.err = ''; if (r && typeof r === 'object') remember(LK_P, r); }, (e) => {
+    if (mine !== turn) return;
+    sp.loaded = true;
+    if (gone(e)) { forget(LK_P); sp.providers = []; sp.shared = []; sp.vertexImport = null; }
+    if (e && (e.status === 403 || e.status === 401)) sp.ok = false; else sp.err = msg(e);
+  }).finally(() => { if (pLoading === p) pLoading = null; });
+  return (pLoading = p);
 }
 export async function createProvider(draft) {
   const r = await post('/api/studio/providers/create', draft);
@@ -262,15 +277,15 @@ function adoptSettings(r) {
 }
 { const s = recall(LK_S); if (s && typeof s === 'object') { adoptSettings(s); ss.loaded = false; } }
 // loaded = 这次网络有了结论（成了或败了）：默认模型那几行据此决定「还不知道」与「真没有」，失败也算有结论，免得永远停在占位
-export async function loadSettings() {
-  try {
-    const r = await call('GET', '/api/studio/settings');
+const readSettings = latestRead();
+export function loadSettings() {
+  return readSettings(() => call('GET', '/api/studio/settings'), (r) => {
     adoptSettings(r); ss.err = '';
     if (r && typeof r === 'object') remember(LK_S, r);
-  } catch (e) {
+  }, (e) => {
     if (gone(e)) forget(LK_S);
     ss.err = msg(e); ss.loaded = true;
-  }
+  });
 }
 /** 这一项改哪一层：管理员改主机（也是成员的默认）；成员只能改个人项。 */
 export const scopeOf = (key) => (ss.canEditHost ? 'host' : isPersonal(key) ? 'mine' : null);
@@ -319,11 +334,12 @@ export const defaultOf = (kind) => (valueOf('defaults') || {})[kind] || null;
 // 成员自己选过的默认模型。服务端 mine.values 对没改过的项给的是主机值（studio-settings 的 studioMineSnapshot），
 // 真正自己改过的看 mine.changed；defaults 改过时 values.defaults 就是他自己选的那几个种类（不和主机合并）。
 const mineDefaults = () => (ss.mine?.changed?.includes('defaults') ? ss.mine?.values?.defaults || {} : {});
+/** 这一层自己存着的默认模型：管理员是主机那份，成员只有自己选过的几个种类（别把管理员的默认抄进个人层，抄了以后管理员再改就跟不上了）。 */
+export const ownDefaults = () => ({ ...((ss.canEditHost ? ss.host?.values?.defaults : mineDefaults()) || {}) });
 /** 成员：这个种类是不是自己挑的（否则跟随管理员）。 */
 export const defaultMine = (kind) => !ss.canEditHost && !!mineDefaults()[kind];
 export async function setDefault(kind, pick) {
-  // 成员只在自己选过的那几个种类上增删（别把管理员的默认抄进个人层，抄了以后管理员再改就跟不上了）
-  const base = { ...((ss.canEditHost ? ss.host?.values?.defaults : mineDefaults()) || {}) };
+  const base = ownDefaults();
   if (pick) base[kind] = { provider: pick.provider, model: pick.model };
   else delete base[kind];
   return setSetting('defaults', base);

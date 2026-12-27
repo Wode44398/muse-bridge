@@ -9,8 +9,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { ensureHostSecret } from './host-secret.mjs';
-import { userIdentity, contextFor } from './identity.mjs';
-import { AGENT_BY_ID } from '../config/agents.mjs';
+import { userIdentity, contextFor, openToTier } from './identity.mjs';
 
 const PREFIX = 'dvt1';
 const AGENTS = new Set(['dimensio', 'agy']);
@@ -45,7 +44,7 @@ export function agentDeviceTokenCtx(token) {
   // 看的是按人授权（管理员给这个人勾没勾 dimensio）：收回授权当场失效。全局关掉 dimensio 时 bridge 本来就不再代理、
   // 也不再拉起他的实例，这里不另看全局开关（那还牵涉扩展装没装的探测，与这把令牌无关）。
   if (!(ident.agents || []).includes(agent)) return null;
-  // 只开给完全信任档的 agent（Antigravity）：降成普通档后名单里可能还留着这一项，令牌同样当场失效
-  if (AGENT_BY_ID[agent]?.fullTrust && ident.tier === 'user') return null;
+  // 这一家此刻不给他这一档用（降成普通档、开了沙箱而它还没接进去）：名单里可能还留着，令牌同样当场失效
+  if (!openToTier(agent, ident.tier)) return null;
   return { ctx: contextFor(ident), agent };
 }

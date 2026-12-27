@@ -52,7 +52,7 @@ export {
 
 export { deleteSlotDir } from './slots.mjs';
 
-export { checkHostLogin, hostLoginEmail, hostLoginStale } from './host-login.mjs';
+export { checkHostLogin, hostLoginEmail, hostLoginStale, hostSignedIn } from './host-login.mjs';
 
 export {
   normalizeQuotaSummary,

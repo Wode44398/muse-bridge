@@ -1,12 +1,9 @@
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, lstat } from 'node:fs/promises';
-import { promisify } from 'node:util';
-import { gitInvocation } from '@bridge/core/runtime/member-boundary.mjs';
+import { runGit } from '@bridge/core/runtime/member-box.mjs';
 import { authorizeProjectPath, getProject } from '../codex-projects.mjs';
 
-const run = promisify(execFile);
 const fail = (msg, status = 400) => { throw Object.assign(new Error(msg), { status }); };
 const busy = new Set();
 const sha = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -14,15 +11,11 @@ const split = s => s.split('\0').filter(Boolean);
 const stale = () => fail('文件或分支已变更，请刷新后重试。', 409);
 
 async function git(cwd, ...args) {
-  const inv = gitInvocation(cwd, ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args], process.env,
-    { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
-  try {
-    const { stdout } = await run('git', inv.args, { cwd, windowsHide: true, env: inv.env, timeout: 20000, maxBuffer: 8 * 1024 * 1024 });
-    return stdout;
-  } catch (e) {
-    if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') fail('差异过大，无法预览。', 413);
-    fail('Git 操作失败，请检查仓库状态和文件权限。', 409);
-  }
+  const { err: e, stdout } = await runGit(cwd, ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args],
+    { extraEnv: { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }, timeout: 20000, maxBuffer: 8 * 1024 * 1024 });
+  if (!e) return stdout;
+  if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') fail('差异过大，无法预览。', 413);
+  return fail('Git 操作失败，请检查仓库状态和文件权限。', 409);
 }
 
 async function checkPath(ws, file) {

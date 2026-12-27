@@ -1,17 +1,14 @@
-// 主页的 WebGPU 玻璃（四个入口方块 + 右上账户胶囊）：玻璃渲染模块是原版资源
-// （visuals/modules/figma-glass/renderer.js：FigmaGlassRenderer / NOTIFICATION_SCENE，懒加载，与桌面主页 Dock 同一份），有 WebGPU 就走这条。
-// 没有 WebGPU / 设备丢失 / 渲染失败时 homeGlass.failed = true，主页与登录卡退回 SVG 折射 / WebGL / 毛玻璃（硬件退路）。
-// 这里只管两件事：所有玻璃块共用一个 WebGPU 设备（只有真走这条路才建）；
-// Home 与 LoginCard 之间共享「用不用、背景从哪来、挂没挂」。
-//
-// bg 两种：
-//   { kind: 'image', url, box() }   静态壁纸：box() 给出壁纸 <img> 在视口里的矩形（cover 映射用）
-//   { kind: 'live', subscribe(fn), request?() }  空间视差 / 流光：每画完一帧同步回调 fn(canvas, box?)
+// 主页玻璃用的 WebGPU 设备与渲染模块。
+// 画玻璃的是 components/collab/glass 的引擎（Dock、右上账户胶囊、协作通览一套果冻玻璃）；这里管两件事：
+//   · 全页共用一个 WebGPU 设备（只有真走这条路才建）；命令面板那几块用的原版 Figma 玻璃渲染器
+//     （visuals/modules/figma-glass/renderer.js，懒加载）也跟这个设备走；
+//   · Home 与 LoginCard 之间共享「画不画、是不是原生画」。
+// 没有 WebGPU、起不来、设备反复丢失时 homeGlass.failed = true（引擎设），两个主页退回 SVG 折射 / WebGL / 毛玻璃（硬件退路）。
 
-// native：原生壁纸接管时（lib/nativeHome），Dock 与右上胶囊的玻璃也由原生画，网页这两处只留空壳
-export const homeGlass = $state({ on: false, failed: false, bg: null, native: false });
+// on：玻璃由引擎画（网页自己画或原生画）；native：原生壁纸接管（lib/nativeHome），画的是原生
+export const homeGlass = $state({ on: false, failed: false, native: false });
 
-/** 玻璃渲染模块（{ FigmaGlassRenderer, NOTIFICATION_SCENE }）；加载失败 → null。Dock 也用这个。 */
+/** 原版玻璃渲染模块（{ FigmaGlassRenderer, NOTIFICATION_SCENE }）；加载失败 → null */
 export function loadFigmaGlass() {
   return import('../visuals/modules/figma-glass/renderer.js').catch((e) => {
     console.error('[visuals] 玻璃渲染模块加载失败：', e?.message || e);
@@ -26,14 +23,10 @@ export function figmaRenderer() {
       const m = await loadFigmaGlass();
       if (!m) throw new Error('WebGPU 玻璃模块不可用');   // i18n-ignore 只进 console.warn
       const { FigmaGlassRenderer, NOTIFICATION_SCENE } = m;
-      // 主页（入口 Dock、账户胶囊）与桌面 Dock 同时只有两三种尺寸：填充层也进静态缓存，每帧少两个整块步骤（见渲染器 cacheFills）
-      const r = await FigmaGlassRenderer.create(null, { cacheFills: true });
+      const r = await FigmaGlassRenderer.create(null);
       r.device.lost.then((info) => {
-        console.warn('[figmaHome] GPU 设备丢失，退回原玻璃：', info?.message);   // i18n-ignore 只进控制台
-        homeGlass.failed = true;
-        // 桌面 Dock 也用这个设备：丢了就作废，下一次 figmaRenderer() 重新建（DesktopHome 的 gpuEpoch 自愈靠它）。
-        // 手机主页看 homeGlass.failed 退回原玻璃，不会再来要。
-        if (pending === mine) pending = null;
+        console.warn('[homeGlass] GPU 设备丢失：', info?.message);   // i18n-ignore 只进控制台
+        if (pending === mine) pending = null;   // 作废，下一次 figmaRenderer() 重新建；重试还是换退路由玻璃引擎定
       });
       return { r, SCENE: NOTIFICATION_SCENE };
     })();

@@ -1,7 +1,8 @@
 <script>
   // 桌面分段控件：等宽格 + 滑动指示块（translateX 过渡），方向键左右切换。
   import '../tokens.css';
-  let { options = [], value = $bindable(), disabled = false, onchange } = $props();
+  // label：读屏念的名字，旁边的文字和它没有关联时给
+  let { options = [], value = $bindable(), disabled = false, onchange, label = '' } = $props();
   const idx = $derived(Math.max(0, options.findIndex((o) => o.value === value)));
   function pick(o) {
     if (disabled || o.value === value) return;
@@ -16,7 +17,7 @@
   }
 </script>
 
-<div class="seg" class:disabled role="radiogroup" style:--n={options.length} style:--i={idx} onkeydown={onkey}>
+<div class="seg" class:disabled role="radiogroup" aria-label={label || undefined} style:--n={options.length} style:--i={idx} onkeydown={onkey}>
   <span class="thumb" aria-hidden="true"></span>
   {#each options as o (o.value)}
     <button class="cell" class:sel={o.value === value} role="radio" aria-checked={o.value === value}

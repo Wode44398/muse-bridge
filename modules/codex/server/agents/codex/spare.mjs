@@ -56,8 +56,8 @@ function startSweeper() {
 export async function prewarmNewThread(ctx, { cwd, model = null, approval = null, sandbox = null, account = null } = {}) {
   const wantModel = model || CODEX_MODEL_DEFAULT;
   if (resolveHubModel(wantModel, ctx)) return { skipped: 'hub' };
-  const route = await pool.serverForTurn(ctx, { accountId: account, sessionId: null, model: wantModel });
-  const key = keyOf(ctx?.key, route.accountId, cwd);
+  const route = await pool.serverForTurn(ctx, { accountId: account, sessionId: null, model: wantModel, peek: true });
+  const key = keyOf(ctx?.key, route.key, cwd);
   const old = spares.get(key);
   if (old && fresh(old) && old.server === route.server) {
     const r = await old.job;
@@ -67,14 +67,14 @@ export async function prewarmNewThread(ctx, { cwd, model = null, approval = null
 
   const eff = effectiveSettings(ctx);
   const policy = approvals.resolvePolicy(ctx, { approval: approval || eff.approvalPolicy, sandbox: sandbox || eff.sandbox });
-  const entry = { server: route.server, accountId: route.accountId, at: Date.now(), job: null };
+  const entry = { server: route.server, accountId: route.key, at: Date.now(), job: null };
   entry.job = (async () => {
     await route.server.ensureStarted();
     // 夹模型同发消息：目录还没拉到就限时拉一次
-    if (!cachedModels(route.accountId)) {
-      await Promise.race([modelsFor(route.accountId).catch(() => {}), new Promise((r) => setTimeout(r, 8000).unref?.())]);
+    if (!cachedModels(route.key)) {
+      await Promise.race([modelsFor(route.key).catch(() => {}), new Promise((r) => setTimeout(r, 8000).unref?.())]);
     }
-    const { model: m } = clampTurn(route.accountId, { model: wantModel, effort: CODEX_EFFORT_DEFAULT, serviceTier: null });
+    const { model: m } = clampTurn(route.key, { model: wantModel, effort: CODEX_EFFORT_DEFAULT, serviceTier: null });
     const setup = await threadSetup(ctx, { cwd, server: route.server, tooling: null, resume: false, viaHub: false });
     const threadId = await route.server.loadThread(null, { cwd, sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, model: m, thread: setup });
     return { threadId, tooling: setup.tooling };
@@ -91,6 +91,7 @@ export async function prewarmNewThread(ctx, { cwd, model = null, approval = null
 
 /**
  * 发新对话第一句时接手备用线程（同身份、同号同进程、同项目目录、还空着）。没有合适的返回 null，照常新建。
+ * 交出去的线程先占着进程（holds）：它没落过盘，开跑之前进程要是被换掉就再也找不回来。轮一开始就 release()。
  * 还在建的会等它建完（thread/start 本身只要两三百毫秒，Codex 的预热在它自己后台接着做）。
  */
 export async function takeSpare(ctx, { accountId, server, cwd }) {
@@ -101,7 +102,9 @@ export async function takeSpare(ctx, { accountId, server, cwd }) {
   const r = await e.job.catch(() => null);
   if (!r) return null;
   if (e.server !== server || !fresh(e) || !server.loadedThreads.has(r.threadId) || server.turns.has(r.threadId)) { discard(e); return null; }
-  return r;
+  const mark = { supersede() {} };
+  server.holds?.set(r.threadId, mark);
+  return { ...r, release: () => { if (server.holds?.get(r.threadId) === mark) server.holds.delete(r.threadId); } };
 }
 
 export function _resetSparesForTest() { spares.clear(); if (sweeper) { clearInterval(sweeper); sweeper = null; } }

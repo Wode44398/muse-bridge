@@ -9,7 +9,10 @@ import { normalizeAgyPath, foldAgyPath } from './paths.mjs';
 import { reconstructHistoryMessages, extractConfigSummary } from './events.mjs';
 import { loadAgySettings } from './settings.mjs';
 import { findProjectByPath, getProject, authorizeProjectPath } from './projects.mjs';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
 import { acpPrimary, acpFor } from './acp/index.mjs';
+import { settleData } from './member/records.mjs';
+import { runningLane } from './member/running.mjs';
 import { buildAgySessionTooling } from './mcp/config.mjs';
 import { readToolOutputs, applyToolOutputs } from './tool-outputs.mjs';
 import { collectDeliverableAttachments } from './deliverables.mjs';
@@ -231,6 +234,8 @@ export function noteSessionMeta(agyDir, sessionId, patch = {}) {
   };
   if (next.cwd && isDaemonPseudoCwd(next.cwd)) delete next.cwd;
   if (!familyTitle) delete next.familyTitle;
+  const o = patch.appendOwnTurn, cut = (s, n) => String(s || '').trim().slice(0, n);
+  if (o) next.ownTurns = [...(prev.ownTurns || []), { ...o, prompt: cut(o.prompt, 2000), text: cut(o.text, 200), at: Date.now() }].slice(-20);
   store.sessions[id] = next;
   writeMetaStore(agyDir, store);
   invalidateSessionsCache();
@@ -469,18 +474,21 @@ export async function fetchRawSessionList(client, { refresh = false } = {}) {
 }
 
 export async function listAgySessions(ctx, { cwd = '', projectId = '', query = '', includeHidden = false, refresh = false } = {}) {
+  const member = boxed(ctx);
+  await settleData(ctx);
   const client = acpPrimary(ctx);
   const store = readMetaStore(ctx?.agyDir);
   let rawSessions = [];
   let warning = '';
   try {
-    rawSessions = await fetchRawSessionList(client, { refresh });
+    // 进沙箱的成员：会话都是在这里开的，侧车表里全有，不为列个表就把进程拉起来（一个两百多 MB）
+    if (!member || client.proc) rawSessions = await fetchRawSessionList(client, { refresh });
   } catch (err) {
     warning = err?.message || String(err);
   }
   // 新建页打字时预建、还没发第一句的会话（spare.mjs）不进列表
   sweepSpareLeftovers(ctx);
-  rawSessions = rawSessions.filter((s) => !isAgySpareSession(s?.sessionId));
+  rawSessions = rawSessions.filter((s) => !isAgySpareSession(ctx, s?.sessionId));
 
   const filtered = filterAgySessionList(rawSessions, {
     metaMap: store.sessions,
@@ -609,6 +617,24 @@ function userTextMatchesPrompt(rawMsgText, wantPrompt) {
   const full = String(rawMsgText || '').trim();
   if (full === wantPrompt) return true;
   return stripAttachedPathsPrefix(rawMsgText).trim() === wantPrompt;
+}
+
+/** 成员自己的账号的事（member/lane.mjs）：那一轮换到了哪个（moves），或用不了、没跑成的原因（error）。官方的记录里没有，从新到旧对回各自那一轮后面。 */
+export function applyOwnTurnsMeta(messages = [], meta = {}) {
+  const taken = new Set();
+  for (const o of [...(meta?.ownTurns || [])].reverse()) {
+    const more = { ...(o.error ? { status: 'error', error: o.error, limit: o.limit } : {}), ...(o.moves?.length ? { moves: o.moves } : {}) };
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role !== 'user' || taken.has(messages[i]) || !userTextMatchesPrompt(messages[i].text, o.prompt)) continue;
+      const next = messages[i + 1]?.role === 'assistant' ? messages[i + 1] : null;
+      // 同一句话可能重发过：没跑成的那次后面没有回答，跑成的对得上回答的开头
+      if (o.text ? !String(next?.text || '').trim().startsWith(o.text) : next?.text) continue;
+      taken.add(messages[i]);
+      if (next) Object.assign(next, more); else messages.splice(i + 1, 0, { role: 'assistant', text: '', thinking: '', tools: [], blocks: [], ...more });
+      break;
+    }
+  }
+  return messages;
 }
 
 // ACP 的 session/load 只回放消息与工具块，不下发 stopReason=cancelled；结合本地记录补齐中断标记与未完结工具的取消态
@@ -744,6 +770,7 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
   const reqFp = String(fp || '').trim();
 
   // 桌面版建的会话交给桌面版存储进程载入（主进程载它只回放 0 条）；注册用户的会话在他自己的进程里
+  await settleData(ctx);
   const client = acpFor(ctx, id);
   noteSessionOwner(ctx, client, id);
   const meta = getSessionMeta(ctx?.agyDir, id) || {};
@@ -752,9 +779,11 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
 
   // 正在跑的会话（含后台自动唤醒的被动 gen）不能 session/load（会打断这一轮或杀子代理）：
   // 返回本进程记下的「这一轮之前」的历史，前端再挂实时流接上当前轮。
-  const passiveGen = !client.hasActiveTurn?.(id) ? getPassiveBackgroundGen(ctx?.key, id) : null;
-  if (client.hasActiveTurn?.(id) || passiveGen) {
-    let before = client.getLiveHistory?.(id) || null;
+  // 进沙箱的成员这一轮已经跑过一段（在核对用量，或换了账号接着做）：从这一轮的开头截，不是从眼下这一段的开头
+  const base = runningLane(ctx, id)?.base ?? null, onTurn = base != null || !!client.hasActiveTurn?.(id);
+  const passiveGen = !onTurn ? getPassiveBackgroundGen(ctx?.key, id) : null;
+  if (onTurn || passiveGen) {
+    let before = (base != null ? client.historyUpdates?.get(id)?.slice(0, base) : client.getLiveHistory?.(id)) || null;
     if (!before && passiveGen) {
       const fullHist = client.historyUpdates?.get(id) || null;
       if (fullHist) {
@@ -762,8 +791,9 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
         before = fullHist.slice(0, base);
       }
     }
-    const history = reconstructHistoryMessages(before || []);
+    const history = reconstructHistoryMessages(before || [], process.platform, { split: !!boxed(ctx) });
     applyInterruptedMeta(history.messages, { ...meta, lastTurnStatus: '' });
+    applyOwnTurnsMeta(history.messages, meta);
     applyUserMedia(history.messages, {
       dataDir: client.dataDir,
       sessionId: id,
@@ -985,8 +1015,9 @@ export async function loadAgySessionDetail(ctx, sessionId, { cwd = '', fp = '' }
     if (diskInfo) client.noteHistoryDiskStamp?.(id, diskInfo.stamp);
   }
 
-  const history = reconstructHistoryMessages(updates);
+  const history = reconstructHistoryMessages(updates, process.platform, { split: !!boxed(ctx) });
   applyInterruptedMeta(history.messages, meta);
+  applyOwnTurnsMeta(history.messages, meta);
   applyUserMedia(history.messages, {
     dataDir: client.dataDir,
     sessionId: id,

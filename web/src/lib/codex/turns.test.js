@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newTurn, applyEvent, applyTool, displayCommand, diffStat, parseTurnDiff, turnSummary, turnFromHistory, mergeHistory, relayRow, liveHead, sentByTurn } from './turns.js';
+import { newTurn, applyEvent, applyTool, displayCommand, diffStat, parseTurnDiff, turnSummary, turnFromHistory, mergeHistory, joinAskReplies, keepAsked, relayRow, liveHead, sentByTurn } from './turns.js';
 
 test('重放用量快照不多算，重连清空旧值，不用上下文占用冒充整轮用量', () => {
   const turn = newTurn({ live: true });
@@ -11,6 +11,20 @@ test('重放用量快照不多算，重连清空旧值，不用上下文占用�
   Object.assign(turn, newTurn({ live: true }));
   applyEvent(turn, { type: 'context-usage', contextUsage: event.contextUsage });
   assert.equal(turn.turnUsage, null);
+});
+
+test('成员换过号：当场出一行，重开对话从记录里补回来，收起那一行也写着；管理员的换号不写进收起那一行', () => {
+  const ev = { type: 'account-switch', from: 'a', to: 'b', reason: 'member', because: '已达用量上限', crossed: 'shared', own: false, label: '' };
+  const live = newTurn({ live: true });
+  applyEvent(live, ev);
+  const switches = [{ to: 'b', because: '已达用量上限', crossed: 'shared', own: false, label: '' }];
+  const side = [{ role: 'user', text: '你好' }, { role: 'assistant', text: '好', record: { turnId: 't1', switches } }];
+  const [again] = mergeHistory([{ id: 't1', items: [{ type: 'userMessage', id: 'u', content: [{ type: 'text', text: '你好' }] }, { type: 'agentMessage', id: 'm', phase: 'final_answer', text: '好' }] }], side);
+  const [bare] = mergeHistory(null, side);
+  for (const t of [live, again, bare]) assert.deepEqual([t.rows[0].code, t.rows[0].data.crossed, t.rows[0].data.because, turnSummary(t).moved.crossed], ['switch', 'shared', '已达用量上限', 'shared']);
+  const host = newTurn({ live: true });
+  applyEvent(host, { type: 'account-switch', from: 'a', to: 'b', reason: 'rate-limit' });
+  assert.equal(turnSummary(host).moved, undefined);
 });
 
 test('displayCommand 去掉 powershell / bash 包装', () => {
@@ -415,4 +429,55 @@ test('纯图插话与图文插话在实时、重连和历史中保留图片，�
   assert.equal(turn.rows.length, 3);
   assert.ok(turn.rows.every(r => !r.pending && r.attachments.length === 1));
   assert.deepEqual(pick(turnFromHistory({ items })), pick(turn));
+});
+
+test('停下来提问的一轮：续上的那段并回同一轮；提问在更早一页时先留着、翻出来再并', () => {
+  const q = { type: 'agentMessage', id: 'q', phase: 'final_answer', delivery: 'async', text: '哪种？\n- A\n- B', questions: [{ title: '哪种？', options: ['A', 'B'] }] };
+  const cmd = (id) => ({ type: 'commandExecution', id, command: 'ls ' + id, status: 'completed', exitCode: 0 });
+  const user = (text) => ({ type: 'userMessage', content: [{ type: 'text', text }] });
+  const reply = '（bridge 转达：用户对你刚才提问的答复。）\n\n问：哪种？\n答：B\n\n（刚才是为等待答复而暂停，不是用户叫停。请接着完成原来的任务。）';
+  const a = { id: 'a', status: 'interrupted', startedAt: 100, completedAt: 101, items: [user('做吧'), cmd('c1'), q] };
+  const b = { id: 'b', status: 'completed', startedAt: 160, completedAt: 170, items: [user(reply), cmd('c2'), { type: 'agentMessage', id: 'f', phase: 'final_answer', text: '好了' }] };
+  const check = (turns) => {
+    assert.equal(turns.length, 1);
+    const [x] = turns;
+    assert.deepEqual([x.id, x.lastId, x.user.text, x.answer, x.status], ['a', 'b', '做吧', '好了', 'done']);
+    assert.deepEqual(x.rows.map((r) => r.code || r.kind), ['cmd', 'answered', 'cmd']);
+    assert.deepEqual(x.rows[1].data, { question: '哪种？', picked: ['B'], cancelled: false, secret: false });
+    assert.equal(x.endedAt - x.startedAt, 70000);
+  };
+  check(mergeHistory([a, b], []));
+  const late = mergeHistory([b], []);
+  assert.equal(late.length, 1);
+  assert.equal(late[0].user.text, '', '答复的协议原文不当成用户的话');
+  check(joinAskReplies([...mergeHistory([a], []), ...late]));
+  // 停在提问上被停掉：侧车里存的提问正文不再画一遍
+  const [stopped] = mergeHistory([a], [{ role: 'user', text: '做吧' }, { role: 'assistant', text: q.text + '\n\n*（任务已停止）*', record: { turnId: 'a' } }]);
+  assert.equal(stopped.answer, '');
+  assert.equal(stopped.rows.at(-1).kind, 'mid');
+  // 实时停止时留下的和历史里的一样；会等人的老提问（有服务端请求）历史里没有正文，不补
+  const live = newTurn({ live: true });
+  const ask = { type: 'question', qid: 'k', questions: [{ question: '哪种？', options: [{ label: 'A' }, { label: 'B' }] }] };
+  keepAsked(live, { ...ask, codex: { requestId: 3, itemId: 'q' } });
+  assert.equal(live.rows.length, 0);
+  keepAsked(live, { ...ask, codex: { requestId: null, itemId: 'q' } });
+  assert.deepEqual([live.rows[0].id, live.rows[0].text], [stopped.rows.at(-1).id, stopped.rows.at(-1).text]);
+  // 停止那一刻服务端的收卡事件也可能到：不多一行「未回答」，正文也不重复
+  applyEvent(live, { ...ask, codex: { requestId: null, itemId: 'q' } });
+  applyEvent(live, { type: 'answer', qid: 'k', cancelled: true, by: 'abort' });
+  assert.equal(live.rows.length, 1);
+  assert.equal(live.rows[0].text, stopped.rows.at(-1).text);
+  applyEvent(live, { type: 'answer', qid: 'k', cancelled: true, by: 'user' });
+  assert.equal(live.rows.at(-1).code, 'answered', '用户自己跳过的照旧写一行');
+});
+
+test('续上的那一段不换这一轮的编号；几段接起来的改动，同一个文件只算一个', () => {
+  const turn = newTurn({ live: true });
+  applyEvent(turn, { type: 'turn', turnId: 'a' });
+  applyEvent(turn, { type: 'turn', turnId: 'b', resumed: true });
+  assert.deepEqual([turn.id, turn.lastId], ['a', 'b']);
+  applyEvent(turn, { type: 'turn', turnId: 'c' });
+  assert.deepEqual([turn.id, turn.lastId], ['c', 'c']);
+  const d = parseTurnDiff('diff --git a/x b/x\n+1\ndiff --git a/y b/y\n-1\ndiff --git a/x b/x\n+2\n-1');
+  assert.deepEqual(d.files.map((f) => [f.path, f.a, f.d]), [['x', 2, 1], ['y', 0, 1]]);
 });

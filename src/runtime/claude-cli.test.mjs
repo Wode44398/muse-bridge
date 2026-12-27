@@ -190,7 +190,7 @@ test('校验不过：丢掉半截文件、报人话；发消息抛 CLAUDE_CLI_NO
   try { cli.options(); } catch (e) { err = e; }
   assert.equal(err.code, 'CLAUDE_CLI_NOT_READY');
   assert.equal(err.title, 'Claude Code 运行组件尚未就绪');
-  assert.equal(err.hint, '下载的文件校验失败，可能不完整或已被修改，已丢弃。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务端的电脑上安装 Claude Code。');
+  assert.equal(err.hint, '下载的文件校验失败，可能不完整或已被修改，已丢弃。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务器的电脑上安装 Claude Code。');
 });
 
 test('下载停住：超时换源 / 报「下载停住了」；下载中的状态带进度', async () => {
@@ -227,7 +227,7 @@ test('下载不成：退而用本机任意版本（标明不一致）；关了�
   await off.init();
   assert.equal(off.status().state, 'missing');
   assert.equal(off.status().download, false);
-  assert.throws(() => off.options(), (e) => e.hint === '需要 Claude Code 9.9.1：管理员可在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。');
+  assert.throws(() => off.options(), (e) => e.hint === '需要 Claude Code 9.9.1：管理员可在运行 Bridge 服务器的电脑上安装，或在服务器的 config.json 中通过 claudeCliPath 指定路径。');
 });
 
 test('显式指定（claudeCliPath）优先；本机已装的同版本排在下载之前', async () => {

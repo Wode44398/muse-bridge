@@ -28,12 +28,12 @@
     const on = !st.next;
     if (on && !(await saConfirm(
       t('启用多用户模式？'),
-      t('启用后，可发放邀请码供其他用户注册，每位用户拥有独立的目录与对话。此服务器仅支持逻辑隔离：普通档用户（无命令行）之间互不可见；完全信任档用户可读取服务器上所有用户的数据与全部凭据，等同管理员。邀请码默认为普通档。重启服务端后生效。'),
+      t('启用后，可发放邀请码供其他用户注册，每位用户拥有独立的目录与对话。此服务器仅支持逻辑隔离：普通档用户（无命令行）之间互不可见；完全信任档用户可读取服务器上所有用户的数据与全部凭据，等同管理员。邀请码默认为普通档。重启服务器后生效。'),
       { yes: t('启用') },
     ))) return;
     if (!on && !(await saConfirm(
       t('停用多用户模式？'),
-      t('停用后，除服务账号外，其他用户将无法登录；已有账号与数据将保留，重新启用后即可恢复。重启服务端后生效。'),
+      t('停用后，除服务账号外，其他用户将无法登录；已有账号与数据将保留，重新启用后即可恢复。重启服务器后生效。'),
       { yes: t('停用'), danger: true },
     ))) return;
     busy = true;
@@ -41,7 +41,7 @@
       const r = await api.post('/api/admin/access', { multiUser: on });
       if (r?.error) throw new Error(r.error);
       st = r;
-      saToast(r.pendingRestart ? t('已保存，重启服务端后生效') : t('已保存'));
+      saToast(r.pendingRestart ? t('已保存，重启服务器后生效') : t('已保存'));
     } catch (e) { saToast(tr(e?.body?.error || e?.message) || t('保存失败'), true); }
     busy = false;
   }
@@ -62,8 +62,9 @@
       t('{names} 将继续拥有命令行权限，可读取服务器上所有用户的数据与全部凭据。请仅确认你完全信任的人；如有疑虑，请在下方对应用户的「管理」中降为普通档。', { names: list.map((u) => u.name).join('、') }),
       { yes: t('全部确认') },
     ))) return;
-    for (const u of list) { try { await api.post('/api/admin/user/trust-ack', { name: u.id }); } catch {} }
-    saToast(t('已确认'));
+    let bad = 0;
+    for (const u of list) { try { const r = await api.post('/api/admin/user/trust-ack', { name: u.id }); if (r?.error) bad++; } catch { bad++; } }
+    saToast(bad ? t('{n} 个账号确认失败', { n: bad }) : t('已确认'), !!bad);
     load(); loadUsers();
   }
 
@@ -90,7 +91,7 @@
         <span class="sa-row-tx">
           <span>{t('多用户模式')}</span>
           {#if st.pendingRestart}
-            <small>{st.next ? t('已启用，重启服务端后生效') : t('已停用，重启服务端后生效')}</small>
+            <small>{st.next ? t('已启用，重启服务器后生效') : t('已停用，重启服务器后生效')}</small>
           {/if}
           {#if managed}<small>{tr(managed)}</small>{/if}
         </span>
@@ -103,8 +104,8 @@
       {#if st.pendingRestart}
         <div class="sa-row">
           <span class="sa-row-tx">
-            <span>{t('重启服务端')}</span>
-            {#if !st.supervisor}<small>{t('此服务器未由守护进程托管，请在托盘中重启本机服务端，或在服务器上手动重启。')}</small>{/if}
+            <span>{t('重启服务器')}</span>
+            {#if !st.supervisor}<small>{t('此服务器未由守护进程托管，请在服务器所在电脑的托盘菜单「本机服务端」中重启，或在服务器上手动重启。')}</small>{/if}
           </span>
           {#if st.supervisor}<button class="sa-btn sm" onclick={restartIdle}>{t('空闲时重启')}</button>{/if}
         </div>
@@ -112,11 +113,11 @@
       <div class="sa-row iso">
         <span class="sa-row-tx">
           <span>{t('隔离等级：{level}', { level: (st.isolation?.level || 'L1') + ' ' + (LEVEL[st.isolation?.level] || LEVEL.L1) })}</span>
-          <small class="warn">{t('完全信任档：可使用命令行、终端与浏览器，与服务端运行于同一系统账户，可读取服务器上所有用户的对话、文件与全部凭据（账号池令牌、各服务商 API Key），等同管理员。仅授予你完全信任的人。')}</small>
+          <small class="warn">{t('完全信任档：可使用命令行、终端与浏览器，与服务器运行于同一系统账户，可读取服务器上所有用户的对话、文件与全部凭据（账号池令牌、各服务商 API Key），等同管理员。仅授予你完全信任的人。')}</small>
           <small>
             {#if win}{t('原生 Windows 仅支持逻辑隔离；进程隔离与容器隔离（Linux）尚未支持，支持后完全信任档将在沙箱中运行。')}
             {:else if inContainer}{t('进程隔离与容器隔离尚未支持：当前 Docker 镜像中所有成员使用同一系统用户，仅与宿主机隔离。')}
-            {:else}{t('进程隔离与容器隔离尚未支持：所有成员与服务端运行于同一系统账户，彼此之间仅有逻辑隔离。')}{/if}
+            {:else}{t('进程隔离与容器隔离尚未支持：所有成员与服务器运行于同一系统账户，彼此之间仅有逻辑隔离。')}{/if}
           </small>
         </span>
       </div>

@@ -74,7 +74,7 @@ const RETRY_WHY: Record<string, string> = {
   rate_limit: t("触发限流"),
   upstream_busy: t("上游繁忙"),
   timeout: t("上游超时"),
-  server: t("服务端异常"),
+  server: t("模型服务异常"),
   network: t("连接中断"),
 };
 // U6：「被限流，12 秒后第 2 次重试」

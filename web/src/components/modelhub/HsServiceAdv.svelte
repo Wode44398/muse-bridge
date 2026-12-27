@@ -5,14 +5,17 @@
   // 对这个服务的协议没意义的项默认收起（例如 OpenAI 协议的服务用不上 cache_control），改过的除外；底下一行可以展开看。
   // 连接面板里的名字 / 地址 / Key 不在这里，各存各的。
   import HsSheet from './HsSheet.svelte';
+  import { getContext } from 'svelte';
   import HsSeg from './HsSeg.svelte';
+  import Pick from '../../look/Pick.svelte';
   import { G, svg, svcAdvDraft, svcAdvPayload, svcAdvProblem } from './HsKit.js';
   import { hub, hubPost, AGENT_NAME, PROTO_NAME } from '../../lib/modelHub.svelte.js';
-  import { uiConfirm } from '../../lib/dialogs.js';
+  import { hubConfirm } from './confirm.svelte.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
 
   let { svc, narrow = false, onclosed, onsaved } = $props();
+  const look = getContext('hub-look');   // 新设置外壳里打开的：下拉换成多孔桥那一种
 
   // svelte-ignore state_referenced_locally
   let draft = $state(svcAdvDraft(svc));
@@ -98,7 +101,7 @@
   }
   async function onclose() {
     if (!dirty || saving) return !saving;
-    return uiConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
+    return hubConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
   }
   const num = (s) => { const x = String(s ?? '').trim(); if (!x) return ''; const n = Number(x); return Number.isFinite(n) ? Math.round(n) : x; };
 </script>
@@ -126,7 +129,7 @@
   <button type="button" class="btn primary" class:busy={saving} disabled={!dirty || !!problem || saving} onclick={save}>{t('保存')}</button>
 {/snippet}
 
-<HsSheet bind:this={sheet} title={t('{name} 的高级设置', { name: svc.name })} sub={`${svc.host || ''} · ${PROTO_NAME[proto] || proto}`} {narrow} {onclose} {onclosed} {foot} width={680}>
+<HsSheet bind:this={sheet} title={t('{name} 的高级设置', { name: svc.name })} sub={`${svc.host || ''} · ${PROTO_NAME[proto] || proto}`} page={{ title: svc.name, sub: [t('高级设置'), svc.host, PROTO_NAME[proto] || proto].filter(Boolean).join(' · ') }} {narrow} {onclose} {onclosed} {foot} width={680}>
   <section class="grp">
     <h4 class="gt">{t('兼容性')}</h4>
     <div class="card">
@@ -137,9 +140,9 @@
           draft.compat[c.k] === 'auto' ? t('自动：{v}', { v: autoText(c.k, withAgy(c.who)) }) : '', off)}
       {/each}
       {#if fieldShown}
-        {#snippet fsel()}<select class="sel mono" bind:value={draft.field} aria-label={t('输出上限字段')}>
+        {#snippet fsel()}{#if look?.()}<Pick label={t('输出上限字段')} options={fieldOpts} value={draft.field} onchange={(v) => (draft.field = v)} />{:else}<select class="sel mono" bind:value={draft.field} aria-label={t('输出上限字段')}>
           {#each fieldOpts as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
-        </select>{/snippet}
+        </select>{/if}{/snippet}
         {@render row(t('输出上限字段'), '', proto !== 'openai' ? t('仅适用于 {p} 协议', { p: PROTO_NAME.openai }) : t('OpenAI 官方推理模型仅支持 max_completion_tokens'),
           withAgy(['claude', 'dimensio']), fsel, '', proto !== 'openai')}
       {/if}
@@ -164,9 +167,9 @@
       {@render row(t('超时'), '', '', withAgy(['claude', 'dimensio']), tmo, draft.timeout === '' ? t('默认 600 秒') : '')}
       {#snippet rtr()}<div class="numf"><input type="number" min="0" max="5" placeholder="1" value={draft.retries} oninput={(e) => (draft.retries = num(e.currentTarget.value))} aria-label={t('失败重试')} /><span class="unit">{t('次')}</span></div>{/snippet}
       {@render row(t('失败重试'), '', '', withAgy(['claude']), rtr, draft.retries === '' ? t('自动：{v}', { v: 1 }) : '')}
-      {#snippet ath()}<select class="sel" bind:value={draft.authStyle} aria-label={t('鉴权方式')}>
+      {#snippet ath()}{#if look?.()}<Pick label={t('鉴权方式')} options={AUTH} value={draft.authStyle} onchange={(v) => (draft.authStyle = v)} />{:else}<select class="sel" bind:value={draft.authStyle} aria-label={t('鉴权方式')}>
         {#each AUTH as a (a.value)}<option value={a.value}>{a.label}</option>{/each}
-      </select>{/snippet}
+      </select>{/if}{/snippet}
       {@render row(t('鉴权方式'), '', '', withAgy(['claude', 'dimensio']), ath)}
     </div>
   </section>

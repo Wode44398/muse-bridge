@@ -342,7 +342,7 @@ test('planOfBaseUrl：只认把握高的套餐专属端点，其余（含按量 
     'https://api.kimi.com/codingx', '', null, undefined, 'not a url :::',
   ];
   for (const u of no) assert.equal(v(u), null, String(u));
-  assert.deepEqual(C.planOfBaseUrl('https://api.kimi.com/coding/'), { vkey: 'kimi', basis: 'plan', provider: 'moonshot' });
+  assert.deepEqual(C.planOfBaseUrl('https://api.kimi.com/coding/'), { vkey: 'kimi', basis: 'plan', provider: 'kimi-code' });
   assert.deepEqual(C.planOfBaseUrl('https://opencode.ai/zen/go/v1'), { vkey: 'tp_opencode', basis: 'plan' });   // 知识层不认识的主机：不带 provider
 });
 

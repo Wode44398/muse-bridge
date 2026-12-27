@@ -1,12 +1,13 @@
 // 「分页里的工作组」预览页的截图与自查：无头 Edge（web/scripts/preview-qa/gestures.mjs 的临时 profile），一次只起一个，用完即关；
 // 静态服务起在本进程里（端口由系统挑），跑完一并收掉。先跑同目录的 build.mjs。
 //
-//   node web/scripts/collab-pages-preview/shots.mjs [--dir <截图落在哪>] [--site <预览页产物目录>] [--only desk,phone,gallery,checks]
+//   node web/scripts/collab-pages-preview/shots.mjs [--dir <截图落在哪>] [--site <预览页产物目录>] [--only desk,phone,gallery,states,checks]
 //
 // 截图缺省落在本目录的 shots/ 下（本目录的 .gitignore 已忽略）。全套约 110 张、连自查两三分钟。
 //   电脑 1081×704（DPR 1.5）：四个分页 × 深浅 × 四个场景（运行中 / 待处理 / 全部回报 / 没有工作组），外加文件夹收起、芯片的卡、
 //                            全部回报 · 已读、规划者空缺、成员多于 8 个、英文
 //   手机 393×800（触屏，DPR 2.75）：四个分页 × 四个场景，各拍抽屉开着（侧栏）与对话两张；浅色与芯片的卡各补一轮
+//   组员状态与全组暂停（states）：四个分页 × 深浅，电脑与手机侧栏，另有芯片的卡
 //   状态一览 1200×1500：四个分页 × 深浅
 // 自查（checks）：没开协作的文件夹不出标识与芯片、点行去哪、芯片的卡的摆位与收起、文件夹收起才出计数、「展开」只在真被截断时出现、
 // 「详情」、回报的珠子、减少动态效果、长按 / 右键、手机宽度不横向撑宽、控制台无报错。
@@ -19,7 +20,7 @@ import { startPreview } from './serve.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const arg = (name) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : null; };
 const DIR = resolve(arg('dir') || join(HERE, 'shots'));
-const ONLY = new Set((arg('only') || 'desk,phone,gallery,checks').split(','));
+const ONLY = new Set((arg('only') || 'desk,phone,gallery,states,checks').split(','));
 mkdirSync(DIR, { recursive: true });
 
 const PHONE = { id: 'phone', w: 393, h: 800, dpr: 2.75, touch: true, mobile: true, sat: 0, sab: 0, theme: 'dark' };
@@ -114,6 +115,31 @@ try {
     }
   });
 
+  // 组员状态（在等的任务、待确认、未回应的答复、断网、停滞）与全组暂停：四页 × 深浅，电脑、手机侧栏、芯片的卡
+  if (ONLY.has('states')) {
+    const list = [['work', '组员状态'], ['paused', '已暂停'], ['pausedbusy', '已暂停规划者运行中']];
+    await withEdge(DESK, async (env) => {
+      await open(env, 'host=claude&scene=work&theme=dark&phone=0');
+      for (const [host, hn] of HOSTS) for (const [dark, tn] of THEMES) for (const [scene, sn] of list) {
+        await set(env, { ...base, host, scene, dark, phone: false });
+        await shot(env, `状态-电脑-${hn}-${tn}-${sn}`);
+      }
+      for (const [scene, sn] of list.slice(0, 2)) { await set(env, { ...base, host: 'claude', scene, dark: false, phone: false, pop: true }); await shot(env, `状态-电脑-Claude-浅色-${sn}-芯片的卡`); }
+      await open(env, 'host=claude&scene=work&theme=light&phone=0&lang=en');
+      await shot(env, '状态-电脑-Claude-浅色-组员状态-英文');
+    });
+    await withEdge(PHONE, async (env) => {
+      await open(env, 'host=claude&scene=work&theme=dark&phone=1');
+      for (const [host, hn] of HOSTS) for (const [dark, tn] of THEMES) for (const [scene, sn] of list) {
+        await set(env, { ...base, host, scene, dark, phone: true, drawer: true });
+        await shot(env, `状态-手机-${hn}-${tn}-${sn}-侧栏`);
+      }
+      for (const [scene, sn] of list.slice(0, 2)) { await set(env, { ...base, host: 'claude', scene, dark: true, phone: true, pop: true }); await shot(env, `状态-手机-Claude-深色-${sn}-芯片的卡`); }
+      const over = await env.pg.eval(`document.documentElement.scrollWidth - innerWidth`);
+      note('手机宽度不横向撑宽（组员状态、已暂停）', over <= 0, String(over));
+    });
+  }
+
   if (ONLY.has('gallery')) await withEdge(TALL, async (env) => {
     for (const [host, hn] of HOSTS) for (const [dark, tn] of THEMES) {
       await open(env, `view=gallery&host=${host}&theme=${dark ? 'dark' : 'light'}`);
@@ -157,9 +183,13 @@ try {
     // —— 展开 / 收起工作组；文件夹收起才出计数 ——
     await open(env, 'host=claude&scene=need&theme=dark&phone=0');
     const k0 = await ev(`return $$('.gb .kid').length;`);
+    await g.hoverSel('.gb .hd .hit');   // 有悬停的设备上箭头平时不占位
+    await sleep(300);
     await g.tapSel('.gb .tg');
     await sleep(500);
     const k1 = await ev(`return $$('.gb .kid').length;`);
+    await g.hoverSel('.gb .hd .hit');   // 有悬停的设备上箭头平时不占位
+    await sleep(300);
     await g.tapSel('.gb .tg');
     await sleep(500);
     const k2 = await ev(`return $$('.gb .kid').length;`);

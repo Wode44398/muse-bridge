@@ -20,9 +20,9 @@
   import { me, ui, session, settings, prefs } from '../../../lib/state.svelte.js';
   import { switchPageTheme } from '../../../lib/homeTheme.js';
   import { mountDrag } from '../../../lib/capsule.js';
-  import { IS_CSNAP } from '../../../lib/csnap.js';
   import { t, tc } from '../../../lib/i18n.js';
   import ArchivedBand from '../ArchivedBand.svelte';
+  import NoAccountBand from '../NoAccountBand.svelte';   // 没有能用的账号：引导去登录
   // 新对话入口 + 临时对话（原「快照」）按时间回收（S1-6，2026-10-22）
   import TempChatBand from '../TempChatBand.svelte';
   import { usePage } from '../../../lib/claudePage/context.js';
@@ -53,17 +53,14 @@
     <!-- 官方 Code 空态的字符风背景（LandingTextureLayer 移植）：只在空会话里，离开空态随 .hero 一起卸载 -->
     <!-- 离开 Claude 页（分页休眠、仍挂着）就停帧：它只认窗口失焦，以前切回主页后还要再跑满 180 秒预算、和壁纸抢 GPU。
          用 animate 不用 shown：只停在当前这一帧，回来接着动，不淡出淡入（同 ClawdPet 的判法；侧滑返回中途仍看得见，照动） -->
-    {#if !IS_CSNAP}<LandingTexture animate={ui.screen === 'claude' || ui.claudeSliding} />{/if}
+    <LandingTexture animate={ui.screen === 'claude' || ui.claudeSliding} />
     <div class="hero-scroll">
       <div class="hero-col">
         <div class="greeting">
           <span class="logo-fly" data-pet-avoid use:mountDrag={{ config: () => ({ kind: 'new', model: settings.model, effort: settings.effort }) }} in:fade={{ duration: 420, delay: 80 }} out:fly={{ x: -80, y: -22, duration: quit(320), easing: softDrop }}><ClaudeLogo anim="static" size={24} interactive onpress={switchPageTheme} /></span>
           <h1 data-pet-avoid in:fly={{ y: 22, duration: 480, delay: 130 }} out:fade={{ duration: quit(150) }}>{greetName}</h1>
         </div>
-        {#if !IS_CSNAP}
-          <!-- 退场要 |global：它包在内层 {#if} 里，Svelte 的过渡默认局部，外层落地页整块退场时它不播、原样挂到输入框形变走完 -->
-          <div class="hero-stats" data-pet-ground="stats" data-pet-inset="6" in:fly={{ y: 24, duration: 520, delay: 170 }} out:fade|global={{ duration: quit(120) }}><CodeStatsCard /></div>
-        {/if}
+        <div class="hero-stats" data-pet-ground="stats" data-pet-inset="6" in:fly={{ y: 24, duration: 520, delay: 170 }} out:fade={{ duration: quit(120) }}><CodeStatsCard /></div>
       </div>
     </div>
     <div class="hero-foot" data-pet-host>
@@ -76,6 +73,7 @@
         <!-- 只有文件的那种（orphanBlank）已经在倒计时，也能直接存为工作空间；全新的空白临时对话只说规矩 -->
         <div class="hero-chips" in:fly={{ y: 30, duration: 540, delay: 190 }} out:fade={{ duration: 120 }}><TempChatBand days={pc.curQuickDays} policy={pc.quickPol} canSave={pc.orphanBlank} busy={pc.quickBusy} onSave={saveCurQuick} /></div>
       {/if}
+      <div class="hero-band" data-pet-ground="desk" data-pet-pref="3" in:fly={{ y: 30, duration: 540, delay: 190 }} out:fade={{ duration: 120 }}><NoAccountBand /></div>
       <div class="hero-composer" in:fly={{ y: 30, duration: 540, delay: 210 }} out:sendComposer={{ key: 'composer' }}><Composer /></div>
     </div>
   </main>
@@ -108,23 +106,25 @@
          高度随内容进 .composer-wrap 的 ResizeObserver 量进 --composer-h，滚动区底衬自动加高。 -->
     <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><RefusalBand sessionId={session.id} /></div>
     <!-- 逐次工具审批卡（官方 dock 形态）：同槽位规矩，没卡时整槽收起 -->
-    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><PermissionCard sessionId={session.id} /></div>{/if}
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><PermissionCard sessionId={session.id} /></div>
     <!-- 排队消息栏（官方 QueuedMessageBar：输入框正上方，与提示条同层）：同样放在 crossfade 元素外面 -->
-    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><QueueBar /></div>{/if}
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><QueueBar /></div>
+    <!-- 没有能用的 Claude 账号（成员）：引导去登录自己的，或改用模型中心的模型 -->
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><NoAccountBand /></div>
     <!-- 「此会话已归档」横条（官方同款）：同层、同理放在 crossfade 元素外面 -->
-    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><ArchivedBand sessionId={session.id} /></div>{/if}
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><ArchivedBand sessionId={session.id} /></div>
     <!-- 其它 Claude 会话（Desktop / 终端）发来、等你确认的消息（session-peers.mjs，设置「暂存等我确认」） -->
-    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><PeerHoldBand /></div>{/if}
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><PeerHoldBand /></div>
     <!-- 这一轮报了 needs-auth 的远程连接器：一键授权（lib/mcpAuth.svelte.js） -->
-    {#if !IS_CSNAP}<div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><McpAuthBand sessionId={session.id} /></div>{/if}
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><McpAuthBand sessionId={session.id} /></div>
     <div class="composer-inner" bind:this={pc.composerInnerEl} in:receiveComposer={{ key: 'composer' }} out:sendComposer={{ key: 'composer' }}><Composer placeholder={tc('claude', '发消息…')} /></div>
   </div>
   <!-- 会话信息面板（官方 Session rail）：停靠在舞台右侧 / 窄时弹层，开关在右上角工具条第一颗 -->
-  {#if !IS_CSNAP}<SessionRail name={pc.dockName} path={pc.dockWs} />{/if}
+  <SessionRail name={pc.dockName} path={pc.dockWs} />
 {/if}
 <!-- 正在打开一个本机没缓存的会话：旧内容已淡掉（见 .opening 样式），稍等一下还没到才出这个标记——快的时候不闪 -->
 <!-- 桌宠 Clawd（设置 → Claude 里的开关，默认开）：站在上面标了 data-pet-ground / data-pet-shelf 的地方，避开标了 data-pet-avoid 的 -->
-{#if !IS_CSNAP && prefs.clawd.on}<ClawdPet atBottom={ui.view === 'greeting' || pc.atBottom} onReveal={revealWaiting} />{/if}
+{#if prefs.clawd.on}<ClawdPet atBottom={ui.view === 'greeting' || pc.atBottom} onReveal={revealWaiting} />{/if}
 {#if chat.opening}<div class="opening-mark" aria-hidden="true" in:fade={{ duration: 200, delay: 260 }} out:fade={{ duration: 100 }}><ClaudeLogo anim="thinking" size={26} /></div>{/if}
 </div>
 
@@ -160,6 +160,10 @@
   /* 归属状态栏两处的对齐槽：与输入框卡片同宽同轴（.composer-wrap 整层 pointer-events:none，
      故聊天态这一槽要自己把事件收回来，否则芯片点不动）。 */
   .hero-chips { max-width: 760px; margin: 0 auto; }
+  /* 空态的提示条：垫页底色（横条只有一层很淡的底），背后的字符风不透上来；没东西可显时不占位 */
+  .hero-band { display: flow-root; max-width: 760px; margin: 0 auto; background: var(--bg); border-radius: 10px; }
+  .hero-band > :global(*) { margin-bottom: 6px; }
+  .hero-band:not(:has(:global(*))) { display: none; }
   /* 聊天态的归属芯片只在【滚到底】时显形：不动布局，只淡入 + 6px 上浮。
      高度恒占着（--composer-h 不变），所以显隐不会改滚动区内边距、不会在底部抖一下。
      transform 常驻（收起态也写 translateY(0) 而非 none）——保证 .chips-slot 始终是层叠

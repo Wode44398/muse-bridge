@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { proCapable, proBaseOf, withProVariants, isOfficialOpenAI, withOfficialOpenAI, speedTiersOf, splitSpeed, proVariantOf, proProbeCandidates, proGuess } from './pro-mode.mjs';
-import { setCatalogRoot, setCatalogDecorator, writeCatalog, readCatalog, mergeCatalog, patchCatalogPro } from './catalog.mjs';
+import { createCatalog } from './catalog.mjs';
 import { probeProMode } from './probe.mjs';
 
 test('能开 Pro 的型号：5.6 起带系列名的，快照与已是 -pro 的不算', () => {
@@ -235,8 +235,7 @@ test('探测请求与结论判读：param 区分支持 / 不支持，别的错�
 
 test('目录：探测结论落盘、重识别沿用、派生与网关照结论走', async () => {
   const tmp = mkdtempSync(path.join(tmpdir(), 'pro-probe-'));
-  setCatalogRoot(() => tmp);
-  setCatalogDecorator((_sid, models) => withProVariants(models));
+  const { readCatalog, writeCatalog, mergeCatalog, patchCatalogPro } = createCatalog({ root: () => tmp, decorate: (_sid, models) => withProVariants(models) });
   try {
     const sid = 'h-0000beef';
     writeCatalog(sid, { models: [{ id: 'gpt-6.3-astra', kind: 'text' }, { id: 'gpt-6.2-astra', kind: 'text' }, { id: 'gpt-6.2-sol', kind: 'text' }] });
@@ -248,12 +247,11 @@ test('目录：探测结论落盘、重识别沿用、派生与网关照结论�
     const after = readCatalog(sid).models;
     assert.deepEqual(after.find((m) => m.id === 'gpt-6.3-astra').pro, { at: 5, ok: true }, '重识别沿用旧结论');
     assert.equal(after.find((m) => m.id === 'gpt-7-astra').pro, undefined);
-    const svc = { id: sid };
+    const svc = { id: sid, catalog: () => readCatalog(sid).models };
     assert.equal(proVariantOf(svc, 'gpt-6.3-astra-pro'), 'gpt-6.3-astra', '探出支持：网关改写');
     assert.equal(proVariantOf(svc, 'gpt-6.2-sol-pro'), '', '探出不支持：不改写，原样交给上游');
     assert.equal(proVariantOf(svc, 'gpt-6.3-astra'), '');
   } finally {
-    setCatalogDecorator(null); setCatalogRoot(() => '');
     rmSync(tmp, { recursive: true, force: true });
   }
 });

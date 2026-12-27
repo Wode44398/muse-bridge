@@ -156,7 +156,7 @@ export async function _drainDirs() {
   for (let i = 0; i < 1000 && deferred.size; i++) await new Promise((r) => setTimeout(r, 0));
 }
 
-// —— 按账号的最近一个 ctx（push.mjs 按账号重推时要用它问驱动；快照访客、分享身份不记）——
+// —— 按账号的最近一个 ctx（push.mjs 按账号重推时要用它问驱动；插件沙箱、分享身份不记）——
 const ctxs = new Map();
 export function rememberGroupsCtx(ctx) {
   try {
@@ -169,7 +169,7 @@ export const groupsCtxOf = (key) => ctxs.get(key) || null;
 // —— 索引 ——
 const indexes = new Map();   // ctx.key|dataDir → { at, rev, dirty, idx }
 const idxKey = (ctx) => `${ctx.key}|${ctx.dataDir}`;
-const EMPTY = Object.freeze({ groups: new Map(), byRef: new Map(), calls: [], callById: new Map(), lastCallTo: new Map(), links: new Map(), inbox: {} });
+const EMPTY = Object.freeze({ groups: new Map(), byRef: new Map(), calls: [], callById: new Map(), lastCallTo: new Map(), lastSaid: new Map(), lastNote: new Map(), links: new Map(), inbox: {} });
 // 推导出错时的空索引：多一个 error 标记（严格判定据此回「不确定」，不当成「不在组里」）
 const EMPTY_ERR = Object.freeze({ ...EMPTY, error: true });
 /** 这个账号的工作组索引这次推导出错了吗（严格判定用）。 */
@@ -236,12 +236,14 @@ function build(ctx, sync = false) {
   try { calls = allCalls(ctx); } catch { calls = []; }
   const callById = new Map();
   const lastCallTo = new Map();     // 会话 id → 最近一条发给它的调用
+  const lastSaid = new Map();       // '<发起方 ref>><会话 id>' → 最近一次发给它的时刻
+  const lastNote = new Map();       // 同一个键 → 它最近一次交回给这个发起方的答复（calls.mjs 的 note）
   const opens = new Map();          // 发起方 ref → [kind:'open' 的调用]
   const openTargets = new Map();    // 被 open 出来的会话 ref → 最早被开的先后（台账按时间先后排，取它在台账里的位置：同一毫秒里开的也分得清）
   for (let ci = 0; ci < calls.length; ci++) {
     const c = calls[ci];
     callById.set(c.id, c);
-    if (c.to && c.to.sid) lastCallTo.set(c.to.sid, c);
+    if (c.to && c.to.sid) { lastCallTo.set(c.to.sid, c); const k = refOf(c.from.agent, c.from.sid) + '>' + c.to.sid; lastSaid.set(k, c.at); if (c.note && c.note.at >= (lastNote.get(k)?.at || 0)) lastNote.set(k, c.note); }
     if (c.kind === 'open' && c.to && c.to.sid && !c.to.gone && c.from && c.from.sid) {
       const fk = refOf(c.from.agent, c.from.sid);
       if (!opens.has(fk)) opens.set(fk, []);
@@ -290,7 +292,7 @@ function build(ctx, sync = false) {
   // 被开的按被开的时刻升序：连环新开（O 开 X、X 再开 Z）时先推 X，Z 已经在 X 的 BFS 里被收成组员（复核 A5：不然归属取决于候选顺序）
   const opened = cands.filter((c) => openTargets.has(c.ref)).sort((a, b) => openTargets.get(a.ref) - openTargets.get(b.ref));
   for (const c of opened) tryCandidate(c.agent, c.sid);
-  return { groups, byRef, calls, callById, lastCallTo, links, inbox: snap.inbox || {}, deferred: base.deferred };
+  return { groups, byRef, calls, callById, lastCallTo, lastSaid, lastNote, links, inbox: snap.inbox || {}, deferred: base.deferred };
 }
 
 /**
@@ -337,7 +339,7 @@ function make(base, { id, planner, anchors, space, cwd, rec }) {
     const cur = queue.shift();
     const ck = refOf(cur.agent, cur.sid);
     for (const l of kids.get(ck) || []) {
-      const m = { agent: l.agent || 'claude', sid: l.id, parent: { agent: l.parentAgent || 'claude', sid: cur.sid }, depth: cur.depth + 1, via: 'spawn', callId: l.call || '', title: l.title || '', name: l.name || '', at: l.at || 0 };
+      const m = { agent: l.agent || 'claude', sid: l.id, parent: { agent: l.parentAgent || 'claude', sid: cur.sid }, depth: cur.depth + 1, via: l.joined ? 'joined' : 'spawn', callId: l.call || '', title: l.title || '', name: l.name || '', at: l.at || 0 };
       if (add(m)) queue.push({ sid: m.sid, agent: m.agent, depth: m.depth });
     }
     for (const c of opens.get(ck) || []) {
@@ -356,8 +358,8 @@ function liveOf(ctx, agent, sid) {
     return s === 'working' || s === 'background' || s === 'gone' ? s : 'idle';
   } catch { return 'idle'; }
 }
-function titleOf(ctx, agent, sid) {
-  try { const t = getDriver(agent)?.title?.(ctx, sid); return typeof t === 'string' ? t.slice(0, 120) : ''; } catch { return ''; }
+function titleOf(ctx, agent, sid, opts) {
+  try { const t = getDriver(agent)?.title?.(ctx, sid, opts); return typeof t === 'string' ? t.slice(0, 120) : ''; } catch { return ''; }
 }
 // 组的目标怎么显示：用户或规划者明确写下的照原样（≤ 200 字）；没人写过（goalBy 为空）时用记下的或规划者会话的标题，
 // 截到 40 字——会话刚开时标题还是用户第一句话的原文，可能很长
@@ -370,6 +372,10 @@ export function displayGoal(rec, plannerTitle = '') {
   if (rec && rec.goal && (rec.goalBy === 'user' || rec.goalBy === 'planner')) return rec.goal;
   return clipTitle((rec && rec.goal) || plannerTitle || '');
 }
+// 它挂着的后台任务（在等什么）；驱动没有这个口就空着
+function tasksOf(ctx, m) { try { return (getDriver(m.agent)?.backgroundTasks?.(ctx, m.sid) || []).slice(0, 3); } catch { return []; } }
+// 因断网停下、在等恢复
+function offlineOf(ctx, m) { try { return !!getDriver(m.agent)?.netWaiting?.(ctx, m.sid); } catch { return false; } }
 const callBrief = (c) => (c ? { state: c.state, endedAt: c.endedAt || 0, result: String(c.result || '').slice(0, 200) } : null);
 const isWorking = (live) => live === 'working' || live === 'background';
 
@@ -394,11 +400,22 @@ function viewOf(ctx, G, idx, now = Date.now()) {
     // 成员自己的工作目录（12-10）：派活时可以指定成员在组的协作空间外面的文件夹里跑，前端靠它认出「住在别处」的成员
     //（侧栏组块里那一行写它住在哪、它住的文件夹里那一行带组的标记）。走带缓存的查法，没算过的先空着、旁路补算，下一次推送就有
     const dir = memberDir(ctx, m);
+    const mref = refOf(m.agent, m.sid);
+    const tasks = live === 'background' ? tasksOf(ctx, m) : [];
+    const pk = m.parent ? refOf(m.parent.agent, m.parent.sid) + '>' + m.sid : '';
+    const said = idx.lastSaid.get(pk) || 0;
+    const answer = idx.lastNote.get(pk) || null;
     return {
-      ref: refOf(m.agent, m.sid), agent: m.agent, sessionId: m.sid, title: m.title || (last && last.to.title) || '', name: m.name,
+      ref: mref, agent: m.agent, sessionId: m.sid, title: m.title || (m.via === 'joined' ? titleOf(ctx, m.agent, m.sid, { settled: true }) : '') || (last && last.to.title) || '', name: m.name,
       parent: m.parent ? refOf(m.parent.agent, m.parent.sid) : null, depth: m.depth, via: m.via,
       callId: (last && last.id) || m.callId || '', call: callBrief(last), live, reported, ...(noCall ? { noCall: true } : {}),
       ...(wait && wait.group === G.id ? { wait } : {}),
+      // answer = 它最近一次交回的答复（开头一句、时刻、自己标的类别）；todo = 派它的那一方在这之后还没回过话
+      ...(answer ? { answer: { ...answer }, todo: answer.kind !== 'progress' && answer.at > said } : {}),
+      ...(tasks.length ? { tasks } : {}),
+      ...(offlineOf(ctx, m) ? { offline: true } : {}),
+      // 全组暂停时正在干活、被一起停下的（用户自己开的那一轮也算，光看调用记录认不出来）
+      ...(rec && rec.paused && !isWorking(live) && rec.paused.members.some((x) => x.sid === m.sid && x.agent === m.agent && x.was !== 'idle') ? { halted: true } : {}),
       ...(proj ? { resolved: proj.resolved[m.sid] === true } : {}),
       ...(dir ? { cwd: dir } : {}),
     };
@@ -424,8 +441,8 @@ function viewOf(ctx, G, idx, now = Date.now()) {
     // strictEnforced（12-09 协作反馈第 16 条：原来恒为 true，和 strict:false 并列看不懂）= 开严格模式时这一家规划者能不能真被拦住，
     // 和此刻开没开无关：本期只有 Claude 规划者能拦（项目对话的协调者也是 Claude）；别家 / 规划者空缺为 false
     strictEnforced: kind === 'project' || (!!G.planner && (G.planner.agent || 'claude') === 'claude'),
-    archived: rec && rec.archived ? true : lastAt && now - lastAt > AUTO_ARCHIVE_MS ? 'auto' : false,
-    ...(proj ? { paused: proj.paused } : {}),
+    archived: rec && rec.archived ? true : !(rec && rec.paused) && lastAt && now - lastAt > AUTO_ARCHIVE_MS ? 'auto' : false,
+    ...(proj ? { paused: proj.paused } : rec && rec.paused ? { paused: true, pausedAt: rec.paused.at } : {}),
     // active（12-09 协作反馈第 3 条：看板 / 组列表里恒为 false）= 规划者或任一组员在跑（含本体停了、后台还在跑）、或回报已到马上处理；
     // 总览 / 总线另按在跑表与未读结局补（markActive）
     active: isWorking(plannerLive) || wake || members.some((m) => isWorking(m.live)),
@@ -538,7 +555,7 @@ export function markActive(views, { runs = [], recent = [] } = {}) {
  */
 export function overviewGroups(ctx, { runs = [], recent = [], workspaces = null, roots = null, sync = true, all = null } = {}) {
   try {
-    const views = markActive(Array.isArray(all) ? all : listGroups(ctx, { sync }), { runs, recent }).filter((v) => v.active);
+    const views = markActive(Array.isArray(all) ? all : listGroups(ctx, { sync }), { runs, recent }).filter((v) => v.active || (v.paused === true && v.kind !== 'project'));   // 全组停下后没人在跑，但还要能点「继续」
     if (Array.isArray(workspaces)) {
       try { assignWorkspaces(views, workspaces, roots); } catch {}
     }

@@ -1,6 +1,7 @@
 // 通览的数据来源：数据层（lib/collab/）里通览用到的那几样收成一个对象，CollabHome 的 source 入参默认取它。
 // 单拎出来是为了预览页（web/scripts/collab-home-preview）能只把其中的 open 换成记账的替身，别的照用真的。
 import { hub, collabView, collabOn, onCollabFx, toggleSpace, toggleGroup } from '../../lib/collab/hub.svelte.js';
+import { groupCtl, canAct } from '../../lib/collab/groupActs.svelte.js';
 import { openAgentSession, opening, openBusy } from '../../lib/collab/open.js';
 import { getBoard } from '../../lib/collab/api.js';
 
@@ -13,6 +14,8 @@ import { getBoard } from '../../lib/collab/api.js';
  *   opening          正在打开的那一行 { agent, sessionId, sid } | null（点了行、那一家的数据层分块还在取、转场还没起步的那一小段；响应式）
  *   openBusy()       同一段时间为真（非响应式）：这期间不接新的动作
  *   open({ agent, sessionId, from, radius })   进那一家的分页、落在那条会话上；from 是这一行的按钮（在 [data-sid] 里面，返回时收回到它）
+ *   ctlOf(G)         这个组此刻该出哪个整组操作：{ act: 'pause' | 'resume', busy, run } | null
+ *   canMove          服务端有没有入组 / 退组的接口
  *   board(组 id) → Promise<{ group, board: { plan, decisions, suggestions, rev } }>   看板全文（详情卡上的计划与最近决定）
  *   boardRev(组 id)   看板的版本（响应式：推送来的组里带着；变了详情卡再取一次）
  */
@@ -26,6 +29,8 @@ export const liveSource = {
   get opening() { return opening(); },
   openBusy,
   open: openAgentSession,
+  ctlOf: (G) => groupCtl(collabView(), G),
+  get canMove() { return canAct(); },
   board: getBoard,
   boardRev: (gid) => { const g = hub.groups.find((x) => x && x.id === gid); return Number(g && g.board && g.board.rev) || 0; },
 };

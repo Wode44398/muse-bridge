@@ -4,7 +4,7 @@ import { agentEnabled } from '@bridge/core/runtime/agent-status.mjs';
 import { getLiveGens, listGens } from '@bridge/core/runtime/gen.mjs';
 import { setAgyHubProbe } from '@bridge/core/runtime/model-hub/overview.mjs';
 import {
-  agyInstalled, agyCredentialsPresent, warmupAgy, restartAgy, shutdownAgy, getAgyDaemonStatus, getAcpClient, allAcpClients,
+  agyInstalled, warmupAgy, restartAgy, shutdownAgy, getAgyDaemonStatus, getAcpClient, allAcpClients,
 } from './acp/index.mjs';
 import { startByokWatch } from './byok/index.mjs';
 import { handleAgyChat } from './agents/agy.mjs';
@@ -16,11 +16,20 @@ import { rejectDeletedChat } from './session-purge.mjs';
 import { agyAgentOps } from './agent-ops.mjs';
 import { agyUsageSource } from './usage.mjs';
 import { agyHarness } from './harness.mjs';
-import { ensureAgyUpstream, hasNonLocalAccounts } from './pool/index.mjs';
+import { checkHostLogin, ensureAgyUpstream, hasNonLocalAccounts, hostSignedIn } from './pool/index.mjs';
 import { accountEvents } from '@bridge/core/runtime/account-lifecycle.mjs';
+import { boxApplies, boxed } from '@bridge/core/runtime/member-box.mjs';
+import { FEATURES } from '@bridge/core/config/index.mjs';
+import { listUsers } from '@bridge/core/users.mjs';
+import { contextFor, userIdentity } from '@bridge/core/runtime/identity.mjs';
+import { parseOwnerKey } from '@bridge/core/runtime/principal.mjs';
 import { endTenantByKey, tenantStats, allTenantClients } from './tenants.mjs';
+import { endMember } from './member/accounts.mjs';
+import { sweepLogins } from './member/creds.mjs';
+import { keepOf } from './member/launch.mjs';
+import { settleData } from './member/records.mjs';
 import { agyGenKey } from './presence.mjs';
-import { stopAllMonitorsForKey, stopAllSubagentMonitors, countBackgroundBusySessions } from './subagent-monitor.mjs';
+import { stopAllMonitorsForKey, stopAllSubagentMonitors, countBackgroundBusySessions, hasPlannedTasks } from './subagent-monitor.mjs';
 
 export { warmupAgy, restartAgy, shutdownAgy, getAgyDaemonStatus };
 
@@ -30,6 +39,9 @@ export { warmupAgy, restartAgy, shutdownAgy, getAgyDaemonStatus };
 export function busyRuns() {
   return countBackgroundBusySessions();
 }
+
+/** 约好了但还没到点的（Cron、Timer）：托管实例据此不休眠。 */
+export const pendingWork = () => ({ busy: false, planned: hasPlannedTasks() });
 
 export function adminStatus() {
   const st = getAgyDaemonStatus();
@@ -58,10 +70,15 @@ export function endAgyForAccount({ key = '', id = '' } = {}, { purge = false } =
   for (const live of getLiveGens(agyGenKey(key))) {
     try { live.abort.abort(); aborted++; } catch {}
   }
+  const member = id || parseOwnerKey(key)?.id || '';
+  if (boxed(member)) endMember(member);
   return { aborted, ...endTenantByKey(key, { userId: id, purge }) };
 }
+// 赶在核心收掉他的内存盘目录之前：官方程序刚续过期的登录只在那里
+accountEvents.prependListener('ended', (e) => { try { keepOf(parseOwnerKey(e?.key)?.id); } catch {} });
 accountEvents.on('ended', (e) => { try { endAgyForAccount(e, { purge: e?.reason === 'deleted' && e?.data !== 'archive' }); } catch (err) { console.error('[agy] 收尾账号失败：', err?.message || err); } });
-accountEvents.on('downgraded', (e) => { try { endAgyForAccount(e); } catch (err) { console.error('[agy] 收尾账号失败：', err?.message || err); } });
+// 降成普通档：开着沙箱的服务器上普通档也可以有 Antigravity，还给他用的就不收
+for (const ev of ['downgraded', 'narrowed']) accountEvents.on(ev, (e) => { const who = userIdentity(parseOwnerKey(e?.key)?.id); if (who && contextFor(who).allowAgy) return; try { endAgyForAccount(e); } catch (err) { console.error('[agy] 收尾账号失败：', err?.message || err); } });
 
 export function killDaemon() {
   stopAllSubagentMonitors();
@@ -85,7 +102,7 @@ export function agyAuthed() {
   const client = getAcpClient();
   if (client.authState === 'logged_out') return false;
   if (client.authState === 'authed' || client.lastTier) return true;
-  return agyCredentialsPresent();
+  return hostSignedIn();
 }
 
 export function register(router, { authOk, identify }) {
@@ -96,9 +113,16 @@ export function register(router, { authOk, identify }) {
 
 export function startup() {
   // 外接模型变了让 agy 进程空闲时重拉模型目录（它只在启动时拉一次）
-  startByokWatch({ clientsOf: (scope) => (scope === 'member' ? allTenantClients() : allAcpClients()) });
+  startByokWatch({ clientsOf: (scope) => (scope === 'member' ? allTenantClients().filter((c) => !c.launch) : allAcpClients()) });
+  if (FEATURES.multiUser) {
+    sweepLogins();
+    // 服主关了沙箱（重启才生效）：成员在沙箱里聊的搬回服务端的目录，没进沙箱的进程才看得到
+    if (!boxApplies()) for (const { id } of listUsers()) settleData({ kind: 'user', user: id });
+  }
   if (process.env.AGY_NO_WARMUP === '1') return;
   if (agentEnabled('agy')) {
+    // Windows 的登录在凭据管理器里，早点看一眼：登没登录写在各端的分页名单上
+    checkHostLogin({ force: true, look: true }).catch(() => {});
     ensureAgyUpstream().catch(() => {});
     warmupAgy().catch((err) => {
       const m = String(err?.message || err);
@@ -109,7 +133,8 @@ export function startup() {
 }
 
 export const chat = {
-  agy: rejectDeletedChat(handleAgyChat),
+  // 进沙箱的成员花的都是他自己的账号，不占服主给的额度
+  agy: Object.assign(rejectDeletedChat(handleAgyChat), { selfPaid: (ctx) => !!boxed(ctx) }),
 };
 
 // 这个身份眼下在跑的 agy 轮与在等人的卡（GET /api/active 与总线 hello 的 ext）

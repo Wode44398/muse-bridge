@@ -117,7 +117,7 @@ export class CdpSession {
   // 当场盖；切回触屏档撤掉，交给 setTouchEmulationEnabled 报 5。旧壳的转发白名单没有这两个方法，失败就算了。
   touch0 = new Map();   // targetId → addScriptToEvaluateOnNewDocument 的 identifier
   // 谁开着这个浏览器的面板：claude-dock 的直播连接（/api/claude/browser/stream）各登记一条，断开即撤。
-  // info = { kind: 'native' 桌面壳原生面板 | 'stream' 帧流面板 | 'guest' 快照访客, where: '手机' | '网页端' | '桌面客户端' }。
+  // info = { kind: 'native' 桌面壳原生面板 | 'stream' 帧流面板, where: '手机' | '网页端' | '桌面客户端' }。
   // 工具据此（加上 shellViewState）告诉 agent 用户此刻看不看得到页面——要用户动手前先确认他看得见（对齐 Claude 桌面端 tabs_context）。
   viewers = new Map();
   viewerSeq = 0;
@@ -128,11 +128,11 @@ export class CdpSession {
         : this.external ? this.sharedHost?.alive !== false : this.child?.exitCode == null);
   }
 
-  async launch(startUrl, { desktop = true, profileDir = '', isolate = false } = {}) {
+  async launch(startUrl, { desktop = true, profileDir = '', isolate = false, sharedOnly = false } = {}) {
     this.isolate = Boolean(isolate);   // 只对共享无头宿主有意义；临时 profile 本来就是独立进程
     // 宿主来源：env（壳 spawn 直传）→ 运行中注册（附着形态）→ 落盘文件（重启后）。
     // 现探活：壳没开/已退出 → 回落 headless，功能永不因壳缺席而断。
-    // profileDir = 持久配置档（共享无头宿主）；空 = 临时 profile（快照访客、分享链接）。
+    // profileDir = 持久配置档（共享无头宿主）；空 = 临时 profile（分享链接）。
     // desktop:false = 不进壳（壳里的 persist:agent-browser 分区是主机自己的网站登录态）：成员等其他属主的
     // 浏览器由 claude-browser.mjs 这样起，走无头（成员 = 他自己的持久配置档，临时身份 = 临时 profile；开源路线 C6）。
     const host = desktop ? await liveDesktopHost() : null;
@@ -149,6 +149,8 @@ export class CdpSession {
         await this.attachShared(profileDir, browser, startUrl || 'about:blank');
         return;
       } catch (e) {
+        // sharedOnly：成员的浏览器只许在他的沙箱里起，那条路不通就报错，不在外面另起一个
+        if (sharedOnly) { this.dead = true; throw e; }
         console.warn('[cdp] 持久配置档不可用，改用临时 profile：', e?.message || e);
         this.external = false;
         this.browserContextId = '';

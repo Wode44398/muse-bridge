@@ -30,9 +30,10 @@
   // fin：工作组派出去的都已回报（页内头行用，shape.js 的 groupHead().finished）——右侧的「n/n」平时不写，悬停才出。
   // 页内（dense）头行的展开箭头在有悬停的设备上平时也不占位，悬停 / 键盘聚焦时才长出来、把右侧那一栏往左挤（维护者 12-10）；触屏照旧常显。
   // 页内（dense）的标题放不下时右缘渐隐、不用省略号（lib/fadeOverflow.js 挂 data-ov）；标题框停在右侧挡住它的东西（时长 / 进度、展开箭头）前 4px（维护者 12-11）。
+  // resume：这个组暂停着时行尾的「继续」{ busy, run }（页内头行用，lib/collab/groupActs.svelte.js 的 groupCtl）；不给就不出。
   // hold：按住出菜单（缺省开）。关掉时只认右键——行外面另有「长按拿起 = 拖去引用」的手势、原地松手由它补回菜单（inpage/GroupBlock 的 dnd）。
   let { s, now = 0, dark = false, onopen = null, onmenu = null, lead = false, progress = '', segs = null, open = true,
-        ontoggle = null, quiet = false, pending = false, dense = false, selected = false, readonly = false, cut = null, hold = true, fin = false, loc = '' } = $props();
+        ontoggle = null, quiet = false, pending = false, dense = false, selected = false, readonly = false, cut = null, hold = true, fin = false, loc = '', resume = null } = $props();
   const split = $derived(cut && s && cut.tail && cut.head + cut.tail === s.title ? cut : null);
 
   const isVacant = $derived(s?.need?.kind === 'vacant');
@@ -42,7 +43,7 @@
   // 第二行开头的标签：词与颜色（颜色同环）
   const TAGS = {
     permission: [t('待批准'), 'need'], question: [t('待回复'), 'need'], vacant: [t('待接任'), 'need'], pending: [t('待处理'), 'need'],
-    done: [t('已完成'), 'done'], err: [t('失败'), 'err'],
+    done: [t('已完成'), 'done'], err: [t('失败'), 'err'], ask: [tc('collab', '待规划者确认'), 'ask'],
   };
   // 活动的中性名称：有图形、对象却是空的时候写在图形后面（普通字体，颜色同第二行别的文字）
   const ACTS = {
@@ -58,11 +59,14 @@
     if (executing && (!l || s.step?.w === 'think')) return { tag: '', k: '', text: t('执行中'), mono: false };
     if (!l) return null;
     const tag = executing ? [t('执行中'), 'run'] : TAGS[l.tag];
-    return { tag: tag ? tag[0] : '', tone: tag ? tag[1] : '', k: dense && bgPhase ? '' : l.k, text: l.named ? ACTS[l.k] || '' : l.text, mono: l.mono };
+    return { tag: tag ? tag[0] : '', tone: tag ? tag[1] : '', k: dense && bgPhase && !s.step.task ? '' : l.k, text: l.named ? ACTS[l.k] || '' : l.text, mono: l.mono, tail: l.tail || '' };
   });
-  const lineKey = $derived(line ? `${line.tag || ''}|${line.k || ''}|${line.text}` : '');
+  const halt = $derived(lead && !!s?.halt);
+  const lineKey = $derived((halt ? 'halt|' : '') + (line ? `${line.tag || ''}|${line.k || ''}|${line.text}|${line.tail || ''}` : ''));
   // 右侧一栏：只在「换了一种内容」时换场（时长 → 进度 → 对勾）；数字原地更新
   const metaKind = $derived(metaKindOf(s, { lead, progress, page: dense }));
+  // 时长前面也带上「交回」的图形：答复已经交回、规划者还没回应，它自己还在跑或在等后台
+  const mailed = $derived(!lead && metaKind === 'time' && !!s?.todo);
   function since(t0) {
     const min = Math.floor(Math.max(0, now - t0) / 60000);
     if (min < 1) return tc('collab', '刚刚');
@@ -72,11 +76,13 @@
   const metaText = $derived(metaKind === 'prog' ? progress : metaKind === 'time' ? since(s.t0) : '');
   const stateWord = $derived(!s ? '' : s.st === 'need' ? (isVacant ? t('待接任') : s.need?.kind === 'question' ? t('待回复') : s.need?.kind === 'pending' ? t('待处理') : t('待批准'))
     : s.st === 'done' ? t('已完成') : s.st === 'err' ? t('失败') : s.st === 'seen' ? (lead ? t('已完成') : t('已回报'))
-    : s.st === 'bg' ? (bgPhase ? s.step.t : s.step?.w === 'reports' ? t('等待回报') : t('后台运行中'))
+    : s.st === 'paused' ? t('已暂停') : s.st === 'bg' ? (bgPhase || s.step?.w === 'offline' ? s.step.t + (s.step.tail ? ' ' + s.step.tail : '') : s.step?.w === 'reports' ? t('等待回报') : t('后台运行中'))
     : s.st === 'idle' ? t('空闲') : executing ? t('执行中') : t('运行中'));
-  const label = $derived(!s ? '' : readonly ? (s.agent ? t('{agent}，{title}，{state}', { agent: agentName(s.agent), title: s.title, state: stateWord }) : t('{title}，{state}', { title: s.title, state: stateWord }))
+  // 读屏：答复待处理是附在状态后面的一句（图形不念）
+  const spoken = $derived(!s?.todo || lead ? stateWord : s.todo === 'ask' ? t('{state}，答复待规划者确认', { state: stateWord }) : t('{state}，答复待规划者处理', { state: stateWord }));
+  const label = $derived(!s ? '' : readonly ? (s.agent ? t('{agent}，{title}，{state}', { agent: agentName(s.agent), title: s.title, state: spoken }) : t('{title}，{state}', { title: s.title, state: stateWord }))
     : isVacant ? t('{title}，待接任。打开工作组详情', { title: s.title })
-    : t('{agent}，{title}，{state}。打开该会话', { agent: agentName(s.agent), title: s.title, state: stateWord }));
+    : t('{agent}，{title}，{state}。打开该会话', { agent: agentName(s.agent), title: s.title, state: spoken }));
   // Svelte 的过渡是 WAAPI 起的，不归全局那条压 CSS 时长的规则管：不演的时候给 1ms（给 0 不出关键帧）。
   // 不演 = 主页不在眼前，或系统开了「减少动态效果」，或用户关了转场（calm.js）
   const d = (ms) => (quiet || calm() ? 1 : ms);
@@ -104,6 +110,10 @@
     {:else if k === 'view'}<rect x="2.1" y="3.1" width="9.8" height="7.8" rx="1.9" /><path class="f" d="M6 5.5v3L8.6 7Z" />
     {:else if k === 'plan'}<path d="M4 2.5v9M4 6c0 2.5 6 .9 6 3.5v2" />
     {:else if k === 'wait'}<circle cx="7" cy="7" r="4.7" /><path d="M7 4.4V7l1.9 1.1" />
+    {:else if k === 'pause'}<path d="M5 3.7v6.6M9 3.7v6.6" />
+    {:else if k === 'offline'}<path d="M1.9 5.7a7.3 7.3 0 0 1 2.7-1.8M6.8 3.4a7.3 7.3 0 0 1 5.3 2.3M4 8a4.3 4.3 0 0 1 2.4-1.2M8.8 7.2A4.3 4.3 0 0 1 10 8M3 2.4l7.8 9" /><circle class="f" cx="7" cy="10.6" r=".85" />
+    {:else if k === 'back'}<path d="M11.2 3.2v3.3a2.4 2.4 0 0 1-2.4 2.4H3.4M5.9 6.3 3.3 8.9l2.6 2.6" />
+    {:else if k === 'play'}<path class="f" d="M4.9 3.5v7a.5.5 0 0 0 .76.43l5.6-3.5a.5.5 0 0 0 0-.86l-5.6-3.5a.5.5 0 0 0-.76.43Z" />
     {/if}
   </svg>
 {/snippet}
@@ -126,10 +136,11 @@
             {#key lineKey}
               <span class="stp-in" class:stalled={bgPhase === 'stalled'} in:fly={{ y: 7, duration: d(240), delay: d(70), easing: cubicOut }} out:fly={{ y: -6, duration: d(130) }}>
                 {#if loc && !locInTitle}{@render place()}<span class="sep" aria-hidden="true">·</span>{/if}
+                {#if halt}{@render glyph('pause')}<span class="tag">{t('已暂停')}</span>{#if line}<span class="sep" aria-hidden="true">·</span>{/if}{/if}
                 {#if line}
                   {#if line.tag}<span class="tag" data-tone={line.tone}>{line.tag}</span>{/if}
                   {#if line.k}{@render glyph(line.k)}{/if}
-                  <span class="obj" class:mono={line.mono}>{line.text}</span>
+                  <span class="obj" class:mono={line.mono}>{line.text}</span>{#if line.tail}<span class="tail">{line.tail}</span>{/if}
                 {/if}
               </span>
             {/key}
@@ -139,7 +150,7 @@
       <span class="meta">
         {#key metaKind}
           <span class="meta-in" in:fly={{ y: 5, duration: d(220), delay: d(60), easing: cubicOut }} out:fly={{ y: -4, duration: d(120) }}>
-            {#if metaKind === 'check'}<svg class="ck" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5 5.8 10.2 11 4.2" /></svg>{:else}{metaText}{/if}
+            {#if metaKind === 'check'}<svg class="ck" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5 5.8 10.2 11 4.2" /></svg>{:else if metaKind === 'pause' || metaKind === 'back'}{@render glyph(metaKind)}{:else}{#if mailed}{@render glyph('back')}{/if}{metaText}{/if}
           </span>
         {/key}
       </span>
@@ -148,6 +159,10 @@
       <button type="button" class="tg" data-lp-ignore aria-label={open ? t('收起该工作组') : t('展开该工作组')} aria-expanded={open} onclick={ontoggle}>
         <svg class="chev" class:shut={!open} viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </button>
+    {/if}
+    <!-- 暂停着的组：行尾常显一枚「继续」。暂停不放在这里——它会占掉展开箭头的位置，误点就停下整组；在会话菜单、芯片的卡与详情里 -->
+    {#if lead && resume}
+      <button type="button" class="tg go" data-lp-ignore title={t('继续全组')} aria-label={t('继续全组')} aria-busy={resume.busy ? 'true' : undefined} disabled={resume.busy} onclick={resume.run}>{@render glyph('play')}</button>
     {/if}
   </div>
 {/if}
@@ -199,15 +214,20 @@
   .tag[data-tone='need'] { color: var(--c-need-ink); }
   .tag[data-tone='done'] { color: var(--c-done-ink); }
   .tag[data-tone='err'] { color: var(--c-err-ink); }
+  /* 待规划者确认：不等用户，不用琥珀色，靠字重与主文字色拉开 */
+  .tag[data-tone='ask'] { color: var(--co-fg, var(--i-label)); font-weight: 650; }
   .ag { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; opacity: .82; }
   .ag .f { fill: currentColor; stroke: none; }
   .obj { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tail { flex: none; }
   .obj.mono { font-family: var(--co-mono, var(--cv-mono)); font-size: 11.75px; letter-spacing: 0; font-feature-settings: "calt" 0; }
   .row[data-st='need'] .obj { color: var(--co-fg, var(--i-label)); opacity: .86; }
 
   .meta { position: relative; flex: none; display: grid; justify-items: end; align-items: center; min-width: 34px;
           font-size: 12px; line-height: 16px; color: var(--co-fg3, var(--i-label3)); font-variant-numeric: tabular-nums; }
-  .meta-in { grid-area: 1 / 1; white-space: nowrap; display: grid; place-items: center end; }
+  .meta-in { grid-area: 1 / 1; white-space: nowrap; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+  /* 交回了还没人理的答复：比旁边的时长重一档 */
+  .meta-in .ag { color: var(--co-fg2, var(--i-label2)); opacity: 1; }
   .ck { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
   .tg { position: relative; flex: none; width: 32px; border: 0; padding: 0; background: none; color: var(--co-fg3, var(--i-label3)); cursor: pointer; display: grid; place-items: center;
@@ -261,6 +281,10 @@
   /* 触屏：派出去的都已回报时右侧那一栏是零宽，挡住标题的是展开箭头——标题框伸进箭头按钮左边的空白，停在箭头墨迹前 4px
     （标题框右缘 = 右侧栏左缘 − 9 − margin-left，右侧栏左缘 = 箭头按钮左缘 − 2；箭头展开时墨迹离按钮中心 3px，
      要框缘落在 按钮左缘 + 半宽 − 3 − 4 → margin-left = −(4 + 半宽)） */
+  /* 继续：行尾常显，不随悬停收起 */
+  .tg.go { color: var(--co-fg2, var(--i-label2)); }
+  .tg.go .ag { opacity: 1; }
+  .tg.go:disabled { opacity: .45; cursor: default; }
   @media (hover: none) {
     .dense.lead.fin:has(.tg) .meta { margin-left: calc(-4px - var(--co-tail-w, 26px) / 2); }
   }
@@ -271,6 +295,12 @@
     .dense.lead:hover .tg, .dense.lead:has(:focus-visible) .tg { width: var(--co-tail-w, 26px); margin-right: var(--co-tail-mr, 0px); opacity: 1; pointer-events: auto; }
     .dense.lead:has(.tg):hover .hit, .dense.lead:has(.tg):has(:focus-visible) .hit { padding-right: 2px; }
     .dense.lead.fin:hover .meta, .dense.lead.fin:has(:focus-visible) .meta { max-width: 48px; opacity: 1; }
+  }
+  @media (hover: hover) {
+    .dense.lead .tg.go { width: var(--co-tail-w, 26px); margin-right: var(--co-tail-mr, 0px); opacity: 1; pointer-events: auto; }
+    .dense.lead .tg.go:disabled { opacity: .45; }
+    .dense.lead:has(.go) .tg:not(.go) { margin-right: 0; }
+    .dense.lead:has(.tg.go) .hit { padding-right: 2px; }
   }
   .row.still .meta, .row.still .tg, .row.still .hit { transition: none; }
   /* 只显示、不可点的行（页内规划者空缺的头行）：没有悬停底、不缩、指针不变 */

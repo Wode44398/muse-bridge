@@ -1,5 +1,5 @@
 <script>
-  // 控制台 ·「接入新手机」卡（开源路线 S1-2）：点开才出配对二维码 + 8 位配对码（ConnectQr），手机 App 首屏「扫码连接」
+  // 「服务器管理 › 全部成员设备」的「添加设备」卡：点开才出配对二维码 + 8 位配对码（ConnectQr），手机 App 首屏「扫码登录」
   // 一扫就以管理员身份连上（发的是一张管理员会话，「用户 › 管理员登录」里能单独吊销）。下面是最近的配对记录
   // （/api/pair/connect/audit：谁出的码、哪台设备在什么时候从哪兑换、失败与封禁），只有元数据。
   // 样式沿用控制台的 sa-* 全局类（components/admin/admin.css）。
@@ -38,9 +38,9 @@
 
 <div class="sa-card" style="margin-bottom:12px">
   <div class="sa-card-h ph">
-    <span>{t('接入新手机')}</span>
+    <span>{t('添加设备')}</span>
     <span class="sa-sp"></span>
-    <button class="sa-btn sm" onclick={() => { open = !open; }}>{open ? t('收起') : t('显示配对二维码')}</button>
+    <button class="sa-btn sm" onclick={() => { open = !open; }}>{open ? t('收起') : t('显示二维码')}</button>
   </div>
   {#if open}
     <ConnectQr via="console" />

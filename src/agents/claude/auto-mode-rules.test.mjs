@@ -1,5 +1,5 @@
 // 自动模式安全检查的环境说明：主机管理员带 bridge 主机说明；注册用户只在主机开了「允许注册用户使用自动模式」时带，
-// 且写的是成员的租户边界（不是「主人的电脑」）；快照访客、第三方模型一律不带。
+// 且写的是成员的租户边界（不是「主人的电脑」）；插件沙箱、第三方模型一律不带。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
@@ -29,7 +29,7 @@ test('注册用户：开关关着不带；开了带成员边界、不带主人�
   assert.doesNotMatch(env, /User's computer/);   // 成员没有主人设备这类工具，说明也不给
   assert.ok(r.autoMode.allow.includes('$defaults'));
   assert.ok(autoModeNudge({ ctx: member }).length > 0);
-  // 快照访客、第三方模型不带
+  // 插件沙箱、第三方模型不带
   assert.deepEqual(autoModeRules({ ctx: { ...member, snap: true } }), {});
   assert.deepEqual(autoModeRules({ ctx: member, snap: true }), {});
   S.setClaudeSettings(admin, { allowMemberAutoMode: false });

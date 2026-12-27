@@ -59,7 +59,7 @@ test('resolveTurnMode：无人值守固定 default；请求 > 会话 > 父会话
   S.setClaudeSettings(admin, { allowBypass: null });
 });
 
-test('快照对话的一次性桶共用 scratch: 键；存成工作空间的不算', () => {
+test('临时对话的一次性桶共用 scratch: 键；存成工作空间的不算', () => {
   const bucket = path.join(user.dataDir, 'quickchat', 'b1');
   assert.equal(P.folderKeyFor(user, bucket), 'scratch:');
   assert.equal(P.folderKeyFor(user, path.join(user.dataDir, 'quickchat', 'b2', 'sub')), 'scratch:');
@@ -67,11 +67,11 @@ test('快照对话的一次性桶共用 scratch: 键；存成工作空间的不�
   const projFile = path.join(tmp, 'dora-projects.json');
   writeFileSync(projFile, JSON.stringify({ projects: [{ id: 'p1', path: bucket }] }));
   assert.equal(P.folderKeyFor({ ...user, claudeProjects: projFile }, bucket), P.folderKey(bucket));
-  // 快照访客 / 分享身份没有快照桶的概念
+  // 插件沙箱 / 分享身份没有临时对话的概念
   assert.equal(P.folderKeyFor({ kind: 'share', key: 's' }, bucket), P.folderKey(bucket));
 });
 
-test('deferredModeFor：干活时选的绕过权限，定局停放前切过去；一致 / 无记忆 / 快照不切；沙箱夹紧', () => {
+test('deferredModeFor：干活时选的绕过权限，定局停放前切过去；一致 / 无记忆 / 插件沙箱不切；沙箱夹紧', () => {
   S._resetClaudeSettingsCache(); P._resetPermissions();
   S.setClaudeSettings(admin, { allowBypass: true });
   setChatPrefsPermissionMode(admin, 'sess-d', 'bypassPermissions');

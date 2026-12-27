@@ -12,6 +12,9 @@ import { claudeDriver } from '../../collab/claude-driver.mjs';
 import { familyLink, resolveTargetEx, directTarget, driverFor, relationOf, forgetSession } from './links.mjs';
 import { stateOf, titleOf } from './status.mjs';
 import { MULTICAST_RE } from './group-hooks.mjs';
+import { haltInbox } from './wake.mjs';
+import { cancelAutoResume } from '../auto-resume.mjs';
+import { _inbox } from './state.mjs';
 
 // 标准操作（名字与说明只在这里写一份；驱动实现其中几样，另可声明自己的专有操作并带 desc）
 export const ACTIONS = Object.freeze({
@@ -284,10 +287,16 @@ export async function stopSession(ctx, agent, sid, { title = '' } = {}) {
   if (!d || typeof d.stop !== 'function' || (agent !== 'claude' && !(d.caps && d.caps.stop))) {
     return { ok: false, target: sid, reason: `「${title || sid.slice(0, 8)}」是 ${label} 的会话，这里停不了：告诉用户去 ${label} 页里停。` };
   }
+  // 先记下此刻挂着哪些后台任务：停下会把它们一起结束，回话里要说清
+  let tasks = [];
+  try { tasks = d.backgroundTasks?.(ctx, sid) || []; } catch {}
+  if (agent === 'claude') cancelAutoResume(ctx.key, sid);   // 排着额度重置、重启、断网后自动继续的，停下就别再自己开跑
   let r;
   try { r = await d.stop(ctx, sid); } catch (e) { r = { ok: false, reason: String((e && e.message) || e) }; }
   if (!r || !r.ok) return { ok: false, target: sid, reason: (r && r.reason) || `${label} 没答应` };
-  return { ok: true, target: sid, agent, wasRunning: r.wasRunning !== false };
+  haltInbox(ctx, sid);   // 本来就空闲、正等着被唤醒的也扣住
+  const held = _inbox(ctx.key, sid).filter((i) => !i.quiet).length;
+  return { ok: true, target: sid, agent, wasRunning: r.wasRunning !== false, ...(tasks.length ? { tasks } : {}), ...(held ? { held } : {}) };
 }
 
 // —— 生命周期操作 ——
@@ -357,6 +366,13 @@ export async function configureFor(ctx, caller, req = {}, opts = {}) {
   if (t.err) return { ok: false, reason: t.err };
   const r = await configureSession(ctx, t.agent, t.id, req, { ...opts, title: t.title });
   return { ...r, title: t.title, name: t.name, relation: t.relation, ...(r.ok ? {} : { agent: t.agent }) };
+}
+/** 停下之后要让发起方知道的：结束了哪些后台任务、扣住了几条消息（四家的工具文案共用；没有就空串）。 */
+export function stopExtras(r) {
+  const out = [];
+  if (r.tasks?.length) out.push(`一起结束的后台任务 ${r.tasks.length} 项：${r.tasks.slice(0, 5).join('、')}${r.tasks.length > 5 ? ' 等' : ''}。它交给别的程序或队列去跑的活不在此列，要停得另外去停。`);
+  if (r.held) out.push(`扣住了还没处理的 ${r.held} 条消息 / 汇报，不会再把它叫醒；下次给它发消息时一起送到。`);
+  return out.join('');
 }
 export async function stopFor(ctx, caller, req = {}) {
   const t = await targetOf(ctx, caller, req.to);

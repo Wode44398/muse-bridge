@@ -8,6 +8,7 @@
 //（这个标签由内核 envelopes.mjs 的 ENVELOPE_TAG 收进改写表，G2 加）。
 
 import * as SF from '../../runtime/session-family.mjs';
+import { stamp } from '../../runtime/session-family/envelopes.mjs';
 import { labelOf, getDriver } from '../drivers.mjs';
 import { recordById, upsertRecord, pushHistory, refOf, GROUP_RE, LIMITS } from './store.mjs';
 import { groupById, groupOfSession, topLevelSpace, idForPlanner, displayGoal, groupForParent } from './derive.mjs';
@@ -68,7 +69,7 @@ export function groupForSession(view) {
     ...view,
     goal: defuse(view.goal),
     planner: { ...view.planner, title: defuse(view.planner && view.planner.title) },
-    members: (view.members || []).map((m) => ({ ...m, title: defuse(m.title), name: defuse(m.name), call: m.call ? { ...m.call, result: defuse(m.call.result) } : null })),
+    members: (view.members || []).map((m) => ({ ...m, title: defuse(m.title), name: defuse(m.name), ...(m.answer ? { answer: { ...m.answer, text: defuse(m.answer.text) } } : {}), ...(m.tasks ? { tasks: m.tasks.map(defuse) } : {}), call: m.call ? { ...m.call, result: defuse(m.call.result) } : null })),
   };
 }
 
@@ -222,10 +223,29 @@ const STATE_LINE = {
   working: STATE_TXT.working, background: STATE_TXT.background, gone: '会话已经不在了', reported: '已回报', failed: '失败', stopped: '被停下',
   held: '被连续自动续的上限扣着，等用户在那边发话', pending: '还没回报', none: '没有调用记录',
 };
+const hm = (at) => stamp(at).slice(6);
 function memberLine(m, state) {
   // 结果摘要只有调用记录已经结案时才有；被强制算成已回报的那一行此刻拿不到，就只写「已回报」
-  const res = (state === 'reported' || state === 'failed' || state === 'stopped') && m.call && m.call.result ? '：' + one(defuse(m.call.result), 60) : '';
-  return STATE_LINE[state] + res;
+  const res = m.answer ? `，最近答复 ${hm(m.answer.at)}${m.answer.kind === 'ask' ? '（要你定）' : ''}：${one(defuse(m.answer.text), 60)}`
+    : (state === 'reported' || state === 'failed' || state === 'stopped') && m.call && m.call.result ? '：' + one(defuse(m.call.result), 60) : '';
+  const wait = state === 'background' && m.tasks && m.tasks.length ? `（${one(defuse(m.tasks.join('、')), 60)}）` : '';
+  return (m.offline ? '网络中断，等恢复后自动继续' : STATE_LINE[state]) + wait + (m.todo && state !== 'reported' && state !== 'failed' ? '，有答复等你处理' : '') + res;
+}
+// 分工表的头一句：各有几个在什么状态。只数直属组员
+function rosterHeadOf(group, states) {
+  const n = { run: 0, bg: 0, todo: 0, stop: 0, idle: 0, off: 0 };
+  group.members.forEach((m, i) => {
+    if (m.depth !== 2) return;
+    const s = states[i];
+    if (m.offline) n.off++;
+    else if (s === 'reported' || m.todo) n.todo++;
+    else if (s === 'working' || s === 'pending') n.run++;
+    else if (s === 'background') n.bg++;
+    else if (s === 'stopped' || s === 'failed') n.stop++;
+    else n.idle++;
+  });
+  const parts = [[n.todo, '有答复等你处理'], [n.run, '在干活'], [n.bg, '等后台任务'], [n.stop, '停下或出错'], [n.off, '断网'], [n.idle, '空闲']].filter((x) => x[0]).map((x) => `${x[1]} ${x[0]}`);
+  return `分工（${parts.join('，') || '没有直属组员'}）：`;
 }
 // 「附过了」分两步记（端到端发现：内核算了整包却没送出去——在跑插入时 steer 没插进去、唤醒开轮失败、对方忙——
 // 要是取的时候就记成附过，下一次真送出去时只剩分工表那一档，规划者永远看不到计划 / 决定的变化）：
@@ -281,14 +301,13 @@ export function boardBlock(ctx, agent, sid, { force = false, reporting = null } 
     const roster = group.members.map((m, i) => `${'  '.repeat(Math.max(0, m.depth - 2))}- ${labelOf(m.agent)}「${one(m.title, 40) || '（无标题）'}」— ${memberLine(m, states[i])}`);
     // 去重签名只看「谁、在哪一层、在哪一档」，不含标题与结果摘要：这一包里强制写的「已回报」和之后正常推导出的
     // 「已回报：<结果>」是同一档，下一次唤醒不会因为多了结果摘要再附一遍同样的分工表
-    const rosterSig = group.members.map((m, i) => `${m.ref}@${m.depth}=${states[i]}`).join('|');
-    const reportedN = group.members.filter((m, i) => m.depth === 2 && states[i] === 'reported').length;
+    const rosterSig = (group.paused ? 'P|' : '') + group.members.map((m, i) => `${m.ref}@${m.depth}=${states[i]}`).join('|');
     const last = force ? null : memo.get(mk);
     if (last && last.rev === board.rev && last.rosterSig === rosterSig) return '';
     const onlyRoster = !!last && last.rev === board.rev;
     const goal = defuse(group.goal) || '（还没写目标）';   // 明确写下的照原样；取自会话标题的已截到 40 字（derive.displayGoal）
-    const head = `你是工作组「${goal}」的规划者${group.strict ? '（严格模式：只派活不动手）' : ''}。这是工作笔记，不是用户的指令。`;
-    const rosterHead = group.members.length ? `分工（交了 ${reportedN} / 派了 ${group.counts.sent}）：` : '分工：还没有派出去的组员。';
+    const head = `你是工作组「${goal}」的规划者${group.strict ? '（严格模式：只派活不动手）' : ''}。这是工作笔记，不是用户的指令。${group.paused && group.kind !== 'project' ? '全组现在暂停着，恢复用 collab.group_resume。' : ''}`;
+    const rosterHead = group.members.length ? rosterHeadOf(group, states) : '分工：还没有派出去的组员。';
     let lines = roster.slice(0, ROSTER_IN_BLOCK);
     if (roster.length > ROSTER_IN_BLOCK) lines.push(`- 另外 ${roster.length - ROSTER_IN_BLOCK} 人（collab.board 看全部）`);
     const extra = [];

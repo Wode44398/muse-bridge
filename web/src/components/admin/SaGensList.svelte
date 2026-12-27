@@ -1,7 +1,7 @@
 <script>
   // 活跃生成列表（总览/活跃进程共用）。withStop 时带「中止」按钮。
   import { api } from '../../lib/api.js';
-  import { sa, liveGens, fmtDur, saToast, loadActive } from '../../lib/serverAdmin.svelte.js';
+  import { sa, liveGens, fmtDur, saToast, saConfirm, loadActive } from '../../lib/serverAdmin.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
 
   let { gens = [], withStop = false } = $props();
@@ -11,8 +11,14 @@
   const isAgy = (key) => String(key || '').startsWith('agy:');
 
   async function stopGen(g) {
+    if (!(await saConfirm(t('中止此对话？'), t('本轮将立即停止，未完成的内容不会继续生成；已执行的命令与文件改动不会撤销。'), { yes: t('中止'), danger: true }))) return;
+    // 确认期间列表仍在轮询：这一轮已结束就不发，免得中止到同一会话的下一轮（下一轮的用时比确认前短）
+    // 有起步时刻的认它：刚起步的一轮这时可能才拿到编号，还是同一轮。旧服务器没有时刻，只能比编号
+    const now = liveGens(sa.gens).find((x) => x.key === g.key && (g.startedAt ? x.startedAt === g.startedAt : x.sessionId === g.sessionId && !(x.elapsedMs < g.elapsedMs)));
+    if (!now) { saToast(t('对话状态已变化，未执行中止'), true); return; }
     try {
-      const r = await api.post('/api/admin/stop', { key: g.key, sessionId: g.sessionId || undefined });
+      // 刚起步的一轮还没有编号，只给 key 会把这个人别的对话一起停掉
+      const r = await api.post('/api/admin/stop', { key: g.key, sessionId: now.sessionId || undefined, startedAt: g.startedAt || undefined });
       saToast(r.ok ? t('已中止 {key}', { key: g.key }) : (tr(r.error) || t('中止失败')), !r.ok);
     } catch (e) { saToast(t('中止失败：{reason}', { reason: tr(e?.message || e) }), true); }
     setTimeout(loadActive, 350);
@@ -23,7 +29,7 @@
   <div class="sa-empty">{t('暂无运行中的 agent 对话')}</div>
 {:else}
   <div class="glist">
-    {#each live as g (g.key + (g.sessionId || ''))}
+    {#each live as g (g.key + '|' + (g.startedAt || g.sessionId || ''))}
       <div class="grow">
         {#if isAgy(g.key)}<span class="sa-badge blue">Antigravity · {ownerName(g.key)}</span>
         {:else if g.key === 'admin'}<span class="sa-badge blue">Claude · admin</span>

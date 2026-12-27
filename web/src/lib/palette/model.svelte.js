@@ -26,6 +26,16 @@ const clip = (s, n) => { const a = Array.from(String(s || '')); return a.length 
 export class PaletteModel {
   // —— 面板本身 ——
   open = $state(false);
+  // 候选要不要算：开着时算。手机主页那块面板（PullPanel）还没拉开就要先摆好、收回胶囊的途中也不能空掉，
+  // 所以它挂上时把 hold 置真：close() 之后候选留着，由它收完再 release()
+  fed = $state(false);
+  hold = false;
+  track = null;                 // 分两列时方向键按看到的顺序走：各条的序号，先左列后右列
+  byKey = false;                // 这次是键盘呼出来的
+  stay = false;                 // 去别的分页时停在原样等那一页长出来（手机，和电脑的主页上）；电脑的分页里不等，点了当场收
+  leaving = $state(false);      // 正停着等
+  /** 选中的这一条此刻是哪个元素（手机）：去别的分页时那一页从它长出来。不给就从主页上的入口长 */
+  origin = null;
   sys = $state(false);          // 系统级小窗（桌面客户端的全局热键呼出）：没有「细看」那一块，离开面板的动作交给主窗口
   ctx = $state(null);           // 带入的上下文：选中的文字 / 剪贴板里的链接
   text = $state('');
@@ -37,7 +47,7 @@ export class PaletteModel {
   nl = $state(null);            // 一句话解析：{ q, phase: 'wait' | 'plan' | 'fail', plan }
   askAgent = $state('claude');
   narrow = $state(false);       // 界面没有「细看」那一块（手机、小窗）
-  receipt = $state(null);       // 原地完成的操作留下的回执：{ id, text, undo?, err? }
+  receipt = $state(null);       // 原地完成的操作留下的回执：{ id, text, undo?, err?, late? }；late = 面板收起后才回来的，还没人看过
   result = $state(null);        // 操作表里的操作执行后的返回：{ title, text }（在「细看」里看）
   busy = $state(false);
   expanded = $state({});
@@ -49,11 +59,11 @@ export class PaletteModel {
   #nlTimer = 0;
 
   // ———————————————— 数据（都从来源现算，来源是响应式的） ————————————————
-  sessions = $derived(this.open ? allSessions() : []);
-  settingDefs = $derived(this.open ? settingItems() : []);
-  commands = $derived(this.open ? commandItems(this) : []);
-  pages = $derived(this.open ? pageItems() : []);
-  routines = $derived(this.open ? routineList() : []);
+  sessions = $derived(this.fed ? allSessions() : []);
+  settingDefs = $derived(this.fed ? settingItems() : []);
+  commands = $derived(this.fed ? commandItems(this) : []);
+  pages = $derived(this.fed ? pageItems() : []);
+  routines = $derived(this.fed ? routineList() : []);
   askAgents = $derived(askAgents());
   get canAsk() { return this.askAgents.length > 0 && me.kind !== 'none'; }
   get canRoutine() { return routinesOn(); }
@@ -91,7 +101,7 @@ export class PaletteModel {
 
   // ———————————————— 候选 ————————————————
   view = $derived.by(() => {
-    if (!this.open) return { groups: [], mode: 'idle' };
+    if (!this.fed) return { groups: [], mode: 'idle' };
     return buildView({
       model: this, q: this.text, scope: this.scope, flow: this.flow, sys: this.sys, pageAgent: this.pageAgent, ctx: this.ctx, ctxItems: this.#ctxItems(),
       nl: this.nl, expanded: this.expanded, now: Date.now(), canAsk: this.canAsk,
@@ -119,14 +129,25 @@ export class PaletteModel {
     const a = actId ? acts.find((x) => x.id === actId) : acts[0];
     if (!a) return;
     if (it.kind !== 'opt' && it.kind !== 'more') noteUse(it.key);
-    await this.#settle(() => perform(this, it, a.id), { quiet: it.kind === 'setting' });
+    await this.#settle((sig) => perform(this, it, a.id, sig), { quiet: it.kind === 'setting' });
   }
+  // 一次只跑一个动作。面板一收起就翻篇（#task）：没等到的那一次回来时只留下回执，不碰后来的状态，不会把又打开的面板关掉。
+  // 动作拿到一个中止信号（#ctl）：被收起叫停的，等到一半就别再把人带走、也别动输入框；已经发出去的请求照常办完
+  #task = 0;
+  #ctl = null;
   async #settle(fn, { quiet = false } = {}) {
+    const my = ++this.#task, born = seq, ctl = this.#ctl = new AbortController();
     this.busy = true;
     let out = null;
-    try { out = await fn(); }
+    try { out = await fn(ctl.signal); }
     catch (e) { out = { receipt: { text: tr(String(e?.message || e)) || t('操作失败'), err: true } }; }
+    if (my !== this.#task) {
+      // 收起后才回来的：留到下次拉开（已经又开着就是现在看见了）。这期间做了别的、那边的回执已经摆着，不盖掉它，除非这一次是出错
+      if (out?.receipt && (out.receipt.err || !(this.receipt?.id > born))) this.receipt = { id: ++seq, ...out.receipt, late: !this.open };
+      return;
+    }
     this.busy = false;
+    this.leaving = false;
     if (!out) { this.#clampHi(); return; }
     if (out.flow) return this.startFlow(out.flow);
     if (out.result !== undefined) this.result = out.result;
@@ -144,7 +165,7 @@ export class PaletteModel {
   expand(group) { this.expanded = { ...this.expanded, [group]: true }; }
 
   // —— 给 actions.js / nl.js 用的几个口 ——
-  sessionAct(s, act) { return sessionAct(this, s, act); }
+  sessionAct(s, act, sig = null) { return sessionAct(this, s, act, sig); }
   canSplit(s) { return canSplit(s); }
   canWindow(s) { return canWindowSession(s); }
   canArchive(s) { return canArchive(s); }
@@ -174,7 +195,7 @@ export class PaletteModel {
   reloadSoon() { setTimeout(() => { if (this.open) loadSessions({ force: true }); }, 1200); }
 
   /** 一句话任务：在那一家开一条新对话。发出去就回到「现在」，新对话随即出现在「运行中」。 */
-  async ask(text, agent) {
+  async ask(text, agent, sig = null) {
     const msg = String(text || '').trim();
     if (!msg) return null;
     if (!collabOn() || this.sys) {
@@ -185,7 +206,7 @@ export class PaletteModel {
       return { leave: true };
     }
     const d = await runOp('chat.send', { ...(agent === 'claude' ? {} : { agent }), message: msg });
-    this.clearInput();
+    if (!sig?.aborted) this.clearInput();
     this.reloadSoon();
     const sid = d?.sessionId || '';
     return { receipt: { text: t('已发送给 {agent} · 新对话', { agent: agentName(agent) }), open: sid ? { agent, sessionId: sid } : null } };
@@ -200,7 +221,7 @@ export class PaletteModel {
     return null;
   }
   /** 回执上的「打开」：去刚发出去的那条对话 */
-  openReceipt() { const o = this.receipt?.open; if (o) return this.#settle(() => sessionAct(this, { agent: o.agent, id: o.sessionId, title: '' }, 'open')); }
+  openReceipt() { const o = this.receipt?.open; if (o) return this.#settle((sig) => sessionAct(this, { agent: o.agent, id: o.sessionId, title: '' }, 'open', sig)); }
 
   // ———————————————— 分步填参数 ————————————————
   startFlow(cmd, preset = {}) {
@@ -273,7 +294,9 @@ export class PaletteModel {
   move(d) {
     if (this.col === 'act') { const n = this.actions.length; if (n) this.actHi = (this.actHi + d + n) % n; return; }
     const n = this.flat.length;
-    if (n) this.hi = (Math.min(this.hi, n - 1) + d + n) % n;
+    if (!n) return;
+    const k = this.track?.length === n ? this.track : null, at = Math.min(this.hi, n - 1), i = ((k ? k.indexOf(at) : at) + d + n) % n;
+    this.hi = k ? k[i] : i;
   }
   toActions() { if (this.cur && this.actions.length > 1 && !this.narrow) { this.col = 'act'; this.actHi = 0; return true; } return false; }
   toList() { if (this.col === 'act') { this.col = 'list'; return true; } return false; }
@@ -321,23 +344,46 @@ export class PaletteModel {
 
   // ———————————————— 开合 ————————————————
   /** scope：一呼出就落在哪个范围（分页侧栏的「搜索」给 'ses'）；agent：这一页是哪一家（排序时它的会话靠前、一句话任务默认发给它） */
-  show({ scope = 'all', agent = null, sys = this.sys } = {}) {
+  show({ scope = 'all', agent = null, sys = this.sys, key = false } = {}) {
     if (me.kind === 'none') return;
+    this.byKey = key;
+    if (this.leaving) this.close();               // 停在原样等着的时候又呼出：不去了，重新开始
     this.sys = sys;
     const a = agent ?? agentOfScreen(ui.screen) ?? '';
     this.pageAgent = a;
     this.askAgent = this.defaultAgent;
-    this.flow = null; this.text = ''; this.scope = scope; this.hi = 0; this.col = 'list'; this.actHi = 0; this.expanded = {}; this.result = null; this.ctx = null; this.#stopNL();
-    clearBodySearch(); clearFileSearch();
-    this.open = true;
+    this.#fresh(scope);
+    if (this.receipt?.late) this.receipt = { ...this.receipt, late: false };
+    this.fed = true; this.open = true;
     untrack(() => {
       loadSessions(); loadOps(); warmSettings(); warmRoutines(); loadUsage();
       if (scope === 'help') warmManual();
       if (!sys) grabContext().then((c) => { if (this.open && !this.text && c) this.ctx = c; }).catch(() => {});
     });
   }
-  close() { this.open = false; this.flow = null; this.busy = false; this.#stopNL(); clearBodySearch(); clearFileSearch(); }
-  toggle(opts) { if (this.open) this.close(); else this.show(opts); }
+  #fresh(scope) {
+    this.flow = null; this.text = ''; this.scope = scope; this.hi = 0; this.col = 'list'; this.actHi = 0; this.expanded = {}; this.result = null; this.ctx = null; this.#stopNL();
+    clearBodySearch(); clearFileSearch();
+  }
+  /** 手机：手指刚落在主页空白处。先按「现在」把候选算好，面板趁看不见时挂上；没往下拉就 release() */
+  arm() {
+    if (this.open || this.fed || me.kind === 'none') return;
+    this.pageAgent = ''; this.askAgent = this.defaultAgent;
+    this.#fresh('all');
+    if (!this.receipt?.late) this.receipt = null;   // 上一回看过的回执不再摆出来；收起后才回来的留着
+    this.fed = true;
+    untrack(() => { loadSessions(); warmRoutines(); });
+  }
+  /** 收起。正在等的那件事就此叫停 */
+  close() { this.#ctl?.abort(); this.#shut(); }
+  #shut() { this.#task++; this.#ctl = null; this.open = this.leaving = this.busy = false; if (!this.hold) this.release(); }
+  /** 候选、分步填的参数、还没回来的搜索都放掉 */
+  release() { this.fed = false; this.leaving = false; this.flow = null; this.#stopNL(); clearBodySearch(); clearFileSearch(); }
+  /** 收起，因为要去别的分页；正在做的事照做。stay：面板先停在原样等那一页，那期间不接第二下，这时再 close() 就是不去了 */
+  leave() { if (this.hold && this.stay) { this.open = false; this.leaving = true; } else this.#shut(); }
+  /** 去别的分页时从哪长出来（给 openPage 的参数） */
+  whence() { const el = this.origin?.(); return el?.isConnected ? { from: el, radius: 20 } : {}; }
+  toggle(opts) { if (this.open || this.leaving) this.close(); else this.show(opts); }
 }
 
 export { screenOf };

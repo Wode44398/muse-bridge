@@ -7,7 +7,6 @@
   import { menuIcon } from '../lib/menuIcons.svelte.js';
   import { pushBackLayer } from '../lib/nav.js';
   import { menuPop, menuNav, backdropOut } from '../lib/menuMotion.js';
-  import { IS_CSNAP } from '../lib/csnap.js';
   import { t } from '../lib/i18n.js';
   import { cs } from '../lib/claudeSettings.svelte.js';
   import { ostyle, outputStyleLabel, outputStyleDesc, outputStyleOptions, currentOutputStyle, loadSessionOutputStyle, setSessionOutputStyle } from '../lib/outputStyle.svelte.js';
@@ -16,7 +15,7 @@
   // startView：工具条上的输出风格芯片点开时直接进子菜单
   let { onClose, onPickFiles, onPickPhotos, onPickFolder, dir = 'up', pluginActions = [], onPluginAction = null, startView = 'main' } = $props();
 
-  let view = $state(startView === 'ostyle' && !IS_CSNAP ? 'ostyle' : 'main'); // 'main' | 'ostyle'
+  let view = $state(startView === 'ostyle' ? 'ostyle' : 'main'); // 'main' | 'ostyle'
 
   // 安卓系统返回沿内部视图逐级退（风格→主菜单→关闭）；卸载自动出栈。
   $effect(() => pushBackLayer(() => {
@@ -37,7 +36,7 @@
   const oStyleList = $derived(outputStyleOptions().filter((v) => v !== 'default' || defOStyle.toLowerCase() !== 'default' || curOStyle === 'default'));
   function openOStyle() { view = 'ostyle'; loadSessionOutputStyle(); }
   // 菜单一打开主行就要显示对：这个会话的覆盖本地还没有（别的设备改的、重载后没走 loadSession 的）就先补拉
-  if (!IS_CSNAP && currentOutputStyle() === undefined) loadSessionOutputStyle();
+  if (currentOutputStyle() === undefined) loadSessionOutputStyle();
   async function pickOStyle(v) { if (await setSessionOutputStyle(v)) close(); }
 
 </script>
@@ -64,18 +63,15 @@
       <span class="am-name">{t('挂载文件夹')}</span>
     </button>
     <div class="am-div"></div>
-    <!-- 快照模式后端强制 research=false（子 agent 成本），开关一并隐藏免得看着能开实际无效 -->
-    {#if !IS_CSNAP}
-      <button class="am-row" role="menuitemcheckbox" aria-checked={!!settings.research} onclick={toggleResearch}>
-        <svg class="am-ic" viewBox="0 0 20 20" fill="currentColor"><path d={menuIcon('research')} /></svg>
-        <span class="am-name">Research</span>
-        {#if settings.research}<span class="am-check">✓</span>{/if}
-      </button>
-      <button class="am-row" role="menuitem" aria-haspopup="menu" data-mm-stay onclick={openOStyle}>
-        <svg class="am-ic" viewBox="0 0 20 20" fill="currentColor"><path d={menuIcon('feather')} /></svg>
-        <span class="am-name">{t('输出风格')}</span><span class="am-right">{oStyleName} ›</span>
-      </button>
-    {/if}
+    <button class="am-row" role="menuitemcheckbox" aria-checked={!!settings.research} onclick={toggleResearch}>
+      <svg class="am-ic" viewBox="0 0 20 20" fill="currentColor"><path d={menuIcon('research')} /></svg>
+      <span class="am-name">Research</span>
+      {#if settings.research}<span class="am-check">✓</span>{/if}
+    </button>
+    <button class="am-row" role="menuitem" aria-haspopup="menu" data-mm-stay onclick={openOStyle}>
+      <svg class="am-ic" viewBox="0 0 20 20" fill="currentColor"><path d={menuIcon('feather')} /></svg>
+      <span class="am-name">{t('输出风格')}</span><span class="am-right">{oStyleName} ›</span>
+    </button>
     {#if pluginActions.length && onPluginAction}
       <div class="am-div"></div>
       {#each pluginActions as a (a.plugin + '/' + a.id)}

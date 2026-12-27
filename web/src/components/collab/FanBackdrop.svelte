@@ -47,8 +47,8 @@
 {#if stage.fan > 0.002}
   <button type="button" class="fanbg" class:lit={!dark} class:noglass={!glassState.on} style:opacity={Math.min(1, stage.fan)} style:pointer-events={on ? 'auto' : 'none'}
     style:--fd={CARD.fanDim} tabindex="-1" aria-label={t('收起')} onclick={() => onclose?.()}>
-    <!-- plane 0：原生画玻璃时这一层垫在 Dock 底下（同这里的层叠）；fill = 下面 ::after 那层薄黑 / 薄白（原生那边一起画） -->
-    <canvas class="fbc" use:backdrop={{ blur: CARD.fanBlur, plane: 0, z: -1, fill: () => ({ c: dark ? 0 : 1, a: CARD.fanDim }) }} aria-hidden="true"></canvas>
+    <!-- z -1：原生画玻璃时这一层垫在 Dock 底下（同这里的层叠）；fill = 下面 ::after 那层薄黑 / 薄白（原生那边一起画） -->
+    <canvas class="fbc" use:backdrop={{ blur: CARD.fanBlur, fan: true, z: -1, fill: () => ({ c: dark ? 0 : 1, a: CARD.fanDim }) }} aria-hidden="true"></canvas>
   </button>
 {/if}
 

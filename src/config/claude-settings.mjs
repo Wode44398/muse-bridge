@@ -23,7 +23,8 @@
 //   optionLabels  enum 各值的中文显示名（与 options 同序）；optionDescs 选择页里每项的一行说明
 export const CLAUDE_SETTING_GROUPS = Object.freeze([
   { id: 'limits', label: '达到用量上限时' },
-  { id: 'restart', label: '服务意外重启时' },
+  { id: 'restart', label: '服务器意外重启时' },
+  { id: 'network', label: '网络中断时' },
   { id: 'defaults', label: '新会话默认' },
   { id: 'chat', label: '对话' },
   { id: 'collab', label: '会话协作' },
@@ -39,7 +40,7 @@ export const CLAUDE_SETTING_GROUPS = Object.freeze([
 export const PERMISSION_MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']);
 // 非管理员（注册用户、沙箱身份）能选的权限模式：绕过只给主机管理员；自动要主机开「允许注册用户使用自动模式」。
 export const PERMISSION_MODES_SANDBOX = Object.freeze(['default', 'acceptEdits', 'plan']);
-// 开了「允许注册用户使用自动模式」时注册用户的上限（与 PERMISSION_MODES 同序）。快照访客不在此列。
+// 开了「允许注册用户使用自动模式」时注册用户的上限（与 PERMISSION_MODES 同序）。插件沙箱不在此列。
 export const PERMISSION_MODES_MEMBER_AUTO = Object.freeze(['default', 'acceptEdits', 'plan', 'auto']);
 export const BUILTIN_OUTPUT_STYLES = Object.freeze(['default', 'Proactive', 'Concise', 'Explanatory', 'Learning']);
 // 分支前缀不许用的受保护名（官方 ccd_settings 的校验口径）。
@@ -51,9 +52,13 @@ export const CLAUDE_SETTINGS = Object.freeze([
   { key: 'autoContinueOnLimit', group: 'limits', scope: 'user', type: 'bool', default: true,
     label: '限额重置后自动继续', desc: '达到 5 小时用量上限后，在额度恢复时自动继续本轮。' },
 
-  // —— 服务意外重启时（runtime/restart-resume.mjs：启动时按 inflight 台账认出上一条命没跑完的轮，替用户发一句「继续」）——
+  // —— 服务器意外重启时（runtime/restart-resume.mjs：启动时按 inflight 台账认出上一条命没跑完的轮，替用户发一句「继续」）——
   { key: 'autoResumeOnRestart', group: 'restart', scope: 'user', type: 'bool', default: true,
-    label: '自动恢复中断的对话', desc: 'Bridge 服务崩溃、被终止或电脑重启导致对话中断时，在服务恢复后自动从中断处继续。' },
+    label: '自动恢复中断的对话', desc: 'Bridge 服务器崩溃、被终止或电脑重启导致对话中断时，在服务器恢复后自动从中断处继续。' },
+
+  // —— 网络中断时（runtime/net-resume.mjs：一轮断在网络上就等着，探到恢复后替用户发一句「继续」）——
+  { key: 'autoResumeOnNetwork', group: 'network', scope: 'user', type: 'bool', default: true,
+    label: '网络恢复后自动继续', desc: '网络中断导致对话停止时，在网络恢复后自动从中断处继续。' },
 
   // —— 新会话默认（会话里可以单独改，改的只是那个会话）——
   { key: 'permissionMode', group: 'defaults', scope: 'user', type: 'enum', options: PERMISSION_MODES, default: 'auto',
@@ -167,7 +172,7 @@ export const CLAUDE_SETTINGS = Object.freeze([
     label: '允许注册用户使用自动模式', desc: '开启后，每一步操作由官方安全检查审核，注册用户的操作范围仍限于各自的文件夹。绕过权限仍仅限管理员使用。' },
   // —— 调试（改进 harness 用）：开着时系统提示要求 Claude 批判性使用工具，把 harness 的毛病记进服务端根目录 harness-feedback/（agent-api/ops/feedback.mjs feedback.harness）——
   { key: 'debugMode', group: 'debug', scope: 'user', type: 'bool', default: false, admin: true,
-    label: '调试模式', desc: '开启后，Claude 将批判性地使用 harness，把工具缺陷、冗余设计与缺失功能记录为反馈，保存到服务端根目录的 harness-feedback 文件夹。开启期间，任务本身的优先级降低。' },
+    label: '调试模式', desc: '开启后，Claude 将批判性地使用 harness，把工具缺陷、冗余设计与缺失功能记录为反馈，保存到 Bridge 服务器目录下的 harness-feedback 文件夹。开启期间，任务本身的优先级降低。' },
 ]);
 
 export const CLAUDE_SETTING_BY_KEY = Object.freeze(Object.fromEntries(CLAUDE_SETTINGS.map((s) => [s.key, s])));

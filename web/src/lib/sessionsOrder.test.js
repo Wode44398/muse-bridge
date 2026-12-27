@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { placeTouched, sortByMtime, insertByMtime, provisionalTitle } from './sessionsOrder.js';
+import { placeTouched, sortByMtime, insertByMtime, provisionalTitle, flagLog } from './sessionsOrder.js';
 
 const mk = (id, mtime) => ({ id, mtime, title: id });
 const ids = (l) => l.map((s) => s.id);
@@ -60,4 +60,19 @@ test('provisionalTitle: first non-empty line, capped', () => {
   assert.equal(provisionalTitle('\n  hello world \nsecond'), 'hello world');
   assert.equal(provisionalTitle(''), '');
   assert.equal(provisionalTitle('x'.repeat(200)).length, 81);
+});
+
+test('flagLog：请求发出之后总线说过的状态不被旧响应盖掉；请求之前的以响应为准', () => {
+  const f = flagLog();
+  f.note('a', { thinking: false, unread: 90 }, 100);
+  f.note('b', { unread: 0 }, 40);
+  const stale = [{ id: 'a', thinking: true }, { id: 'b', unread: 30 }, { id: 'c' }];
+  assert.deepEqual(f.apply(stale, 50), [{ id: 'a', thinking: false, unread: 90 }, { id: 'b', unread: 30 }, { id: 'c' }]);
+  assert.deepEqual(f.apply(stale, 200), stale);
+  assert.equal(f.apply(stale, 50)[0].unread, 90, '后发的先回来，不影响还在路上的那次');
+  f.note('a', { pending: true }, 120);
+  assert.deepEqual(f.apply([{ id: 'a' }], 110), [{ id: 'a', pending: true }], '只盖请求之后说过的那几项');
+  f.note('d', { thinking: true }, 100);
+  f.note('d', { unread: 0 }, 300);
+  assert.deepEqual(f.apply([{ id: 'd', thinking: false, unread: 250 }], 280), [{ id: 'd', thinking: false, unread: 0 }], '早先的「在跑」不随新的已读复活');
 });

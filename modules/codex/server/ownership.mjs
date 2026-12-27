@@ -64,6 +64,9 @@ export function ownsThread(ctx, id) {
   return true;
 }
 
+/** 台账里有没有这个线程，不管是谁的。 */
+export const threadKnown = (id) => Object.hasOwn(load().threads, String(id || ''));
+
 /** 所属号（台账为准；没有记录 = null，调用方按本机账号算）。 */
 export function threadAccount(id) {
   return load().threads[String(id || '')]?.accountId || null;

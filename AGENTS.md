@@ -32,7 +32,7 @@
 - `config.json` 的 `feedbackRelay`：bridge 的反馈推送发到 Muse 的反馈中继（`feedback-worker/`），带 `distro: "muse"`，中继转成本仓库的 Issue；
   推送开关 `feedbackUpstream` 不写（默认关，管理员在网页里自己开）；
 - 服务单元的环境变量：`BRIDGE_AUDIENCE_HINT`（控制台的多人开关只读，提示在 Muse 里说）、`BRIDGE_PROXY_FORCED`（模型服务一律走出站代理）、
-  `BRIDGE_MODULES_HIDE`（没选的可选 agent：codex / agy）、选了 Codex 时 `BRIDGE_CODEX_CLI_SOURCES`（运行组件先走 GitHub）、第一次带上 Media Studio 时写 `agents.studio=false`（stamp `ops/vertex-offered`；早期写的 `agents.gemini` 服务端读的时候换成 studio）、`DIMENSIO_BROWSER=off`、`BRIDGE_UPDATE_HINT`、小内存旋钮等；
+  `BRIDGE_MODULES_HIDE`（没选的可选 agent：codex / agy）、选了 Codex 时 `BRIDGE_CODEX_CLI_SOURCES`（运行组件先走 GitHub）、第一次带上 Media Studio 时写 `agents.studio=false`（stamp `ops/vertex-offered`；早期写的 `agents.gemini` 服务端读的时候换成 studio）、`DIMENSIO_BROWSER=off`、`BRIDGE_MEMBER_BOX=0`（VM 起不了成员沙箱）、`BRIDGE_UPDATE_HINT`、小内存旋钮等；
 - `plugins.json`：登记 Muse 插件，第一次对齐时关掉 VM 上用不了的内置功能（phone-control、phone-files、browser、edge、keep-awake）；
 - Muse 插件 `deploy/muse/plugin/`。
 

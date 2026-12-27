@@ -2,20 +2,29 @@
 //   管理员：/api/model-hub 的总览——模型中心自己的服务（文本给 Claude / dimensio、媒体给 Media Studio）、Vertex、
 //           老的三套（Claude 专用服务、dimensio 自建服务、Studio 自己的服务）与插件提供的；
 //           Claude 订阅号池沿用 agentSettings（ags），dimensio 内置厂商的 Key 沿用 dimensioSettings（ds）。
-//   成员：  没有 /api/model-hub（hub.ok 为假），只管他自己的 Claude 服务（claudeProviders 的 cp）与看管理员共享给他的。
+//   成员：  同一个接口给的是他自己那一份（hub.member）：服务、去向只有他自己的，没有 Vertex、ChatGPT 订阅、插件和「与成员共享」。
+//           要服务器启用成员沙箱才给用（hub.own 写明原因）；没放行又没存过服务时 hub.ok 为假，界面只剩他的 Claude 服务
+//           （claudeProviders 的 cp）与管理员共享给他的——和连着老服务端时一样。
 // v2 起首页是设置里的一个分区（model-hub，HubHome 渲染），添加 / 详情 / 老编辑器是挂在 App 根上的浮层（hubUi.sheet，
 // HubOverlays 渲染）——设置、dimensio 的「模型服务」面板、Studio 的托管服务行都经 openHubSheet / openModelHub 唤起。
 // 后端：src/routes/model-hub.mjs。
 import { api } from './api.js';
+import { asked } from './latestRead.js';
 import { me } from './state.svelte.js';
-import { cpSummaryText } from './claudeProviders.svelte.js';
+import { busOn } from './bus.js';
+import { cp, cpSummaryText } from './claudeProviders.svelte.js';
 import { openSettingsFromChat } from './settingsNav.svelte.js';
 import { t, tr } from './i18n.js';
 import { recall, remember } from './lastKnown.js';
+import { onWhoChange } from './whoChange.svelte.js';
 
-const HUB_KEYS = ['ok', 'v2', 'studioErr', 'vertex', 'services', 'claude', 'dimensio', 'studio', 'plugins', 'claudeGemini', 'codexHub', 'agyHub', 'prefs', 'builtins'];
-export const hub = $state({
-  ok: false,        // 拿到过总览（= 当前身份是管理员、服务端有这个功能）：设置入口与管理员视图看它
+const HUB_KEYS = ['ok', 'member', 'own', 'max', 'v2', 'studioErr', 'vertex', 'services', 'claude', 'dimensio', 'studio', 'plugins', 'claudeGemini', 'codexHub', 'agyHub', 'prefs', 'builtins'];
+const blank = () => ({
+  ok: false,        // 拿到过总览，而且有东西可看（成员那份没放行、又没存过服务时为假）：设置入口与首页看它
+  known: false,     // 问过、或有上次的快照：成员据此分清「还没问」与「没有」
+  member: false,    // 看到的是成员自己那一份
+  own: null,        // 成员：这一份现在给不给用 { ok, why, text }（why 见 src/runtime/own-keys.mjs）；管理员恒为 null
+  max: 0,           // 成员：最多几个服务
   v2: false,        // 服务端是 v2（有识别 / 目录 / 按模型分去向）。ok 而非 v2 = 新前端连着老服务端：只能看、启停，见 hubLegacy()
   loading: false,
   err: '',
@@ -31,12 +40,12 @@ export const hub = $state({
   agyHub: false,   // 服务端的 agy 能用模型中心的文本模型（总览带 agyHub: true）；false = 不出 Antigravity 去向
   prefs: null,      // 模型中心的开关 { agentMediaConfig }；null = 老服务端没有（界面不出这一组）
   builtins: null,   // Studio 的内置媒体服务（Vertex / 本机）：[{ id, name, dialect, enabled, shared, models:[{ id, label, kind, enabled }] }]；null = 没开 Studio / 老服务端
-  // 上次拉到的总览（lib/lastKnown）：冷开设置时根页就有「模型中心」这一行，进来第一帧就是整张列表
-  ...hubSnap(recall('hub')),
 });
+// 上次拉到的总览（lib/lastKnown）：冷开设置时根页就有「模型中心」这一行，进来第一帧就是整张列表
+export const hub = $state({ ...blank(), ...hubSnap(recall('hub')) });
 function hubSnap(o) {
-  if (!o || typeof o !== 'object' || !o.ok) return {};
-  const r = {};
+  if (!o || typeof o !== 'object' || (!o.ok && !o.member)) return {};
+  const r = { known: true };
   for (const k of HUB_KEYS) if (k in o) r[k] = o[k];
   return r;
 }
@@ -50,11 +59,15 @@ function hubSnap(o) {
  *   { type:'studio', initial }                                 Studio 的服务管理器（MediaProviderManager）：只剩成员 / 老服务端用
  *   { type:'builtin', id }                                     Studio 的内置媒体服务（本机图像模型，HubBuiltin）
  */
-export const hubUi = $state({ sheet: null });
+// look：新设置外壳开着，浮层跟着用多孔桥的样子（components/modelhub/look.css）
+export const hubUi = $state({ sheet: null, look: false });
 
 const SHEET_TYPES = new Set(['service', 'vertex', 'claude', 'dkey', 'studio', 'builtin', 'search-edit', 'search-add', 'search-agent', 'search-budget', 'search-sim']);
-// 成员只有自己的 Claude 服务可管；其余浮层背后的接口都只给服务器管理员，开了也是一屏 403
-const MEMBER_SHEETS = new Set(['claude']);
+/** 这一份现在能不能改：管理员恒可以，成员要看放没放行。 */
+export const hubOpen = () => hub.ok && (!hub.member || hub.own?.ok === true);
+export const hubFull = () => hub.member && hub.max > 0 && hub.services.length >= hub.max;
+// 成员能开的只有自己的服务，各看各的放没放行：Claude 与 Media Studio 里自己填的看 cp.own，模型中心的看 hubOpen()；其余浮层背后的接口只给服务器管理员
+const memberSheet = (type) => (type === 'claude' || type === 'studio' ? cp.own?.ok !== false : type === 'service' && hub.member && hubOpen());
 
 /**
  * 新前端连着老服务端（离线 apk 比服务器新）：总览拿得到，但没有识别 / 目录 / 按模型分去向这些接口。
@@ -78,7 +91,7 @@ export function adoptReach(from, proto = '') {
 /** 打开一个浮层；已开着别的就直接换过去（HubOverlays 按 type + id 换内容）。返回是否打开了。 */
 export function openHubSheet(sheet) {
   if (!sheet || typeof sheet !== 'object' || !SHEET_TYPES.has(sheet.type)) return false;
-  if (me.kind !== 'admin' && !(me.kind === 'user' && MEMBER_SHEETS.has(sheet.type))) return false;
+  if (me.kind !== 'admin' && !(me.kind === 'user' && memberSheet(sheet.type))) return false;
   // 老服务端没有服务浮层要的接口：如实回 false，调用方各自降级（首页弹一句提示，dimensio 的「模型服务」退回它自己的表单）
   if (sheet.type === 'service' && hubLegacy()) return false;
   // 拷一份：调用方手里的对象（比如总览里的一行）以后被重拉替换时，浮层不跟着变
@@ -92,7 +105,7 @@ export const canOpenModelHub = () => me.kind === 'admin' || me.kind === 'user';
 
 /**
  * 外部入口（dimensio 的「模型服务」面板、聊天里的「去配置」等）：
- *   'add'        → 直接开添加：管理员开模型中心的添加流程，成员开 Claude 专用服务的预设选择
+ *   'add'        → 直接开添加：模型中心的添加流程；成员没有自己那一份时，开 Claude 专用服务的预设选择
  *   sheet 对象   → 原样交给 openHubSheet
  *   其余 / null  → 打开设置的「模型中心」分区（分屏格里托宿主页开；独立窗口没有设置页 → 返回 false）
  */
@@ -101,11 +114,11 @@ export function openModelHub(start = null, opts = null) {
   if (start && typeof start === 'object') return openHubSheet(start);
   // opts.from（{ x, y, w, h, r }）：发起它的那块小面板，服务浮层从它原地长出来（只有服务浮层认，别的浮层照旧）
   const from = opts && opts.from && typeof opts.from === 'object' ? { ...opts.from } : null;
-  if (start === 'add') return openHubSheet(me.kind === 'admin' ? { type: 'service', add: true, ...(from ? { from } : {}) } : { type: 'claude', presets: true });
+  if (start === 'add') return openHubSheet(me.kind === 'admin' || (hub.member && hubOpen()) ? { type: 'service', add: true, ...(from ? { from } : {}) } : { type: 'claude', presets: true });
   return openSettingsFromChat('model-hub');
 }
 
-const msg = (e) => (e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e);
+const msg = (e) => tr((e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e));
 // 网络层抛出来的原始错误（断网、跨域、超时）没有 status，消息是浏览器的英文——换成人话
 function human(e) {
   if (e && !e.status && !e.body && (e.name === 'TypeError' || e.name === 'AbortError')) return t('无法连接服务器');
@@ -134,30 +147,41 @@ function adopt(r) {
   // 老服务端（v1）两样都没有
   hub.v2 = r.v >= 2 || 'studio' in r;
   hub.studioErr = typeof r.studioErr === 'string' ? r.studioErr : '';
-  hub.ok = true;
+  hub.member = r.member === true;
+  hub.own = hub.member && r.own && typeof r.own === 'object' ? { ok: r.own.ok === true, why: r.own.why || '', text: r.own.text || '', boxed: r.own.boxed === true } : null;
+  hub.max = hub.member && r.max > 0 ? r.max : 0;
+  hub.ok = !hub.member || hub.own?.ok === true || hub.services.length > 0;
+  hub.known = true;
   remember('hub', hubSnap(hub));
 }
 
 let pending = null;
 let queued = null;
+let turn = 0;   // 换过几次登录的人：上一个人的请求晚到了，不拿来画
+onWhoChange(() => hub.known || !!pending, () => { turn++; pending = queued = null; Object.assign(hub, blank()); hubUi.sheet = null; }, () => loadHub());
 /**
- * 拉总览。不是管理员 / 老服务端（404）→ 静默，hub.ok 保持 false，界面不出入口。
+ * 拉总览。访客、老服务端（对成员回 403，更老的 404）→ 静默，hub.ok 保持 false，界面不出入口。
  * force：写操作之后用——正在拉的那次可能是写之前发出去的，结果是旧的，所以排一次「它完了再拉」（多个写合并成一次）。
  */
 export function loadHub(force = false) {
-  if (me.kind !== 'admin') return Promise.resolve();
+  if (!canOpenModelHub()) return Promise.resolve();
   if (pending) {
     if (!force) return pending;
     return (queued ||= pending.then(() => { queued = null; return loadHub(); }));
   }
   hub.loading = true;
-  pending = api.get('/api/model-hub')
-    .then((r) => { adopt(r || {}); hub.err = ''; })
+  const mine = turn;
+  const p = pending = asked(api.get('/api/model-hub'))
+    // 后面还排着一次的，这次多半是写入之前发出的：不拿它盖住刚写成的
+    .then((r) => { if (mine !== turn || (queued && hub.ok)) return; adopt(r || {}); hub.err = ''; })
     // 401 / 403 / 404 = 没有这个入口了（换了身份、换了服务器）：上一次留下的报错也一并清掉，别让界面停在一条过期的错误上
-    .catch((e) => { if (e && [401, 403, 404].includes(e.status)) { hub.ok = false; hub.err = ''; remember('hub', null); } else hub.err = human(e); })
-    .finally(() => { hub.loading = false; pending = null; });
-  return pending;
+    .catch((e) => { if (mine !== turn) return; if (e && [401, 403, 404].includes(e.status)) { hub.ok = hub.member = false; hub.own = null; hub.known = true; hub.err = ''; remember('hub', null); } else hub.err = human(e); })
+    .finally(() => { if (pending === p) { hub.loading = false; pending = null; } });
+  return p;
 }
+
+// 成员：别的设备改了、服主开关了成员沙箱或自带 Key；还没交过来的 Claude / Studio 服务也列在同一张表里，那两边变了一起跟上。读过一次的才重拉
+busOn((ev) => { if (hub.known && (ev?.type === 'model-hub' || (hub.member && /^(claude|studio)\.providers$/.test(ev?.type || '')))) loadHub(true); });
 
 async function call(fn) {
   let r;
@@ -173,6 +197,8 @@ export async function hubPost(p, body) {
   await loadHub(true);
   return r;
 }
+/** 删成员自己的一个媒体服务（存在 Media Studio 那边）：服务器停用了自带 Key 时，首页上只剩这一件事可做。 */
+export async function dropStudioService(id) { await call(() => api.post('/api/studio/providers/delete', { id })); await loadHub(true); }
 /** 只问不改（识别、测试线路、拉模型列表）。 */
 export const hubAsk = (p, body) => call(() => api.post(path(p), body || {}));
 /** GET /api/model-hub/<path>（如 'catalog?id=h-…'）。 */

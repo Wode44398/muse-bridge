@@ -4,10 +4,13 @@
   import { api } from '../../lib/api.js';
   import { authHeaders } from '../../lib/api.js';
   import { apiUrl } from '../../lib/server.js';
-  import { sa, fmtAgo, saToast, pumpSSE } from '../../lib/serverAdmin.svelte.js';
+  import { untrack } from 'svelte';
+  import { sa, fmtAgo, genRunning, loadActive, saConfirm, saToast, pumpSSE } from '../../lib/serverAdmin.svelte.js';
   import { t, tc, tr } from '../../lib/i18n.js';
+  import { createDrafts, memberKey } from './proxyDrafts.js';
 
-  let user = $state('admin');
+  const drafts = createDrafts();
+  let uid = $state('admin');       // 当前对象的不变键（memberKey），登录名改了也不会指到别人
   let sessions = $state([]);
   let cur = $state(null);          // 当前会话 id
   let msgs = $state([]);           // [{role:'user'|'asst', text}]
@@ -17,52 +20,103 @@
   let busy = $state(false);
   let question = $state(null);     // AskUserQuestion: { qid, questions, picks:[] }；「新会话还是在这里做」的卡：{ qid, offer:true, title }
   let threadEl = $state(null);
-  let ctrl = null;
+  let run = null;                  // 正在接收的流 { ctrl }；切换对象或会话后置空，旧流的回调据此作废
+  let listSeq = 0, threadSeq = 0;  // 只认最后一次读取，迟到的响应丢弃
 
   const userList = $derived([{ name: 'admin' }, ...sa.users]);
   // 这个成员允许了管理员什么（S2-7）：没允许看内容就不读正文，没允许协助就不让代发（服务端也拦，这里只是不白点）
-  const access = $derived(user === 'admin' ? { view: true, assist: true } : (sa.users.find((u) => u.name === user)?.adminAccess || {}));
+  const target = $derived(userList.find((u) => memberKey(u) === uid) || null);
+  const user = $derived(target?.name || '');
+  // 发给接口的一律是账号 id：名单没刷新时登录名可能已经换了人，接口两种都认
+  const ref = $derived(target?.id || user);
+  const access = $derived(user === 'admin' ? { view: true, assist: true } : (target?.adminAccess || {}));
   let denied = $state('');            // 读正文被拒的原因（服务端 403 code:'consent'）
 
-  $effect(() => { sa.tick; user; loadSessions(); });
+  $effect(() => { sa.tick; uid; loadSessions(); });
 
   async function loadSessions() {
+    const seq = ++listSeq;
+    if (!user) { sessions = []; loadingList = false; return; }
     loadingList = true;
+    let list = [];
     try {
       const d = user === 'admin'
         ? await api.get('/api/sessions')
-        : await api.get('/api/admin/user/sessions?name=' + encodeURIComponent(user));
-      sessions = d?.sessions || [];
-    } catch { sessions = []; }
-    loadingList = false;
+        : await api.get('/api/admin/user/sessions?name=' + encodeURIComponent(ref));
+      list = d?.sessions || [];
+    } catch {}
+    if (seq !== listSeq) return;
+    sessions = list; loadingList = false;
   }
-  function pickUser(name) {
-    if (name === user) return;
-    user = name; cur = null; msgs = []; question = null; denied = '';
-    try { ctrl?.abort(); } catch {}
+  // 断开当前的流：只是不再接收，服务端的这一轮照常完成，结果留在原会话里
+  function detach() {
+    const r = run; run = null; busy = false;
+    try { r?.ctrl.abort(); } catch {}
   }
-  async function openSession(id) {
-    cur = id; loadingThread = true; question = null; denied = '';
+  function leave() { drafts.put(uid, cur, input); detach(); }
+  function enter(sid) {
+    cur = sid; msgs = []; question = null; denied = '';
+    input = drafts.take(uid, sid);
+    threadSeq++; loadingThread = false;
+    if (sid) { loadThread(sid); loadActive(); }
+  }
+  // 断开接收后服务端那一轮照常跑，切回来只读得到历史：标出它还在跑，跑完再读一次。成员键与活跃列表的 key 是同一个写法
+  const running = $derived(!busy && genRunning(sa.gens, uid, cur));
+  let watched = null;
+  $effect(() => {
+    const on = running, sid = cur;
+    untrack(() => {
+      const was = watched;
+      watched = on ? sid : null;
+      if (!on && was && was === sid && !busy) loadThread(sid);
+    });
+  });
+  function pickUser(key) {
+    if (key === uid) return;
+    leave();
+    uid = key;
+    enter(drafts.resume(key));
+  }
+  function openSession(id) {
+    if (id === cur && busy) return;
+    leave(); enter(id);
+  }
+  async function loadThread(id) {
+    const seq = threadSeq;
+    loadingThread = true;
+    let list = [], err = null;
     try {
       const d = user === 'admin'
         ? await api.get('/api/session?id=' + encodeURIComponent(id))
-        : await api.get('/api/admin/user/session?name=' + encodeURIComponent(user) + '&id=' + encodeURIComponent(id));
-      msgs = (d?.messages || []).map((m) => ({ role: m.role === 'user' ? 'user' : 'asst', text: m.text || '' }));
-    } catch (e) {
-      msgs = [];
-      if (e?.body?.code === 'consent') denied = tr(e.body.error);
-      else saToast(t('读取会话失败：{reason}', { reason: tr(e?.message || e) }), true);
-    }
-    loadingThread = false;
+        : await api.get('/api/admin/user/session?name=' + encodeURIComponent(ref) + '&id=' + encodeURIComponent(id));
+      list = (d?.messages || []).map((m) => ({ role: m.role === 'user' ? 'user' : 'asst', text: m.text || '' }));
+    } catch (e) { err = e; }
+    if (seq !== threadSeq) return;
+    msgs = list; loadingThread = false;
+    if (err?.body?.code === 'consent') denied = tr(err.body.error);
+    else if (err) saToast(t('读取会话失败：{reason}', { reason: tr(err?.message || err) }), true);
     scrollBottom();
   }
   // /api/admin/user/sessions 给没标题的会话填了占位「无标题」（旧服务端是「(无标题)」）：认出占位再按界面语言显示（用户自己的标题原样）
   const titleOf = (s) => (!s.title || ['无标题', '(无标题)'].includes(s.title) ? t('无标题') : s.title); // i18n-ignore 与服务端占位比对，新旧都认
   function scrollBottom() { requestAnimationFrame(() => { if (threadEl) threadEl.scrollTop = threadEl.scrollHeight; }); }
 
-  function send() {
+  let checking = $state(false);
+  // 历史未读完时不发：读完会整体替换消息列表，刚发出的内容会从界面上消失
+  const canSend = $derived(!!input.trim() && !busy && !checking && !loadingThread && !!access.assist);
+  async function send() {
+    if (!canSend) return;
+    // 同一会话再发一条会顶掉正在跑的那一轮，先查最新状态再问
+    if (cur) {
+      const at = uid, sid = cur;
+      checking = true;
+      try {
+        await loadActive();
+        if (genRunning(sa.gens, at, sid) && !(await saConfirm(t('中止运行中的对话并发送？'), t('该会话有一轮正在运行。发送后该轮将中止，未完成的内容不会继续生成。'), { yes: t('中止并发送'), danger: true }))) return;
+      } finally { checking = false; }
+      if (uid !== at || cur !== sid || !canSend) return;
+    }
     const text = input.trim();
-    if (!text || busy) return;
     input = '';
     msgs.push({ role: 'user', text });
     msgs.push({ role: 'asst', text: '' });
@@ -71,16 +125,19 @@
     busy = true;
     const body = { message: text, sessionId: cur || undefined };
     let url = '/api/chat';
-    if (user !== 'admin') { url = '/api/admin/user/chat'; body.name = user; }
-    ctrl = new AbortController();
+    if (user !== 'admin') { url = '/api/admin/user/chat'; body.name = ref; }
+    const mine = { ctrl: new AbortController() };
+    const sentTo = uid;
+    run = mine;
     fetch(apiUrl(url), {
-      method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
+      method: 'POST', credentials: 'same-origin', signal: mine.ctrl.signal,
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     })
       // 成员没允许代聊（S2-7）等服务端拒绝：把 JSON 里的原因读出来，别只显示「HTTP 403」
       .then(async (r) => { if (!r.ok) { let m = 'HTTP ' + r.status; try { m = (await r.json()).error || m; } catch {} throw Object.assign(new Error(m), { refused: true }); } return r; })
       .then((r) => pumpSSE(r, (ev) => {
+        if (run !== mine) return;   // 中止前已读到的一段仍会送达
         if (ev.type === 'session' && ev.sessionId) cur = ev.sessionId;
         else if (ev.type === 'text') { asst.text += ev.text || ''; scrollBottom(); }
         else if (ev.type === 'question') { question = { qid: ev.qid, questions: ev.questions || [], picks: (ev.questions || []).map(() => null) }; }
@@ -90,15 +147,23 @@
         else if (ev.type === 'done') { if (!asst.text && ev.result) { asst.text = ev.result; scrollBottom(); } }
       }))
       .catch((e) => {
-        if (ctrl.signal.aborted) return;
+        if (run !== mine) return;
         // 服务端拒绝（没允许代聊 / 接着聊他的会话要「查看」……）不是断线：按错误显示原因
         asst.text += '\n' + (e?.refused ? t('[错误] {message}', { message: tr(e.message) }) : t('[连接中断] {reason}', { reason: tr(e?.message || e) }));
       })
-      .finally(() => { busy = false; loadSessions(); });
+      .finally(() => {
+        if (run === mine) {
+          // 这一轮刚收完，活跃列表还是几秒前的：先摘掉，免得误标成仍在跑
+          sa.gens = sa.gens.filter((g) => !(g.key === sentTo && g.sessionId === cur));
+          run = null; busy = false;
+          loadActive();
+        }
+        if (uid === sentTo) loadSessions();
+      });
   }
-  function stop() { try { ctrl?.abort(); } catch {} busy = false; }
+  function stop() { detach(); loadActive(); }
   // 不接着哪段会话，下一条消息开新会话（成员没允许「查看」时，代聊只能接着管理员自己代发开的会话）
-  function newChat() { cur = null; msgs = []; question = null; denied = ''; }
+  function newChat() { leave(); enter(null); }
 
   async function answer(cancelled, choice) {
     const q = question; if (!q) return;
@@ -106,7 +171,7 @@
     question = null;
     const url = user === 'admin' ? '/api/answer' : '/api/admin/user/answer';
     const body = { qid: q.qid, cancelled, answers, ...(choice ? { choice } : {}) };
-    if (user !== 'admin') body.name = user;
+    if (user !== 'admin') body.name = ref;
     try { await api.post(url, body); } catch (e) { saToast(t('提交回答失败：{reason}', { reason: tr(e?.message || e) }), true); }
   }
 </script>
@@ -116,8 +181,8 @@
   <div class="sa-card col ucol">
     <div class="colh">{tc('admin', '用户')}</div>
     <div class="list">
-      {#each userList as u (u.name)}
-        <button class="li" class:on={u.name === user} onclick={() => pickUser(u.name)}>
+      {#each userList as u (memberKey(u))}
+        <button class="li" class:on={memberKey(u) === uid} onclick={() => pickUser(memberKey(u))}>
           <span class="sa-trunc">{u.name === 'admin' ? t('admin（我）') : u.name}</span>
           {#if u.name === 'admin'}<span class="sa-badge blue">admin</span>{/if}
         </button>
@@ -168,16 +233,26 @@
         {/each}
       {/if}
     </div>
+    {#if running}<div class="live" role="status"><span class="sa-live"></span>{t('该会话正在运行，完成后将显示新内容')}</div>{/if}
+    <div class="to" id="sa-send-to">
+      {#if !target}
+        <span>{t('未找到该成员')}</span>
+      {:else}
+        <span>{t('发送对象')}</span>
+        <b>{user}</b>
+        <span class="sa-badge">{user === 'admin' ? t('管理员本人') : t('其他成员 · 管理员代发')}</span>
+      {/if}
+    </div>
     <div class="foot">
-      <textarea rows="1" disabled={user !== 'admin' && !access.assist}
-        placeholder={user === 'admin' ? t('输入消息…（Enter 发送）') : !access.assist ? t('该成员未允许代发消息，需由其本人在设置中开启')
+      <textarea rows="1" disabled={!access.assist} aria-describedby="sa-send-to"
+        placeholder={!target ? '' : user === 'admin' ? t('输入消息…（Enter 发送）') : !access.assist ? t('该成员未允许代发消息，需由其本人在设置中开启')
           : cur && !access.view ? t('该成员未允许查看对话内容，仅可继续由你代发创建的会话，或点击「新会话」新建')
           : t('代 {user} 发送消息…（Enter 发送，消息将标注「管理员代发」）', { user })} bind:value={input}
         onkeydown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}></textarea>
       {#if busy}
         <button class="sa-btn dgr" onclick={stop}>{t('停止')}</button>
       {:else}
-        <button class="sa-btn pri" onclick={send} disabled={!input.trim() || (user !== 'admin' && !access.assist)}>{t('发送')}</button>
+        <button class="sa-btn pri" onclick={send} disabled={!canSend}>{user === 'admin' ? t('发送') : t('代发')}</button>
       {/if}
     </div>
   </div>
@@ -241,7 +316,10 @@
   .typing { color: var(--sa-tx3); animation: blink 1.2s ease-in-out infinite; }
   @keyframes blink { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
 
-  .foot { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 10px; border-top: 1px solid var(--sa-sep); }
+  .live { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 10px; font-size: 12.5px; color: var(--sa-tx2); }
+  .to { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 10px 16px 0; border-top: 1px solid var(--sa-sep); font-size: 12.5px; color: var(--sa-tx2); }
+  .to b { min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; color: var(--sa-tx); }
+  .foot { flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 10px; }
   .foot textarea { flex: 1; min-width: 0; resize: none; background: var(--sa-field);
     border: 0; outline: none; border-radius: 17px; padding: 8px 14px; min-height: 34px; color: var(--sa-tx); font: inherit; font-size: 14px; line-height: 18px; max-height: 120px; }
   .foot textarea::placeholder { color: var(--sa-tx3); }

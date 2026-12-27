@@ -5,6 +5,7 @@ import { readSSE } from "./sse.ts";
 import { httpErrorEvent, streamErrorEvent } from "./classify.ts";
 import { observeWire } from "./wire-fingerprint.ts";
 import { fetchReconnect } from "../net-proxy.ts";
+import { guardedExit } from "../endpoint-guard.ts";
 import { modelLimits, modelSupportsImages, modelSupportsVideo, providerMediaBudget } from "../catalog.ts";
 import { applyCustomThinking } from "../custom-tiers.ts";
 import { applyCustomParams } from "../custom-params.ts";
@@ -95,7 +96,7 @@ export function createGeminiAdapter(cfg: AdapterConfig): ProviderAdapter {
         },
         body: JSON.stringify(body),
         signal,
-        ...(cfg.custom?.noRedirect ? { redirect: "error" as const } : {}),
+        ...(cfg.custom?.noRedirect ? { redirect: "error" as const, ...guardedExit() } : {}),
       });
 
       if (!res.ok || !res.body) {

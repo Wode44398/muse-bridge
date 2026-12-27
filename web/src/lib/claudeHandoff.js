@@ -21,11 +21,11 @@ export const HANDOFF_TEXT_MAX = 20000;
 // 新对话的输入栏换好草稿要一点时间（同 askClaudeAboutError 的 80ms）
 const PREFILL_DELAY = 80;
 
-/** 换到某个顶层页面（'home' = 这个身份的根页）；先收掉盖在页面上的层，否则换了页用户也看不见。 */
-export async function gotoScreen(screen) {
+/** 换到某个顶层页面（'home' = 这个身份的根页）；先收掉盖在页面上的层，否则换了页用户也看不见。at：从哪个元素长出来（{ from, radius }） */
+export async function gotoScreen(screen, at = {}) {
   const { goto } = await import('./pageMorph.js');
   ui.settingsOpen = false; ui.routinesOpen = false; ui.loginOpen = false;
-  await goto(screen === 'home' ? rootScreen() : screen);
+  await goto(screen === 'home' ? rootScreen() : screen, at);
 }
 
 /** 截到上限；不劈开代理对（截在一个 emoji 中间会留下半个乱码）。 */

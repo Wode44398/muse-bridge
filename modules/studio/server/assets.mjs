@@ -45,6 +45,7 @@ export function publicAsset(rec) {
     ...(kind === 'image' || kind === 'video' ? { thumb: url + '&v=thumb' } : {}),
     prompt: rec.prompt || '', provider: rec.provider || dialect, ...(rec.providerName ? { providerName: rec.providerName } : {}), dialect,
     model: rec.model || '', params, parents: Array.isArray(rec.parents) ? rec.parents : [],
+    ...(Array.isArray(rec.inputs) && rec.inputs.length ? { inputs: rec.inputs } : {}),
     ...(rec.width || rec.w ? { w: rec.width || rec.w } : {}), ...(rec.height || rec.h ? { h: rec.height || rec.h } : {}),
     ...(rec.duration ? { duration: rec.duration } : {}),
     ...(Array.isArray(rec.peaks) && rec.peaks.length ? { peaks: rec.peaks } : {}),
@@ -112,11 +113,12 @@ export function copyToWorkspace(ctx, rec, { dir, name, saveDir = 'Media Studio' 
   const target = wsDir(ctx, rel);
   if (!target) throw Object.assign(new Error('保存位置越界或是受保护目录'), { status: 400 });
   mkdirSync(target, { recursive: true });
-  const ext = rec.ext || path.extname(src).slice(1);
+  const ext = path.extname(src).slice(1);   // 以真的那个文件为准，不看侧车写的
   let base = name ? String(name).replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').trim().slice(0, 120) : `${stamp(rec.created)}-${promptSlug(rec.prompt)}`;
   if (!base) base = stamp(rec.created);
   if (!base.toLowerCase().endsWith('.' + ext)) base += '.' + ext;
   const dest = uniquePath(path.join(target, base));
+  if (path.dirname(path.resolve(dest)) !== path.resolve(target)) throw Object.assign(new Error('保存位置越界或是受保护目录'), { status: 400 });
   copyFileSync(src, dest);
   return relOf(ctx, dest);
 }

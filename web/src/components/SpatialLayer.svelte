@@ -16,7 +16,7 @@
   import { ui } from '../lib/state.svelte.js';
 
   // ondraw(canvas)：每画完一帧【同步】回调——WebGL 绘制缓冲只在本任务内有效（未开 preserveDrawingBuffer），
-  // 桌面 Dock 的 Figma 玻璃（FigmaGlassDock）就在这里拷走自己那块背景。
+  // 主页的玻璃引擎（collab/glass）就在这里拷走背景。
   // onlost：GL 上下文丢失（GPU 进程崩溃/重启）——丢了的画布不自愈，交父级换新画布重建。
   let { imgUrl, depthUrl, amp = 0.55, ondraw = null, onlost = null } = $props();
   // 外部要一帧新画面（如玻璃刚就绪、Dock 挪了位）：标脏，下一帧照常画并触发 ondraw
@@ -36,7 +36,7 @@
 
   const VERT = `attribute vec2 aPos; varying vec2 vUv;
     void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
-  const FRAG = `precision highp float;
+  const FRAG = /* i18n-ignore 着色器源码 */ `precision highp float;
     varying vec2 vUv;
     uniform sampler2D uImage, uDepth;
     uniform vec2  uOffset, uCover;

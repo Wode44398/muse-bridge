@@ -12,10 +12,8 @@
   // 卡的几何由这里的脚本逐帧推，推完当场 flushSync() + glassFlush()：卡和玻璃里透出的背景同一帧提交（glass/engine.svelte.js 的规矩 ②）。
   // 变形途中每帧只许改合成器上的东西（12-11 Z Fold 实测：原来外壳、正文、块原层、墨层、投影每层都跟着尺寸改大小或改裁切路径，
   // 每帧整块重新光栅化、新建二十来张瓦片，GPU 线程每帧三十来毫秒，展开只剩二三十帧、正文一闪一闪）：
-  //   平滑圆角在外壳上裁一层（--dt-clip），玻璃画布、正文都不各自裁；墨层与投影各是一张尺寸一次定好的画布，每帧只重画内容
-  //   （glass/inkCanvas.js、glass/dropShadow.js）；正文的高度在变形途中钉在终点，淡入与位移在合成器上。
-  //   玻璃与墨只被外壳裁一次，圆角上不再漏出一圈锯齿状的高光（原来两层各裁各的，见 inkCanvas.js）。
-  //   边光是另一张画布（glass/rim.js），盖在墨层和内容上面，同样尺寸一次定好、每帧只重画。
+  //   正文按圆角在外壳上裁一层（--dt-clip）；玻璃（连墨层、边光、投影）是垫在外壳后面的一张画布，尺寸一次定好、每帧只重画；
+  //   正文的高度在变形途中钉在终点，淡入与位移在合成器上。
   // 2026-12-13（维护者：「设计一个不卡顿，更丝滑，更跟手的展开和交互动画」），参数与理由见 glass/motion.js：
   //   · 预备（armed）：手指刚按到块上时 CollabHome 就把这张卡挂上来（几乎全透明、不接事件），量好终点、玻璃按动画的尺寸先画一遍；
   //     放手（go）那一帧卡已经在原块的位置上、带着初速出发。没放在这一块上（滑走、长按出菜单）就悄悄卸掉。
@@ -32,8 +30,7 @@
   import Mark from './Mark.svelte';
   import Row from './Row.svelte';
   import GoalBlock from './GoalBlock.svelte';
-  import { dropShadow } from './glass/dropShadow.js';
-  import { inkCanvas } from './glass/inkCanvas.js';
+  import CtlButton from './CtlButton.svelte';
   import { rimCanvas } from './glass/rim.js';
   import { agentName } from '../../lib/collab/agents.js';
   import { segsOf } from '../../lib/collab/viewCore.js';
@@ -43,7 +40,7 @@
   import { groupHead, treeItems, planLines } from './shape.js';
   import { calm } from './calm.js';
   import { cachedBoard, loadBoard } from './boardCache.js';
-  import { glass, backdrop, drive, glassFlush, fanUnder, stage, glassState } from './glass/engine.svelte.js';
+  import { glass, backdrop, drive, glassFlush, fanUnder, stage, glassState, jellyHandoff } from './glass/engine.svelte.js';
   import { CARD, materialOf } from './glass/materials.js';
   import { squirclePath } from './glass/squircle.js';
   import { growSpring, shrinkSpring, MOTION, clamp, easeOut, easeIn } from './glass/motion.js';
@@ -56,11 +53,12 @@
   // fanned：从展开着的一叠里点开的（那时块底不写工作空间名，垫在里面的块原样也不写，交接时才对得上）；
   // wide：宽屏（就近展开，不飞到屏幕中间）；top / bottom：详情卡最高、最低到哪（CSS 长度，同通览）；
   // blocked：上面盖着别的（从详情里点进去的分页、表单、菜单）——这时 Esc 与点外面都不收详情；
+  // ctl：这个组此刻的整组操作 { act, busy, run } | null（暂停 / 继续，画在「分工」那一行的右端）；
   // board(组 id) → Promise<{ board: { plan, decisions } }>、boardRev：看板的版本（变了再取）；pendingSid：正在打开的那一行。
   // armed：先挂上预备着（见上），等 go() 才开演；不给 = 挂上就开演（键盘点开、不演动效时）。
   // onopen(s, 按钮)、onmenu(行的键, i)、onblockmenu(组 id, i)、onboard(组 id)：看看板全文、onclosed()。
   let { view, G, wsName = '', now = 0, dark = false, from = null, fanned = false, wide = false, top = null, bottom = null, blocked = false, quiet = false, armed = false,
-        board = null, boardRev = 0, pendingSid = '', onopen = null, onmenu = null, onblockmenu = null, onboard = null, onclosed = null } = $props();
+        ctl = null, board = null, boardRev = 0, pendingSid = '', onopen = null, onmenu = null, onblockmenu = null, onboard = null, onclosed = null } = $props();
 
   const P = $derived(view.sess[G.planner]);
   const segs = $derived(segsOf(view, G));
@@ -81,7 +79,7 @@
     if (min < 60) return t('{n} 分钟', { n: min });
     return t('{n} 小时', { n: Math.floor(min / 60) });
   }
-  const sub = $derived(!P ? '' : [wsName, P.agent ? t('{agent} 规划', { agent: agentName(P.agent) }) : t('待接任'), P.t0 ? since(P.t0) : ''].filter(Boolean).join(' · '));
+  const sub = $derived(!P ? '' : [wsName, P.agent ? t('{agent} 规划', { agent: agentName(P.agent) }) : t('待接任'), G.paused ? t('已暂停') : P.t0 ? since(P.t0) : ''].filter(Boolean).join(' · '));
 
   // —— 看板：先用缓存（主页上预取过的，见 boardCache.js）——卡变大前就按含看板的高度定终点，一次长到位；
   //    打开时缓存超过一分钟或版本不对再取一次，版本变了再取（请求在回调里落，$effect 只发起）——
@@ -99,7 +97,7 @@
   const decision = $derived.by(() => { const d = loaded && Array.isArray(loaded.decisions) ? loaded.decisions : []; return d.length ? d[d.length - 1] : null; });
 
   // —— 形变 ——
-  let root = $state(), areaEl = $state(), innerEl = $state(), shellEl = $state(), shCv = $state(), inkCv = $state(), rimCv = $state();
+  let root = $state(), areaEl = $state(), innerEl = $state(), shellEl = $state(), plateEl = $state(), rimCv = $state();
   let box = $state({ x: 0, y: 0, w: 0, h: 0, r: CARD.radius });
   let v = $state(0);                 // 弹簧原值（展开到位后会略超出 1 再回来）
   let glint = $state(0);             // 变形速度，归一到 −1..1：边光跟着它偏一点、亮一点（停住是 0）
@@ -138,15 +136,24 @@
   const cmpOp = $derived(1 - ramp(u, MOTION.cmp[0], MOTION.cmp[1]));
   const headOp = $derived(fl(easeOut(ramp(u, MOTION.head[0], MOTION.head[1]))));
   // 标题：块上是 15 号字、详情是 17 号字。两份同步缩放（详情那份从 15/17 长到 1，块那份从 1 长到 17/15）、开头叠在同一处，
-  // 详情那份在最前一小段里显出来——看上去是同一行字在变大，没有两行字错开的重影
+  // 详情那份等块上别的字退完再显出来——看上去是同一行字在变大，没有两行字错开的重影
   const TT = 15 / 17;
   const titleS = $derived(lerp(TT, 1, easeOut(ramp(u, MOTION.title[0], MOTION.title[1]))));
-  const titleOp = $derived(fl(ramp(u, 0, MOTION.titleIn)));
+  // 两份字的基线差 0.7px（字号、行高各不相同）：跟着放大的进度一起挪，两份始终在同一条基线上，叠着时没有重影
+  const TITLE_DROP = 0.7;
+  const titleY = $derived(TITLE_DROP * clamp((titleS - TT) / (1 - TT)));
+  const titleOp = $derived(fl(ramp(u, MOTION.titleIn[0], MOTION.titleIn[1])));
+  const oldTitleOp = $derived(1 - ramp(u, MOTION.titleOut[0], MOTION.titleOut[1]));
   // 正文第 i 节（进度条 0、分工 1、计划 2、最近决定 3）：一节比一节晚一点，一边显出一边升上来
   const secP = (i) => easeOut(ramp(u, MOTION.body[0] + i * MOTION.bodyStep, MOTION.body[1] + i * MOTION.bodyStep));
   const secStyle = (i) => { const p = fl(secP(i)); return p >= 1 ? null : `opacity:${p.toFixed(3)};transform:translateY(${((1 - p) * MOTION.bodyRise).toFixed(2)}px)`; };
   // 背后的虚化压暗：拖着走、收回时跟着进度线性退（手指挪多少、退多少），变大时先快后慢
-  const scrimK = $derived((closing || dragging ? easeIn : easeOut)(u));
+  // 每次换方向（变大途中收回、拖了一点又放回去）从那一刻的浓度接着走：两条曲线直接换，会在换的那一帧跳一下
+  let leg = $state.raw({ up: true, v: 0, s: 0 });
+  const scrimK = $derived(leg.up
+    ? (leg.v < 1 ? leg.s + (1 - leg.s) * easeOut(ramp(u, leg.v, 1)) : 1)
+    : (leg.v > 0 ? leg.s * easeIn(clamp(u / leg.v)) : 0));
+  const turn = (up) => { leg = { up, v: u, s: scrimK }; };
   const scrimA = $derived(dark ? CARD.scrimDark : CARD.scrimLight);
 
   function place() {
@@ -290,6 +297,7 @@
     return () => ro.disconnect();
   });
   function open() {
+    turn(true);
     closing = false; settled = false;
     run(1, growSpring(), (x, vv) => {
       // 停稳：离终点不到五分之一个像素、每秒走不到 6 个像素（按这一趟走得最远的那一样算）——定住的那一下看不出跳
@@ -325,6 +333,8 @@
     dst = target(); v = 0; vel = calm() ? 0 : MOTION.kick;
     place();
     open();
+    // 手指按出来的那一下形变由这张卡接着晃：看上去是同一块果冻长大了
+    if (from) jellyHandoff(from, plateEl);
     // 挂载途中（onMount 里）不能再 flushSync：那一趟自己会提交，玻璃由下一帧的 tick 画
     if (commit) { flushSync(); glassFlush(); }
   }
@@ -367,6 +377,8 @@
     }
     srcA = src; srcV = Math.max(0.001, v);
     src = back;
+    srcW = back.w;   // 开着的时候窗口可能变过宽：垫着的那份按原块此刻的宽度排，省略号才落在同一处
+    turn(false);
     closing = true; settled = false;
     // 点关闭键 / 点外面：带一点初速出发（已经在往回走的不减）
     if (flung !== true && !calm()) vel = Math.min(vel, -MOTION.kickBack);
@@ -378,6 +390,8 @@
   }
   function handBack() {
     const el = from;
+    // 只还一小半形状：原块收住时四边轻轻晃一下，位置不动
+    if (el?.isConnected) jellyHandoff(plateEl, el, 0.4);
     finish();
     if (el?.isConnected && root?.contains(document.activeElement)) el.focus?.({ preventScroll: true });
   }
@@ -416,6 +430,7 @@
       // 起拖：从手指此刻的位置算起（不把起拖前那几像素一下子补上），形变弹簧与终点弹簧就地停住
       drag.on = true; drag.y0 = e.clientY - (1 - clamp(v)) * travel(); drag.y = e.clientY; drag.vy = 0; drag.t = tn;
       spring = null; dstTo = null; dstV = null;
+      turn(false);
       settled = false; dragging = true;
       try { shellEl?.setPointerCapture(drag.id); } catch {}
       kick();
@@ -444,6 +459,11 @@
     else open();
   }
 
+  // 玻璃画上没有。一般挂上的下一帧就画上了；壁纸迟迟不来（加载失败、动态壁纸还没出帧）就等一小会儿再退回磨砂——
+  // 当场就退的话，每次点开都要先闪一帧整屏 backdrop-filter
+  let up = $state(false), late = $state(false);
+  $effect(() => { if (up) { late = false; return; } const id = setTimeout(() => (late = true), 250); return () => clearTimeout(id); });
+  const painted = $derived(glassState.on && (up || !late));
   // 玻璃背后：和遮罩同一进度。起点 = 原来那一块背后的样子（主页上有一叠展开着——不一定是这一叠——各块背后都是那层薄材质：
   // 虚化 + 薄黑 / 薄白，引擎的 fanUnder()；没有展开的就是清楚的壁纸），终点 = 详情的虚化压暗；中间两层各按进度叠。
   // 收回到 v = 0 那一帧和原块逐像素一样，交还时不跳
@@ -490,56 +510,41 @@
     const hole = squirclePath(R.left + b.x - O.left, R.top + b.y - O.top, b.w, b.h, Math.min(b.r, b.w / 2, b.h / 2), CARD.smooth);
     ovEl.style.clipPath = `path(evenodd, 'M-9999 -9999H9999V9999H-9999Z ${hole}')`;
   });
-  // 投影与墨层两张画布：跟着几何（投影还跟着进度）每帧重画，在同一次 flushSync 里，和卡、玻璃同一帧；
-  // 玻璃没画上时不画（外壳自己的 box-shadow 与 DOM 的 .ink 顶上）。明暗一换，材质的数跟着换，两张都重读
-  let shadow = null, ink = null;
-  $effect(() => {
-    const b = box, k = u, tag = dark;
-    if (!shCv || !glassState.on || glassState.native) return;
-    shadow ||= dropShadow(shCv);
-    shadow.draw({ x: b.x, y: b.y, w: b.w, h: b.h, r: b.r, boost: k, cap: capOf(), tag });
-  });
-  $effect(() => {
-    const b = box, tag = dark;
-    if (!inkCv || !glassState.on || glassState.native) return;
-    ink ||= inkCanvas(inkCv);
-    ink.draw({ w: b.w, h: b.h, cap: capOf(), tag });
-  });
   // 边光（暗色主页；明亮主页没有）：盖在墨层和内容上面的一圈，跟着几何每帧重画，同一次 flushSync 里。玻璃画没画上都有——
   // 没画上时外壳按普通圆角，边光也按普通圆角画。变形途中光向跟着速度偏一点、整圈亮一点（材质的 glint），停住回到和通知块一样
   let rim = null;
   $effect(() => {
-    const b = box, gv = glint, e = materialOf(dark).edge, on = glassState.on;
+    // 玻璃画得出来时边光在玻璃那一步里，这张画布只给磨砂退路
+    const b = box, gv = glint, on = painted, e = on ? null : materialOf(dark).edge;
     if (!rimCv) return;
     rim ||= rimCanvas(rimCv);
     rim.draw({ w: b.w, h: b.h, r: b.r, vx: rootX + b.x, vy: rootY + b.y, cap: capOf(), edge: e,
-      smooth: on && shellEl?.dataset.glass === '1' ? CARD.smooth : 0,
+      smooth: 0,
       turn: e ? (e.glint.turn * Math.PI / 180) * gv : 0, gain: e ? 1 + e.glint.gain * Math.abs(gv) : 1 });
   });
 </script>
 
 {#if P}
-  <div class="dt collab-ink i27ink" class:dark class:idle class:noglass={!glassState.on} bind:this={root} inert={idle} style:--dt-top={top} style:--dt-bottom={bottom}>
+  <div class="dt collab-ink i27ink" class:dark class:idle class:noglass={!painted} bind:this={root} inert={idle} style:--dt-top={top} style:--dt-bottom={bottom}>
     <!-- 背后的主页：虚化、压暗；点它收回 -->
     <button type="button" class="scrim" style:opacity={scrimK} style:--sd={scrimA} tabindex="-1" aria-label={t('关闭详情')} onclick={scrimTap}>
       <canvas class="sbc" use:backdrop={{ blur: CARD.scrimBlur, z: 1000, fill: () => ({ c: 0, a: scrimA }) }} aria-hidden="true"></canvas>
     </button>
     <i class="area" bind:this={areaEl} aria-hidden="true"></i>
-    <!-- 外投影（平滑圆角）：跟着外壳的几何走，随变大进度加深（glass/dropShadow.js） -->
-    <canvas class="dshc" bind:this={shCv} aria-hidden="true"></canvas>
-    <div class="shell" bind:this={shellEl} tabindex="-1" class:settled class:scroll={needScroll} role="dialog" aria-modal="true" aria-label={t('{title}，详情', { title: G.goal || P.title })}
+    <!-- 玻璃单独垫在外壳后面：折射、墨层、边光、投影在它一张画布里一步画完，画布比卡大一圈（投影、弓起的边），不能放在会裁切的外壳里 -->
+    <i class="plate" bind:this={plateEl} style:left={box.x + 'px'} style:top={box.y + 'px'} style:width={box.w + 'px'} style:height={box.h + 'px'}
+      use:glass={{ radius: () => box.r, under, morph: true, cap: capOf, size: () => box, moving: () => !settled, z: 1001, ink: 'detail', shadow: () => u, calm, onshown: (v) => (up = v) }} aria-hidden="true"></i>
+    <div class="shell" bind:this={shellEl} tabindex="-1" class:settled class:scroll={needScroll} class:glassed={painted} role="dialog" aria-modal="true" aria-label={t('{title}，详情', { title: G.goal || P.title })}
       style:left={box.x + 'px'} style:top={box.y + 'px'} style:width={box.w + 'px'} style:height={box.h + 'px'} style:border-radius={box.r + 'px'} style:--dt-sh={u} style:--dt-clip={clipD}
-      onpointerdown={dragDown}
-      use:glass={{ radius: () => box.r, under, morph: true, cap: capOf, size: () => box, clip: false, moving: () => !settled, z: 1001, ink: 'detail', shadow: () => u }}>
+      onpointerdown={dragDown}>
       <i class="tint" style:opacity={u} aria-hidden="true"></i>
-      <!-- 墨层（同块上的那一张，详情卡上照样盖在玻璃上面）：玻璃画上之后由画布画（glass/inkCanvas.js），DOM 这层只给磨砂退路 -->
+      <!-- 墨层（同块上的那一张，详情卡上照样盖在玻璃上面）：只给磨砂退路 -->
       <i class="ink" aria-hidden="true"></i>
-      <canvas class="inkc" bind:this={inkCv} aria-hidden="true"></canvas>
       <!-- 边光：盖在墨层和内容上面的一圈高光（glass/rim.js） -->
       <canvas class="rimc" bind:this={rimCv} aria-hidden="true"></canvas>
-      {#if cmpOp > 0}
-        <!-- 变大 / 收回途中：块原来的样子垫在最上面，淡出 / 淡入 -->
-        <div class="cmp" style:width={srcW + 'px'} style:opacity={cmpOp} style:transform={press < 1 ? `scale(${press.toFixed(4)})` : null} style:--tt-k={(titleS / TT).toFixed(4)} style:--tt-o={titleOp >= 1 ? 0 : 1} aria-hidden="true" inert>
+      {#if oldTitleOp > 0}
+        <!-- 变大 / 收回途中：块原来的样子垫在最上面，淡出 / 淡入（标题与其余的字先后不同，各淡各的，见 motion.js） -->
+        <div class="cmp" style:width={srcW + 'px'} style:transform={press < 1 ? `scale(${press.toFixed(4)})` : null} style:--tt-k={(titleS / TT).toFixed(4)} style:--tt-y={titleY.toFixed(3) + 'px'} style:--tt-o={oldTitleOp.toFixed(3)} style:--rest-o={cmpOp.toFixed(3)} aria-hidden="true" inert>
           <GoalBlock {view} {G} {now} {dark} ws={fanned ? '' : wsName} n={1} bare quiet />
         </div>
       {/if}
@@ -549,7 +554,7 @@
             <!-- 标志不跟着淡：它和块上的标志在同一个位置、同一个样子，交接时一直在 -->
             <span class="dic"><Mark agent={P.agent} st={P.st} size={38} {segs} {dark} /></span>
             <span class="dtt">
-              <span class="dgoal" style:opacity={titleOp} style:transform={titleS < 1 ? `scale(${titleS.toFixed(4)})` : null}>{G.goal || P.title}</span>
+              <span class="dgoal" style:opacity={titleOp} style:transform={titleS < 1 ? `translateY(${(titleY - TITLE_DROP).toFixed(3)}px) scale(${titleS.toFixed(4)})` : null}>{G.goal || P.title}</span>
               <span class="dsub" style:opacity={headOp}>{sub}</span>
             </span>
             <button type="button" class="x" style:opacity={headOp} data-lp-ignore aria-label={t('关闭详情')} onclick={close}>
@@ -559,12 +564,12 @@
           <div class="body">
             {#if head.progress}
               <div class="prog" style={secStyle(0)} role="img" aria-label={t('已回报 {n}', { n: head.progress })}>
-                <span class="bar">{#each segs as x, i (i)}<i data-tone={tone(x)}></i>{/each}</span>
+                <span class="bar" class:still={!!G.paused}>{#each segs as x, i (i)}<i data-tone={tone(x)}></i>{/each}</span>
                 <span class="pt">{t('已回报 {n}', { n: head.progress })}</span>
               </div>
             {/if}
             <div class="sec" style={secStyle(1)}>
-              <p class="lbl">{t('分工')}</p>
+              <div class="lbl lrow sect">{t('分工')}{#if ctl}<CtlButton {ctl} end />{/if}</div>
               <Row s={plannerRow} {now} {dark} {quiet} {onopen} {onmenu} pending={!!pendingSid && pendingSid === P.id} />
               {#each items as it (it.key)}
                 {#if it.fold}
@@ -632,19 +637,14 @@
   .shell:focus, .shell:focus-visible { outline: none; }
   /* 玻璃画上了：底、磨砂、加厚层都交给玻璃画布，外投影换成平滑圆角的那张画布（整条全局：data-glass 是脚本加的）。
      外壳不按普通圆角裁（会切掉平滑圆角的对角那一点），整张按平滑圆角路径裁一层（--dt-clip，同玻璃画的形状） */
-  :global(.dt > .shell[data-glass='1']) { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-radius: 0 !important;
-                                          clip-path: var(--dt-clip, none); }
-  :global(.dt > .shell[data-glass='1'] > .tint) { display: none; }
-  .dshc { position: absolute; left: 0; top: 0; pointer-events: none; display: none; }
-  :global(.dt:has(> .shell[data-glass='1']) > .dshc) { display: block; }
+  .shell.glassed { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; border-radius: 0 !important; clip-path: var(--dt-clip, none); }
+  .shell.glassed > .tint, .shell.glassed > .ink { display: none; }
+  .plate { position: absolute; isolation: isolate; pointer-events: none; }
   .tint { position: absolute; inset: 0; background: var(--dt-tint); pointer-events: none; }
   .ink { position: absolute; inset: 0; pointer-events: none;
          background: linear-gradient(to bottom, rgba(0, 0, 0, var(--ink-top, 0)) 0%, rgba(0, 0, 0, var(--ink-knee-al, 0)) var(--ink-knee-l, 85%), rgba(0, 0, 0, var(--ink-bot, 0)) 100%); }
-  .inkc { position: absolute; left: 0; top: 0; pointer-events: none; display: none; }
-  :global(.dt > .shell[data-glass='1'] > .inkc) { display: block; }
-  :global(.dt > .shell[data-glass='1'] > .ink) { display: none; }
   /* 原生画玻璃时：投影、墨层、背后的虚化与压暗都是原生画的 */
-  :global(.nhg) .dshc, :global(.nhg) .inkc, :global(.nhg) .sbc, :global(.nhg) .scrim::after { display: none !important; }
+  :global(.nhg) .sbc, :global(.nhg) .scrim::after { display: none !important; }
   /* 变形途中只改透明度 / 位移的几层各自成层（常驻，不开关），改的时候不用重画 */
   .cmp { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; will-change: opacity; transform-origin: 0 0; }
   .full { position: relative; z-index: 1; overflow: hidden; overscroll-behavior: contain; scrollbar-width: none; transform-origin: 0 0; }
@@ -656,13 +656,14 @@
   /* 边光画布：在正文与块原来那层上面（位置由 rim.js 写，对到整设备像素）。它画上了（暗色主页）就不要外壳自己那两道 CSS 描边
      （玻璃画不出来时的退路上才有那两道；整条全局：data-on 是脚本加的） */
   .rimc { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; display: none; }
-  :global(.dt > .shell:not([data-glass='1']):has(> .rimc[data-on='1'])) { box-shadow: 0 calc(8px + 22px * var(--dt-sh, 0)) calc(26px + 40px * var(--dt-sh, 0)) var(--nc-drop); }
+  :global(.dt > .shell:not(.glassed):has(> .rimc[data-on='1'])) { box-shadow: 0 calc(8px + 22px * var(--dt-sh, 0)) calc(26px + 40px * var(--dt-sh, 0)) var(--nc-drop); }
   /* 头：和块的头同一个位置——标志 38、离左与上各 16（块高 70、标志居中）；标题第一行的基线对着块上标题的基线
      （块：两行字 44 高、在 70 里居中，标题那行从 13 起；这里 22 的行从 12 起，基线差不到半个像素）。目标可以折两行 */
   .dh { position: sticky; top: 0; z-index: 3; display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px 10px 16px; }
   .dic { flex: none; width: 38px; height: 38px; display: grid; place-items: center; margin-top: 4px; }
   .dtt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .dgoal { font-size: 17px; line-height: 22px; font-weight: 650; letter-spacing: -.3px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  /* 字距按字号和块上那份成比例（-.2px × 17/15）：两份叠着放大时一个字都不错开 */
+  .dgoal { font-size: 17px; line-height: 22px; font-weight: 650; letter-spacing: -.227px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
            transform-origin: 0 17px; will-change: opacity, transform; }
   .dsub { font-size: 13px; line-height: 18px; color: var(--i-label3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; will-change: opacity; }
   .x { flex: none; width: 30px; height: 30px; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--i-fill4); color: var(--i-label2);
@@ -682,12 +683,14 @@
   .bar i[data-tone='out'] { background: var(--c-run); opacity: .45; animation: dt-breathe 2.6s ease-in-out infinite; }
   .bar i[data-tone='need'] { background: var(--c-need); }
   .bar i[data-tone='err'] { background: var(--c-err); }
+  .bar.still i[data-tone='out'] { animation: none; }
   .pt { flex: none; font-size: 12.5px; line-height: 16px; color: var(--i-label2); font-variant-numeric: tabular-nums; }
 
   .sec { padding: 8px 0 4px; border-top: .5px solid var(--line); }
   .sec:first-child { border-top: 0; }
   .lbl { margin: 2px 10px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--i-label3); letter-spacing: .02em; }
   .lrow { display: flex; align-items: center; gap: 6px; }
+  .sect { min-height: 26px; }
   .lat { margin-left: auto; font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; }
   .go { flex: none; width: 12px; height: 12px; margin-left: auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
 

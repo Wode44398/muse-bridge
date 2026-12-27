@@ -18,7 +18,6 @@
   import { pushBackLayer } from '../lib/nav.js';
   import { clampX } from '../lib/clampx.js';
   import { menuNav } from '../lib/menuMotion.js';
-  import { IS_CSNAP } from '../lib/csnap.js';
   import { t as tt } from '../lib/i18n.js';   // 本文件动画代码里 t 是插值进度变量，翻译函数取别名
   import { cs } from '../lib/claudeSettings.svelte.js';
   // 受控模式（设置 › Claude › 子 agent 调用策略 的档位自定义，2026-11）：给了 onpick 就只回调、不读写全局 settings，
@@ -48,9 +47,9 @@
     const i = efforts.findIndex((e) => e.id === want);
     return i < 0 ? Math.min(2, Math.max(0, N - 1)) : i;
   });
-  // Ultracode 勾选：快照访客没有（服务端也不给）。设置 › Claude › 对话 › 动态工作流 关着 → 勾选置灰；
+  // Ultracode 勾选：设置 › Claude › 对话 › 动态工作流 关着 → 勾选置灰；
   // 已经勾着的会话不动、还能取消（服务端对 Ultracode 轮仍强制开工作流）。
-  const ucAvail = $derived(!IS_CSNAP && showUltracode);
+  const ucAvail = $derived(showUltracode);
   const ultraOff = $derived(cs.values.enableWorkflows === false);
   const ultra = $derived(ucAvail && !!settings.ultracode);
   const ucLocked = $derived(ultraOff && !ultra);

@@ -16,6 +16,8 @@ import { listGens } from './gen.mjs';
 import { PROGRAM_ROOT } from './paths.mjs';
 import { busPublishAll } from './bus.mjs';
 import { APP_VERSION_NAME } from '../config/versions.mjs';
+import { updateHint } from '../config/fleet.mjs';
+import { cpuPercent } from './cpu-percent.mjs';
 
 export const RESTART_EXIT_CODE = 75;
 
@@ -70,13 +72,13 @@ export function updateCommand(platform = process.platform) {
 
 export function updateAvailability(platform = process.platform) {
   // 部署脚本自带更新路径的形态（比如 Muse Bridge 的 tar 包 + 发布目录部署）在服务单元里写明该怎么更新，控制台照原话显示
-  const hint = String(process.env.BRIDGE_UPDATE_HINT || '').trim();
+  const hint = updateHint();
   if (hint) return hint;
   // 桌面客户端托管的本机服务端（壳设 BRIDGE_SUPERVISED=desktop）：程序随客户端安装包一起换，不在这里拉代码。
   // 控制台可能是从手机远程打开的：说清是「那台电脑上的桌面客户端」，路径同桌面设置（SettingsDesktop）的「连接与更新」页。
-  if (supervisor() === 'desktop') return '由桌面客户端托管：请在服务器所在电脑的桌面客户端中，通过「设置 › 连接与更新 › 软件更新」更新（服务端随客户端安装包一同更新）';
+  if (supervisor() === 'desktop') return '由桌面客户端托管：请在服务器所在电脑的桌面客户端中，通过「设置 › 连接与更新 › 软件更新」更新（服务器随客户端安装包一同更新）';
   if (platform === 'win32') {
-    if (supervisor() !== 'windows') return '未由 Windows 启动器托管（旧版计划任务部署通过 git 与 admin.ps1 更新，不在此处更新）。如需在控制台更新，请使用 scripts/server/install-windows.ps1 安装为计划任务。';
+    if (supervisor() !== 'windows') return '未由 Windows 启动器托管（旧版计划任务部署通过 git 与 admin.ps1 更新，不在此处更新）。如需在「服务器管理」中更新，请使用 scripts/server/install-windows.ps1 安装为计划任务。';
     if (!existsSync(path.join(PROGRAM_ROOT, '.git'))) return '非 git 部署（未找到 .git）';
     if (!existsSync(UPDATE_PS1)) return '缺少 scripts/server/update.ps1';
     return '';
@@ -136,7 +138,7 @@ export function serviceInfo({ dataRoot, harnessCount = 0 } = {}) {
     node: process.version,
     uptimeSec: Math.round(process.uptime()),
     rss: m.rss, heapUsed: m.heapUsed,
-    loadavg: os.loadavg(), cpus: os.cpus().length,
+    loadavg: os.loadavg(), cpus: os.cpus().length, cpuPercent: cpuPercent(),
     memTotal: os.totalmem(), memFree: os.freemem(),
     disk: dataRoot ? disk(dataRoot) : null,
     liveTurns: turns.length + extLive,
@@ -176,7 +178,7 @@ export function restartState() {
   };
 }
 
-// 推给所有在线设备（含普通成员与快照访客：服务器要停一下，谁都该知道）。不带任何凭据，只有原因、要换的版本、在跑的轮数。
+// 推给所有在线设备（含普通成员：服务器要停一下，谁都该知道）。不带任何凭据，只有原因、要换的版本、在跑的轮数。
 //   phase：'pending' 挂起等空闲（live = 还剩几轮）| 'going' 马上排空退出 | 'cancelled' 取消了 | 'expired' 等了 30 分钟还有轮在跑，放弃
 //   current：现在这个进程的版本——重连后版本号不同，前端就说「服务器已更新到 x」
 export function restartEvent(phase, extra = {}) {

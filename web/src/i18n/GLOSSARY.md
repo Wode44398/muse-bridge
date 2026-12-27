@@ -54,7 +54,7 @@ and settings rows all use **sentence case**: capitalize the first word and prope
 | Show in File Explorer | Show In File Explorer |
 | Sign in with QR code | Sign In With QR Code |
 | Manage memory | Manage Memory |
-| Admin console → Users | Admin Console → Users |
+| Server admin → Users | Server Admin → Users |
 
 Proper nouns and official feature names keep their capitals: Claude, Claude Code, ChatGPT, Codex,
 Gemini, Vertex AI, Veo, Imagen, Lyria, Obsidian, Windows, Android, File Explorer,
@@ -121,7 +121,7 @@ Failed to …”, never “Oops”. Put `{reason}` last after a colon; don’t w
 
 ### 1.6 Confirmations
 
-- Title = the action as a question: `{Verb} {object}?` — “Delete “{name}”?”, “Stop the main service?”,
+- Title = the action as a question: `{Verb} {object}?` — “Delete “{name}”?”, “Stop the server?”,
   “Revoke admin sign-in on this device?”, “Leave with unsaved changes?”
 - Body = the consequence, full sentences: “All its files will be deleted. This can’t be undone.”
 - **The confirming button repeats the verb** (“Delete”, “Stop”, “Revoke”, “Sign out”), never “OK”,
@@ -233,7 +233,7 @@ When over budget: drop articles, use the short variant listed in §4 (“Full ac
 
 - Translate the **intent**; drop wordplay that has no English equivalent. Don’t transliterate.
 - Chinese mechanical metaphors → the English product term: 挂进输入栏 → “Add to composer”;
-  创建聊天快照 → “Create chat snapshots”; 总闸 → “Master switch”; 收尾 → “Finishing up”; 召唤 → “Hand off to”.
+  总闸 → “Master switch”; 收尾 → “Finishing up”; 召唤 → “Hand off to”.
 - Humour/greetings: 夜深了 → “Up late?”; 早上好/中午好/下午好/晚上好 → Good morning / Good afternoon /
   Good afternoon / Good evening. Personalized: “Good evening, {name}”.
 - Emoji and symbols in the Chinese (⛔ ⏳ ✓ →) are kept as-is and in the same position.
@@ -313,7 +313,7 @@ Tool **display labels** are translated (执行命令 → Run command); tool **id
 | Settings (phone) | iOS 26 Settings | row titles in sentence case, On/Off values, Automatic for theme |
 | Settings (desktop) | macOS Tahoe System Settings | same terms, “Open at login” only in macOS-specific copy |
 | Settings (single-agent mode) | claude.ai settings dialog | General, Appearance, Account, Usage |
-| Admin console | Google Admin console / Claude admin settings | Users, Devices, Audit log, Quotas |
+| Server admin | Google Admin console / Claude admin settings | Users, Devices, Audit log, Quotas |
 | Phone control, permissions | Android Settings | Accessibility, Display over other apps, Battery optimization, Install unknown apps |
 | Home screen | Apple (Dock, Wallpaper, Liquid Glass) | — |
 
@@ -779,9 +779,8 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 过期 / 有效期 | Expires | field: Expiration; state: Expired | Claude |
 | 链接已失效 | Link expired | — | — |
 | 快照 | Snapshot | — | OpenAI “snapshot of this chat” |
-| 快照对话（旧称） | ~~Snapshot chat~~ → Temporary chat | — | renamed 2026-10-22 (S1-6): “snapshot” stays for /chat links and mid-turn checkpoints |
+| 快照对话（旧称） | ~~Snapshot chat~~ → Temporary chat | — | renamed 2026-10-22 (S1-6): “snapshot” stays for mid-turn checkpoints |
 | 临时对话 | Temporary chat | section: Temporary chats; New temporary chat; Temporary chat recycle bin | ChatGPT “Temporary chat” |
-| 创建聊天快照 | Create chat snapshots | Allowed to create snapshots | coined |
 | 新建快照（旧称） | ~~New snapshot~~ → New temporary chat | — | renamed 2026-10-22 (S1-6) |
 | 关停 | Shut down | — | — |
 | 销毁 | Delete | Deleted automatically after 1 hour with no new messages | user-facing “delete” |
@@ -892,8 +891,10 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 吊销其它设备 | Sign out other devices | — | — |
 | 注册 | Sign up | noun: Sign-up; 注册新账号: Create account; 已关闭注册: Sign-ups are closed | OpenAI, Claude |
 | 邀请码 | Invite code | — | — |
-| 扫码登录 | Sign in with QR code | — | WeChat/WhatsApp |
-| 扫一扫 | Scan | — | WeChat |
+| 扫码登录 | Sign in with QR code | on the sign-in and first-run screens only | WeChat/WhatsApp |
+| 扫码切换服务器 | Switch servers with QR code | already signed in; replaces the current server and sign-in | — |
+| 扫码登录网页版 | Sign in to the web app with QR code | the phone approves a sign-in on another screen | WhatsApp |
+| 添加设备 | Add a device | — | shows a QR code for another device to scan |
 | 二维码 | QR code | 二维码已过期: QR code expired | OpenAI |
 | 确认登录 | Confirm sign-in | — | Google |
 | 已扫描，请在手机上确认 | Scanned. Confirm on your phone. | — | §1.3 |
@@ -958,13 +959,15 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 
 | 中文 | English | Context variants | Evidence / notes |
 |---|---|---|---|
-| 服务端 / 服务器 | Server | — | OpenAI |
-| 服务 / 主服务 | Service / Main service | bridge 服务: Bridge service | Windows Services |
-| 服务进程 | Service process | — | — |
+| 服务器 | Server | the program that runs agents and stores data; retired: 服务端, 后端, 主服务, Bridge 服务 | OpenAI |
+| 本机服务器 | This computer’s server | the server installed on the computer in front of you; retired: 本机服务端 | — |
+| 服务 | Service | model / media services only, never the Bridge server | — |
+| 服务器进程 | Server process | retired: 服务进程, 进程控制 | — |
 | 常驻进程 | Background process | — | OpenAI |
 | 常驻服务 | Background service | — | Windows, Android |
 | harness 服务 | harness service | user-facing prose: dimensio service | process name stays lowercase |
-| 服务端控制台 / 服务控制台 | Admin console | — | Google Admin console |
+| 服务器管理 | Server admin | the web admin pages; retired: 服务端控制台, 服务端设置 | — |
+| 服务控制台 | Admin console | the desktop app’s native window, unchanged until the next app release | Google Admin console |
 | 控制台 | Console | — | — |
 | 总览 | Overview | — | Claude |
 | 用户 | User | tab: Users | OpenAI |
@@ -986,7 +989,8 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 额度与注册 | Quotas & sign-ups | — | coined |
 | 并发 / 会话槽 | Concurrency / Session slots | 全服并发: Server-wide concurrency | — |
 | 活跃进程 | Active processes | — | — |
-| 服务控制 | Service | — | tab label |
+| 运行与网络 | Running & network | tab label in Server admin; retired: 服务控制 | — |
+| 运行时长 | Uptime | — | — |
 | 审计日志 | Audit log | — | Claude |
 | 中继审计 | Relay audit log | — | — |
 | 日志 / 最近日志 | Logs / Recent logs | — | OpenAI, Claude |
@@ -998,11 +1002,11 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 计划任务 | Scheduled task | app name: Task Scheduler | Windows |
 | 附着形态 | Attached mode | — | coined |
 | 隧道 | Tunnel | product: Cloudflare Tunnel; Public tunnel | Cloudflare |
-| 隧道地址 / 公网地址 | Tunnel URL / Public URL | — | — |
+| 隧道地址 / 公网地址 | Tunnel URL / Public address | retired: 对外地址 | — |
 | 服务器地址 | Server URL | — | Claude |
 | 直连 / 局域网 / 同源 | Direct / LAN / Same origin | — | networking |
 | 局域网直连 | LAN direct | 局域网地址: LAN address | — |
-| 线路 / 当前线路 | Route / Current route | tunnel links: {n} connections | coined |
+| 线路 / 当前线路 / 备用线路 | Route / Current route / Backup route | tunnel links: {n} connections | coined |
 | 探测 | Check | Re-check LAN; Checking… | — |
 | 连接 / 连接中… / 已连通 / 未连接 | Connect / Connecting… / Connected / Not connected | — | OpenAI |
 | 重连中 | Reconnecting… | — | OpenAI |
@@ -1014,7 +1018,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 上游 | Upstream | — | OpenAI |
 | 镜像 | Mirror | · OSS mirror available | — |
 | 服务器时区 | Server time zone | — | Apple, Windows |
-| 加密存在服务端，不回传浏览器 | Stored encrypted on the server. Never sent to the browser. | — | — |
+| 加密存在服务器，不回传浏览器 | Stored encrypted on the server. Never sent to the browser. | — | — |
 | 网页版 | Web | form factor: Web app | Anthropic, OpenAI |
 | 安卓离线版 / Windows 桌面版 | Android (offline) / Windows desktop | — | — |
 | 手机 App | mobile app | Available in the mobile app only | Claude |
@@ -1026,6 +1030,7 @@ Columns: **中文** | **English** (canonical, plain `t()`) | **Context variants*
 | 中文 | English | Context variants | Evidence / notes |
 |---|---|---|---|
 | 设备 | Device | 这台设备: This device; 未知设备: Unknown device | OpenAI, Claude |
+| 我的设备 / 全部成员设备 | My devices / All members’ devices | page names; the second is the admin’s view of everyone’s | — |
 | 本机 | This computer | chip/provider: Local; Windows copy: This PC | Claude |
 | 电脑 | Computer | “your computer” in sentences | OpenAI |
 | 配对 | Pair | Paired; Pairing; Pair new device; Paired devices | Claude |
@@ -1190,8 +1195,7 @@ Names for the app’s own features. Use them exactly, in sentence case except wh
 | 工作区 | Side panel | Matches OpenAI “side panel”; keeps “Workspace” unambiguous |
 | 工作台 | Workbench | The Claude page’s browser/terminal/files/tasks set; a bench of tools |
 | 底栏 | Dock | The home-screen launcher; Apple’s word |
-| 临时对话 | Temporary chat | A throwaway chat outside projects, cleared after 30 days untouched; formerly 快照对话 / Snapshot chat (renamed 2026-10-22 so “snapshot” only means /chat links and checkpoints) |
-| 聊天快照 /chat | Chat snapshot | Public read-only copy link; OpenAI calls shared copies “snapshots” |
+| 临时对话 | Temporary chat | A throwaway chat outside projects, cleared after 30 days untouched; formerly 快照对话 / Snapshot chat (renamed 2026-10-22 so “snapshot” only means checkpoints) |
 | 离开模式 | Away mode | Short, says “nobody will answer cards”; chip: Away |
 | 插话 | Steer | OpenAI’s term for mid-turn guidance; Claude page uses queue wording |
 | 挂起（本轮） | On hold | The turn is kept open waiting on background work |
@@ -1226,7 +1230,6 @@ Names for the app’s own features. Use them exactly, in sentence case except wh
 | 明亮系统 / 深色系统 | Light set / Dark set | Wallpaper families bound to appearance |
 | 你已确认 / 已验证 / 观察到 / 推测 | Confirmed by you / Verified / Observed / Inferred | Memory evidence levels, strongest first |
 | Codex 登录态镜像 | Codex sign-in sharing | Copies Codex credentials to clients |
-| 创建聊天快照 | Create chat snapshots | Permission to mint public /chat snapshots |
 
 ---
 
@@ -1289,7 +1292,7 @@ Plural forms are shown as `one / other`.
 | X，此操作不可撤销 | {Consequence}. This can’t be undone. | — |
 | 超过 {n}MB（X 上限） | Over {n} MB ({X} limit) | Image is over 7 MB (Vertex AI attachment limit) |
 | 结果超过 {n} 条，已截断 | More than {n} results; showing the first {n} | — |
-| 在「A → B」里… | In A → B, … | Add it in Admin console → Claude accounts |
+| 在「A → B」里… | In A → B, … | Add it in Server admin → Claude accounts |
 | 已挂进 X 的输入栏 | Added to {agent} composer | 已挂 {n} 项进 X 的输入栏 → Added {n} items to {agent} composer |
 | 发给「{conversation}」 | Send to “{conversation}” | — |
 | {agent} 已完成 / 「{name}」已完成 | {agent} is done / “{name}” is done | — |

@@ -63,7 +63,7 @@ test('api.routes：列出 /api 路由，带归属与登记位置；q 多词全�
   const demo = all.routes.find((r) => r.path === '/api/admin/demo');
   assert.ok(demo, '替身路由在目录里');
   assert.deepEqual(demo.methods, ['GET']);
-  assert.equal(demo.group, '控制台');
+  assert.equal(demo.group, '服务器管理');
   assert.match(demo.src, /api-ops\.test\.mjs:\d+$/, 'src 指到登记它的那一行');
   assert.ok(all.routes.find((r) => r.path === '/api/pre/' && r.prefix === true));
   assert.ok(all.routes.every((r) => r.path.startsWith('/api/')));

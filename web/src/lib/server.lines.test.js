@@ -119,6 +119,33 @@ test('用着用着当前线路断了：离线重探里换到备用线路，随�
   main.down = false;
 });
 
+test('正在用的备用线路被停用或删除：验签通过后换到主地址；主地址不通就先留着', async () => {
+  S.adoptServerAddress(address());
+  main.delay = 700;
+  await S.raceLines(); await settle();
+  assert.equal(S.getServerBase(), HK);
+  main.delay = 0;
+  main.down = true;
+  S.adoptServerAddress(address([]));      // 管理员删掉了 HK，HK 此刻还通
+  await settle();
+  assert.equal(S.getServerBase(), HK, '主地址验不通，先留着');
+  main.down = false;
+  await S.raceLines(); await settle();    // 例行比较时再试
+  assert.equal(S.getServerBase(), MAIN);
+  assert.equal(S.serverBook().left, undefined);
+});
+
+test('删除恰好赶上正在比线路：比完再按新清单走一次，不会留在或换到被删的那条', async () => {
+  S.adoptServerAddress(address());
+  await settle();
+  main.delay = 700;
+  const racing = S.raceLines();           // 这一轮会换到 HK
+  S.adoptServerAddress(address([]));
+  await racing; main.delay = 0;
+  await settle(); await settle();
+  assert.equal(S.getServerBase(), MAIN);
+});
+
 test('base 是用户自己填的别的地址：只测不换', async () => {
   S.setServerBase('http://192.168.1.5:8787');   // 手动改地址：地址簿整本作废
   assert.equal(S.lineState().lines.length, 0);
@@ -127,4 +154,15 @@ test('base 是用户自己填的别的地址：只测不换', async () => {
   assert.equal(S.getServerBase(), 'http://192.168.1.5:8787');
   assert.equal(S.lineState().auto, false);
   assert.equal(S.lineState().lines.filter((l) => l.ok).length, 2, '照样测，给设置页看');
+});
+
+test('桌面壳：页面开着的那条线路被删，只记下来，由壳换（lineFailover.js）', () => {
+  S.setServerBase('');
+  Object.assign(globalThis.location, { hostname: 'hk.test', origin: HK });
+  S.adoptServerAddress(address());
+  assert.equal(S.serverBook().left, undefined);
+  S.adoptServerAddress(address([]));
+  assert.deepEqual([S.serverBook().left, S.getServerBase()], [HK, '']);
+  S.adoptServerAddress(address());
+  assert.equal(S.serverBook().left, undefined, '重新启用后不再要换');
 });

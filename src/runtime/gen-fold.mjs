@@ -91,3 +91,44 @@ export function bufferTaskProgress(gen, obj) {
   last.set(obj.taskId, folded);
   return true;
 }
+
+// Codex 的命令输出一行一条（单独一个换行也占一帧），命令跑完还会再带一份完整输出；整轮 diff 每改一次文件重发一遍。
+// 逐条留着，跑半小时就上万条、几 MB，手机在慢网上重连要从头播好几分钟：画面停在很久以前，插的话也看不到。
+//   · command-output：同一条命令合成一条；命令完成时带的输出不比它短就整条丢掉；
+//   · diff / context-usage / queue：前端只做覆盖写（queue 是「去重读队列」的信号），留最新一条。
+// 只管 Codex 的缓冲：Antigravity 有同名但逐条有意义的事件。直播订阅者照收原始事件。
+const CODEX_LATEST = new Set(['diff', 'context-usage', 'queue']);
+export function bufferCodexEvent(gen, obj) {
+  if (gen.agent !== 'codex' || !obj) return false;
+  let kept = gen.__codexFold;
+  if (!kept) {
+    kept = new Map();
+    Object.defineProperty(gen, '__codexFold', { value: kept, enumerable: false, writable: true });
+  }
+  const drop = (key) => {
+    const i = gen.events.lastIndexOf(kept.get(key));
+    if (i >= 0) gen.events.splice(i, 1);
+    kept.delete(key);
+  };
+  if (CODEX_LATEST.has(obj.type)) {
+    if (kept.has(obj.type)) drop(obj.type);
+    gen.events.push(obj);
+    kept.set(obj.type, obj);
+    return true;
+  }
+  if (obj.type === 'command-output') {
+    const key = 'out:' + obj.itemId;
+    const prev = kept.get(key);
+    if (prev) { prev.delta += obj.delta || ''; return true; }
+    const own = { ...obj, delta: obj.delta || '' };   // 之后要往里接，不能动直播正在发的那个对象
+    gen.events.push(own);
+    kept.set(key, own);
+    return true;
+  }
+  if (obj.type === 'tool' && obj.tool?.kind === 'command') {
+    const key = 'out:' + obj.tool.id;
+    const prev = kept.get(key);
+    if (prev && String(obj.tool.output ?? '').length >= prev.delta.length) drop(key);
+  }
+  return false;
+}

@@ -20,7 +20,6 @@
 //    hello.peerHolds 重连对账；别的会话里新扣下的给个轻提示，侧栏「等你」小点走服务端顺带推的 question 帧。
 import { api } from './api.js';
 import { busOn } from './bus.js';
-import { IS_CSNAP } from './csnap.js';
 import { session, ui, screenOn } from './state.svelte.js';
 import { isProjectView } from './permissions.svelte.js';
 import { t } from './i18n.js';
@@ -187,14 +186,14 @@ export function spawnedForTool(toolUseId) {
 // 12-06 定：Antigravity 也不再开本页的预览栏）。Claude 自己的照旧在本页 openSession。
 // 反方向（dimensio 里点了 Claude 会话）由 HarnessPage 接 dimensio:open-session 事件。
 export async function openDimensioSession(id) {
-  if (!id || IS_CSNAP) return;
+  if (!id) return;
   if (!screenOn('harness')) { showToast(t('此分页未向你开放')); return; }
   ui.hxOpenSession = id;
   const { goto } = await import('./pageMorph.js');
   await goto('harness');
 }
 export async function openClaudeSession(id) {
-  if (!id || IS_CSNAP) return;
+  if (!id) return;
   if (!screenOn('claude')) { showToast(t('此分页未向你开放')); return; }
   const { goto } = await import('./pageMorph.js');
   await goto('claude');
@@ -203,7 +202,7 @@ export async function openClaudeSession(id) {
 }
 /** 打开相关会话：agent 为 ''（同一家）/ 'claude' 的在本页打开，别家的进那一家的分页。 */
 export function openFamilySession(id, agent) {
-  if (!id || IS_CSNAP) return Promise.resolve();
+  if (!id) return Promise.resolve();
   if (foreignAgent(agent)) return import('./collab/open.js').then((m) => m.openAgentSession({ agent, sessionId: id }));
   return import('./chat.svelte.js').then((m) => m.openSession(id));
 }
@@ -215,7 +214,7 @@ export function openFamilySession(id, agent) {
 export const peerFamily = $state({ links: [] });
 let peerUsers = 0, peerOff = false, peerTimer = 0, peerSeq = 0;
 async function loadPeerFamily() {
-  if (peerOff || IS_CSNAP || !peerUsers) return;
+  if (peerOff || !peerUsers) return;
   const seq = ++peerSeq;
   try {
     const r = await api.get('/api/collab/family?agent=claude');
@@ -287,7 +286,7 @@ export function proposalForTool(toolUseId) {
 // 打开会话时拉一次它名下的卡（历史重开、别的设备上答过的都靠这里对上）
 const loaded = new Map();   // 会话 id -> Promise
 export function loadProposals(sid, { force = false } = {}) {
-  if (!sid || IS_CSNAP) return Promise.resolve();
+  if (!sid) return Promise.resolve();
   if (!force && loaded.has(sid)) return loaded.get(sid);
   const pr = api.get('/api/claude/proposals?session=' + encodeURIComponent(sid))
     .then((r) => { for (const p of (r && r.items) || []) noteProposal(p); })
@@ -346,7 +345,7 @@ export async function dismissProposal(id) {
 // —— 跨会话消息「待你确认」——
 let holdsOff = false;   // 不是主机管理员（接口 401/403）：这条通道没有，别每切一个会话都问一次
 export function loadPeerHolds(sid) {
-  if (!sid || IS_CSNAP || holdsOff) return;
+  if (!sid || holdsOff) return;
   api.get('/api/claude/peer-hold?session=' + encodeURIComponent(sid))
     .then((r) => { collab.holds[sid] = Array.isArray(r && r.items) ? r.items : []; })
     .catch((e) => { if (e && (e.status === 401 || e.status === 403)) holdsOff = true; });
@@ -366,7 +365,7 @@ function noteHolds(sid, items) {
   const prev = new Set((collab.holds[sid] || []).map((x) => x.uuid));
   collab.holds[sid] = items;
   const fresh = items.filter((x) => !prev.has(x.uuid));
-  if (fresh.length && !IS_CSNAP) {
+  if (fresh.length) {
     const x = fresh[fresh.length - 1];
     const body = t('来自 {name}（{src}）的消息待确认', { name: x.name || t('未命名会话'), src: srcLabel(x) });
     if (sid !== session.id) showToast(body);

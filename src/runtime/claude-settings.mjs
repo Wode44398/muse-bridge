@@ -78,7 +78,7 @@ export function claudeHostSettings() { return { ...claudeSettingDefaults({ scope
 const userListeners = new Set();
 export function onClaudeSettings(fn) { userListeners.add(fn); return () => userListeners.delete(fn); }
 
-/** 完整取值：默认 ⊕ 本身份显式值 ⊕（管理员）主机显式值。快照访客 / 无数据目录 → 全默认。 */
+/** 完整取值：默认 ⊕ 本身份显式值 ⊕（管理员）主机显式值。插件沙箱 / 无数据目录 → 全默认。 */
 export function getClaudeSettings(ctx) {
   const values = claudeSettingDefaults();
   if (ctx?.dataDir && !ctx.snap) Object.assign(values, loadUser(ctx).values);
@@ -89,7 +89,7 @@ export function getClaudeSettings(ctx) {
 export const claudeSetting = (ctx, key) => getClaudeSettings(ctx)[key];
 
 /** 这个身份在会话里能选的权限模式（已按主机安全开关裁剪）。 */
-// 这个身份的档位上限（主机安全开关裁剪之前）：管理员五档；注册用户三档，主机开了「允许注册用户使用自动模式」再加自动；快照访客恒三档。
+// 这个身份的档位上限（主机安全开关裁剪之前）：管理员五档；注册用户三档，主机开了「允许注册用户使用自动模式」再加自动；插件沙箱恒三档。
 function modeCeiling(ctx, v = getClaudeSettings(ctx)) {
   if (isAdmin(ctx)) return PERMISSION_MODES;
   return v.allowMemberAutoMode && !ctx?.snap ? PERMISSION_MODES_MEMBER_AUTO : PERMISSION_MODES_SANDBOX;

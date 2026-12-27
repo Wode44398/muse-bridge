@@ -15,7 +15,7 @@ export default {
   '首次使用需从官方源下载约 {mb} MB（解压后约 {full} MB），仅需下载一次。': 'First use downloads about {mb} MB from the official source ({full} MB unpacked). This happens only once.',
   '首次使用需从官方源下载运行组件（解压后约 {full} MB），仅需下载一次。': 'First use downloads the runtime from the official source ({full} MB unpacked). This happens only once.',
   '需要 {want}，当前使用本机的 {have}，部分功能可能无法正常使用。': 'Version {want} is needed, but the local {have} is in use. Some features may not work.',
-  '未找到 Claude Code {want}。请在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。': 'Claude Code {want} wasn’t found. Install it on the computer running the Bridge server, or set its location with claudeCliPath in the server’s config.json.',
+  '未找到 Claude Code {want}。请在运行 Bridge 服务器的电脑上安装，或在服务器的 config.json 中通过 claudeCliPath 指定路径。': 'Claude Code {want} wasn’t found. Install it on the computer running the Bridge server, or set its location with claudeCliPath in the server’s config.json.',
   '正在重试…': 'Retrying…',
   '重试': 'Try again',
 
@@ -57,10 +57,13 @@ export default {
   '稍等几秒再发一次。': 'Send again in a moment.',
   '请稍后重新发送。': 'Send again in a moment.',
   '{reason}。管理员可以在「设置 › Claude」里重试，或在运行 bridge 服务端的电脑上安装 Claude Code。': '{reason}. An admin can try again in Settings → Claude, or install Claude Code on the computer running the Bridge server.',
+  '{reason}。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务器的电脑上安装 Claude Code。': '{reason}. An admin can try again in Settings → Claude, or install Claude Code on the computer running the Bridge server.',
   '{reason}。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务端的电脑上安装 Claude Code。': '{reason}. An admin can try again in Settings → Claude, or install Claude Code on the computer running the Bridge server.',
   '需要 Claude Code {want}：管理员可以在运行 bridge 服务端的电脑上安装它，或在服务端 config.json 里用 claudeCliPath 指定位置。': 'Claude Code {want} is required. An admin can install it on the computer running the Bridge server, or set its path with claudeCliPath in the server’s config.json.',
+  '需要 Claude Code {want}：管理员可在运行 Bridge 服务器的电脑上安装，或在服务器的 config.json 中通过 claudeCliPath 指定路径。': 'Claude Code {want} is required. An admin can install it on the computer running the Bridge server, or set its path with claudeCliPath in the server’s config.json.',
   '需要 Claude Code {want}：管理员可在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。': 'Claude Code {want} is required. An admin can install it on the computer running the Bridge server, or set its path with claudeCliPath in the server’s config.json.',
   '服务端会自动下载它；管理员可以在「设置 › Claude」里看进度或重试。': 'The server downloads it automatically. An admin can check progress or try again in Settings → Claude.',
+  '服务器将自动下载该组件，管理员可在「设置 › Claude」中查看进度或重试。': 'The server downloads it automatically. An admin can check progress or try again in Settings → Claude.',
   '服务端将自动下载该组件，管理员可在「设置 › Claude」中查看进度或重试。': 'The server downloads it automatically. An admin can check progress or try again in Settings → Claude.',
   // 合成整句：title + ' — ' + hint（hint 再过一遍 tr）
   'Claude Code 运行组件还在下载 — {hint}': 'The Claude Code runtime is still downloading. {hint}',

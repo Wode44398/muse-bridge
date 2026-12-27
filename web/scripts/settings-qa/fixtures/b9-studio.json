@@ -1,0 +1,1547 @@
+{
+ "pages": [
+  "agents/studio",
+  "agents/studio/services",
+  "agents/studio/new",
+  "agents/studio/storage",
+  "agents/studio/tools",
+  "agents/studio/safety"
+ ],
+ "replies": {
+  "GET /api/studio/providers": {
+   "shape": {
+    "ok": "boolean",
+    "providers": [
+     {
+      "id": "string",
+      "name": "string",
+      "note": "string",
+      "preset": "string",
+      "dialect": "string",
+      "enabled": "boolean",
+      "shared": "boolean",
+      "autoSync": "boolean",
+      "baseUrl": "string",
+      "authStyle": "string",
+      "headers": {},
+      "timeoutSec": "number",
+      "retries": "number",
+      "models": [
+       {
+        "id": "string",
+        "label": "string",
+        "kind": "string",
+        "enabled": "boolean",
+        "source": "string",
+        "defaults": {}
+       }
+      ],
+      "params": {},
+      "importedFrom": "string",
+      "importedAt": "number",
+      "createdAt": "number",
+      "updatedAt": "number",
+      "hasKey": "boolean",
+      "keyTail": "string",
+      "managed": "boolean",
+      "hubRef": "string"
+     }
+    ],
+    "rev": "number",
+    "presets": [
+     {
+      "id": "string",
+      "name": "string",
+      "dialect": "string",
+      "baseUrl": "string",
+      "authStyle": "string",
+      "note?": "string",
+      "keyUrl?": "string",
+      "models": [
+       {
+        "id": "string",
+        "kind": "string",
+        "label?": "string"
+       }
+      ],
+      "admin?": "boolean"
+     }
+    ],
+    "dialects": {
+     "vertex": [
+      "string"
+     ],
+     "gemini": [
+      "string"
+     ],
+     "openai": [
+      "string"
+     ],
+     "openrouter": [
+      "string"
+     ],
+     "fal": [
+      "string"
+     ],
+     "replicate": [
+      "string"
+     ],
+     "elevenlabs": [
+      "string"
+     ],
+     "minimax": [
+      "string"
+     ],
+     "ark": [
+      "string"
+     ],
+     "local": [
+      "string"
+     ]
+    },
+    "discoverable": [
+     "string"
+    ],
+    "authStyles": [
+     "string"
+    ],
+    "dialectAuth": {
+     "vertex": "string",
+     "gemini": "string",
+     "openai": "string",
+     "openrouter": "string",
+     "fal": "string",
+     "replicate": "string",
+     "elevenlabs": "string",
+     "minimax": "string",
+     "ark": "string",
+     "local": "string"
+    },
+    "member": "boolean",
+    "canShare": "boolean",
+    "vertexImport": {
+     "available": {
+      "google": "boolean",
+      "gemini": "boolean",
+      "openrouter": "boolean",
+      "local": "boolean"
+     },
+     "last": {
+      "at": "number",
+      "items": [
+       {
+        "id": "string",
+        "ok": "boolean",
+        "status": "string",
+        "reason?": "string",
+        "provider?": "string",
+        "models?": "number"
+       }
+      ]
+     }
+    }
+   },
+   "body": {
+    "ok": false,
+    "providers": [
+     {
+      "id": "p-00000001",
+      "name": "Vertex AI",
+      "note": "",
+      "preset": "vertex",
+      "dialect": "vertex",
+      "enabled": true,
+      "shared": false,
+      "autoSync": true,
+      "baseUrl": "",
+      "authStyle": "bearer",
+      "headers": {},
+      "timeoutSec": 600,
+      "retries": 2,
+      "models": [
+       {
+        "id": "image-example-pro",
+        "label": "示例图像 Pro",
+        "kind": "image",
+        "enabled": true,
+        "source": "builtin",
+        "defaults": {}
+       },
+       {
+        "id": "video-example",
+        "label": "示例视频",
+        "kind": "video",
+        "enabled": true,
+        "source": "builtin",
+        "defaults": {}
+       },
+       {
+        "id": "speech-example",
+        "label": "示例配音",
+        "kind": "speech",
+        "enabled": true,
+        "source": "builtin",
+        "defaults": {}
+       },
+       {
+        "id": "music-example",
+        "label": "示例音乐",
+        "kind": "music",
+        "enabled": true,
+        "source": "builtin",
+        "defaults": {}
+       }
+      ],
+      "params": {},
+      "importedFrom": "",
+      "importedAt": 0,
+      "createdAt": 1790000000000,
+      "updatedAt": 1790000000000,
+      "hasKey": true,
+      "keyTail": "a1b2",
+      "managed": false,
+      "hubRef": ""
+     },
+     {
+      "id": "p-00000002",
+      "name": "fal",
+      "note": "",
+      "preset": "fal",
+      "dialect": "fal",
+      "enabled": true,
+      "shared": false,
+      "autoSync": true,
+      "baseUrl": "https://media.example.com/v1",
+      "authStyle": "bearer",
+      "headers": {},
+      "timeoutSec": 600,
+      "retries": 2,
+      "models": [
+       {
+        "id": "fal/image-example",
+        "label": "示例图像 Fast",
+        "kind": "image",
+        "enabled": true,
+        "source": "builtin",
+        "defaults": {}
+       },
+       {
+        "id": "fal/video-example",
+        "label": "示例视频 Lite",
+        "kind": "video",
+        "enabled": true,
+        "source": "builtin",
+        "defaults": {}
+       }
+      ],
+      "params": {},
+      "importedFrom": "",
+      "importedAt": 0,
+      "createdAt": 1790000000000,
+      "updatedAt": 1790000000000,
+      "hasKey": true,
+      "keyTail": "a1b2",
+      "managed": false,
+      "hubRef": ""
+     }
+    ],
+    "rev": 3,
+    "presets": [
+     {
+      "id": "vertex",
+      "name": "Vertex AI",
+      "dialect": "vertex",
+      "baseUrl": "",
+      "authStyle": "bearer",
+      "models": []
+     },
+     {
+      "id": "gemini",
+      "name": "Gemini API",
+      "dialect": "gemini",
+      "baseUrl": "",
+      "authStyle": "bearer",
+      "models": []
+     },
+     {
+      "id": "openai",
+      "name": "OpenAI",
+      "dialect": "openai",
+      "baseUrl": "",
+      "authStyle": "bearer",
+      "models": []
+     },
+     {
+      "id": "fal",
+      "name": "fal",
+      "dialect": "fal",
+      "baseUrl": "",
+      "authStyle": "bearer",
+      "models": []
+     },
+     {
+      "id": "custom",
+      "name": "自定义",
+      "dialect": "openai",
+      "baseUrl": "",
+      "authStyle": "bearer",
+      "models": []
+     }
+    ],
+    "dialects": {
+     "vertex": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "gemini": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "openai": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "openrouter": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "fal": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "replicate": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "elevenlabs": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "minimax": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "ark": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ],
+     "local": [
+      "image",
+      "video",
+      "speech",
+      "music"
+     ]
+    },
+    "discoverable": [
+     "openai",
+     "gemini"
+    ],
+    "authStyles": [
+     "bearer",
+     "x-goog-api-key",
+     "none"
+    ],
+    "dialectAuth": {
+     "vertex": "bearer",
+     "gemini": "bearer",
+     "openai": "bearer",
+     "openrouter": "bearer",
+     "fal": "bearer",
+     "replicate": "bearer",
+     "elevenlabs": "bearer",
+     "minimax": "bearer",
+     "ark": "bearer",
+     "local": "bearer"
+    },
+    "member": false,
+    "canShare": true,
+    "vertexImport": {
+     "available": {
+      "google": true,
+      "gemini": false,
+      "openrouter": true,
+      "local": false
+     },
+     "last": {
+      "at": 0,
+      "items": []
+     }
+    }
+   }
+  },
+  "GET /api/studio/catalog": {
+   "shape": {
+    "ok": "boolean",
+    "kinds": {
+     "image": {
+      "defaults": {
+       "provider": "string",
+       "model": "string"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "string",
+         "name": "string",
+         "dialect": "string",
+         "preset": "string",
+         "mine": "boolean"
+        },
+        "models": [
+         {
+          "key": "string",
+          "id": "string",
+          "label": "string",
+          "desc": "string",
+          "kind": "string",
+          "async": "boolean",
+          "inputs": {
+           "text": "boolean",
+           "images": {
+            "max": "number",
+            "roles": [
+             "string"
+            ]
+           },
+           "multiTurn": "boolean"
+          },
+          "params": [
+           {
+            "key": "string",
+            "label": "string",
+            "type": "string",
+            "group": "string",
+            "options?": [
+             {
+              "value": {
+               "any": [
+                "string",
+                "number"
+               ]
+              },
+              "label": "string"
+             }
+            ],
+            "default?": {
+             "any": [
+              "string",
+              "number",
+              "boolean"
+             ]
+            },
+            "format?": "string",
+            "min?": "number",
+            "max?": "number",
+            "step?": "number",
+            "integer?": "boolean",
+            "when?": {
+             "imageSize": "string"
+            },
+            "unit?": "string",
+            "desc?": "string"
+           }
+          ],
+          "paramSource": "string"
+         }
+        ]
+       }
+      ]
+     },
+     "video": {
+      "defaults": {
+       "provider": "string",
+       "model": "string"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "string",
+         "name": "string",
+         "dialect": "string",
+         "preset": "string",
+         "mine": "boolean"
+        },
+        "models": [
+         {
+          "key": "string",
+          "id": "string",
+          "label": "string",
+          "desc": "string",
+          "kind": "string",
+          "async": "boolean",
+          "inputs": {
+           "text": "boolean",
+           "images": {
+            "max": "number",
+            "roles": [
+             "string"
+            ]
+           },
+           "multiTurn": "boolean"
+          },
+          "params": [
+           {
+            "key": "string",
+            "label": "string",
+            "type": "string",
+            "group": "string",
+            "options?": [
+             {
+              "value": {
+               "any": [
+                "string",
+                "number"
+               ]
+              },
+              "label": "string"
+             }
+            ],
+            "default?": {
+             "any": [
+              "string",
+              "number",
+              "boolean"
+             ]
+            },
+            "format?": "string",
+            "min?": "number",
+            "max?": "number",
+            "step?": "number",
+            "integer?": "boolean",
+            "when?": {
+             "imageSize": "string"
+            },
+            "unit?": "string",
+            "desc?": "string"
+           }
+          ],
+          "paramSource": "string"
+         }
+        ]
+       }
+      ]
+     },
+     "speech": {
+      "defaults": {
+       "provider": "string",
+       "model": "string"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "string",
+         "name": "string",
+         "dialect": "string",
+         "preset": "string",
+         "mine": "boolean"
+        },
+        "models": [
+         {
+          "key": "string",
+          "id": "string",
+          "label": "string",
+          "desc": "string",
+          "kind": "string",
+          "async": "boolean",
+          "inputs": {
+           "text": "boolean",
+           "images": {
+            "max": "number",
+            "roles": [
+             "string"
+            ]
+           },
+           "multiTurn": "boolean"
+          },
+          "params": [
+           {
+            "key": "string",
+            "label": "string",
+            "type": "string",
+            "group": "string",
+            "options?": [
+             {
+              "value": {
+               "any": [
+                "string",
+                "number"
+               ]
+              },
+              "label": "string"
+             }
+            ],
+            "default?": {
+             "any": [
+              "string",
+              "number",
+              "boolean"
+             ]
+            },
+            "format?": "string",
+            "min?": "number",
+            "max?": "number",
+            "step?": "number",
+            "integer?": "boolean",
+            "when?": {
+             "imageSize": "string"
+            },
+            "unit?": "string",
+            "desc?": "string"
+           }
+          ],
+          "paramSource": "string"
+         }
+        ]
+       }
+      ]
+     },
+     "music": {
+      "defaults": {
+       "provider": "string",
+       "model": "string"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "string",
+         "name": "string",
+         "dialect": "string",
+         "preset": "string",
+         "mine": "boolean"
+        },
+        "models": [
+         {
+          "key": "string",
+          "id": "string",
+          "label": "string",
+          "desc": "string",
+          "kind": "string",
+          "async": "boolean",
+          "inputs": {
+           "text": "boolean",
+           "images": {
+            "max": "number",
+            "roles": [
+             "string"
+            ]
+           },
+           "multiTurn": "boolean"
+          },
+          "params": [
+           {
+            "key": "string",
+            "label": "string",
+            "type": "string",
+            "group": "string",
+            "options?": [
+             {
+              "value": {
+               "any": [
+                "string",
+                "number"
+               ]
+              },
+              "label": "string"
+             }
+            ],
+            "default?": {
+             "any": [
+              "string",
+              "number",
+              "boolean"
+             ]
+            },
+            "format?": "string",
+            "min?": "number",
+            "max?": "number",
+            "step?": "number",
+            "integer?": "boolean",
+            "when?": {
+             "imageSize": "string"
+            },
+            "unit?": "string",
+            "desc?": "string"
+           }
+          ],
+          "paramSource": "string"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "rev": "string"
+   },
+   "amended": "一次性实例里只有图像有模型，视频、配音、音乐照图像那一类的形状写",
+   "body": {
+    "ok": true,
+    "kinds": {
+     "image": {
+      "defaults": {
+       "provider": "p-00000001",
+       "model": "image-example-pro"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "p-00000001",
+         "name": "Vertex AI",
+         "dialect": "vertex",
+         "preset": "vertex",
+         "mine": true
+        },
+        "models": [
+         {
+          "key": "p-00000001/image-example-pro",
+          "id": "image-example-pro",
+          "label": "示例图像 Pro",
+          "desc": "",
+          "kind": "image",
+          "async": false,
+          "inputs": {
+           "text": true,
+           "images": {
+            "max": 1,
+            "roles": [
+             "ref"
+            ]
+           },
+           "multiTurn": false
+          },
+          "params": [
+           {
+            "key": "size",
+            "label": "尺寸",
+            "type": "enum",
+            "group": "main",
+            "options": [
+             {
+              "value": "1024x1024",
+              "label": "1024"
+             }
+            ],
+            "default": "1024x1024"
+           }
+          ],
+          "paramSource": "card"
+         }
+        ]
+       },
+       {
+        "provider": {
+         "id": "p-00000002",
+         "name": "fal",
+         "dialect": "fal",
+         "preset": "fal",
+         "mine": true
+        },
+        "models": [
+         {
+          "key": "p-00000002/fal/image-example",
+          "id": "fal/image-example",
+          "label": "示例图像 Fast",
+          "desc": "",
+          "kind": "image",
+          "async": false,
+          "inputs": {
+           "text": true,
+           "images": {
+            "max": 1,
+            "roles": [
+             "ref"
+            ]
+           },
+           "multiTurn": false
+          },
+          "params": [
+           {
+            "key": "size",
+            "label": "尺寸",
+            "type": "enum",
+            "group": "main",
+            "options": [
+             {
+              "value": "1024x1024",
+              "label": "1024"
+             }
+            ],
+            "default": "1024x1024"
+           }
+          ],
+          "paramSource": "card"
+         }
+        ]
+       }
+      ]
+     },
+     "video": {
+      "defaults": {
+       "provider": "p-00000001",
+       "model": "video-example"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "p-00000001",
+         "name": "Vertex AI",
+         "dialect": "vertex",
+         "preset": "vertex",
+         "mine": true
+        },
+        "models": [
+         {
+          "key": "p-00000001/video-example",
+          "id": "video-example",
+          "label": "示例视频",
+          "desc": "",
+          "kind": "video",
+          "async": false,
+          "inputs": {
+           "text": true,
+           "images": {
+            "max": 1,
+            "roles": [
+             "ref"
+            ]
+           },
+           "multiTurn": false
+          },
+          "params": [
+           {
+            "key": "size",
+            "label": "尺寸",
+            "type": "enum",
+            "group": "main",
+            "options": [
+             {
+              "value": "1024x1024",
+              "label": "1024"
+             }
+            ],
+            "default": "1024x1024"
+           }
+          ],
+          "paramSource": "card"
+         }
+        ]
+       },
+       {
+        "provider": {
+         "id": "p-00000002",
+         "name": "fal",
+         "dialect": "fal",
+         "preset": "fal",
+         "mine": true
+        },
+        "models": [
+         {
+          "key": "p-00000002/fal/video-example",
+          "id": "fal/video-example",
+          "label": "示例视频 Lite",
+          "desc": "",
+          "kind": "video",
+          "async": false,
+          "inputs": {
+           "text": true,
+           "images": {
+            "max": 1,
+            "roles": [
+             "ref"
+            ]
+           },
+           "multiTurn": false
+          },
+          "params": [
+           {
+            "key": "size",
+            "label": "尺寸",
+            "type": "enum",
+            "group": "main",
+            "options": [
+             {
+              "value": "1024x1024",
+              "label": "1024"
+             }
+            ],
+            "default": "1024x1024"
+           }
+          ],
+          "paramSource": "card"
+         }
+        ]
+       }
+      ]
+     },
+     "speech": {
+      "defaults": {
+       "provider": "p-00000001",
+       "model": "speech-example"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "p-00000001",
+         "name": "Vertex AI",
+         "dialect": "vertex",
+         "preset": "vertex",
+         "mine": true
+        },
+        "models": [
+         {
+          "key": "p-00000001/speech-example",
+          "id": "speech-example",
+          "label": "示例配音",
+          "desc": "",
+          "kind": "speech",
+          "async": false,
+          "inputs": {
+           "text": true,
+           "images": {
+            "max": 1,
+            "roles": [
+             "ref"
+            ]
+           },
+           "multiTurn": false
+          },
+          "params": [
+           {
+            "key": "size",
+            "label": "尺寸",
+            "type": "enum",
+            "group": "main",
+            "options": [
+             {
+              "value": "1024x1024",
+              "label": "1024"
+             }
+            ],
+            "default": "1024x1024"
+           }
+          ],
+          "paramSource": "card"
+         }
+        ]
+       }
+      ]
+     },
+     "music": {
+      "defaults": {
+       "provider": "p-00000001",
+       "model": "music-example"
+      },
+      "groups": [
+       {
+        "provider": {
+         "id": "p-00000001",
+         "name": "Vertex AI",
+         "dialect": "vertex",
+         "preset": "vertex",
+         "mine": true
+        },
+        "models": [
+         {
+          "key": "p-00000001/music-example",
+          "id": "music-example",
+          "label": "示例音乐",
+          "desc": "",
+          "kind": "music",
+          "async": false,
+          "inputs": {
+           "text": true,
+           "images": {
+            "max": 1,
+            "roles": [
+             "ref"
+            ]
+           },
+           "multiTurn": false
+          },
+          "params": [
+           {
+            "key": "size",
+            "label": "尺寸",
+            "type": "enum",
+            "group": "main",
+            "options": [
+             {
+              "value": "1024x1024",
+              "label": "1024"
+             }
+            ],
+            "default": "1024x1024"
+           }
+          ],
+          "paramSource": "card"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    "rev": "example"
+   }
+  },
+  "GET /api/agents": {
+   "shape": {
+    "ok": "boolean",
+    "features": {
+     "multiUser": "boolean",
+     "remoteAdmin": "boolean"
+    },
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "multiUser": "boolean",
+      "fullTrust": "boolean",
+      "switch": "boolean",
+      "runnable": "boolean",
+      "authed": "boolean",
+      "enabled": "boolean",
+      "note": "string",
+      "module": {
+       "any": [
+        "null",
+        {
+         "id": "string",
+         "label": "string",
+         "agents": [
+          "string"
+         ],
+         "installed": "boolean",
+         "loaded": "boolean",
+         "source": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "dir": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "version": "string",
+         "error": "null"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "body": {
+    "ok": true,
+    "features": {
+     "multiUser": true,
+     "remoteAdmin": false
+    },
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude Code",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     }
+    ]
+   }
+  },
+  "GET /api/modules": {
+   "unrecorded": "字段多半跟着发布源变；用到的只有 id、installed、builtin、pending、remote，对着 src/modules/remote.mjs 的 decorate() 核对",
+   "body": {
+    "modules": [
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "agents": [
+       "studio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "agents": [
+       "codex"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "agents": [
+       "agy"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "agents": [
+       "dimensio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     }
+    ],
+    "buildId": null,
+    "restartNeeded": false,
+    "release": {
+     "ok": false,
+     "code": "source",
+     "reason": ""
+    }
+   }
+  }
+ },
+ "writes": {
+  "studio.defaults.image": {
+   "request": "POST /api/studio/settings",
+   "body": {
+    "scope": "host",
+    "values": {
+     "defaults": {
+      "image": {
+       "provider": "p-00000001",
+       "model": "image-example-pro"
+      }
+     }
+    }
+   },
+   "reply": {
+    "ok": true,
+    "host": {
+     "values": {
+      "defaults": {
+       "image": {
+        "provider": "p-00000001",
+        "model": "image-example-pro"
+       }
+      },
+      "autoSave": true,
+      "saveDir": "Media Studio",
+      "claudeMedia": true,
+      "claudeProactive": true,
+      "dimensioMedia": false,
+      "codexMedia": false,
+      "agyMedia": true,
+      "apiMedia": true,
+      "agentImage": true,
+      "agentVideo": true,
+      "agentVideoMaxRes": "4k",
+      "agentSpeech": true,
+      "agentMusic": true,
+      "safetyHarassment": "default",
+      "safetyHate": "default",
+      "safetySexual": "default",
+      "safetyDangerous": "default"
+     },
+     "changed": [
+      "defaults"
+     ]
+    },
+    "mine": {
+     "values": {
+      "defaults": {},
+      "autoSave": true,
+      "saveDir": "Media Studio"
+     },
+     "changed": []
+    },
+    "effective": {
+     "defaults": {
+      "image": {
+       "provider": "p-00000001",
+       "model": "image-example-pro"
+      }
+     },
+     "autoSave": true,
+     "saveDir": "Media Studio",
+     "claudeMedia": true,
+     "claudeProactive": true,
+     "dimensioMedia": false,
+     "codexMedia": false,
+     "agyMedia": true,
+     "apiMedia": true,
+     "agentImage": true,
+     "agentVideo": true,
+     "agentVideoMaxRes": "4k",
+     "agentSpeech": true,
+     "agentMusic": true,
+     "safetyHarassment": "default",
+     "safetyHate": "default",
+     "safetySexual": "default",
+     "safetyDangerous": "default"
+    },
+    "canEditHost": true
+   }
+  },
+  "studio.defaults.video": {
+   "request": "POST /api/studio/settings",
+   "body": {
+    "scope": "host",
+    "values": {
+     "defaults": {
+      "video": {
+       "provider": "p-00000001",
+       "model": "video-example"
+      }
+     }
+    }
+   },
+   "reply": {
+    "ok": true,
+    "host": {
+     "values": {
+      "defaults": {
+       "video": {
+        "provider": "p-00000001",
+        "model": "video-example"
+       }
+      },
+      "autoSave": true,
+      "saveDir": "Media Studio",
+      "claudeMedia": true,
+      "claudeProactive": true,
+      "dimensioMedia": false,
+      "codexMedia": false,
+      "agyMedia": true,
+      "apiMedia": true,
+      "agentImage": true,
+      "agentVideo": true,
+      "agentVideoMaxRes": "4k",
+      "agentSpeech": true,
+      "agentMusic": true,
+      "safetyHarassment": "default",
+      "safetyHate": "default",
+      "safetySexual": "default",
+      "safetyDangerous": "default"
+     },
+     "changed": [
+      "defaults"
+     ]
+    },
+    "mine": {
+     "values": {
+      "defaults": {},
+      "autoSave": true,
+      "saveDir": "Media Studio"
+     },
+     "changed": []
+    },
+    "effective": {
+     "defaults": {
+      "video": {
+       "provider": "p-00000001",
+       "model": "video-example"
+      }
+     },
+     "autoSave": true,
+     "saveDir": "Media Studio",
+     "claudeMedia": true,
+     "claudeProactive": true,
+     "dimensioMedia": false,
+     "codexMedia": false,
+     "agyMedia": true,
+     "apiMedia": true,
+     "agentImage": true,
+     "agentVideo": true,
+     "agentVideoMaxRes": "4k",
+     "agentSpeech": true,
+     "agentMusic": true,
+     "safetyHarassment": "default",
+     "safetyHate": "default",
+     "safetySexual": "default",
+     "safetyDangerous": "default"
+    },
+    "canEditHost": true
+   }
+  },
+  "studio.defaults.speech": {
+   "request": "POST /api/studio/settings",
+   "body": {
+    "scope": "host",
+    "values": {
+     "defaults": {
+      "speech": {
+       "provider": "p-00000001",
+       "model": "speech-example"
+      }
+     }
+    }
+   },
+   "reply": {
+    "ok": true,
+    "host": {
+     "values": {
+      "defaults": {
+       "speech": {
+        "provider": "p-00000001",
+        "model": "speech-example"
+       }
+      },
+      "autoSave": true,
+      "saveDir": "Media Studio",
+      "claudeMedia": true,
+      "claudeProactive": true,
+      "dimensioMedia": false,
+      "codexMedia": false,
+      "agyMedia": true,
+      "apiMedia": true,
+      "agentImage": true,
+      "agentVideo": true,
+      "agentVideoMaxRes": "4k",
+      "agentSpeech": true,
+      "agentMusic": true,
+      "safetyHarassment": "default",
+      "safetyHate": "default",
+      "safetySexual": "default",
+      "safetyDangerous": "default"
+     },
+     "changed": [
+      "defaults"
+     ]
+    },
+    "mine": {
+     "values": {
+      "defaults": {},
+      "autoSave": true,
+      "saveDir": "Media Studio"
+     },
+     "changed": []
+    },
+    "effective": {
+     "defaults": {
+      "speech": {
+       "provider": "p-00000001",
+       "model": "speech-example"
+      }
+     },
+     "autoSave": true,
+     "saveDir": "Media Studio",
+     "claudeMedia": true,
+     "claudeProactive": true,
+     "dimensioMedia": false,
+     "codexMedia": false,
+     "agyMedia": true,
+     "apiMedia": true,
+     "agentImage": true,
+     "agentVideo": true,
+     "agentVideoMaxRes": "4k",
+     "agentSpeech": true,
+     "agentMusic": true,
+     "safetyHarassment": "default",
+     "safetyHate": "default",
+     "safetySexual": "default",
+     "safetyDangerous": "default"
+    },
+    "canEditHost": true
+   }
+  },
+  "studio.defaults.music": {
+   "request": "POST /api/studio/settings",
+   "body": {
+    "scope": "host",
+    "values": {
+     "defaults": {
+      "music": {
+       "provider": "p-00000001",
+       "model": "music-example"
+      }
+     }
+    }
+   },
+   "reply": {
+    "ok": true,
+    "host": {
+     "values": {
+      "defaults": {
+       "music": {
+        "provider": "p-00000001",
+        "model": "music-example"
+       }
+      },
+      "autoSave": true,
+      "saveDir": "Media Studio",
+      "claudeMedia": true,
+      "claudeProactive": true,
+      "dimensioMedia": false,
+      "codexMedia": false,
+      "agyMedia": true,
+      "apiMedia": true,
+      "agentImage": true,
+      "agentVideo": true,
+      "agentVideoMaxRes": "4k",
+      "agentSpeech": true,
+      "agentMusic": true,
+      "safetyHarassment": "default",
+      "safetyHate": "default",
+      "safetySexual": "default",
+      "safetyDangerous": "default"
+     },
+     "changed": [
+      "defaults"
+     ]
+    },
+    "mine": {
+     "values": {
+      "defaults": {},
+      "autoSave": true,
+      "saveDir": "Media Studio"
+     },
+     "changed": []
+    },
+    "effective": {
+     "defaults": {
+      "music": {
+       "provider": "p-00000001",
+       "model": "music-example"
+      }
+     },
+     "autoSave": true,
+     "saveDir": "Media Studio",
+     "claudeMedia": true,
+     "claudeProactive": true,
+     "dimensioMedia": false,
+     "codexMedia": false,
+     "agyMedia": true,
+     "apiMedia": true,
+     "agentImage": true,
+     "agentVideo": true,
+     "agentVideoMaxRes": "4k",
+     "agentSpeech": true,
+     "agentMusic": true,
+     "safetyHarassment": "default",
+     "safetyHate": "default",
+     "safetySexual": "default",
+     "safetyDangerous": "default"
+    },
+    "canEditHost": true
+   }
+  }
+ }
+}

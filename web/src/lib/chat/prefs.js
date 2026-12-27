@@ -2,23 +2,20 @@
 
 import { session, settings } from '../state.svelte.js';
 import { storeSet } from '../store.js';
-import { IS_CSNAP } from '../csnap.js';
 import { IS_SOLO } from '../solo.js';
 import { notePrefs, absorbServerPrefs, prefsFor, samePrefs } from '../chatPrefs.js';
 import { normTier } from '../speedTier.js';
 
 // 最近一次打开的会话 id（强持久：apk 杀后台冷启动也能找回）。session.id 的每个赋值点
 // 都同步写入；boot 时 restoreOnBoot 用它把上次的对话自动加载回来。
-// 快照模式不持久化：访客的快照会话不该污染同浏览器里主 app 的「上次会话」与本地缓存。
-// 分屏那一格 / 拖出的独立窗口（?solo=）同理：它们开的会话不是主页面的「上次会话」。
+// 分屏那一格 / 拖出的独立窗口（?solo=）不持久化：它们开的会话不是主页面的「上次会话」。
 export const LAST_KEY = 'bridge-last-session';
-export function rememberSession(id) { if (IS_CSNAP || IS_SOLO) return; try { storeSet(LAST_KEY, id || null); } catch {} }
+export function rememberSession(id) { if (IS_SOLO) return; try { storeSet(LAST_KEY, id || null); } catch {} }
 
 // —— 会话级选择器记忆（model/effort/speed）————————————————
 // 打开会话 → 恢复该会话上次的选择；新对话 → 用最近一次的选择；每次发送/绑定新会话 id
-// 时记一笔（本地立即 + 服务端 sidecar 随 /api/chat 落盘）。快照页整套跳过。
+// 时记一笔（本地立即 + 服务端 sidecar 随 /api/chat 落盘）。
 export function applyPrefs(p) {
-  if (IS_CSNAP) return;
   settings.model = (p && p.model) || null;
   settings.effort = (p && p.effort) || null;
   settings.ultracode = !!(p && p.ultracode);
@@ -29,7 +26,6 @@ export function applyPrefs(p) {
   settings.effortAt = (p && p.at) || 0;
 }
 export function notePrefsNow(id) {
-  if (IS_CSNAP) return;
   notePrefs(id, { model: settings.model, effort: settings.effort, ultracode: settings.ultracode, speed: settings.speed });
 }
 // 选择器组件（ModelPicker/EffortPanel）改动时调：当前会话与「新对话默认」都立刻记住，
@@ -43,7 +39,7 @@ export function rememberCurrentPrefs() { notePrefsNow(session.id); }
 // 换不换芯片看并入后的记忆和芯片眼下是不是一回事，而不是「本地这条变没变」：打开在跑的会话时 /api/session
 // 可能先回来、在 busy 里只并入不换芯片，等 attach 帧再带来同一份时本地已经没变化了——以前芯片就一直停在旧选择上。
 export function adoptServerPrefs(id, p) {
-  if (IS_CSNAP || !id || !p) return;
+  if (!id || !p) return;
   absorbServerPrefs(id, p);
   if (session.id !== id) return;
   const want = prefsFor(id);

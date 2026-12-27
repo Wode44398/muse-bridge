@@ -1,4 +1,5 @@
-// 一轮可以多次 result → 后台续写 → result。提醒预算跟 gen，收尾凭据跟当前这次等待，不能跨接力复用。
+// 一轮可以多次 result → 后台续写 → result。每一段的答复各交一次、各提醒一次停滞（按 result 认，任务表变了重建等待时不重发）；
+// 收尾凭据跟当前这次等待，不能跨接力复用。
 import { randomUUID } from 'node:crypto';
 import { pokeCollab } from '../../collab/step.mjs';
 import { familyBackground, backgroundGroup } from '../../runtime/session-family/turn.mjs';
@@ -24,13 +25,16 @@ function progress(run, w, now) {
 
 function report(run, w, stalled, now = Date.now()) {
   const g = run.gen;
-  const flag = stalled ? 'bgAlertSent' : 'bgStageSent';
-  if (g[flag] || !available(run, w)) return;
+  const flag = stalled ? 'bgAlertFor' : 'bgStageFor';
+  if (g[flag] === w.result || !available(run, w)) return;
   const status = stalled ? 'stalled' : 'background';
   const minutes = Math.floor((now - w.lastAt) / 60_000);
   const label = stalled ? `后台连续 ${minutes} 分钟未观察到新进展，静默不代表失败` : '已有阶段答复，仍在等待后台任务';
-  const text = `${label}（${w.count} 项：${w.tasks}）。\n${String(w.result.result || '').trim().slice(0, 1200)}`;
-  if (familyBackground(run.plan.ctx, g, { status, text, group: w.group, waitId: w.id })) g[flag] = true;
+  const reply = String(w.result.result || '').trim();
+  // 停滞提醒只说在等什么、等了多久：答复上一次已经交过，再贴一遍只是占对方的上下文
+  const head = g.netArmed ? '' : reply.split('\n').find((x) => x.trim()) || '';   // 断在网络上的那段只有报错，不是答复
+  const text = `${label}（${w.count} 项：${w.tasks}）。${stalled && head ? `\n它这一段的答复已经交过，开头是：${head.slice(0, 80)}` : ''}`;
+  if (familyBackground(run.plan.ctx, g, { status, text, ...(stalled ? {} : { full: reply }), group: w.group, waitId: w.id })) g[flag] = w.result;
 }
 
 export function beginGroupWait(run, tasks) {

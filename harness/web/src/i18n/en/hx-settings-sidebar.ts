@@ -90,6 +90,7 @@ export default {
     "If something is unresponsive, slow, or failing, export a diagnostic report and send it to the maintainer. It includes this turn’s event log, service output, health check results, and version info, but no chat content or keys.",
   "生成中…": "Generating…",
   "导出当前对话的诊断包": "Export diagnostic report for this chat",
+  "服务器 {sha}": "Server {sha}",
   "服务端 {sha}": "Server {sha}",
   "协议 {n}": "Protocol {n}",
   "保存": "Save",

@@ -1,14 +1,17 @@
 <script>
   // 各 Agent 搜索接管配置（Claude Code / Codex / Antigravity / dimensio）+ 实时执行路径示意。
+  import { getContext, untrack } from 'svelte';
+  import Pick from '../../../look/Pick.svelte';
   import SToggle from '../../settings/SToggle.svelte';
   import Toggle from '../../ios27/Toggle.svelte';
   import Segmented from '../../ios27/Segmented.svelte';
   import HsSeg from '../HsSeg.svelte';
   import { hubSearch, updateSearchAgent } from '../../../lib/modelHubSearch.svelte.js';
   import { showToast } from '../../../lib/toast.svelte.js';
-  import { t } from '../../../lib/i18n.js';
+  import { t, tc } from '../../../lib/i18n.js';
 
-  let { agent = 'claude', narrow = false, onClose, bindSubmit = null } = $props();
+  let { agent = 'claude', narrow = false, onClose, bindSubmit = null, bindDirty = null } = $props();
+  const look = getContext('hub-look');   // 新设置外壳里打开的：一排选项收成一格下拉
 
   const initial = $derived(hubSearch.agents[agent] || {});
   let scope = $state('non_native');
@@ -19,6 +22,8 @@
   let saving = $state(false);
   let err = $state('');
   let loadedAgent = '';
+  let was = '';   // 打开时的样子：和它不同就是有没保存的
+  const sig = () => JSON.stringify([scope, enabled, mode, preferUpstream, route]);
 
   $effect(() => {
     if (!agent || loadedAgent === agent) return;
@@ -30,12 +35,13 @@
     preferUpstream = c.preferUpstream !== false;
     route = c.route || 'global';
     err = '';
+    was = untrack(sig);
   });
 
   const scopeOpts = $derived([
     { value: 'non_native', label: t('仅非原生模型') },
     { value: 'all', label: t('所有模型') },
-    { value: 'off', label: t('关闭') },
+    { value: 'off', label: look?.() ? tc('开关', '关闭') : t('关闭') },
   ]);
 
   const modeCards = $derived.by(() => {
@@ -102,7 +108,7 @@
     }
   }
 
-  $effect(() => { bindSubmit?.(save, () => saving); });
+  $effect(() => { bindSubmit?.(save, () => saving); bindDirty?.(() => !!was && sig() !== was); });
 </script>
 
 <div class="sg-body" class:narrow>
@@ -160,7 +166,8 @@
         </div>
       {/if}
 
-      <div class="sg-row sg-col">
+      {#if look?.()}<div class="sg-row"><span class="sg-lbl">{t('首选搜索源')}</span><Pick label={t('首选搜索源')} options={[{ value: 'global', label: t('跟随全局主链') }, ...enabledSources.map((s) => ({ value: s.id, label: s.name }))]} value={route} onchange={(v) => (route = v)} /></div>
+      {:else}<div class="sg-row sg-col">
         <span class="sg-fl">{t('首选搜索源')}</span>
         <div class="sg-chips" role="radiogroup" aria-label={t('首选搜索源')}>
           <button type="button" role="radio" class="sg-chip" class:on={route === 'global'} aria-checked={route === 'global'}
@@ -170,7 +177,7 @@
               onclick={() => (route = s.id)}>{s.name}</button>
           {/each}
         </div>
-      </div>
+      </div>{/if}
     </div>
   {/if}
 

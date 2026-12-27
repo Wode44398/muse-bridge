@@ -229,7 +229,7 @@ test('改口：mcp__<服务>__<工具> → bridge_<服务>.<工具>，Claude 专
   assert.equal(codexWording('用 mcp__device__* 操作'), '用 bridge_device.* 操作');
   assert.equal(codexWording('mcp__phoneControl__phone_tap'), 'bridge_phoneControl.phone_tap');
   assert.equal(codexWording('mcp__media__generate_image'), 'bridge_media.generate_image');
-  assert.equal(codexWording('mcp__snapshot__close_snapshot'), 'mcp__snapshot__close_snapshot');
+  assert.equal(codexWording('mcp__unknown__some_tool'), 'mcp__unknown__some_tool');
   assert.doesNotMatch(codexWording('删除前用 AskUserQuestion 确认'), /AskUserQuestion/);
   assert.doesNotMatch(codexWording('桌面端按 Ctrl+Shift+B 或点工作台的浏览器卡片，手机上点顶栏的眼睛键'), /Ctrl\+Shift\+B/);
   assert.equal(codexWording('prefer your own Bash tool'), 'prefer your own shell tool');

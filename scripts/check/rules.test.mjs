@@ -64,3 +64,13 @@ test('i18n-check 统计行解析', () => {
   assert.equal(judge({ code: 1, out: onlyDict }).ok, true, '只有全字典的既有冲突时不算失败');
   assert.equal(judge({ code: 0, out: onlyDict.replace('LEFTOVER 0', 'LEFTOVER 1') }).ok, false, 'LEFTOVER 退出码是 0 也要判失败');
 });
+
+test('设置清单一项：只把这次改到的旧文件交给指纹脚本，--full 看全部；别人留下的写成提醒', () => {
+  const rule = RULES.find((r) => r.id === 'settings');
+  const parity = (files, ctx) => rule.command(files, ctx).at(-1).argv.slice(2);
+  assert.deepEqual(parity(['web/src/settings/manifest/me.js', 'web/src/components/settings/ios/A.svelte'], { full: false }), ['--changed', 'web/src/components/settings/ios/A.svelte']);
+  assert.deepEqual(parity(['src/config/claude-settings.mjs'], {}), ['--changed', 'src/config/claude-settings.mjs']);
+  assert.deepEqual(parity(['web/src/components/settings/ios/A.svelte'], { full: true }), []);
+  assert.deepEqual(rule.judge({ code: 0, out: 'x\n提醒：另有 1 个旧设置文件和记录对不上\n' }), { ok: true, note: '提醒：另有 1 个旧设置文件和记录对不上' });
+  assert.deepEqual([rule.judge({ code: 0, out: 'ok' }).note, rule.judge({ code: 1, out: '提醒：x' }).ok], ['', false]);
+});

@@ -1,0 +1,72 @@
+{
+ "pages": [
+  "server/feedback"
+ ],
+ "replies": {
+  "GET /api/feedback/upstream": {
+   "shape": {
+    "ok": "boolean",
+    "admin": "boolean",
+    "mode": "string",
+    "enabled": "boolean",
+    "reason?": "string",
+    "relayHost": "string",
+    "libraryDir": "string",
+    "pending": "number",
+    "lastOkAt": "number",
+    "lastError": "string",
+    "lastErrorAt": "number",
+    "lastPullAt": "number",
+    "lastPullOkAt": "number",
+    "lastPullError": "string",
+    "pulledTotal": "number"
+   },
+   "amended": "实例不和中继说话，多一个 reason，见 src/runtime/feedback-upstream.mjs 的 state()",
+   "body": {
+    "ok": true,
+    "admin": true,
+    "mode": "push",
+    "enabled": true,
+    "relayHost": "relay.example.com",
+    "libraryDir": "D:\\Bridge\\feedback\\reports",
+    "pending": 2,
+    "lastOkAt": 1797901500000,
+    "lastError": "",
+    "lastErrorAt": 0,
+    "lastPullAt": 0,
+    "lastPullOkAt": 0,
+    "lastPullError": "",
+    "pulledTotal": 0
+   }
+  }
+ },
+ "writes": {
+  "fbup.push": {
+   "request": "POST /api/feedback/upstream",
+   "body": {
+    "enabled": "$next"
+   },
+   "reply": {
+    "ok": true,
+    "admin": true,
+    "mode": "off",
+    "enabled": false,
+    "relayHost": "relay.example.com",
+    "libraryDir": "D:\\Bridge\\feedback\\reports",
+    "pending": 0,
+    "lastOkAt": 1797901500000,
+    "lastError": "",
+    "lastErrorAt": 0,
+    "lastPullAt": 0,
+    "lastPullOkAt": 0,
+    "lastPullError": "",
+    "pulledTotal": 0
+   }
+  }
+ },
+ "linked": {
+  "fbup.push": [
+   "fbup.waiting"
+  ]
+ }
+}

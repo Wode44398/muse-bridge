@@ -28,6 +28,7 @@
 | `d1440-desk` | | | 桌面壳那套设置外壳（`?fdmock`），只跑 `set-*` |
 | `d1440-dark` | 1440×900 | 1 | 桌面暗色（v3 起：纸墨亮暗两套都要看） |
 
+- **设置的两套外壳**：`set-*` 几条新旧都认得，`--url` 里加 `?settings=new` 或 `?settings=old` 选一套，不加就是缺省的。
 - **字号放大**：apk 没调 `setTextZoom`，WebView 跟随系统字号，走的是 Blink 的 TextZoomFactor（所有 font-size 和 px 行高乘系数，宽高内距不变）。CDP 没有这个开关，`textzoom.mjs` 改写 CSSOM 来模拟（见文件头注释）。
 - **安全区**：和 apk 原生注入一样，在根元素 inline style 上写 `--sat` / `--sab`。
 - **键盘弹起**：`image-longprompt-kb` 临时把视口压到 520 高、`--sab` 归零（apk 键盘弹起时 WebView 用 bottomMargin 收缩）。
@@ -106,6 +107,7 @@ node web/scripts/studio-qa/lanshell.mjs --app <临时目录> --api http://127.0.
 #   --mode lan      局域网地址是主机名（Chromium 会把 https 页上的 http 图片 / 音视频自动升级成 https → 失败，能复现灰块）
 #   --lan-ip <IP>   局域网地址用 IP 字面量（真机学到的就是 IP；用只在本机可见的虚拟网卡地址，别暴露到物理局域网）
 #   --mode tunnel   不走局域网     --break   一半作品的媒体请求强制连不上，看失败态（可点「重新加载」，不是灰块）
+#   --shell new|old 用哪一套设置外壳（新旧并存期间），不写就是缺省的那一套
 #   --settings      量设置 › Media Studio 的条目数 / 说明小字字数 / 手机高几屏，和服务编辑器各区说明字数
 ```
 实例要开令牌鉴权（不能 NO_AUTH，`?token=` 这条路才走得到）。修前 `--mode lan` 111 个媒体元素 111 个坏，修后 0 个坏、API 仍走局域网。

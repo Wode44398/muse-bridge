@@ -3,15 +3,16 @@
 // runner + scheduler interval live in runtime/routines-runner.mjs.
 
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { readBody } from '../runtime/body.mjs';
 import * as routines from '../routines.mjs';
 import { runRoutine, routineRunning, liveRoutines, dimensioRoutineOk } from '../runtime/routines-runner.mjs';
 import { requireCtx } from '../runtime/identity.mjs';
-import { can } from '../runtime/principal.mjs';
-import { routineCapFor, billingUser, quotaBlock } from '../runtime/quota.mjs';
+import { can, ranByAdmin } from '../runtime/principal.mjs';
+import { routineCapFor } from '../runtime/quota.mjs';
+import { claudeQuotaBlock } from '../runtime/member-accounts.mjs';
+import { ownsCustomModel } from '../runtime/claude-providers.mjs';
 import { permissionModesFor } from '../runtime/claude-settings.mjs';
-import { gitInvocation } from '../runtime/member-boundary.mjs';
+import { runGit } from '../runtime/member-box.mjs';
 import { authorizeProjectPath } from '../project-paths.mjs';
 import { CLAUDE_MODELS, CLAUDE_EFFORTS, ULTRACODE } from '../config/capabilities.mjs';
 
@@ -133,10 +134,8 @@ function serverTz() {
 }
 
 function git(cwd, args) {
-  const inv = gitInvocation(cwd, args, { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' });
-  return new Promise((resolve) => {
-    execFile('git', inv.args, { cwd, env: inv.env, timeout: 8000, windowsHide: true }, (err, stdout) => resolve(err ? null : String(stdout || '')));
-  });
+  return runGit(cwd, args, { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' }, timeout: 8000, maxBuffer: 1024 * 1024 })
+    .then((r) => (r.err ? null : r.stdout));
 }
 
 async function readJsonBody(req, res) {
@@ -196,7 +195,7 @@ export function registerRoutineRoutes(router, { authOk, identify }) {
     let schedule, code;
     try { schedule = checkSchedule(body.schedule); code = codeFields(ctx, { ...body, agent: eng.agent }, eng.agent); }
     catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
-    const r = routines.create(ctx.dataDir, { name: String(body.name || '').trim(), prompt, schedule, enabled: body.enabled, ...eng, ...code });
+    const r = routines.create(ctx.dataDir, { name: String(body.name || '').trim(), prompt, schedule, enabled: body.enabled, ...eng, ...code, lent: ranByAdmin(ctx) });
     json(res, 200, { ok: true, routine: r });
   });
 
@@ -216,6 +215,8 @@ export function registerRoutineRoutes(router, { authOk, identify }) {
       if ('schedule' in body) patch.schedule = checkSchedule(body.schedule);
       Object.assign(patch, codeFields(ctx, body, patch.agent || cur.agent));
     } catch (e) { json(res, e.status || 400, { ok: false, error: e.message }); return; }
+    // 指令或模型是谁改的就算谁的：管理员代发的一轮里改过，到点按代发跑；成员自己改过，又归他自己
+    if (['prompt', 'agent', 'provider', 'model'].some((k) => k in body)) patch.lent = ranByAdmin(ctx);
     if ('prompt' in patch && !String(patch.prompt || '').trim()) { json(res, 400, { ok: false, error: '指令不能为空' }); return; }
     const r = routines.update(ctx.dataDir, id, patch);
     json(res, r ? 200 : 404, r ? { ok: true, routine: r } : { ok: false, error: 'not found' });
@@ -243,8 +244,8 @@ export function registerRoutineRoutes(router, { authOk, identify }) {
     if (routineRunning.has(id)) { json(res, 200, { ok: true, already: true }); return; }
     // 「立即运行」同样走额度闸（runRoutine 里还会再查一次），超了当场说清楚。额度是 Claude 聊天那道闸（记账在聊天路由里）；
     // dimensio 的对话 bridge 不记这本账（反代也不拦），它的定时任务同样不拦
-    const owner = routines.get(ctx.dataDir, id).agent === 'dimensio' ? null : billingUser(ctx);
-    const block = owner ? quotaBlock(owner) : null;
+    const { agent, model } = routines.get(ctx.dataDir, id);
+    const block = agent === 'dimensio' ? null : claudeQuotaBlock(ctx, { model: model || '', ownKey: ownsCustomModel(model, ctx) });
     if (block) { json(res, 429, { ok: false, error: block.message, title: block.title }); return; }
     runRoutine(ctx, id, 'manual'); // fire-and-forget; progress/status visible via GET /api/routines
     json(res, 200, { ok: true });

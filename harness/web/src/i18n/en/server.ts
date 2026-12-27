@@ -26,6 +26,7 @@ export default {
   "上游或网关超时：会稍后自动重试": "The provider or gateway timed out. Retrying automatically in a moment.",
   "上游或网关超时，稍后将自动重试": "The provider or gateway timed out. Retrying automatically in a moment.",
   "provider 服务端出错：会稍后自动重试": "The provider had a server error. Retrying automatically in a moment.",
+  "模型服务异常，稍后将自动重试": "The provider had a server error. Retrying automatically in a moment.",
   "模型服务端异常，稍后将自动重试": "The provider had a server error. Retrying automatically in a moment.",
   "请求被拒绝（参数或模型名不对）：重试没用": "The request was rejected (wrong parameters or model name). Retrying won’t help.",
   "请求被拒绝（参数或模型名称错误），重试无效": "The request was rejected (wrong parameters or model name). Retrying won’t help.",
@@ -365,6 +366,9 @@ export default {
   "这台服务器上，自己添加的服务只能连公网地址（{host} 是本机或内网地址）。要连内网服务，请管理员添加后共享给成员。":
     "On this server, providers you add can only reach public addresses ({host} is a local or private address). To use an internal service, ask the admin to add it and share it with members.",
   "此服务器上自行添加的服务仅可连接公网地址，{host} 为本机或内网地址。如需连接内网服务，请联系管理员添加并向成员共享。": "On this server, providers you add can only reach public addresses ({host} is a local or private address). To use an internal service, ask the admin to add it and share it with members.",
+  "管理员已停用成员自己的 API Key": "Your admin turned off members’ own API keys",
+  "管理员已停用成员自己的 API Key。可改用服务器提供的模型服务，并新建对话继续。":
+    "Your admin turned off members’ own API keys. Switch to a provider from the server and start a new chat to continue.",
   "请填写接口地址": "Enter a base URL",
   "接口地址格式不对": "Invalid base URL",
   "接口地址格式无效": "Invalid base URL",
@@ -635,6 +639,7 @@ export default {
   "最新 · 第四代": "Latest · 4th generation",
   "第四代": "4th generation",
   "旗舰 · 第四代": "Flagship · 4th generation",
+  "此服务由 bridge 插件「{name}」提供，请在 bridge 的「设置 › 扩展 › 功能扩展」中修改": "This provider comes from the bridge plugin “{name}”. Change it in bridge under Settings → Extensions → Modules.",
   "此服务由 bridge 插件「{name}」提供，请在 bridge 的「设置 › 功能扩展」中修改": "This provider comes from the bridge plugin “{name}”. Change it in bridge under Settings → Extensions.",
   "临时对话无法重命名": "Temporary chats can’t be renamed",
   "临时对话不支持置顶或隐藏": "Temporary chats can’t be pinned or hidden",

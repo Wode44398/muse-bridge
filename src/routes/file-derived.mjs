@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import {
@@ -9,6 +8,7 @@ import {
 } from 'node:fs/promises';
 import { requireCtx, requireReadCtx } from '../runtime/identity.mjs';
 import { readBody } from '../runtime/body.mjs';
+import { toolSpawn } from '../runtime/member-box.mjs';
 import { sanitizeName, stripLinks } from '../runtime/paths.mjs';
 import { safeJoin, withinRoot } from '../runtime/http-file.mjs';
 import {
@@ -52,9 +52,10 @@ const BSDTAR = () => firstExisting([
   '/usr/bin/tar',
 ]);
 
-function runTool(executable, args, timeoutMs = 600_000, { cwd, label = '解压超时' } = {}) {
+// file = 处理的是哪个文件 / 文件夹：成员的在他的沙箱里跑，压缩包里再怎么做手脚也只碰得到他自己的目录
+function runTool(file, executable, args, timeoutMs = 600_000, { cwd, label = '解压超时' } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { windowsHide: true, cwd });
+    const child = toolSpawn(file, executable, args, { windowsHide: true, cwd });
     let errorOutput = '';
     const timer = setTimeout(() => {
       try { child.kill(); } catch {}
@@ -123,7 +124,7 @@ export async function extractArchive(root, rel, { dropGit = true } = {}) {
   for (const [executable, args] of chain) {
     try { mkdirSync(dest, { recursive: true }); } catch {}
     try {
-      await runTool(executable, args);
+      await runTool(file, executable, args);
       if (!readdirSync(dest).length) throw new Error('解压后的文件夹为空');
       stripLinks(dest);
       if (dropGit) stripGitDirs(dest);
@@ -207,6 +208,7 @@ function uniqueArchive(dir, base, ext) {
 export const compressFormats = () => Object.keys(COMPRESS_FORMATS).filter((key) => COMPRESS_FORMATS[key].tool());
 
 const compressJobs = new Map();   // id → { owner, state:'running'|'done'|'error', name, path, error, tmp, started, finished }
+export const hasRunningCompression = () => [...compressJobs.values()].some((job) => job.state === 'running');
 const COMPRESS_JOB_TTL = 30 * 60_000;
 function sweepCompressJobs() {
   const now = Date.now();
@@ -252,7 +254,7 @@ export function startCompress(root, rels, { format = 'zip', level = 'normal', na
   const job = { owner, state: 'running', name: path.basename(dest), path: '', error: '', tmp, started: Date.now(), finished: 0 };
   sweepCompressJobs();
   compressJobs.set(id, job);
-  runTool(executable, args, 4 * 3600_000, { cwd: dir, label: '压缩超时' })
+  runTool(dir, executable, args, 4 * 3600_000, { cwd: dir, label: '压缩超时' })
     .then(() => {
       // 跑的这几分钟里同名文件可能被别处占了：落地前再按最终名查一次
       const final = uniqueArchive(dir, base, spec.ext);

@@ -1,7 +1,7 @@
 // 各 HTTP 方言适配器共用的小件：鉴权头、带超时 / 取消的 fetch、错误归一、异步轮询、下载结果文件。
 //
-// 进程内 fetch 走 net-proxy 设的全局 dispatcher（出站代理）；成员自己的服务由调用方传 publicDispatcher（连接时再查一遍
-// 不是内网，防 DNS rebinding，见 src/runtime/public-net.mjs）。
+// 进程内 fetch 走 net-proxy 设的全局 dispatcher（出站代理）；替成员跑的由调用方传 dispatcher（../net.mjs 的 dispatcherFor）：
+// 连接时、每次跳转都查一遍是不是内网。
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { traceEntry, traceResponse } from './trace.mjs';
@@ -14,6 +14,16 @@ export const withTrace = (sink, fn) => traceStore.run(sink, fn);
 
 export class AdapterError extends Error {
   constructor(message, { status = 0, code = '', detail = '' } = {}) { super(message); this.status = status; this.code = code; this.detail = detail; }
+}
+
+/**
+ * 成员的任务要连的地址落在内网、被拦下了（src/runtime/public-net.mjs）→ 说清楚的 AdapterError；别的错回 null。
+ * code 单列一个：不是网络问题，不重试——图多半已经生成了，只是地址不让取，重试就是再生成一次。detail 只进管理员看的调用日志。
+ */
+export function blockedError(e) {
+  const c = e?.cause?.code === 'EPRIVATEADDR' ? e.cause : null;
+  return c && new AdapterError(c.lent ? '服务返回了内网或本机地址，无法访问，请联系管理员检查此服务的对外地址'
+    : `无法访问 ${c.at}：成员的任务不能访问内网或本机地址，请将此服务的对外地址设为公网域名`, { code: 'blocked', detail: c.at });
 }
 
 /** 按服务的鉴权方式拼请求头（自定义头在前，鉴权头不许被覆盖）。 */
@@ -62,7 +72,10 @@ function upstreamMessage(j, text) {
  * fetch + 超时 + 取消 + 错误归一。默认解析 JSON（非 2xx 一律抛 AdapterError，带上游原话）。
  * opts: { method, headers, body(对象自动 JSON), timeoutMs, signal, dispatcher, raw:true（返回已下载的 Response）, label }
  */
-export async function http(url, { method = 'GET', headers = {}, body, timeoutMs = 120_000, signal, dispatcher, raw = false, label = '' } = {}) {
+export async function http(target, { method = 'GET', headers = {}, body, timeoutMs = 120_000, signal, dispatcher, raw = false, label = '' } = {}) {
+  const url = String(target).trim();
+  // 状态地址、结果地址常常是上游回的：fetch 还认 blob: 这类别的协议，只收 http(s)
+  if (!/^https?:\/\//i.test(url)) throw new AdapterError(`结果地址不是 http(s) 或 data URL：${url.slice(0, 120)}`);
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(new AdapterError(`${label || '请求'}超过 ${Math.round(timeoutMs / 1000)} 秒未响应`, { code: 'timeout' })), timeoutMs);
   const onAbort = () => ac.abort(new AdapterError('已取消', { code: 'aborted' }));
@@ -91,6 +104,8 @@ export async function http(url, { method = 'GET', headers = {}, body, timeoutMs 
         throw new AdapterError(`读取服务响应失败：${why}`, { code: 'body_read', detail: why });
       }
       if (rec) rec.error = `无法连接：${why}`;
+      const blocked = blockedError(e);
+      if (blocked) throw blocked;
       throw new AdapterError(`无法连接服务：${why}`, { code: 'network', detail: why });
     }
     if (raw && res.ok) {

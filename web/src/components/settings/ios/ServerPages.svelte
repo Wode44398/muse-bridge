@@ -72,7 +72,7 @@
         {@render ico('folder')}
         <span class="r-main">
           {#key v.saved}<span class="r-tx mono path" in:swap>{@render pathTx(v.saved)}
-            <span class="r-sub" class:warn={v.pending || !v.exists}>{v.envLocked ? t('由环境变量 VAULT_PATH 指定') : !v.exists ? t('此文件夹已不存在') : v.pending ? t('重启服务端后生效') : t('使用中')}</span></span>{/key}
+            <span class="r-sub" class:warn={v.pending || !v.exists}>{v.envLocked ? t('由环境变量 VAULT_PATH 指定') : !v.exists ? t('此文件夹已不存在') : v.pending ? t('重启服务器后生效') : t('使用中')}</span></span>{/key}
           {#if !v.envLocked}<button class="pbtn" type="button" onclick={srv.openFolderEdit}>{t('更换…')}</button>{/if}
         </span>
       </div>
@@ -81,7 +81,7 @@
     {#if v.pending}
       <!-- 换了还没生效：就地重启（等没有在跑的对话再重启，服务端自己回来） -->
       <div class="todo" transition:grow>
-        <span class="todo-t"><b>{srv.restart === 'queued' ? t('将在对话完成后重启') : t('重启服务端后切换')}</b><span>{t('当前仍在使用')} <span class="mono path">{@render pathTx(v.active)}</span></span></span>
+        <span class="todo-t"><b>{srv.restart === 'queued' ? t('将在对话完成后重启') : t('重启服务器后切换')}</b><span>{t('当前仍在使用')} <span class="mono path">{@render pathTx(v.active)}</span></span></span>
         {#if S.srvAdmin.ok && srv.restart !== 'queued'}<button class="pbtn pri" type="button" disabled={srv.restart === 'busy'} onclick={() => (srv.restart = 'ask')}>{t('重启')}</button>{/if}
       </div>
     {/if}

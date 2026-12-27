@@ -43,7 +43,7 @@ export function makeFsEchoHook(run) {
 
 // 模型主动推送（PushNotification 工具）：CLI 在 SDK 宿主下没有投递通道（只回「Mobile push not sent」），
 // 这里接住 message 交给手机 App 的后台服务（/api/active 带 pushes，见 push-notices.mjs），并告诉模型
-// 实情——别让它以为没送到、又在正文里重复一遍。快照访客不挂。
+// 实情——别让它以为没送到、又在正文里重复一遍。插件沙箱不挂。
 export function makePushHook(run) {
   const { ctx } = run.plan;
   return async (input) => {

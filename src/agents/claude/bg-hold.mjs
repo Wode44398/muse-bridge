@@ -2,6 +2,8 @@
 
 import { beginGroupWait, checkGroupWait, groupWaitFrame, groupWaitTasks } from './group-wait.mjs';
 import { emitDone } from './turn-ledger.mjs';
+import { noteNetOutcome } from './net-interrupt.mjs';
+import { familySegmentEnded } from '../../runtime/session-family.mjs';
 import { pokeCollab } from '../../collab/step.mjs';   // 协作在跑表：后台任务数 / 悬停态变了（没有总线事件）说一声
 import { resolveSubagentRuntime } from '../../runtime/tool-summary.mjs';
 import { autoServed } from '../../runtime/model-ratings.mjs';
@@ -79,6 +81,7 @@ function finalizeHold(run, reason) {
   const last = run.heldResult || run.interimResult;
   if (!last || run.doneEmitted) return;
   run.bgFinalized = true;
+  run.gen.familyCut = true;   // 插进来还没读到的会话间消息，收尾时还回收件箱
   console.log(`[claude] bg-hold finalize (${reason}) — finalizing with last result, aborting leftovers`);
   run.send({ type: 'bg_release', reason });
   emitDone(run, last);
@@ -119,6 +122,8 @@ function bgTick(run) {
   // 有审批卡在等人（后台子 agent 要批）：等审批的 agent 本来就一声不吭，别按静默判死把它连同这一轮收掉
   const quiet = run.permGate && run.permGate.pending() ? 0 : now - run.lastMsgAt;
   if (userStopWait(run) === 0) finalizeHold(run, 'user_stop');
+  // 挂起后又开了一段、正在作答：下面几条都是给「闲着干等」准备的，这时收轮会把正在写的回答掐断
+  else if (run.heldBusy && quiet <= BG_HOLD_SILENCE_MS) return;
   else if (agentOnly && quiet > BG_HOLD_SILENCE_MS) finalizeHold(run, 'silence');
   else if (!live.length && quiet > BG_EMPTY_GRACE_MS) finalizeHold(run, 'drained');
   else if (shells.length) {
@@ -153,6 +158,7 @@ export function noteUserStop(run, taskId) { if (taskId) run.stoppedByUser.add(St
 export function noteHoldStir(run, msg) {
   if (run.interimResult && !run.doneEmitted && isTurnFrame(msg)) run.interimStirred = true;
   if (!run.heldResult || run.doneEmitted || !msg) return;
+  if (isAnswerFrame(msg)) run.heldBusy = true;
   groupWaitFrame(run, msg);
   if (msg.type === 'system' && (msg.subtype === 'background_tasks_changed' || (typeof msg.subtype === 'string' && msg.subtype.startsWith('task_')))) return;
   run.holdStirAt = Date.now();
@@ -167,10 +173,18 @@ function isTurnFrame(msg) {
   return msg.type === 'stream_event' || msg.type === 'assistant' || msg.type === 'user';
 }
 
+// 挂起之后又开了一段的迹象。比 isTurnFrame 严：status 帧在闲着时也会来（改权限模式就有一帧），不能算。
+function isAnswerFrame(msg) {
+  if (msg.type === 'system') return msg.subtype === 'init';
+  return msg.type !== 'result' && isTurnFrame(msg);
+}
+
 // 停空后快速定局的判据（看门狗每 15 秒与停空时挂的一次性定时器共用）：任务表还是空的、停空之后没有续轮迹象、
 // 没有审批卡在等人、静默已满 BG_USER_STOP_GRACE_MS。返回还要等多久（0 = 现在就该定局，-1 = 不走这条）。
 function userStopWait(run) {
   if (!run.userDrainAt || !run.heldResult || run.doneEmitted || run.bgFinalized) return -1;
+  if (run.awaitingUser.size) return -1;                           // 刚插进来一条会话间消息，马上要开一段
+  if (run.heldBusy) return -1;                                    // 正在作答（可能卡在一个很久没新帧的工具上）
   if (liveBgTasks(run).length) return -1;                         // 又冒出新任务：回到常规悬停
   if (run.holdStirAt >= run.userDrainAt) return -1;   // 同一毫秒也算（偏向不掐）                // CLI 已经在续轮写汇报：不掐，交给常规兜底
   if (run.permGate && run.permGate.pending()) return -1;          // 有审批卡在等人
@@ -219,6 +233,15 @@ export function noteTaskNotification(run, msg) {
   if (run.bgEver.has(msg.task_id)) run.notifyOwed = true;
 }
 
+// 一段答完、后台任务还在跑：这一段处理过的会话间消息就此结案（发回执），收件箱里压着的趁这时送进来。
+// more = 还有插进来的消息排着、马上开下一段：这一段的答复单独交给父会话，别被下一段盖掉。
+function segmentEnded(run, msg, more = false) {
+  const { ctx, snap } = run.plan;
+  if (snap || !run.gen.sessionId) return;
+  try { familySegmentEnded(ctx, run.gen, { text: String(msg.result || ''), failed: !!msg.is_error, more }); }
+  catch (e) { console.warn('[family] 一段收尾出错：', e && e.message); }
+}
+
 // 后台任务（子 agent / 工作流 / 后台 shell）还活着 → 本轮悬停：不发 done、不 break。
 // CLI 会在任务完成时注入 task-notification 自动续轮，后续消息继续走本循环，
 // 最终（后台清零的那个）result 才定局。gate 挂着输入流，权限通道保持存活。
@@ -229,12 +252,20 @@ export function deferResult(run, msg) {
   if (run.awaitingUser.size || msg.queued_turn_count > 0) {
     run.interimResult = msg;
     run.interimStirred = false;
+    // 之前挂起时存的那份更旧：之后要是意外收轮，以这一份定局
+    if (run.heldResult) { run.heldResult = msg; run.heldBusy = false; }
+    if (!noteNetOutcome(run, msg)) segmentEnded(run, msg, true);
     console.log(`[claude] interim result while ${run.awaitingUser.size || msg.queued_turn_count} handed-off message(s) wait their turn — reading on`);
     return true;
   }
   const holdFor = liveBgTasks(run);
   if (holdFor.length) {
     run.heldResult = msg;
+    run.interimResult = null;
+    run.heldBusy = false;
+    // 这一段断在网络上、排好了自动续：不算答复过，不结案、不交阶段回报，等恢复后那一段接着答
+    if (noteNetOutcome(run, msg)) run.gen.bgStageFor = msg;
+    else segmentEnded(run, msg);
     beginGroupWait(run, holdFor);
     if (!run.holdStartedAt) run.holdStartedAt = Date.now();
     pokeCollab(run.plan && run.plan.ctx && run.plan.ctx.key);

@@ -34,7 +34,7 @@ setInternalRouter(router);
 
 const adminId = { kind: 'admin', user: null };
 const admin = contextFor(adminId);
-await users.createUser('setops', 'pw-setops-123', 'user');
+await users.createUser('setops', 'pw-setops-123', 'user'); users.setAgents('setops', ['claude', 'studio']);
 const memberCtx0 = contextFor({ kind: 'user', user: users.getUser('setops').id || 'setops' });
 const memberId = identityOfCtx(memberCtx0);
 const member = contextFor(memberId);
@@ -47,7 +47,7 @@ test('settings.claude：管理员看得到主机级项与「自动恢复中断�
   const r = await run(admin, adminId, 'settings.claude');
   const ar = item(r, 'autoResumeOnRestart');
   assert.equal(ar.value, true);
-  assert.equal(ar.group, '服务意外重启时');
+  assert.equal(ar.group, '服务器意外重启时');
   assert.equal(item(r, 'allowBypass').scope, 'host');
   assert.equal(item(r, 'allowBypass').confirm, true);
   assert.ok(item(r, 'questionTimeout').options.some((o) => o.value === '10m' && o.label === '10 分钟后继续'));

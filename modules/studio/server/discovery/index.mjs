@@ -15,8 +15,8 @@
 // OpenRouter 用目录带回的 schema，Replicate / fal 给主列表逐个取；没有 schema 的方言托管后不巡检。不看 autoSync（模型中心建的是 false）。
 
 import { HOST_OWNER } from '@bridge/core/runtime/principal.mjs';
-import { publicDispatcher } from '@bridge/core/runtime/public-net.mjs';
-import { getProvider, usableProviders, patchModels, touchProviders, providerSecret, isMemberOwner, isManaged, DISCOVERABLE, MODEL_ID_RE } from '../providers.mjs';
+import { dispatcherFor } from '../net.mjs';
+import { getProvider, usableProviders, patchModels, touchProviders, providerSecret, isManaged, DISCOVERABLE, MODEL_ID_RE } from '../providers.mjs';
 import { DIALECT_KINDS } from '../presets.mjs';
 import { getSyncState, setSyncState, putSchemas, getSchema, setReference, referenceStale } from './store.mjs';
 import { SOURCES, SCHEMA_DIALECTS, fetchModelSchema, fetchOpenRouterCatalog, fetchOpenRouterImageEndpoints, OPENROUTER_PUBLIC } from './sources.mjs';
@@ -96,7 +96,7 @@ async function doSync(owner, pid, { sources = SOURCES, fetchSchema = fetchModelS
   const timer = setTimeout(() => ac.abort(new Error('检查超时')), SYNC_TIMEOUT_MS);
   timer.unref?.();
   const ctx = {
-    secret: providerSecret(p), dispatcher: isMemberOwner(owner) ? publicDispatcher() : undefined, signal: ac.signal,
+    secret: providerSecret(p), dispatcher: dispatcherFor(p, owner), signal: ac.signal,
     probes: { ...(prev.probes || {}) }, reprobe: reason === 'manual', log: (s) => console.error('[studio]', s),
   };
   const t0 = Date.now();
@@ -172,7 +172,7 @@ async function pool(list, n, fn) {
 export async function ensureSchema(owner, provider, entry) {
   if (!SCHEMA_DIALECTS.has(provider.dialect) && provider.dialect !== 'openrouter') return false;
   const cur = getSchema(provider.owner || owner, provider.id, entry.id);
-  const ctx = { secret: providerSecret(provider), dispatcher: isMemberOwner(provider.owner) ? publicDispatcher() : undefined, signal: AbortSignal.timeout(20_000) };
+  const ctx = { secret: providerSecret(provider), dispatcher: dispatcherFor(provider, owner), signal: AbortSignal.timeout(20_000) };
   if (provider.dialect === 'openrouter') {
     if (entry.kind !== 'image' || !needEndpoints(cur)) return false;
     const e = withEndpoints(cur, await fetchOpenRouterImageEndpoints(provider, entry.id, ctx));

@@ -93,7 +93,7 @@ test('选号：哪个号都没有这个模型时不按模型筛', (t) => {
   const member = { kind: 'user', key: 'u:x' };
   const home = createHome('cx-s');
   writeFileSync(path.join(home, 'auth.json'), '{}');
-  accounts.upsertAccount({ id: 'cx-s', label: 's', kind: 'chatgpt', home, shared: true });
+  accounts.upsertAccount({ id: 'cx-s', label: 's', kind: 'apikey', home, shared: true });
   assert.equal(pickAccount(member, { model: 'gpt-6.1-sol' }).accountId, 'cx-s');
 });
 

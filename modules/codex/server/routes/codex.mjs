@@ -15,14 +15,17 @@ import { preloadThread } from '../threads/ops.mjs';
 import { prewarmNewThread } from '../agents/codex/spare.mjs';
 import { projectOf as chatProjectOf } from '../agents/codex/chat-entry.mjs';
 import { ownsThread, threadAccount } from '../ownership.mjs';
+import { movedHome } from '../pool/homes.mjs';
+import { parseOwnerKey } from '@bridge/core/runtime/principal.mjs';
 import { deleteCodexThread } from '../threads/delete.mjs';
+import { drawnHomes } from '../member/records.mjs';
 import { generatedDir } from '../agents/codex/artifacts.mjs';
 import { quoteCodexThread } from '../session-quote.mjs';
 import { writeSseHeaders } from '@bridge/core/runtime/sse.mjs';
 import { getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe } from '@bridge/core/runtime/gen.mjs';
 import { realpathSync, statSync } from 'node:fs';
 import { isPathInside, streamFile } from '@bridge/core/runtime/http-file.mjs';
-import { resolveDeliverPath } from '@bridge/core/runtime/deliverables.mjs';
+import { deliverAnywhere, resolveDeliverPath } from '@bridge/core/runtime/deliverables.mjs';
 import { isHtmlFile, respondHtmlSite } from '@bridge/core/runtime/html-site.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,8 +50,15 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
   // 别退回本机账号：那会把管理员线程的生图目录放进成员的取文件白名单
   const homeOfSession = (ctx, id) => {
     if (!ownsThread(ctx, id)) return null;
-    return pool.serverForThread(ctx, { accountId: threadAccount(id) })?.home || null;
+    return pool.serverForThread(ctx, { accountId: threadAccount(id) })?.home || movedOf(ctx, id) || null;
   };
+  // 迁来的成员：旧会话的图片留在本人那份迁移目录里，会话换到他自己的号以后也还在那儿。目录名按请求的人算，不看侧车和台账里写了什么
+  const movedOf = (ctx, id) => {
+    const who = parseOwnerKey(ctx?.key);
+    return who?.kind === 'user' && ownsThread(ctx, id) ? movedHome(who.id) : '';
+  };
+  // 进沙箱的成员换过号的，图片留在当时那个号的目录里
+  const drawnIn = (ctx, id) => { const all = [...new Set([homeOfSession(ctx, id), movedOf(ctx, id), ...(ownsThread(ctx, id) ? drawnHomes(ctx, id) : [])].filter(Boolean))]; return all.length ? all : null; };
   registerJournal(router, codexCtx, homeOfSession);
   const migrateLegacySessions = (ctx) => {
     const hasLoose = codexHist.listConversations(ctx.codexHist).some((session) => !session.projectId);
@@ -66,13 +76,13 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     try { return new URL(req.url, 'http://x').searchParams.get('session') || ''; } catch { return ''; }
   };
 
-  // 额度：?account=<id> 看那个号（成员只能看共享号）；不给看当前号（成员看第一个共享号）。字段同号池快照里的 limits。
+  // 额度：?account=<id> 看那个号（成员只能看共享号）；不给看当前号（成员看第一个共享号，进沙箱的看下一条消息会用的那个）。字段同号池快照里的 limits。
   router.on('GET', '/api/codex/usage', async (req, res, url) => {
     const ctx = codexCtx(req, res); if (!ctx) return;
     const want = String(url.searchParams.get('account') || '');
     const snap = await pool.poolSnapshot(ctx);
     const ids = snap.accounts.map((a) => a.id);
-    const id = want && ids.includes(want) ? want : (ctx.kind === 'admin' ? snap.activeId : ids[0]);
+    const id = want && ids.includes(want) ? want : ctx.kind === 'admin' || snap.boxed ? snap.activeId : ids[0];   // 进沙箱的成员：空着就是服务器的和自己的此刻都用不了
     const usage = id ? await readLimits(id, { force: ctx.kind === 'admin' && url.searchParams.get('force') === '1' }) : { available: false, buckets: [], updatedAt: null, reason: 'no-account' };
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ ...usage, accountId: id || null }));
@@ -211,7 +221,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     const ctx = codexCtx(req, res); if (!ctx) return;
     migrateLegacySessions(ctx);
     const sid = url.searchParams.get('id') || '';
-    const data = codexHist.loadConversation(sid, ctx.codexHist, { home: homeOfSession(ctx, sid) });
+    const data = codexHist.loadConversation(sid, ctx.codexHist, { home: drawnIn(ctx, sid) });
     if (!data) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(data));
@@ -228,8 +238,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
       if (id) {
         const conversation = codexHist.loadConversation(id, ctx.codexHist);
         if (!conversation) throw Object.assign(new Error('not found'), { status: 404 });
-        const dir = generatedDir(homeOfSession(ctx, id), id);
-        if (dir) roots.push(dir);
+        for (const home of drawnIn(ctx, id) || []) roots.push(generatedDir(home, id));
         if (conversation.projectId) {
           const project = conversation.projectId === PROJECTLESS ? chatWorkspace(ctx, conversation)
             : codexProjects.getProject(ctx.codexProjects, conversation.projectId);
@@ -244,7 +253,10 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
         ? realpathSync(requested)
         : (projectRoot || roots.length ? resolveDeliverPath(requested, projectRoot || roots[0], roots) : null);
       if (!file) throw Object.assign(new Error('not found'), { status: 404 });
-      if (!roots.some((root) => isPathInside(file, root))) throw Object.assign(new Error('forbidden'), { status: 403 });
+      // Codex 常把核对用的截图放在系统临时目录，看图记录里就是那里的绝对路径。管理员本来就有整机权限，与 Claude 分页同样放行；
+      // 要带自己线程的编号，且只认绝对路径，相对路径照旧不许翻出根目录。
+      const anywhere = !!id && path.isAbsolute(requested) && deliverAnywhere(ctx);
+      if (!anywhere && !roots.some((root) => isPathInside(file, root))) throw Object.assign(new Error('forbidden'), { status: 403 });
       // 缩略图沿用原件的路径授权。同名视频可能重新渲染，浏览器也要重新验证。
       if (url.searchParams.has('thumb') && url.searchParams.get('dl') !== '1') {
         const { imageThumb, THUMB_VIDEO_EXT, THUMB_TIERS } = await import('@bridge/core/routes/file-preview.mjs');
@@ -258,7 +270,11 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
         if (!poster) throw new Error('no thumbnail');
         return streamFile(req, res, poster, { contentType: 'image/webp', cacheControl: 'private, no-cache', validators: true });
       }
-      if (url.searchParams.get('site') === '1' && isHtmlFile(file)) return respondHtmlSite(res, file, roots.filter((root) => isPathInside(file, root)));
+      if (url.searchParams.get('site') === '1' && isHtmlFile(file)) {
+        // 根外的网页只挂它所在的目录：不给上界的话，页面里写几层 ../ 就能把挂载根抬到整个盘
+        const bounds = roots.filter((root) => isPathInside(file, root));
+        return respondHtmlSite(res, file, bounds.length ? bounds : [path.dirname(file)]);
+      }
       streamArtifact(req, res, file, url.searchParams.get('name') || path.basename(file), url.searchParams.get('dl') === '1');
     } catch (error) {
       if (res.headersSent) { try { res.destroy(error); } catch {} return; }

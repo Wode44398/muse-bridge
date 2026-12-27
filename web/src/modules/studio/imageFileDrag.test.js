@@ -60,3 +60,20 @@ test('桌面拖出只走原生通道，旧请求完成不影响新拖拽', async
   assert.equal(draggedImage(), undefined);
   action.destroy();
 });
+
+test('拖到一半所在页面被切走：落点仍认得这件作品，拖拽结束后清掉', () => {
+  const win = globalThis.window = new EventTarget();
+  const { node, action, start } = fixture(src);
+  action.arm(asset); start();
+  assert.equal(action.dragging, true, '正拎着：右键点到它自己时调用方据此不重新登记');
+  action.destroy();
+  assert.equal(draggedImage(), asset);
+  node.dispatchEvent(new Event('dragend'));
+  assert.equal(draggedImage(), undefined);
+  // 摘下来的节点没收到 dragend：下一次真按下鼠标时补清，合成的（右键顶替左键）不算
+  const b = fixture(src);
+  b.action.arm(asset); b.start(); b.action.destroy();
+  win.dispatchEvent(new Event('pointerdown'));
+  assert.equal(draggedImage(), asset);
+  delete globalThis.window;
+});

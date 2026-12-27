@@ -95,7 +95,7 @@ test('归档的组：会话标成藏（不带摘要）；此刻在跑的归档�
   G.invalidateGroups(ctx);
 });
 
-test('这一家不参与那个协作空间：不标（这一页上那个文件夹与没开协作完全相同）；快照访客不标', () => {
+test('这一家不参与那个协作空间：不标（这一页上那个文件夹与没开协作完全相同）；插件沙箱不标', () => {
   S.setSpace(ctx, { path: space, on: true, agents: ['claude'] });
   G.invalidateGroups(ctx);
   assert.equal(listTags(ctx, 'agy', [A1]), null);

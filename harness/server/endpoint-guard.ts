@@ -8,8 +8,13 @@
 // 服务器确实要让成员连内网（比如内网部署的 vLLM），设 DIMENSIO_TENANT_PRIVATE_ENDPOINTS=1。
 //
 // 198.18.0.0/15 不拦：Clash 一类代理的 fake-ip 模式把所有域名都解析到这一段，拦了成员就什么都连不上。
+//
+// 上面这一道是「先查再连」：域名可以在两次解析之间从公网换成内网。所以真发请求时另走 guardedExit()：连接那一刻再解析、再查，
+// 查过的地址就是连的地址（和 bridge 核心同一份实现；走出站代理时域名由代理解析，查不到这一层）。
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import type { Dispatcher } from "undici";
+import { coreModule } from "./core-link.ts";
 import { tenantMode } from "./tenant.ts";
 
 /** 这个实例上，成员自建的服务要不要过地址把关。 */
@@ -30,6 +35,14 @@ function privateV4(ip: string): boolean {
     (a === 192 && b === 0) || // 192.0.0.0/24 协议保留、192.0.2.0/24 文档段
     a >= 224 // 组播与保留
   );
+}
+
+let exit: Dispatcher | null = null;
+/** 成员自建的服务发请求时并进 fetch 选项的那一份：连接时查地址的出口。不用把关的实例是空的。 */
+export function guardedExit(): RequestInit {
+  if (!privateEndpointsBlocked()) return {};
+  exit ??= coreModule<{ lentDispatcher(configured: string[]): Dispatcher }>("runtime/public-net.mjs").lentDispatcher([]);
+  return { dispatcher: exit } as unknown as RequestInit;
 }
 
 /** 本机 / 内网 / 链路本地 / 组播这类不该替成员去连的地址。 */

@@ -166,7 +166,7 @@ export function dropAccessOf(id) {
   return hit;
 }
 
-/** 管理员要对 owner 键（'u:<id>' / 'admin' / 快照……）做 kind：主机自己的、快照桶等非成员一律放行；成员看他的允许。 */
+/** 管理员要对 owner 键（'u:<id>' / 'admin' / 插件沙箱……）做 kind：主机自己的、插件沙箱等非成员一律放行；成员看他的允许。 */
 export function ownerAllows(ownerKeyStr, kind) {
   const p = parseOwnerKey(ownerKeyStr);
   if (!p || p.kind !== 'user') return true;

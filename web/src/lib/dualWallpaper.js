@@ -25,6 +25,8 @@ export function wpSkySource(fn) { skyNow = fn; }
 const apiOf = (el) => { try { const w = el?.contentWindow; return w?.dualWallpaper || w?.moonbridge || null; } catch { return null; } };
 /** 这个 iframe 里的壁纸页起来了没有（没起来就别等它演，直接换） */
 export const dualReady = (el) => !!apiOf(el);
+/** 壁纸页此刻的天色（0 昼 … 1 夜；正演着黄昏时是半路的值）。没起来或没有这一项是 null */
+export const dualProgress = (el) => { const v = apiOf(el)?.progress; return typeof v === 'number' ? v : null; };
 
 /**
  * 换场控制器。commit(slot)：把主页的图标、玻璃换到 slot（调用方实现，重复调用同一个 slot 要无害）。

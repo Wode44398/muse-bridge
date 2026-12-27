@@ -4,7 +4,7 @@
 //   切配置：同模型 / 思考档 / 模式选择器（会挂载会话，见 applyAgyConfig）；
 //   答卡：审批（session/request_permission）与表单提问（含 bridge 自己弹的确认卡，mcp/ask.mjs），多个进程挨个问。
 
-import { acpFor, acpClientsOf } from './acp/index.mjs';
+import { acpFor, acpClientsOf, acpHolding } from './acp/index.mjs';
 import { pickAllowOption } from './acp/bypass.mjs';
 import { isAlwaysAllowOption } from './mcp/approval.mjs';
 import {
@@ -25,9 +25,10 @@ import { deleteAgySession } from './session-purge.mjs';
 export async function hideAgySession(ctx, id) {
   hideSession(ctx.agyDir, id);
   stopSubagentMonitor(ctx.key, id);
-  const owner = acpFor(ctx, id);
-  await owner.closeSession(id).catch(() => {});
-  owner.forgetSession(id);
+  for (const owner of acpHolding(ctx, id)) {
+    await owner.closeSession(id).catch(() => {});
+    owner.forgetSession(id);
+  }
   publishAgySessions(ctx, { sessionId: id, why: 'hide' });
 }
 

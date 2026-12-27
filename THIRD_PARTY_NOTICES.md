@@ -19,6 +19,7 @@ the server starts.
 | `harness/web/src/assets/fonts/dimensio-sans-var.woff2` | Inter. Copyright 2020 The Inter Project Authors | SIL Open Font License 1.1 | [harness/web/src/assets/fonts/OFL-Inter.txt](harness/web/src/assets/fonts/OFL-Inter.txt) |
 | `harness/web/src/assets/fonts/dimensio-mono-var.woff2` | JetBrains Mono. Copyright 2020 The JetBrains Mono Project Authors | SIL Open Font License 1.1 | [harness/web/src/assets/fonts/OFL-JetBrainsMono.txt](harness/web/src/assets/fonts/OFL-JetBrainsMono.txt) |
 | `harness/web/src/assets/fonts/dimensio-serif-600.woff2` | Subset instance (weight 600) of Noto Serif SC. Copyright 2017-2023 Adobe, with Reserved Font Name "Source" | SIL Open Font License 1.1 | [harness/web/src/assets/fonts/OFL-NotoSerifSC.txt](harness/web/src/assets/fonts/OFL-NotoSerifSC.txt) |
+| `web/src/look/fonts/bridge-song-*.woff2` | Subset instances (weight 600) of Noto Serif SC. Copyright 2017-2023 Adobe, with Reserved Font Name "Source" | SIL Open Font License 1.1 | [web/src/look/fonts/OFL-NotoSerifSC.txt](web/src/look/fonts/OFL-NotoSerifSC.txt) |
 
 ## Icons and logos
 

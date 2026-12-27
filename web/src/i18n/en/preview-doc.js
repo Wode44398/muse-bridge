@@ -98,7 +98,7 @@ export default {
   '快速预览': 'Quick preview',
   '查看快速预览': 'Show quick preview',
   '原版式 PDF 已转换完成': 'The original-layout PDF is ready',
-  '服务端转换失败，已切换为快速预览': 'Server conversion failed. Showing quick preview.',
+  '服务器转换失败，已切换为快速预览': 'Server conversion failed. Showing quick preview.',
   '无法打开转换后的 PDF，已切换为快速预览': 'Couldn’t open the converted PDF. Showing quick preview.',
   '正在转换': 'Converting',
   '排队中': 'Queued',
@@ -106,16 +106,14 @@ export default {
   '排队中 · 前方 {n} 个文件': { one: 'Queued · {n} file ahead', other: 'Queued · {n} files ahead' },
   '文件读取失败': 'Couldn’t read the file',
   '无法在此预览 {ext} 文件': 'Can’t preview {ext} files here',
-  '{ext} 文件需经服务端转换后才能预览。请使用其他应用打开，或将其添加到工作空间后查看。':
-    '{ext} files must be converted on the server before they can be previewed. Open the file in another app, or add it to the workspace to view it.',
-  '服务端未安装 LibreOffice': 'LibreOffice isn’t installed on the server',
-  '{ext} 文件需经 LibreOffice 转换后才能预览。请在服务端安装 LibreOffice 后重新打开。':
-    '{ext} files must be converted by LibreOffice before they can be previewed. Install LibreOffice on the server, then open the file again.',
+  '{ext} 文件需经服务器转换后才能预览。请使用其他应用打开，或将其添加到工作空间后查看。': '{ext} files must be converted on the server before they can be previewed. Open the file in another app, or add it to the workspace to view it.',
+  '服务器未安装 LibreOffice': 'LibreOffice isn’t installed on the server',
+  '{ext} 文件需经 LibreOffice 转换后才能预览。请在服务器安装 LibreOffice 后重新打开。': '{ext} files must be converted by LibreOffice before they can be previewed. Install LibreOffice on the server, then open the file again.',
   '转换失败': 'Conversion failed',
   'LibreOffice 无法转换此文件，文件可能已损坏或受密码保护。':
     'LibreOffice couldn’t convert this file. It may be damaged or password protected.',
   '重新转换': 'Convert again',
   '转换超时': 'Conversion timed out',
-  '文件较大或服务端繁忙，请稍后重试。': 'The file is large or the server is busy. Try again later.',
-  '无法连接服务端': 'Can’t reach the server',
+  '文件较大或服务器繁忙，请稍后重试。': 'The file is large or the server is busy. Try again later.',
+  '无法连接服务器': 'Can’t reach the server',
 }

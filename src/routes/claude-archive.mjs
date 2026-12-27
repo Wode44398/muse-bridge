@@ -15,7 +15,7 @@
 //            partial, ms, indexed, total }
 //        覆盖该身份能看到的所有项目、worktree 与已归档会话；正文只含用户 / 助手说的话（runtime/session-search.mjs）。
 // 已归档列表走 GET /api/sessions?view=archived（routes/sessions.mjs，同一套行数据与标题链）。
-// 只给登录身份（admin / user）：公开分享与聊天快照访客一律不开放（用不带快照的 identify，访客令牌直接 401）。
+// 只给登录身份（admin / user）：公开分享与插件沙箱一律不开放。
 import path from 'node:path';
 import { readBody } from '../runtime/body.mjs';
 import { contextFor, userIdentity } from '../runtime/identity.mjs';
@@ -47,7 +47,7 @@ export function registerClaudeArchiveRoutes(router, { identify }) {
     const ctx = ctxOf(req, res); if (!ctx) return;
     let body; try { body = JSON.parse(await readBody(req, 256 * 1024)); } catch { return json(res, 400, { error: 'bad json' }); }
     const on = body?.on !== false;
-    // 只认这个身份看得见的会话（快照桶那条常驻置顶，不归档）
+    // 只认这个身份看得见的会话（临时对话常驻置顶，不归档）
     // 异步扫盘（不占事件循环）；不吃 2 秒缓存：刚建的会话也要认得（并发的扫盘照样合并）
     const { files, quickFiles } = await listSessionFilesAsync(ctx, { maxAge: 0 });
     const mine = new Map(files.map((f) => [f.id, f]));

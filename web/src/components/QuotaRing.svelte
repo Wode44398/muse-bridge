@@ -23,10 +23,11 @@
   import { onMount, untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { status, session, me, ui, prefs, savePrefs } from '../lib/state.svelte.js';
-  import { IS_CSNAP } from '../lib/csnap.js';
   import { chat, send } from '../lib/chat.svelte.js';
   import { relTime } from '../lib/format.js';
   import { ctxSummary, ctxLevel, fmtResetAt, fmtCompact } from '../lib/ctxUsage.js';
+  import { cp } from '../lib/claudeProviders.svelte.js';
+  import { busOn } from '../lib/bus.js';
   import ContextBreakdown from './ContextBreakdown.svelte';
   import { t, tr, isEn } from '../lib/i18n.js';
   // 自动压缩点 2026-10-20 起存服务端（设置 › Claude › 对话，按身份多设备同步）：读 cs.values.compactFrac，拖动写回设置
@@ -141,7 +142,9 @@
     const iv = setInterval(() => { if (!document.hidden) refresh(); }, 30000);
     const onVis = () => { if (!document.hidden) refresh(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
+    // 成员登录、换了账号，或服主改了提供哪些：下一条消息用谁的跟着变
+    const off = busOn((e) => { if (e?.type === 'own.accounts' && e.agent === 'claude') refresh(); }, { replay: false });
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); off(); };
   });
 
   // 额度看「这个会话实际在用的号」：智能分派下各会话各绑各的号，激活号只是兜底（12-04 维护者：会话在花的号和弹层显示的号不是一个）。
@@ -158,6 +161,9 @@
   // 套餐名（"Max (20x)"）：/api/status 的 plan 字段有就摆进标题（官方「Plan usage limits · Max (20x)」）。
   // 号池不止一个号时（只给管理员）再跟上号名，认得出这份额度是哪个号的。
   const planLabel = $derived(lim.plan ? ' · ' + lim.plan : '');
+  // 成员：这份额度是谁的（服务端只对他回 side）。自己的写账号名，服务器提供的不说是哪个号
+  const whose = $derived(custom ? '' : lim.side === 'own' ? t('自己的账号「{name}」', { name: tr(lim.label) }) : lim.side === 'shared' ? t('服务器账号') : lim.label ? (lim.predicted ? t('预计') + ' ' : '') + lim.label : '');
+  const managed = $derived(!!cp.models.find((m) => m.id === model)?.managed);
   // 正看会话自己的上下文数据；旧 status.context 恰好属于本会话时兜底（多对话并发防串台）。
   const usage = $derived(session.id ? (status.usages[session.id] || null) : null);
   const ctxRow = $derived(session.id
@@ -208,7 +214,7 @@
   const defaultFrac = $derived(defaultAt ? defaultAt / usage.max : 1);
   // 最低压到 100k（再低系统提示词+工具定义就占满，会反复压缩）；200k 窗口即 50%。
   const minFrac = $derived(usage?.max ? Math.ceil(100_000 / usage.max * 100) / 100 : 1);
-  const canTune = $derived(!IS_CSNAP && !!defaultAt && usage.autocompact?.enabled !== false && minFrac < defaultFrac);
+  const canTune = $derived(!!defaultAt && usage.autocompact?.enabled !== false && minFrac < defaultFrac);
   const isDefault = (f) => f >= defaultFrac - 0.005;
   let dragFrac = $state(null);   // 拖动中的值，松手（change）才落进 prefs
   const savedFrac = $derived(claudeCs.values.compactFrac);
@@ -248,7 +254,7 @@
   const cacheMode = $derived(claudeCs.values.cacheExpiry || 'hint');
   const msgTok = (u) => Number((u?.categories || []).find((c) => /^messages$/i.test(String(c.name || '')))?.tokens) || 0;
   const coldMin = $derived.by(() => {
-    if (IS_CSNAP || cacheMode === 'off' || !session.id || session.busy || compacting || !usage) return null;
+    if (cacheMode === 'off' || !session.id || session.busy || compacting || !usage) return null;
     const ttl = Number(usage.cacheTtlMin) || 0;
     if (!ttl || !usage.at || msgTok(usage) < 20_000) return null;
     const idle = Math.floor((nowTick - usage.at) / 60_000);
@@ -321,10 +327,10 @@
       <!-- 官方「Plan usage limits · Max (20x)」+ 每桶：名字 / 重置时刻 + 百分比 / 4px 条 -->
       <div class="qb-sec">
         <!-- predicted：这个模型在本会话还没绑号（新对话 / 刚换了模型家族），显示的是按智能分派预估会落到的号 -->
-        <div class="qb-h static"><span class="qb-k plan" title={lim.label || undefined}>Plan usage limits{custom ? '' : planLabel}{!custom && lim.label ? ' · ' + (lim.predicted ? t('预计') + ' ' : '') + lim.label : ''}</span>{#if rows.length && lim.updatedAt}<span class="qb-v">{relTime(lim.updatedAt)}</span>{/if}</div>
+        <div class="qb-h static"><span class="qb-k plan" title={whose || undefined}>Plan usage limits{custom ? '' : planLabel}{whose ? ' · ' + whose : ''}</span>{#if rows.length && lim.updatedAt}<span class="qb-v">{relTime(lim.updatedAt)}</span>{/if}</div>
         <div class="qb-body plan">
           {#if custom}
-            <div class="qb-note">{t('自定义 API 模型由服务商计费，不占用订阅额度。')}</div>
+            <div class="qb-note">{me.kind !== 'user' || !cp.modelsReady ? t('自定义 API 模型由服务商计费，不占用订阅额度。') : managed ? t('此模型由服务器提供，用量计入你的服务器额度。') : t('此模型来自你自己的模型服务，由服务商计费，不计入服务器额度。')}</div>
           {:else if rows.length}
             <!-- 没有 5 小时限额的号（部分 Ultra）：照官方位置摆一行「无限制」，免得以为数据丢了 -->
             {#if lim.noFiveHour && !rows.some((r) => r.key === 'five_hour')}
@@ -341,7 +347,7 @@
               </div>
             {/each}
           {:else}
-            <div class="qb-note">{t('暂无额度数据')}</div>
+            <div class="qb-note">{lim.side === 'none' ? t('当前无可用账号') : t('暂无额度数据')}</div>
           {/if}
         </div>
       </div>

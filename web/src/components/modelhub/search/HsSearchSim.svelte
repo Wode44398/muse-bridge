@@ -2,6 +2,7 @@
   // 试搜 / 路由预演面板：支持真发搜索或仅预演路由、按 Agent 模拟、点击搜索源注入模拟故障以验证 failover。
   import Segmented from '../../ios27/Segmented.svelte';
   import HsSeg from '../HsSeg.svelte';
+  import { hubUi } from '../../../lib/modelHub.svelte.js';
   import { hubSearch, simulateSearch } from '../../../lib/modelHubSearch.svelte.js';
   import { t, tr } from '../../../lib/i18n.js';
 
@@ -18,7 +19,7 @@
   const agentOpts = [
     { value: 'claude', label: 'Claude' },
     { value: 'codex', label: 'Codex' },
-    { value: 'agy', label: 'AGY' },
+    { value: 'agy', label: hubUi.look ? 'Antigravity' : 'AGY' },   // 旧外壳手机上四格等宽，写全名放不下
     { value: 'dimensio', label: 'dimensio' },
   ];
   const modeOpts = $derived([

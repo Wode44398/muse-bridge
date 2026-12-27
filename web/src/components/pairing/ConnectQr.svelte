@@ -69,7 +69,7 @@
         {#if canRevoke}<button class="btn danger" onclick={revoke} disabled={busy}>{t('撤销连接')}</button>{/if}
       </div>
       {#if st.info?.revocable && !canRevoke}
-        <div class="hint">{tk?.as?.kind === 'admin' ? t('如需撤销该设备的登录，请在控制台的「管理员登录」或「设备」中吊销。') : t('如需撤销该设备的登录，请在「设置 › 账户」中修改密码。修改后，其他设备将全部退出登录。')}</div>
+        <div class="hint">{tk?.as?.kind === 'admin' ? t('如需撤销该设备的登录，请在「服务器管理」的「管理员登录」或「全部成员设备」中吊销。') : t('如需撤销该设备的登录，请在「设置 › 账户」中修改密码。修改后，其他设备将全部退出登录。')}</div>
       {/if}
       {#if st.error}<div class="err">{st.error}</div>{/if}
     {:else if st.status === 'revoked'}
@@ -93,7 +93,7 @@
         <div class="sub">{t('手机将连接到 {host}', { host })}</div>
       {/if}
       {#if !compact}
-        <div class="hint">{t('在手机 The Bridge App 首屏点击「扫码连接」扫描。未安装 App 时，用相机扫码可打开网页版；也可在 App 中输入地址和配对码。')}</div>
+        <div class="hint">{t('在手机 The Bridge App 首屏点击「扫码登录」扫描。未安装 App 时，用相机扫码可打开网页版；也可在 App 中输入地址和配对码。')}</div>
         <div class="hint">{t('请仅使用本人设备扫码，扫码者将以你的身份登录。')}</div>
       {/if}
     {/if}

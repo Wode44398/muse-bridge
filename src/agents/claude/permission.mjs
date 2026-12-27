@@ -114,7 +114,7 @@ export function armPermGate(run) {
     turnOrigin: () => (run.gen && run.gen.family && run.gen.family.origin && run.gen.family.origin.kind) || '',
     // 没有真人发起的轮（会话间 / 跨会话 / Auto-fix 开的、额度重置后的自动续跑）：审批卡等 30 分钟没人答就收掉这一轮
     unattended: () => !!(run.gen && (run.gen.family || run.gen.autoTurn)),
-    // 插件的审批策略（ctx.claude.permission）：快照访客不问
+    // 插件的审批策略（ctx.claude.permission）：插件沙箱不问
     pluginPolicy: snap ? null : (name, input, o) => pluginPermission({ kind: 'chat', ctx, snap: null, sessionId: run.gen.sessionId || null, source },
       { tool: name, input, mode: run.runPermMode, agentID: o && o.agentID, signal: o && o.signal }),
     // 协作空间的「先问我」（落地方案 3.1）：开会话（真会开的那种）、给别的会话发消息、bridge 的 chat.send 逐次弹卡。

@@ -1,5 +1,6 @@
-// 协作通知块（主页通览的块、卡边、详情卡）的玻璃材质。渲染器是主页 Dock 同一个（visuals/modules/figma-glass/renderer.js），
-// 这里只定喂给它的场景参数，外加几样不归渲染器管的：盖在玻璃上面的墨层、外投影、圆角。
+// 上一代玻璃（原版 Figma 渲染器 visuals/modules/figma-glass/renderer.js）的材质，现在只有命令面板的几块还用它画。
+// 主页的 Dock、胶囊、协作通览是果冻玻璃，材质在 jelly/materials.js；它们画不出来（没有 WebGPU）时退回磨砂，
+// 盖在磨砂上的墨层、边光、投影的数仍取这里的，暗色墨层四个数两代共用。形状（CARD）也在这里。
 // 两套数都是维护者 2026-12-09 / 12-10 在样稿（bridge build/bridge前端设计/collab-notify-demo）的调参面板里调好发回来的，别凭感觉改：
 //   暗色主页 = 墨玻璃。底子是 iOS 27 Siri 面板的做法（Figma「iOS 27 Siri AI (Community)」组件 Siri AI：玻璃自己不填充、不加内阴影，
 //             墨色来自盖在玻璃上面的一张黑色渐变），在它上面磨砂 8、墨层 71% 处 54%（详情卡 68% 处 58.5%）；
@@ -39,15 +40,12 @@ export const materialOf = (dark) => (dark ? INK_DARK : CLEAR_LIGHT);
 //   barH                   没展开的块有多高：和主页 Dock 同高（手机 / 网页主页的 Dock 是 70，见 components/Home.svelte 的 .mdock）
 //   radius / detailRadius  块、详情卡的圆角；smooth 圆角平滑度（Figma corner smoothing）
 //                          2026-12-13 维护者：「非展开状态做成和 dock 同款形状轮廓和圆角（最接近 apple 官方消息通知条那样），展开后的圆角同理」——
-//                          Dock 是高 70、圆角 30 的普通圆弧（FigmaGlass 里 smoothing 0、CSS border-radius 30px），这里照它：
+//                          Dock 是高 70、圆角 30 的普通圆弧（CSS border-radius 30px），这里照它：
 //                          块高 70、圆角 30、不做平滑；详情卡同一个圆角。原来是高 99 的方卡片、圆角 22、平滑 60%（详情卡 30 / 60%）
 //   scrimBlur              详情卡背后把主页虚化多少（样稿自定）；scrimDark / scrimLight 黑色遮罩的透明度
 //                          （照 liquid_glass_widgets 的 ios27 默认：0x6D000000 ≈ 0.427、0x2B000000 ≈ 0.169）
 //   fanBlur / fanDim       一叠展开时背后那层薄材质（Kavsoft Interactive Toasts 用 .ultraThinMaterial；数值样稿自定）
 export const CARD = { barH: 70, radius: 30, detailRadius: 30, smooth: 0, scrimBlur: 16, scrimDark: 0.427, scrimLight: 0.169, fanBlur: 14, fanDim: 0.12 };
-// 命令面板（components/palette）借这套引擎画玻璃，形状是它自己的（12-13 维护者定的那版）：圆角 22、平滑 60%。
-// 协作卡改形状时别带上它——use:glass 的 radius / smooth 由面板自己给
-export const PALETTE_CARD = { radius: 22, smooth: 0.6 };
 
 const g3 = (v) => [v, v, v];
 
@@ -58,7 +56,7 @@ export function buildScene(base, m, { w, h, radius, smoothing = 0, S, texture, p
   sc.node = { w, h, radius: Math.min(radius, w / 2, h / 2), smoothing };
   if (pad) sc.pad = pad;
   sc.scale = S;
-  // 同 FigmaGlass.svelte：去掉三道 LINEAR_BURN 细描边
+  // 去掉三道 LINEAR_BURN 细描边
   sc.fillShadow.shadows = sc.fillShadow.shadows.filter((s) => s.blend !== 'LINEAR_BURN');
   sc.fillShadow.fills = m.lift > 0 ? [{ blend: 'LINEAR_DODGE', color: g3(m.lift), opacity: 1 }] : [];
   sc.glass = { frost: m.frost, refraction: m.refraction, depth: m.depth, dispersion: m.dispersion, lightAngle: m.angle, lightIntensity: m.light, splay: m.splay, bevel: m.bevel };

@@ -1,7 +1,7 @@
 // 工作记录写成人话：时长、收起后那一行、合并的「查看了」、bridge 工具与 MCP、子智能体、审批后缀、
 // 生成的媒体、自动审查、换号。只出字和小结构，不碰 DOM（组件照着画；有单测）。
 
-import { t, isEn } from '../../i18n.js';
+import { t, tr, isEn } from '../../i18n.js';
 import { sessionLookup, spawnedSession } from '../../collabRelay.js';
 
 const sep = () => (isEn() ? ', ' : '，');
@@ -57,6 +57,7 @@ export function summaryLine(status, sum) {
   if (status === 'stopped') { parts.push(t('已停止')); if (dur) parts.push(t('用时 {d}', { d: dur })); }
   else if (status === 'error') { parts.push(t('发生错误')); if (dur) parts.push(t('用时 {d}', { d: dur })); }
   else if (dur) parts.push(t('用时 {d}', { d: dur }));
+  if (sum.moved) parts.push(movedText(sum.moved));
   if (sum.commands) parts.push(t('{n} 条命令', { n: sum.commands }));
   if (sum.tools) parts.push(t('{n} 次工具调用', { n: sum.tools }));
   if (sum.files.length) parts.push(t('已更改 {n} 个文件', { n: sum.files.length }));
@@ -315,11 +316,37 @@ export function reviewOf(review) {
 
 /* ---------------- 换号 ---------------- */
 
-/** 额度用完时能换到哪个号：没停用、登录好了、不在冷却、不是刚撞线的那个。先按号池里的顺序。 */
+/**
+ * 额度用完时能换到哪个号：没停用、登录好了、不在冷却、不是刚撞线的那个。先按号池里的顺序。
+ * 进沙箱的成员（pool.boxed）名单里有服务器的也有他自己的：先在同一边找，这一边没有了才给另一边，按钮上写明换到谁的。
+ */
 export function pickAccount(pool, fromId, now = Date.now()) {
-  const list = Array.isArray(pool?.accounts) ? pool.accounts : [];
-  return list.find((a) => a && a.id && a.id !== fromId && a.id !== 'hub' && !a.disabled && !a.pending && a.loggedIn !== false
-    && !(a.cooling && (!a.cooling.until || toMs(a.cooling.until) > now))) || null;
+  const list = Array.isArray(pool?.accounts) ? pool.accounts : [], cold = (c) => !!c && (!c.until || toMs(c.until) > now);
+  const fit = list.filter((a) => a && a.id && a.id !== fromId && a.id !== 'hub' && !a.disabled && !a.pending && a.loggedIn !== false && !cold(a.cooling));
+  if (!pool?.boxed) return fit[0] || null;
+  const own = !!list.find((a) => a?.id === fromId)?.own, ok = fit.filter((a) => !a.frozen && !cold(a.limits?.cooling));
+  return ok.find((a) => !!a.own === own) || ok[0] || null;
+}
+
+/** 收起那一行里带的半句：成员这一轮换到了谁的账号上 */
+const movedText = (d) => {
+  if (d.back) return d.back === 'shared' ? t('已恢复使用服务器账号') : t('已恢复使用自己的账号');
+  const side = d.crossed || d.chose;
+  return side === 'shared' ? t('已改用服务器账号') : side === 'own' ? t('已改用自己的账号') : t('已切换账号');
+};
+/** 换号那一行。成员换了边的写清从谁的换到谁的，因为什么；自己的账号之间换的只写原因 @param {any} d @param {string} to */
+export function switchText(d, to) {
+  if (d?.reason === 'member') {
+    const reason = tr(d.because || ''), name = tr(d.label || '');
+    if (d.crossed === 'shared') return t('自己的账号不可用（{reason}），已改用服务器账号', { reason });
+    if (d.crossed === 'own') return t('服务器账号不可用（{reason}），已改用自己的账号「{name}」', { reason, name });
+    if (d.back) return d.back === 'shared' ? t('已恢复使用服务器账号') : t('已恢复使用自己的账号「{name}」', { name });
+    if (d.chose) return d.chose === 'shared' ? t('已改用服务器账号') : t('已改用自己的账号「{name}」', { name });
+    const where = d.own ? name : to;
+    return reason ? t('{reason}，已切换至「{to}」继续运行', { reason, to: where }) : t('已切换至「{to}」继续运行', { to: where });
+  }
+  if (d?.reason === 'rate-limit' || !d?.reason) return t('额度已用尽，已切换至 {to} 继续运行', { to });
+  return d.reason === 'frozen' ? t('原账号已被冻结，已切换至 {to} 继续运行', { to }) : t('已切换至 {to} 继续运行', { to });
 }
 
 const toMs = (v) => {

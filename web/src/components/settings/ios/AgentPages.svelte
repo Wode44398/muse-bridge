@@ -25,6 +25,7 @@
   import { loadPage, resolvedPage } from '../../../modules/pages.js';
   import { openPagesSection } from '../../../lib/extensionsNav.svelte.js';
   import { bodies, loadHubHome } from '../../../lib/settings/bodies.svelte.js';
+  import { host as shellHost, openInNew } from '../../../settings/index.js';
   import { me, pluginOn, prefs, savePrefs } from '../../../lib/state.svelte.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
   import { swap, grow } from '../../../lib/arrive.js';
@@ -77,7 +78,7 @@
 {#snippet installTodo(id, name)}
   {@const m = S.ov.modById(id)}
   {#if m?.pending?.action === 'install'}
-    {@render todo(t('已安装，重启服务端后生效'), '', S.srvAdmin.ok ? (S.ov.restarting ? t('正在重启…') : t('重启')) : '', () => (S.ov.restartAsk = true), S.ov.restarting, S.ov.modErr)}
+    {@render todo(t('已安装，重启服务器后生效'), '', S.srvAdmin.ok ? (S.ov.restarting ? t('正在重启…') : t('重启')) : '', () => (S.ov.restartAsk = true), S.ov.restarting, S.ov.modErr)}
   {:else if m?.remote?.action}
     {@render todo(t('未安装 {name} 扩展', { name }), m.remote.size ? (m.remote.size / 1048576).toFixed(0) + ' MB' : '',
       S.ov.modBusy === id ? t('安装中…') : t('安装'), () => S.ov.installModule(id), !!S.ov.modBusy, S.ov.modErr)}
@@ -211,6 +212,7 @@
     </div>
     {@render agErr()}
   {/if}
+  {#if S.ov.canOwn('claude')}<div class="ig">{@render ownRow('claude')}</div>{/if}
 
   {@render ghead(t('常用'))}
   <div class="ig">
@@ -378,12 +380,13 @@
         {@render cToggle('allowMemberAutoMode')}
       </div>
     {/if}
-    {#if visible('autoContinueOnLimit') || visible('autoResumeOnRestart')}
-      <!-- 续跑：撞上限额后、服务意外重启后（上一条命没跑完的轮，服务恢复后自动接着做，src/runtime/restart-resume.mjs） -->
+    {#if visible('autoContinueOnLimit') || visible('autoResumeOnRestart') || visible('autoResumeOnNetwork')}
+      <!-- 续跑：撞上限额后、服务意外重启后（上一条命没跑完的轮，服务恢复后自动接着做，src/runtime/restart-resume.mjs）、断网后（src/runtime/net-resume.mjs） -->
       {@render ghead(t('自动恢复'))}
       <div class="ig">
         {@render cToggle('autoContinueOnLimit')}
         {@render cToggle('autoResumeOnRestart')}
+        {@render cToggle('autoResumeOnNetwork')}
       </div>
     {/if}
     {#if cs.shell || (cs.admin && visible('keepAwake'))}
@@ -711,6 +714,7 @@
     {#if st.why === 'login' && id === 'agy' && me.kind === 'admin'}{@render todo(t('使用 Google 账号登录'), '', t('登录'), () => agy.agyPush('agy:acct-add', t('添加 Google 账号')))}{/if}
     {#if id === 'agy' && agentById('agy')}{@render pAgy('ag-agy')}
     {:else if id === 'codex'}{@render pCodex('ag-codex')}
+    {:else if !agentById(id) && S.ov.canOwn(id)}<div class="ig">{@render ownRow(id)}</div>
     {:else if !agentById(id)}{@render gfoot(t('仅管理员可修改此设置'))}
     {:else}<div class="ig">{@render enableRow(id)}</div>{@render agErr()}{/if}
   {/if}
@@ -722,10 +726,15 @@
 {#snippet codexBody(m, pageId)}
   {@const a = agentById('codex')}
   {@const CodexBody = m.default}
-  <CodexBody pid={pageId} enabled={!a || Boolean(a.switch && a.runnable)} lead={a ? leadCodex : null} push={S.codex.cxPush} pop={() => nav.pop()} openExt={(type) => nav.openExtType(type)} onModal={(v) => { S.codex.cxModal = Boolean(v); }} />
+  <CodexBody pid={pageId} enabled={!a || Boolean(a.switch && a.runnable)} lead={a ? leadCodex : S.ov.canOwn('codex') ? ownCodex : null} push={S.codex.cxPush} pop={() => nav.pop()} openExt={(type) => nav.openExtType(type)} onModal={(v) => { S.codex.cxModal = Boolean(v); }} />
   {#if pageId === 'ag-codex' && me.kind === 'admin'}<HarnessVersion agent="codex" />{/if}
 {/snippet}
 {#snippet leadCodex()}{@render enableRow('codex')}{/snippet}
+{#snippet ownCodex()}{@render ownRow('codex')}{/snippet}
+<!-- 成员登录自己的账号：那一页只在新版设置里 -->
+{#snippet ownRow(id)}
+  <button class="r" type="button" data-k="own" disabled={shellHost.fetching} onclick={() => openInNew(`agents/${id}/accounts`)}><span class="r-main"><span class="r-tx">{t('自己的账号')}</span>{#if shellHost.fetching}<span class="r-d">{t('正在加载…')}</span>{:else}{@render chev()}{/if}</span></button>
+{/snippet}
 {#snippet leadAgy()}{@render enableRow('agy')}{/snippet}
 {#snippet pCodex(pageId)}
   {#if resolvedPage.codexIosSettings}{@render codexBody(resolvedPage.codexIosSettings, pageId)}

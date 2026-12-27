@@ -6,30 +6,26 @@ export default {
   '共享': 'Sharing',
   '多用户模式': 'Multi-user mode',
   '启用多用户模式？': 'Enable multi-user mode?',
-  '启用后，可发放邀请码供其他用户注册，每位用户拥有独立的目录与对话。此服务器仅支持逻辑隔离：普通档用户（无命令行）之间互不可见；完全信任档用户可读取服务器上所有用户的数据与全部凭据，等同管理员。邀请码默认为普通档。重启服务端后生效。':
-    'Once enabled, you can create invite codes so others can sign up. Each user gets their own folder and chats. This server only provides logical isolation: Standard users (no shell) can’t see each other, while Full trust users can read every user’s data and all credentials on the server, the same as an admin. Invite codes are Standard by default. Takes effect after the server restarts.',
+  '启用后，可发放邀请码供其他用户注册，每位用户拥有独立的目录与对话。此服务器仅支持逻辑隔离：普通档用户（无命令行）之间互不可见；完全信任档用户可读取服务器上所有用户的数据与全部凭据，等同管理员。邀请码默认为普通档。重启服务器后生效。': 'Once enabled, you can create invite codes so others can sign up. Each user gets their own folder and chats. This server only provides logical isolation: Standard users (no shell) can’t see each other, while Full trust users can read every user’s data and all credentials on the server, the same as an admin. Invite codes are Standard by default. Takes effect after the server restarts.',
   '启用': 'Enable',
   '停用多用户模式？': 'Disable multi-user mode?',
-  '停用后，除服务账号外，其他用户将无法登录；已有账号与数据将保留，重新启用后即可恢复。重启服务端后生效。':
-    'Other users won’t be able to sign in, but service accounts still can. Existing accounts and data are kept and come back when you enable it again. Takes effect after the server restarts.',
-  '已保存，重启服务端后生效': 'Saved. Takes effect after the server restarts.',
-  '已启用，重启服务端后生效': 'Enabled. Takes effect after the server restarts.',
-  '已停用，重启服务端后生效': 'Disabled. Takes effect after the server restarts.',
-  '重启服务端': 'Restart the server',
-  '此服务器未由守护进程托管，请在托盘中重启本机服务端，或在服务器上手动重启。': 'No supervisor manages this server. Restart the local server from the tray, or restart it manually on the server.',
+  '停用后，除服务账号外，其他用户将无法登录；已有账号与数据将保留，重新启用后即可恢复。重启服务器后生效。': 'Other users won’t be able to sign in, but service accounts still can. Existing accounts and data are kept and come back when you enable it again. Takes effect after the server restarts.',
+  '已保存，重启服务器后生效': 'Saved. Takes effect after the server restarts.',
+  '已启用，重启服务器后生效': 'Enabled. Takes effect after the server restarts.',
+  '已停用，重启服务器后生效': 'Disabled. Takes effect after the server restarts.',
+  '重启服务器': 'Restart the server',
+  '此服务器未由守护进程托管，请在服务器所在电脑的托盘菜单「本机服务端」中重启，或在服务器上手动重启。': 'No supervisor manages this server. Restart this computer’s server from the system tray, or restart it manually on the server.',
   '空闲时重启': 'Restart when idle',
   '隔离等级：{level}': 'Isolation level: {level}',
   '逻辑隔离': 'Logical isolation',
   '进程隔离': 'Process isolation',
   '容器隔离': 'Container isolation',
-  '完全信任档：可使用命令行、终端与浏览器，与服务端运行于同一系统账户，可读取服务器上所有用户的对话、文件与全部凭据（账号池令牌、各服务商 API Key），等同管理员。仅授予你完全信任的人。':
-    'Full trust: shell, terminal, and browser, running under the same system account as the server. These users can read every user’s chats, files, and all credentials on the server (account pool tokens and API keys), the same as an admin. Grant it only to people you fully trust.',
+  '完全信任档：可使用命令行、终端与浏览器，与服务器运行于同一系统账户，可读取服务器上所有用户的对话、文件与全部凭据（账号池令牌、各服务商 API Key），等同管理员。仅授予你完全信任的人。': 'Full trust: shell, terminal, and browser, running under the same system account as the server. These users can read every user’s chats, files, and all credentials on the server (account pool tokens and API keys), the same as an admin. Grant it only to people you fully trust.',
   '原生 Windows 仅支持逻辑隔离；进程隔离与容器隔离（Linux）尚未支持，支持后完全信任档将在沙箱中运行。':
     'Native Windows can only provide logical isolation. Process and container isolation (Linux) aren’t available yet; until they are, Full trust isn’t sandboxed.',
   '进程隔离与容器隔离尚未支持：当前 Docker 镜像中所有成员使用同一系统用户，仅与宿主机隔离。':
     'Process and container isolation aren’t available yet. In the current Docker image every member runs as the same system user, so members are isolated from the host but not from each other.',
-  '进程隔离与容器隔离尚未支持：所有成员与服务端运行于同一系统账户，彼此之间仅有逻辑隔离。':
-    'Process and container isolation aren’t available yet. Every member runs under the same system account as the server, so they’re only logically isolated from each other.',
+  '进程隔离与容器隔离尚未支持：所有成员与服务器运行于同一系统账户，彼此之间仅有逻辑隔离。': 'Process and container isolation aren’t available yet. Every member runs under the same system account as the server, so they’re only logically isolated from each other.',
   // 升级前发的、还没用的完全信任（Pro）码
   '旧版完全信任邀请码': 'Older Full trust invite codes',
   '{n} 个旧版完全信任邀请码尚未使用': { one: '{n} older Full trust invite code hasn’t been used', other: '{n} older Full trust invite codes haven’t been used' },
@@ -40,6 +36,7 @@ export default {
   '作废后，这 {n} 个邀请码将无法再用于注册；已用其注册的账号不受影响。如需邀请他人，请重新生成（新邀请码 7 日内有效，默认为普通档）。':
     { one: '{n} code will stop working for sign-up. Accounts already created with it aren’t affected. To invite someone, create a new code (valid for 7 days, Standard by default).', other: '{n} codes will stop working for sign-up. Accounts already created with them aren’t affected. To invite someone, create a new code (valid for 7 days, Standard by default).' },
   '{n} 个邀请码作废失败': { one: 'Couldn’t revoke {n} code', other: 'Couldn’t revoke {n} codes' },
+  '{n} 个账号确认失败': { one: 'Couldn’t confirm {n} account', other: 'Couldn’t confirm {n} accounts' },
   '待确认的完全信任账号': 'Full trust accounts to review',
   '这些账号创建于档位更名为「完全信任」之前（Pro 档或未设置档位），不会自动降级。请逐个确认保留，或在「管理」中降为普通档。':
     'These accounts were created before the tier was renamed Full trust (Pro, or no tier set). They won’t be downgraded automatically. Confirm each one, or downgrade it to Standard under “Manage”.',
@@ -59,8 +56,7 @@ export default {
   '待确认': 'Pending',
   '账号 ID：{id}': 'Account ID: {id}',
   '＋ 完全信任邀请码': '＋ Full trust invite',
-  '完全信任档可使用命令行、终端和浏览器，这些工具与服务端运行于同一系统账户，可读取服务器上所有用户的对话、文件以及全部凭据（包括账号池令牌与 API Key），权限等同管理员。请仅授予你完全信任的人。':
-    'Full trust includes a shell, terminal, and browser that run under the server’s system account. They can read every user’s chats and files and every credential on the server, including pool tokens and API keys, the same as an admin. Grant it only to people you fully trust.',
+  '完全信任档可使用命令行、终端和浏览器，这些工具与服务器运行于同一系统账户，可读取服务器上所有用户的对话、文件以及全部凭据（包括账号池令牌与 API Key），权限等同管理员。请仅授予你完全信任的人。': 'Full trust includes a shell, terminal, and browser that run under the server’s system account. They can read every user’s chats and files and every credential on the server, including pool tokens and API keys, the same as an admin. Grant it only to people you fully trust.',
   '授予完全信任': 'Grant Full trust',
   '生成完全信任邀请码？': 'Create a Full trust invite?',
   '新建完全信任账号？': 'Create a Full trust account?',
@@ -77,8 +73,8 @@ export default {
   '完全信任（有命令行）': 'Full trust (shell access)',
   '完全信任（有命令行）单次邀请码，注册时填入：': 'Single-use Full trust invite code (shell access). Enter it when signing up:',
   '停用 {name}？': 'Disable “{name}”?',
-  '该用户将立即退出登录，运行中的对话将中止，已登记的电脑将断开连接，已分享的聊天快照链接将关闭。数据均保留，重新启用后可恢复登录与电脑连接。':
-    'They’ll be signed out right away, their running chats will stop, their registered computers will disconnect, and any chat snapshot links they shared will be closed. Their data is kept, and they can sign in and use their computers again once you enable the account.',
+  '该用户将立即退出登录，运行中的对话将中止，已登记的电脑将断开连接。数据均保留，重新启用后可恢复登录与电脑连接。':
+    'They’ll be signed out right away, their running chats will stop, and their registered computers will disconnect. Their data is kept, and they can sign in and use their computers again once you enable the account.',
   '停用': 'Disable',
   '修改登录名': 'Change username…',
   '修改 {name} 的登录名': 'Change the username for “{name}”',
@@ -89,8 +85,8 @@ export default {
   '改名': 'Rename',
   '重命名': 'Rename',
   '已将登录名修改为 {name}': 'Username changed to “{name}”',
-  '该用户将立即退出登录，运行中的对话将中止；其登记的电脑、端口转发、聊天快照、已用邀请记录与用量将一并删除。该账号 ID 不再复用，同名用户重新注册无法获取其任何数据。':
-    'This user will be signed out immediately and their running chats will stop. Their registered computers, port forwards, chat snapshots, used invite records, and usage will also be deleted. This account ID is never reused, so someone who signs up later with the same name can’t access any of its data.',
+  '该用户将立即退出登录，运行中的对话将中止；其登记的电脑、端口转发、已用邀请记录与用量将一并删除。该账号 ID 不再复用，同名用户重新注册无法获取其任何数据。':
+    'This user will be signed out immediately and their running chats will stop. Their registered computers, port forwards, used invite records, and usage will also be deleted. This account ID is never reused, so someone who signs up later with the same name can’t access any of its data.',
   '同时删除对话、文件与媒体（不可恢复）': 'Also delete their chats, files, and media (can’t be undone)',
   '归档数据：将该用户的整个目录移至 _archive 文件夹，仅管理员可访问': 'Archive data: move this user’s whole folder to _archive, accessible only to admins',
   '删除并归档': 'Delete and archive',

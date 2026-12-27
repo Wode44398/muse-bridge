@@ -45,7 +45,7 @@ function nativeImageBlocks(paths) {
 // 【字符串】时把本次 query 当单轮（isSingleUserTurn），出 result 后自动 endInput() 关
 // stdin——stdin 一关，CLI 进入收尾：权限通道（canUseTool 走同一条控制流）当场死掉
 //（后台子 agent 的 Write 报 "Tool permission request failed: AbortError: Stream closed"），
-// 后台任务在收尾宽限期后被杀、完成通知无人消费（08-27 快照会话「翻译干一半中断」事故）。
+// 后台任务在收尾宽限期后被杀、完成通知无人消费（「翻译干一半中断」事故）。
 // AsyncIterable 输入 SDK 不会自动关 stdin，但【生成器一结束输入流就耗尽 = stdin EOF】，
 // 效果等同（实验证实：后台任务在 result 后 5s 即被 stop）。所以 yield 完本轮消息后
 // 挂在 gate 上不结束：输入流保持开启，CLI 活着、权限通道活着、后台任务完成时 CLI 会

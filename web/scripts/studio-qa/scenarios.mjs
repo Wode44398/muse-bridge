@@ -286,30 +286,38 @@ S({ id: 'p11-gif', title: '格式选 GIF：帧数 / 每帧时长跟着出现，�
 S({ id: 'p11-jpeg-end', title: '格式选 JPEG：压缩质量滑条 + 数字框；滚到底（全部恢复默认）', run: R('image') + `__qa.sizeModel('flex', { width: 2048, height: 1152 }); Object.assign(__qa.m.studio.drafts.image.params, { outputFormat: 'jpeg', outputCompression: 80, moderation: 'low', complexity: 'medium' }); await __qa.sleep(300); ${OPEN_PARAMS} ${SCROLL_END}` });
 S({ id: 'p11-voice', title: '配音参数：风格候选词小块', run: R('voice') + OPEN_PARAMS });
 
-// —— 设置 › Media Studio（手机 / 网页那套 iOS 外壳；桌面壳那套在 desk 档里跑）——
-// 只按结构找按钮（.sst 是 Studio 设置正文的根，两套外壳都有），不按文案，英文档同样能跑。
-const SET_WAIT = `await __qa.until(() => { const r = document.querySelector('.sst'); return r && __qa.vis(r) && r.querySelectorAll('button').length > 4; }, 9000, '设置 › Media Studio'); await __qa.sleep(700);`;
-const SET_OPEN = `await __qa.reset(); __qa.nav.openSettings('studio'); ${SET_WAIT}`;
+// —— 设置 › Media Studio（新旧两套设置外壳都能跑：地址后加 ?settings=new / ?settings=old 选一套）——
+// 只按结构找，不按文案，英文档同样能跑。新外壳一项一行，认行上的 data-row；旧外壳没有，认 .sst（Studio 设置正文的根）里的按钮。
+// 服务编辑器、预设、文件夹选择器两套外壳都挂在 .sst-layer 里。
+const ROW = (id) => `[...document.querySelectorAll('.ss .pg.top [data-row="${id}"]')].find((x) => __qa.vis(x))`;
+const SET_WAIT = `await __qa.until(() => { const n = [...document.querySelectorAll('.ss .pg.top [data-row^="studio."]')]; if (n.some((x) => __qa.vis(x))) return true;
+  const r = document.querySelector('.sst'); return r && __qa.vis(r) && r.querySelectorAll('button').length > 4; }, 9000, '设置 › Media Studio'); await __qa.sleep(700);`;
+/** 新外壳直达那一页；旧外壳认得同样的地址，落在它那一整页 */
+const SET_AT = (page) => `await __qa.reset(); __qa.nav.openSettings('agents/studio${page}'); ${SET_WAIT}`;
+const SET_OPEN = SET_AT('');
 // 收尾：服务管理器 / 保存位置浮层点它自己的关闭钮（别手动删 Svelte 管的节点），再关设置
 const SET_CLOSE = `for (let i = 0; i < 4 && document.querySelector('.sst-layer'); i++) { const bs = document.querySelectorAll('.sst-layer header .hbtn, .sst-layer [aria-label="关闭"], .sst-layer [aria-label="Close"]'); bs[bs.length - 1]?.click(); await __qa.sleep(250); }
   __qa.st.ui.settingsOpen = false; await __qa.sleep(300);`;
-const PROV = `[...document.querySelectorAll('.sst button.r, .sst button.drow')].find((x) => /Google Vertex AI/.test(x.textContent) && __qa.vis(x))`;
+const PROV = `([...document.querySelectorAll('.ss .pg.top [data-row^="studio.service:"]')].find((x) => /Vertex/.test(x.textContent) && __qa.vis(x))?.querySelector('.lk-hb')
+  || [...document.querySelectorAll('.sst button.r, .sst button.drow')].find((x) => /Google Vertex AI/.test(x.textContent) && __qa.vis(x)))`;
 // 设置入口：顶栏右边的齿轮
 S({ id: 'set-gear', title: '顶栏齿轮 → 设置 › Media Studio', run: R('image') + `document.querySelector('.studio-root .sd-cbar-r .sd-ib')?.click(); ${SET_WAIT} await __qa.stable('.pg.top');`, cleanup: SET_CLOSE });
 S({ id: 'set-main', title: '设置 › Media Studio 首页', run: SET_OPEN, cleanup: SET_CLOSE });
 S({ id: 'set-main-end', title: '设置 › Media Studio 滚到底', run: SET_OPEN + `for (const el of document.querySelectorAll('*')) { const s = getComputedStyle(el); if ((s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 4 && el.getBoundingClientRect().width > 200) el.scrollTop = el.scrollHeight; } await __qa.sleep(300);`, cleanup: SET_CLOSE });
-S({ id: 'set-def-image', title: '设置 › 默认图像模型（手机：推入页；桌面壳：下拉）', run: SET_OPEN + `const t = [...document.querySelectorAll('.sst .tile[data-k="image"]')].find((x) => __qa.vis(x)); const row = t?.closest('button, .drow'); const b = row?.matches('button') ? row : row?.querySelector('button'); __qa.scrollTo(b, 'center'); await __qa.sleep(300); b?.click(); await __qa.sleep(300); await __qa.stable('.pg.top'); await __qa.sleep(200);`, cleanup: SET_CLOSE });
-S({ id: 'set-mgr-presets', title: '设置 › 添加媒体服务（预设页）', run: SET_OPEN + `const a = document.querySelector('.sst .r-tx.accent')?.closest('button') || [...document.querySelectorAll('.sst button, .sst [role=button]')].find((x) => /添加服务|Add provider/.test(x.textContent)); a?.click(); await __qa.sleep(1200);`, cleanup: SET_CLOSE });
-S({ id: 'set-mgr-list', title: '设置 › 全部媒体服务（桌面壳）', only: (c) => !!c.desk, run: SET_OPEN + `const a = [...document.querySelectorAll('.sst button, .sst [role=button]')].find((x) => /管理全部服务|Manage all providers/.test(x.textContent)); a?.click(); await __qa.sleep(1300);`, cleanup: SET_CLOSE });
+S({ id: 'set-def-image', title: '设置 › 默认图像模型（触屏：推入选择页；鼠标：下拉）', run: SET_AT('/new') + `const t = [...document.querySelectorAll('.sst .tile[data-k="image"]')].find((x) => __qa.vis(x)); const row = t?.closest('button, .drow'); const b = ${ROW('studio.defaults.image')}?.querySelector('.lk-hb') || (row?.matches('button') ? row : row?.querySelector('button')); __qa.scrollTo(b, 'center'); await __qa.sleep(300); b?.click(); await __qa.sleep(300); await __qa.stable('.pg.top'); await __qa.sleep(200);`, cleanup: SET_CLOSE });
+S({ id: 'set-mgr-presets', title: '设置 › 添加媒体服务（预设页）', run: SET_AT('/services') + `const a = ${ROW('studio.addService')}?.querySelector('.lk-hb') || document.querySelector('.sst .r-tx.accent')?.closest('button') || [...document.querySelectorAll('.sst button, .sst [role=button]')].find((x) => /添加服务|Add provider/.test(x.textContent)); a?.click(); await __qa.sleep(1200);`, cleanup: SET_CLOSE });
+S({ id: 'set-mgr-list', title: '设置 › 全部媒体服务（旧桌面壳是一层浮层，新外壳就是「媒体服务」一页）', only: (c) => !!c.desk, run: SET_AT('/services') + `const a = [...document.querySelectorAll('.sst button, .sst [role=button]')].find((x) => /管理全部服务|Manage all providers/.test(x.textContent)); a?.click(); await __qa.sleep(1300);`, cleanup: SET_CLOSE });
 for (const [k, i] of [['conn', -1], ['models', 1], ['params', 2], ['test', 3]]) {
-  S({ id: `set-ed-${k}`, title: `设置 › 服务编辑器「${k}」`, run: SET_OPEN + `const b = ${PROV}; b?.click(); await __qa.sleep(1500);
+  S({ id: `set-ed-${k}`, title: `设置 › 服务编辑器「${k}」`, run: SET_AT('/services') + `const b = ${PROV}; b?.click(); await __qa.sleep(1500);
     ${i >= 0 ? `const n = [...document.querySelectorAll('.sst-layer nav.side button.nav')][${i}]; n?.click(); await __qa.sleep(900);` : ''}`, cleanup: SET_CLOSE });
 }
 // Google 云凭据：没导入过时导入卡的那一行点进去；导入过（卡缩成一行）就在 Vertex 服务编辑器「连接」区，滚到凭据卡
-S({ id: 'set-google', title: '设置 › Google 云凭据', run: SET_OPEN + `const b = [...document.querySelectorAll('.sst .it.tap button.hit')].find((x) => __qa.vis(x));
+S({ id: 'set-google', title: '设置 › Google 云凭据', run: SET_AT('/services') + `const b = [...document.querySelectorAll('.ss .pg.top [data-row="studio.vertex"] .lk-hb, .sst .it.tap button.hit')].find((x) => __qa.vis(x));
   if (b) { b.click(); await __qa.sleep(1300); }
   else { ${PROV}?.click(); await __qa.sleep(1500); __qa.scrollTo(document.querySelector('.sst-layer .vxc'), 'start'); await __qa.sleep(400); }`, cleanup: SET_CLOSE });
-// 「高级」（别的 agent / 能生成什么 / 内容安全过滤）：手机推入子页；桌面壳就地展开
-S({ id: 'set-adv', title: '设置 › 高级', run: SET_OPEN + `const a = document.querySelector('.sst button.adv') || [...document.querySelectorAll('.sst button.r')].find((x) => /^\\s*(高级|Advanced)\\s*$/.test(x.textContent));
+// 允许的 agent、允许的种类：新外壳是「工具」一页；旧外壳在「高级」里，手机推入子页，桌面壳就地展开
+S({ id: 'set-adv', title: '设置 › 工具（旧版的「高级」）', run: SET_AT('/tools') + `if (${ROW('studio.claudeMedia')}) return; const a = document.querySelector('.sst button.adv') || [...document.querySelectorAll('.sst button.r')].find((x) => /^\\s*(高级|Advanced)\\s*$/.test(x.textContent));
   __qa.scrollTo(a, 'center'); await __qa.sleep(300); a?.click(); await __qa.sleep(300); await __qa.stable('.pg.top'); await __qa.sleep(200);
   if (a?.matches('.adv')) { __qa.scrollTo(document.querySelector('.sst .grpwrap'), 'start'); await __qa.sleep(400); }`, cleanup: SET_CLOSE });
+// 内容安全过滤：新外壳另有一页，旧外壳在上一条里
+S({ id: 'set-safety', title: '设置 › 安全', run: SET_AT('/safety'), cleanup: SET_CLOSE });

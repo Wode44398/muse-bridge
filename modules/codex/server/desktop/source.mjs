@@ -9,6 +9,7 @@ import { PROJECTLESS } from '../projectless.mjs';
 import { localHome } from '../pool/homes.mjs';
 import { authorizeProjectPath, listProjects } from '../codex-projects.mjs';
 import { readRollout } from '../journal/rollout.mjs';
+import { isAskReply } from '../agents/codex/ask-text.mjs';
 
 function open(prefix) {
   const home = localHome();
@@ -180,6 +181,15 @@ export async function transcript(row) {
       turns.set(t.turnId, { user: [t.user], assistant: t.entries.filter(e => e.kind === 'assistant').map(e => e.text),
         attachments: [], record: { at: t.at, turnId: t.turnId, model: t.model } });
     }
+  }
+  // 提问的答复续出来的轮并回提问的那一轮：同一轮，编号认前一段的
+  let prev = null;
+  for (const [id, t] of turns) {
+    if (prev && isAskReply(t.user[0])) {
+      prev.assistant.push(...t.assistant);
+      prev.record = { ...t.record, turnId: prev.record.turnId };
+      turns.delete(id);
+    } else if (t.user.length) prev = t;
   }
   return [...turns.values()].filter(t => t.user.length).flatMap(t => [
     { role: 'user', text: t.user.join('\n'), attachments: t.attachments },

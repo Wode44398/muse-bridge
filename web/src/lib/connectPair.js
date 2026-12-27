@@ -166,7 +166,7 @@ export function startConnectPresenter(onUpdate, { maxRounds = 6, via = '' } = {}
     try { tk = await api.post('/api/pair/connect', { origin: pageOrigin(), via }); }
     catch (e) {
       if (dead()) return;
-      emit({ status: 'error', error: tr(e?.body?.error) || (e?.status === 429 ? t('请求过多，请稍后重试') : e?.status === 404 ? t('服务端版本过旧，不支持扫码配对') : t('二维码生成失败，点击重试')) });
+      emit({ status: 'error', error: tr(e?.body?.error) || (e?.status === 429 ? t('请求过多，请稍后重试') : e?.status === 404 ? t('服务器版本过旧，不支持扫码配对') : t('二维码生成失败，点击重试')) });
       return;
     }
     if (dead()) { cancelQuiet(tk.id); return; }

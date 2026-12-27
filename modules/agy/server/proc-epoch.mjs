@@ -7,14 +7,26 @@
 // 还没记到（agy 进程还没起来）时用 bridge 自己的启动时间兜底：agy 是 bridge 的子进程，bridge 一重启它也跟着重来。
 import path from 'node:path';
 
-const starts = new Map(); // 规范化的数据目录 → 进程就绪时间（毫秒）
+// 进沙箱的成员一个账号一个进程、共用一份数据目录：按最早还活着的那个算，别把别的进程里还在跑的命令当成断了的。
+const starts = new Map(); // 规范化的数据目录 → 进程就绪时间（毫秒），几个进程的取最早
+const alive = new Map();  // 规范化的数据目录 → Map(进程 → 就绪时间)
 const BRIDGE_STARTED_AT = Date.now() - Math.round(process.uptime() * 1000);
 
 const keyOf = (dataDir) => path.resolve(String(dataDir || '')).toLowerCase();
 
-export function noteAgyProcessStart(dataDir, ms = Date.now()) {
+export function noteAgyProcessStart(dataDir, ms = Date.now(), who = null) {
   if (!dataDir) return;
-  starts.set(keyOf(dataDir), Number(ms) || Date.now());
+  const key = keyOf(dataDir), at = Number(ms) || Date.now();
+  if (!who) { starts.set(key, at); return; }
+  if (!alive.has(key)) alive.set(key, new Map());
+  alive.get(key).set(who, at);
+  starts.set(key, Math.min(...alive.get(key).values()));
+}
+/** 几个进程共用一份数据目录时，其中一个没了。 */
+export function noteAgyProcessGone(dataDir, who) {
+  const key = keyOf(dataDir), m = alive.get(key);
+  if (!m?.delete(who)) return;
+  if (m.size) starts.set(key, Math.min(...m.values())); else alive.delete(key);
 }
 
 /** 比这个时间更早发起的后台命令不可能还活着 */

@@ -18,7 +18,8 @@
 #   2. 建数据目录（系统服务另建系统用户 bridge）
 #   3. 以服务用户装 npm 依赖、构建两套前端
 #   4. 第一次安装：生成访问令牌（config.json 只存它的哈希，明文只在这里显示一次——请当场存好），问一句「给谁用」
-#   5. 写 systemd 单元并启动（Restart=always：控制台「服务控制 → 重启」靠它拉起）
+#      并装好成员沙箱（系统服务，或带 --shared 的用户服务）：以后开给别人用时，每个成员的进程各自隔开
+#   5. 写 systemd 单元并启动（Restart=always：「服务器管理 › 运行与网络」的重启靠它拉起）
 #   6. 装运维命令 bridgectl（sudo bridgectl access / pair / show-token / invite / logs / update …）
 #   7. 打印访问地址，并在终端里出一张手机配对二维码（--no-pair 跳过）
 set -euo pipefail
@@ -35,9 +36,9 @@ usage() {
   --port N            监听端口（默认 8787）
   --lan               监听所有网卡：同一个 Wi-Fi 里的手机直连 http://<局域网 IP>:端口（旧名 --public）
   --local-only        只听 127.0.0.1（系统服务的默认）：对外走隧道或反代，别把明文端口直接暴露到公网
-  --quick-tunnel      公网访问用临时地址（trycloudflare，免注册；服务端每次重启地址会变）
-  --tunnel-token T    公网访问用 Cloudflare 命名隧道（地址固定；服务端自己托管 cloudflared）
-                      两个隧道选项都不给：公网访问保持原样（默认关），装好后随时在控制台里开
+  --quick-tunnel      公网访问用临时地址（trycloudflare，免注册；服务器每次重启地址会变）
+  --tunnel-token T    公网访问用 Cloudflare 命名隧道（地址固定；服务器自己托管 cloudflared）
+                      两个隧道选项都不给：公网访问保持原样（默认关），装好后随时在「服务器管理」里开
 
 位置与身份：
   --data DIR          数据目录（系统服务默认 /var/lib/bridge；用户服务默认 ~/.local/share/bridge/data）
@@ -47,9 +48,14 @@ usage() {
   --ref REF           克隆哪个分支 / 标签（默认 main；环境变量 BRIDGE_REF）
 
 其它：
-  --claude-token T    Claude 订阅令牌（claude setup-token 生成）；也可以装好后在「设置 › Claude › 订阅号池」里加
+  --claude-token T    Claude 订阅令牌（claude setup-token 生成）；也可以装好后在「设置 › Claude › 订阅账号池」里加
   --no-browser        不装浏览器（agent 的浏览器工具、网页截图用不了；用户服务从不装浏览器，用你机器上已有的）
+  --no-member-box     第一次安装时不启用成员沙箱（默认启用：装 bubblewrap、passt，需要时加一条 AppArmor 规则；
+                      不启用时，完全信任的成员读得到服务器上所有人的数据与全部凭据）
+  --no-build          不在本机构建前端，用已经放好的（内存小于 2 GB 的机器构建不动：在别处构建好同一版，
+                      把 public/app 与 harness/web/dist 传进程序目录再跑；做法见 docs/deploy-linux.md 第 12 节）
   --no-pair           装完不在终端里出配对二维码
+  --no-feedback-relay 不带官方反馈中继地址：反馈只存在这台服务器，设置里没有转发开关（重装、更新后保持）
   -y, --yes           不问任何问题（「给谁用」按 --shared / --solo，都没给就是只给我自己）
   -h, --help          看这段说明
 
@@ -77,7 +83,7 @@ main() {
   local ORIG_ARGS=("$@")
   PORT="" HOST="" DATA="" SVC_USER="" DIR="" AUDIENCE=""
   REPO_URL="${BRIDGE_REPO:-$PUBLIC_REPO}" REF="${BRIDGE_REF:-main}"
-  WITH_BROWSER=1 CLAUDE_TOKEN="" TUNNEL_TOKEN="" QUICK_TUNNEL=0 NO_PAIR=0 ASSUME_YES=0
+  WITH_BROWSER=1 BUILD=1 CLAUDE_TOKEN="" TUNNEL_TOKEN="" QUICK_TUNNEL=0 NO_PAIR=0 ASSUME_YES=0 FEEDBACK_RELAY=1 MEMBER_BOX=1
 
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -92,10 +98,13 @@ main() {
       --solo) AUDIENCE=self; shift ;;
       --shared) AUDIENCE=shared; shift ;;
       --no-browser) WITH_BROWSER=0; shift ;;
+      --no-member-box) MEMBER_BOX=0; shift ;;
+      --no-build) BUILD=0; shift ;;
       --claude-token) CLAUDE_TOKEN="$2"; shift 2 ;;
       --tunnel-token) TUNNEL_TOKEN="$2"; shift 2 ;;
       --quick-tunnel) QUICK_TUNNEL=1; shift ;;
       --no-pair) NO_PAIR=1; shift ;;
+      --no-feedback-relay) FEEDBACK_RELAY=0; shift ;;
       -y|--yes) ASSUME_YES=1; shift ;;
       -h|--help) usage; exit 0 ;;
       *) die "不认识的选项：$1（--help 看用法）" ;;
@@ -155,6 +164,11 @@ main() {
     fi
     [ -f "$DIR/scripts/server/install.sh" ] || die "$DIR 里没有 scripts/server/install.sh"
     exec env BRIDGE_INSTALL_BOOTSTRAPPED=1 bash "$DIR/scripts/server/install.sh" "${ORIG_ARGS[@]}"
+  fi
+
+  if [ "$BUILD" = 0 ]; then
+    { [ -f "$REPO/public/app/index.html" ] && [ -f "$REPO/harness/web/dist/index.html" ]; } \
+      || die "--no-build 要先把在别处构建好的前端放进 $REPO/public/app 和 $REPO/harness/web/dist"
   fi
 
   if [ "$MODE" = system ]; then
@@ -247,29 +261,41 @@ main() {
   fi
 
   # ── 3. 依赖与前端 ──────────────────────────────────────────────────────────────
-  say "装 npm 依赖、构建前端（第一次要几分钟）"
+  say "$( [ "$BUILD" = 1 ] && echo '装 npm 依赖、构建前端（第一次要几分钟）' || echo '装 npm 依赖（前端用已经构建好的）' )"
   cd "$REPO"
   as_svc npm ci --omit=dev --no-audit --no-fund
   as_svc npm --prefix harness ci --omit=dev --no-audit --no-fund
-  as_svc npm --prefix harness/web ci --no-audit --no-fund
-  as_svc npm --prefix web ci --no-audit --no-fund
-  as_svc npm --prefix harness/web run build
-  as_svc npm --prefix web run build
+  if [ "$BUILD" = 1 ]; then
+    as_svc npm --prefix harness/web ci --no-audit --no-fund
+    as_svc npm --prefix web ci --no-audit --no-fund
+    as_svc npm --prefix harness/web run build
+    as_svc npm --prefix web run build
+  fi
+  # 官方反馈中继地址（只是让设置里有转发开关，默认关）。写不进去不耽误安装
+  if [ "$FEEDBACK_RELAY" = 1 ]; then as_svc "$NODE_BIN" scripts/server/channel.mjs || warn "没写进反馈中继地址：反馈只存在这台服务器"
+  else as_svc "$NODE_BIN" scripts/server/channel.mjs --off || die "没能去掉反馈中继地址：看看 $REPO/bridge-build.json"; fi
 
   # ── 4. 配置与访问令牌、给谁用 ──────────────────────────────────────────────────
   TOKEN_OUT=""
-  local FIRST=0
+  local FIRST=0 BOX_ON=0
   if [ ! -f "$DATA/config.json" ]; then
     FIRST=1
-    say "生成访问令牌（config.json 只存哈希）"
-    TOKEN_OUT="$(as_svc env BRIDGE_DATA_ROOT="$DATA" "$NODE_BIN" src/gen-token.mjs --hash | tail -n 2 | head -n 1)"
     if [ -z "$AUDIENCE" ] && can_ask; then
-      printf '\n这台服务器给谁用？\n  1) 只给我自己（默认）：只有你（访问令牌 / 扫码配对的设备）能登录\n  2) 也给别人用：打开注册与邀请码，给家人朋友各开账号（各自的数据互相看不到，共用你配的 Claude 认证与额度）\n'
+      printf '\n这台服务器给谁用？\n  1) 只给我自己（默认）：只有你（访问令牌 / 扫码配对的设备）能登录\n  2) 也给别人用：打开注册与邀请码，给家人朋友各开账号（各自的数据互相看不到，共用你配的 Anthropic API Key；订阅默认不给成员用）\n'
       case "$(ask '选 1 或 2 [1]: ' 1)" in 2) AUDIENCE=shared ;; *) AUDIENCE=self ;; esac
     fi
     AUDIENCE="${AUDIENCE:-self}"
+    # 成员沙箱只在第一次安装时定：已经在用的服务器，成员的账号、对话都和开没开它有关，重跑脚本不替人改。
+    # 要联网装包、可能问密码，所以排在生成令牌之前：在这里中断的话，重跑仍算第一次安装
+    if [ "$MEMBER_BOX" = 1 ] && { [ "$MODE" = system ] || [ "$AUDIENCE" = shared ]; }; then
+      if prepare_member_box; then BOX_ON=1
+      else warn "没有启用成员沙箱：$BOX_WHY。请不要给别人「完全信任」权限——那样的成员读得到服务器上所有人的数据与全部凭据。做法见 docs/deploy-linux.md 第 5 节"; fi
+    fi
+    say "生成访问令牌（config.json 只存哈希）"
+    TOKEN_OUT="$(as_svc env BRIDGE_DATA_ROOT="$DATA" "$NODE_BIN" src/gen-token.mjs --hash | tail -n 2 | head -n 1)"
     # defaultsVersion 2：这份配置按部署形态定默认值（src/config/deploy-profile.mjs）；「给谁用」写成显式开关，控制台里随时能改
     cfg_set "defaultsVersion=2" "port=$PORT" "features.multiUser=$( [ "$AUDIENCE" = shared ] && echo true || echo false )"
+    [ "$BOX_ON" = 0 ] || cfg_set "memberBox=$MEMBER_BOX_CONFIG"
   else
     # 已有配置：不给 --shared / --solo 就不改「给谁用」（老配置没有 defaultsVersion，照旧按老规矩算：Linux 默认开多用户）
     [ -z "$AUDIENCE" ] || cfg_set "features.multiUser=$( [ "$AUDIENCE" = shared ] && echo true || echo false )"
@@ -295,7 +321,7 @@ main() {
     {
       echo "# The Bridge 服务环境（只有你 / root 可读）。改完：$( [ "$MODE" = system ] && echo 'systemctl restart bridge' || echo 'systemctl --user restart bridge')"
       if [ -f "$ENV_FILE" ]; then grep -vE "$drop" "$ENV_FILE" || true
-      elif [ -z "$CLAUDE_TOKEN" ]; then echo "# CLAUDE_CODE_OAUTH_TOKEN=（claude setup-token 生成的订阅令牌；也可以在控制台「设置 › Claude › 订阅号池」里加）"; fi
+      elif [ -z "$CLAUDE_TOKEN" ]; then echo "# CLAUDE_CODE_OAUTH_TOKEN=（claude setup-token 生成的订阅令牌；也可以在「设置 › Claude › 订阅账号池」里加）"; fi
       [ -z "$CLAUDE_TOKEN" ] || echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_TOKEN"
       printf '%s' "$PROXY_LINES"
     } > "$ENV_FILE.new"
@@ -311,7 +337,7 @@ main() {
   # 重跑时换 Claude 令牌：号池上线后服务端只认号池里的激活号（环境变量里的只在第一次启动时播种号池），
   # 所以已有配置时顺手写进号池（令牌经 stdin 交给 set-auth，不出现在进程参数里）。
   if [ -n "$CLAUDE_TOKEN" ] && [ "$FIRST" = 0 ]; then
-    printf '%s' "$CLAUDE_TOKEN" | as_svc env BRIDGE_DATA_ROOT="$DATA" "$NODE_BIN" src/set-auth.mjs - || warn "写号池失败：装好后到「设置 › Claude › 订阅号池」里加"
+    printf '%s' "$CLAUDE_TOKEN" | as_svc env BRIDGE_DATA_ROOT="$DATA" "$NODE_BIN" src/set-auth.mjs - || warn "写入账号池失败：装好后到「设置 › Claude › 订阅账号池」里加"
   fi
 
   # ── 公网访问（服务端自己托管 cloudflared，见 src/runtime/public-access.mjs）────────────────
@@ -364,9 +390,10 @@ DONE
              ↑ 只显示这一次（config.json 里只存哈希）。用它在网页 / App 里「用访问令牌登录」成为管理员，请当场存好。
 DONE
   fi
-  if [ -n "$quick_url" ]; then echo "   公网      $quick_url（临时地址：服务端每次重启都会变，当前地址看控制台「服务控制 → 公网访问」）"
-  elif [ "$QUICK_TUNNEL" = 1 ]; then echo '   公网      临时地址还在申请：稍后看控制台「服务控制 → 公网访问」'
-  elif [ -n "$TUNNEL_TOKEN" ]; then echo "   公网      Cloudflare 命名隧道（服务端托管）：在 Cloudflare 后台给隧道加 Public Hostname，服务填 http://localhost:$PORT"
+  [ "$BOX_ON" = 0 ] || echo "   成员沙箱  $(member_box_line)"
+  if [ -n "$quick_url" ]; then echo "   公网      $quick_url（临时地址：服务器每次重启都会变，当前地址看「服务器管理 › 运行与网络 › 公网访问」）"
+  elif [ "$QUICK_TUNNEL" = 1 ]; then echo '   公网      临时地址还在申请：稍后看「服务器管理 › 运行与网络 › 公网访问」'
+  elif [ -n "$TUNNEL_TOKEN" ]; then echo "   公网      Cloudflare 命名隧道（服务器托管）：在 Cloudflare 后台给隧道加 Public Hostname，服务填 http://localhost:$PORT"
   fi
   echo "────────────────────────────────────────────────────────────────────"
 
@@ -382,7 +409,7 @@ DONE
         echo "  · 公网临时地址：重跑本脚本加 --quick-tunnel（或 --tunnel-token <Cloudflare 隧道令牌>，地址固定）"
         echo "  · 同一个 Wi-Fi 里直连：重跑本脚本加 --lan（明文 http，只在自己家里的网络用）"
         echo "  · 已有反向代理 / 域名：自己电脑上 ssh -L $PORT:127.0.0.1:$PORT 登录这台服务器，浏览器开 http://127.0.0.1:$PORT"
-        echo "    用访问令牌登录，在「设置 › 服务端 › 服务控制 › 公网访问」里填对外地址"
+        echo "    用访问令牌登录，在「服务器管理 › 运行与网络 › 公网访问」里填公网地址"
         echo "  （重跑不动数据、令牌与账号。）"
       elif [ -n "$TOKEN_OUT" ]; then
         echo
@@ -391,7 +418,7 @@ DONE
       else
         # 重跑（令牌早就生成过、这里没有明文）：不占着终端等人扫码，只提一句——bridgectl pair 在本机用主机密钥就能出码
         echo
-        echo "手机配对：$CTL_HINT pair（终端里出二维码）；或用访问令牌登录网页后在「设置 › 连接」里出码。"
+        echo "手机配对：$CTL_HINT pair（终端里出二维码）；或用访问令牌登录网页后在「设置 › 关于 › 添加设备」里出码。"
       fi
     fi
   fi
@@ -407,6 +434,55 @@ as_svc() {
   else
     "$@"
   fi
+}
+
+# 第一次安装写进 config.json 的成员沙箱设置，与在设置里点「启用」写的一样（src/runtime/member-box/settings.mjs withBoxEnabled，单测核对）
+MEMBER_BOX_CONFIG='{"enabled":true,"agents":["codex","agy"]}'
+BOX_RULE=/etc/apparmor.d/bridge-bwrap
+
+as_root() { if [ "$MODE" = system ]; then "$@"; else sudo "$@"; fi; }
+
+# 以服务用户的身份跑一遍服务端的自检（文件、进程、网络都真试）：内核开关、AppArmor、容器限制都可能让它用不了，看版本号看不出。
+# 不行时原因写进 BOX_WHY
+box_runs() {
+  local out ok=0
+  as_svc mkdir -p "$DATA/.box-check"
+  out="$(as_svc env BRIDGE_DATA_ROOT="$DATA/.box-check" "$NODE_BIN" "$REPO/scripts/server/box-check.mjs" 2>/dev/null)" || ok=1
+  rm -rf "$DATA/.box-check"
+  BOX_WHY="$(printf '%s\n' "$out" | tail -n 1)"
+  return $ok
+}
+
+# 装好成员沙箱要的东西。返回 0 = 能用；不能用时原因写进 BOX_WHY，不中断安装
+prepare_member_box() {
+  say "准备成员沙箱"
+  if ! command -v bwrap >/dev/null || ! command -v pasta >/dev/null || ! command -v nsenter >/dev/null || ! command -v ip >/dev/null; then
+    # 系统服务那边装依赖时刚更新过索引
+    [ "$MODE" = system ] || as_root env DEBIAN_FRONTEND=noninteractive apt-get update -y </dev/null || true
+    if ! as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap passt util-linux iproute2 </dev/null; then
+      BOX_WHY="bubblewrap、passt 没装上，原因见上面的输出（Ubuntu 22.04 的系统源里没有 passt）"; return 1
+    fi
+  fi
+  if box_runs; then return 0; fi
+  # Ubuntu 23.10 起默认不许普通用户建命名空间：只给 bwrap 放行。加了还是用不了就撤掉，不留没用的规则
+  if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ] && [ ! -e "$BOX_RULE" ]; then
+    printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bridge-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | as_root tee "$BOX_RULE" >/dev/null || true
+    if as_root apparmor_parser -r "$BOX_RULE" && box_runs; then return 0; fi
+    as_root apparmor_parser -R "$BOX_RULE" >/dev/null 2>&1 || true
+    as_root rm -f "$BOX_RULE"
+  fi
+  return 1
+}
+
+# 服务端启动时先做完自检才开始监听，所以起来以后日志里已经有结果；没开给别人用时不自检
+member_box_line() {
+  local log
+  if [ "$AUDIENCE" != shared ]; then echo '已启用（开放给其他用户后生效，届时 Codex 与 Antigravity 默认向成员开放；状态与开关见「设置 › 服务器 › 成员」）'; return; fi
+  log="$( { if [ "$MODE" = system ]; then journalctl -u bridge --since "@$START_TS" --no-pager; else journalctl --user -u bridge --since "@$START_TS" --no-pager; fi; } 2>/dev/null | grep -F '[member-box]' || true)"
+  case "$log" in
+    *自检通过*) echo '已启用，自检通过。Codex 与 Antigravity 默认向成员开放，所在地区不支持时请在「设置 › 服务器 › 成员」中关闭' ;;
+    *) echo '已启用，但自检未通过或没有结果：未通过时成员的进程不会启动，原因见「设置 › 服务器 › 成员」' ;;
+  esac
 }
 
 # 改 config.json 里的几个键（其余原样保留）：cfg_set key=<JSON 值> …；features.multiUser 写进 features 对象；
@@ -635,7 +711,7 @@ do_update() {
   rm -rf "\$T"
   [ "\$RC" = 0 ] || { echo "更新没成功（见上面的输出），服务没有重启。" >&2; exit "\$RC"; }
   case "\$RES" in *=unchanged*) echo "已经是最新，服务没有重启。"; exit 0 ;; esac
-  if [ "\$NR" = 1 ]; then echo "没有重启：到控制台「服务控制」点「空闲时重启」（或 sudo bridgectl restart）"; exit 0; fi
+  if [ "\$NR" = 1 ]; then echo "没有重启：到「服务器管理 › 运行与网络」点「空闲时重启」（或 sudo bridgectl restart）"; exit 0; fi
   $sc restart bridge || exit 1
   echo "已重启：sudo bridgectl status"
   exit 0
@@ -671,7 +747,7 @@ run_ctl() { "$CTL_PATH" "$@"; }
 
 configure_tunnel() {
   # 只在给了 --tunnel-token / --quick-tunnel 时动；令牌写进数据目录的 public-access.json（0600，归服务用户），
-  # 服务端启动时按它拉起 cloudflared、探活、断了自愈，控制台「服务控制 → 公网访问」随时能改。
+  # 服务端启动时按它拉起 cloudflared、探活、断了自愈，「服务器管理 › 运行与网络 › 公网访问」随时能改。
   local PA_MODE=quick PA_TOKEN=""
   if [ -n "$TUNNEL_TOKEN" ]; then
     PA_MODE=token
@@ -680,14 +756,14 @@ configure_tunnel() {
     [ -n "$PA_TOKEN" ] || PA_TOKEN="$(printf '%s' "$TUNNEL_TOKEN" | tr -d '[:space:]')"
     printf '%s' "$PA_TOKEN" | grep -qE '^[A-Za-z0-9+/=_-]{40,}$' || die "--tunnel-token 不像 Cloudflare 隧道令牌（eyJ 开头的一长串）"
   fi
-  say "公网访问：$( [ "$PA_MODE" = token ] && echo 'Cloudflare 命名隧道' || echo '临时地址（trycloudflare）' )，由服务端托管 cloudflared"
+  say "公网访问：$( [ "$PA_MODE" = token ] && echo 'Cloudflare 命名隧道' || echo '临时地址（trycloudflare）' )，由服务器托管 cloudflared"
   if [ "$MODE" = system ] && ! command -v cloudflared >/dev/null; then
     # 装不上也不要紧：服务端会自己下载固定版本到数据目录（要能连 GitHub）
     local tmp
     tmp="$(mktemp -d)"
     if curl -fsSL -o "$tmp/cloudflared.deb" "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$ARCH.deb"; then
-      dpkg -i "$tmp/cloudflared.deb" || warn "cloudflared 没装上，服务端启动时会自己下载"
-    else warn "cloudflared 下载失败，服务端启动时会自己再试"; fi
+      dpkg -i "$tmp/cloudflared.deb" || warn "cloudflared 没装上，服务器启动时会自己下载"
+    else warn "cloudflared 下载失败，服务器启动时会自己再试"; fi
     rm -rf "$tmp"
   fi
   # 保留以前在控制台里手填过的对外地址；带 --quick-tunnel 重跑时也保留以前存的命名隧道令牌
@@ -707,7 +783,7 @@ configure_tunnel() {
   if [ "$MODE" = system ] && [ -f /etc/systemd/system/bridge-tunnel.service ]; then
     systemctl disable --now bridge-tunnel.service >/dev/null 2>&1 || true
     rm -f /etc/systemd/system/bridge-tunnel.service /etc/bridge/tunnel.env
-    say "已停用旧的 bridge-tunnel.service（隧道改由服务端托管）"
+    say "已停用旧的 bridge-tunnel.service（隧道改由服务器托管）"
   fi
 }
 

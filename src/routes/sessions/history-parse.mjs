@@ -520,7 +520,7 @@ export function makeHistoryParser(file, opts = {}) {
       if (n.status === 'failed' && !t.error) t.error = n.summary || '';
       if (t.taskType === 'local_workflow' && n.outputFile) {
         // 工作流的 .output（JSON，保留期不可靠）：逐 agent 进度 + 最终结果；读不到就只有通知里的状态/摘要
-        const o = readWorkflowOutput(n.outputFile);
+        const o = readWorkflowOutput(n.outputFile, file);   // 按这份记录在谁的目录里认人
         if (o) {
           // 逐 agent 档位不在快照里，从子 agent 转录补（<会话>.jsonl 旁边的 <会话>/subagents）
           // auto:<档> 的落点按主人身份的阶梯补（历史缓存不分人；成员会话少，按主人算）

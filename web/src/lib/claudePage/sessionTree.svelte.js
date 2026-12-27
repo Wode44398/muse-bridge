@@ -4,7 +4,6 @@
 import { untrack } from 'svelte';
 import { api } from '../api.js';
 import { session } from '../state.svelte.js';
-import { IS_CSNAP } from '../csnap.js';
 import { peerFamily, usePeerFamily } from '../sessionFamily.svelte.js';
 import { peerKidsByParent, openersOf, peerCounts, placePeerKids } from './sessionTree/peerKids.js';
 import { foldersOf, nestFamilies, famIds, peerHost, projectRows, groupedRows, foldFamilies as foldRows, pageOf } from './sessionTree/groupBlocks.js';
@@ -12,6 +11,8 @@ import { usePages, planPage, groupOf, inGroup, seedSource } from '../collab/page
 import { isStarred } from '../library.svelte.js';
 import { arch, isArchivedId } from '../sessionArchive.svelte.js';
 import { mergeOlder, pagerFrom, serverRestOf } from '../sessionArchiveView.js';
+import { quickRowsOf } from '../quickChat.js';
+import { sortByMtime } from '../sessionsOrder.js';
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
 export function createSessionTree(pc) {
@@ -37,27 +38,24 @@ export function createSessionTree(pc) {
   const follows = (s) => !!s.parentId && starredIds.has(s.parentId) && !isQuickSession(s);
   const starredAll = $derived(nestFamilies(listed.filter((s) => starredIds.has(s.id) || follows(s))));
   const starred = $derived(foldFamilies(starredAll));
-  // 「临时对话」区：服务端按最近活动倒序（与普通会话按 mtime 合成一列）。折着时只放最近的 1 条（10-23 维护者：其余全收进
-  // 「显示更多」，只剩 1 条也不直接放出来；只有文件的那种也一并折起），「显示更多」每次再放 PAGE_STEP 条；
-  // 当前打开的那条折在后面时单独补在末尾。当前这张空白对话落在临时对话里（还没发第一条）时，区首补一行占位，看得出人在哪。
+  // 「临时对话」区：服务端按最近活动倒序（与普通会话按 mtime 合成一列）。折着时只列在跑、待处理、跑完还没看过的，
+  // 和当前打开的那条（lib/quickChat.js 的 quickRowsOf）；其余、连同只有文件的那种，都收进「显示更多」，每次再放 PAGE_STEP 条。
+  // 当前这张空白对话落在临时对话里（还没发第一条）时，区首补一行占位，看得出人在哪。
   // 服务端首页只带最近 20 条：本地放完了还有没拿到的，「显示更多」接着向服务端要（loadOlderQuick）。
-  const QUICK_PAGE = 1;
   let shownQuick = $state(0);
   const quickSessions = $derived(listed.filter(isQuickSession));
   // 服务端那头还有多少条临时对话没拿到（翻到底了、或首页就是全部 → 0）
   const quickSrvRest = $derived(pagerFrom(pc.quickPager, pc.quickCut).done ? 0 : Math.max(0, pc.quickCount - quickSessions.length));
   const quickRows = $derived.by(() => {
-    const n = shownQuick || QUICK_PAGE;
     // 只有文件、没有对话的那种：展开后才列；折着时只留正开着的那只
     const orph = shownQuick ? quickOrphRows : quickOrphRows.filter((o) => quickBlank && session.projectId === o.id);
     const orphRest = quickOrphRows.length - orph.length;
-    if (!quickSrvRest && quickSessions.length <= n) return { rows: quickSessions, orph, rest: orphRest };
-    const rows = quickSessions.slice(0, n);
-    const cur = pc.curId ? quickSessions.find((s, i) => i >= n && s.id === pc.curId) : null;
-    return { rows: cur ? [...rows, cur] : rows, orph, rest: quickSessions.length - rows.length - (cur ? 1 : 0) + quickSrvRest + orphRest };
+    // 首页额外带来的老行（在跑 / 未读）与翻页拿回来的行是接在末尾的，展开时重新按时间排好
+    const rows = quickRowsOf(shownQuick ? sortByMtime(quickSessions) : quickSessions, { shown: shownQuick, curId: pc.curId });
+    return { rows, orph, rest: quickSessions.length - rows.length + quickSrvRest + orphRest };
   });
   function showMoreQuick() {
-    shownQuick = (shownQuick || QUICK_PAGE) + PAGE_STEP;
+    shownQuick += PAGE_STEP;
     if (shownQuick >= quickSessions.length && quickSrvRest > 0) loadOlderQuick();
   }
   async function loadOlderQuick() {
@@ -93,10 +91,10 @@ export function createSessionTree(pc) {
   // —— 工作组块（全 agent 协作第二批）：协作空间里的项目，块落在组里本页最靠前那条会话的位置、组里其余的会话收进块里、
   // 本页没有会话参与的活动组排在项目最前；这一页全部项目一次问（lib/collab/pages.svelte.js 的 planPage）。
   // 不是协作空间的项目（协作没开、老服务端、这一家不参与）plan.space 为 null，列表与没有这一层时逐字相同。纯逻辑在 ./sessionTree/groupBlocks.js ——
-  $effect(() => { if (IS_CSNAP) return; return untrack(() => usePages()); });
+  $effect(() => untrack(() => usePages()));
   // 会话列表自带的组信息（服务端给在组里的会话挂 collab）登记给数据层：组表没到 / 取失败时照它排块，第一帧就是块、不先显示成树。
   // 在组件脚本里直接登记（不放进 $effect：那要等第一帧画完），卸载时注销
-  const offSeed = IS_CSNAP ? null : seedSource('claude', () => pc.sessions);
+  const offSeed = seedSource('claude', () => pc.sessions);
   $effect(() => () => offSeed?.());
   const plans = $derived(planPage('claude', foldersOf(pc.realProjects, projectAll), { current: pc.curId || '' }));
   /** 项目 id → 它所在的协作空间（不是为 null）：项目行的「和谁共用」看它。 */
@@ -134,7 +132,7 @@ export function createSessionTree(pc) {
 
   // —— 别家的子会话（GET /api/collab/family?agent=claude，侧栏挂着才拉）——
   // peerKids：Claude 父会话 id → 名下别家的会话；openers：别家开的 Claude 会话 → 那一家（行首「谁开的」）
-  $effect(() => { if (IS_CSNAP) return; return untrack(() => usePeerFamily()); });
+  $effect(() => untrack(() => usePeerFamily()));
   const peerKids = $derived(peerKidsByParent(peerFamily.links));
   const openers = $derived(openersOf(peerFamily.links));
   /** 这一段已摆好的行里，别家的叶子挂在哪一行后面（Map 行 id → 叶子 []）。工作组块不挂（组里别家的成员在块里）。 */

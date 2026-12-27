@@ -43,10 +43,5 @@ export function hostSecretOk(req) {
   try { return timingSafeEqual(Buffer.from(got), Buffer.from(want)); } catch { return false; }
 }
 
-/** 本机直连：socket 是回环、且不带任何代理 / 隧道转发头（经 cloudflared 进来的一律不算）。 */
-const PROXY_MARKS = ['cf-connecting-ip', 'cf-ray', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'forwarded'];
-export function isLocalDirect(req) {
-  const a = String(req.socket?.remoteAddress || '');
-  const loop = a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
-  return loop && !PROXY_MARKS.some((h) => req.headers[h] != null);
-}
+/** 本机直连（回环、不带转发头、Host 不是公网地址）：判据在 local-direct.mjs，这里转出给一直从本模块取它的调用方。 */
+export { isLocalDirect } from './local-direct.mjs';

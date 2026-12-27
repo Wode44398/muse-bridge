@@ -5,7 +5,7 @@
 // MCP 客户端：会话建立时拍基线、只读工具（access:'read'）免审批、其余按 dimensio 的权限档。
 //
 // 鉴权：同机实例凭据（agent-api/instance-auth.mjs instanceCaller：管理员实例 = 主机密钥，成员实例 = 按人铸的令牌），
-// 只认本机直连。工具按身份过滤 who（host / members），和 Claude 那边同一套口径；插件沙箱、快照访客不会走到这里。
+// 只认本机直连。工具按身份过滤 who（host / members），和 Claude 那边同一套口径；插件沙箱不会走到这里。
 // 每个请求现建一个 McpServer（无状态），插件开关 / 重载后下一次列工具就是新的。
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';

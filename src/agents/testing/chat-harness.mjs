@@ -34,10 +34,13 @@ import { chatPrefsFor } from '../../runtime/chat-prefs.mjs';
 import { messageOrigins } from '../../runtime/client-origins.mjs';
 import { listSuggestions } from '../../runtime/suggestions.mjs';
 import { getLimitResume } from '../../runtime/limit-resume.mjs';
+import { _setDepsForTest as setNetResumeDeps } from '../../runtime/net-resume.mjs';
 import { getUsage, usageWindow } from '../../users.mjs';
 import { noteSessionMode } from '../../runtime/permissions.mjs';
 import { setPolicy } from '../../runtime/policy.mjs';
 import { liveQueryFor } from '../../runtime/mcp-oauth.mjs';
+
+setNetResumeDeps({ probe: async () => false });   // 断网的场景会排上探测：别真去连官方接口
 
 const tick = () => new Promise((r) => setImmediate(r));
 const LONG_TEXT = 400;
@@ -198,7 +201,8 @@ function stableUuid(seed) {
  */
 export function makeChatHarness({ dirs, verbose = false }) {
   // 额度策略定死：推荐值里「全服同时在跑的轮数」按本机内存算，会随机器变
-  setPolicy({ preset: 'recommended', maxUserTurns: 3 });
+  // 场景里的成员用服务器的 Claude（新部署默认不向成员提供订阅）
+  setPolicy({ preset: 'recommended', maxUserTurns: 3, member: { hostSubscription: true } });
   initStatus(dirs.data);
   initCtxUsage(dirs.data);
   initSessionStores(dirs.data);

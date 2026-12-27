@@ -25,7 +25,6 @@
   import { ctxSummary, fmtCompact } from '../../lib/ctxUsage.js';
   import { openPreview } from '../../lib/preview.svelte.js';
   import { api } from '../../lib/api.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { t, tc, tr } from '../../lib/i18n.js';
   import { menuPop } from '../../lib/menuMotion.js';
   import { pushBackLayer } from '../../lib/nav.js';
@@ -61,7 +60,7 @@
   let railData = $state({ outputs: [], mcp: null, family: null, for: '' });
   let review = $state({ git: false, add: 0, del: 0, for: '' });
   async function loadRail(id) {
-    if (!id || IS_CSNAP) { railData = { outputs: [], mcp: null, family: null, for: '' }; return; }
+    if (!id) { railData = { outputs: [], mcp: null, family: null, for: '' }; return; }
     try {
       const r = await api.get(`/api/claude/session-rail?id=${encodeURIComponent(id)}`);
       if (session.id === id) railData = { outputs: Array.isArray(r?.outputs) ? r.outputs : [], mcp: r?.mcp || null, family: r?.family || null, for: id };
@@ -457,30 +456,28 @@
       <SuggestedTasksCard />
 
       <!-- 上下文 -->
-      {#if !IS_CSNAP}
-        <section class="rc">
-          <div class="rc-head">
-            <button class="rc-title" onclick={(e) => head(e, 'context')}>{t('上下文')}{@render caret('context')}</button>
-            <span class="rc-sum" class:hide={!isFolded('context')}>
-              {#if ctxPct != null}{ctxPct}%<span class="bar"><span class="bar-fill {ctxTone}" style="width:{Math.max(6, ctxPct)}%"></span></span>{:else}{t('暂无数据')}{/if}
-            </span>
+      <section class="rc">
+        <div class="rc-head">
+          <button class="rc-title" onclick={(e) => head(e, 'context')}>{t('上下文')}{@render caret('context')}</button>
+          <span class="rc-sum" class:hide={!isFolded('context')}>
+            {#if ctxPct != null}{ctxPct}%<span class="bar"><span class="bar-fill {ctxTone}" style="width:{Math.max(6, ctxPct)}%"></span></span>{:else}{t('暂无数据')}{/if}
+          </span>
+        </div>
+        {#if !isFolded('context')}
+          <div class="rc-body">
+            {#if ctx}
+              <div class="rr"><span class="rr-txt">{fmtCompact(ctx.used)} / {fmtCompact(ctx.max)}</span><span class="rr-grow"></span><span class="rr-dim">{ctxPct}%</span></div>
+              <div class="ctx-track"><span class="bar-fill {ctxTone}" style="width:{Math.max(2, ctxPct || 0)}%"></span></div>
+              <div class="rr">
+                {#if session.busy}<span class="rr-dim small">{t('本轮结束后可压缩')}</span>{/if}<span class="rr-grow"></span>
+                <button class="rbtn" disabled={session.busy || compacting || ui.offline} onclick={() => send('/compact', [])}>{compacting ? tc('claude', '正在压缩…') : t('压缩')}</button>
+              </div>
+            {:else}
+              <div class="rr"><span class="rr-dim">{session.busy ? t('首次模型回复后显示上下文用量。') : t('暂无上下文用量数据，发送消息后显示。')}</span></div>
+            {/if}
           </div>
-          {#if !isFolded('context')}
-            <div class="rc-body">
-              {#if ctx}
-                <div class="rr"><span class="rr-txt">{fmtCompact(ctx.used)} / {fmtCompact(ctx.max)}</span><span class="rr-grow"></span><span class="rr-dim">{ctxPct}%</span></div>
-                <div class="ctx-track"><span class="bar-fill {ctxTone}" style="width:{Math.max(2, ctxPct || 0)}%"></span></div>
-                <div class="rr">
-                  {#if session.busy}<span class="rr-dim small">{t('本轮结束后可压缩')}</span>{/if}<span class="rr-grow"></span>
-                  <button class="rbtn" disabled={session.busy || compacting || ui.offline} onclick={() => send('/compact', [])}>{compacting ? tc('claude', '正在压缩…') : t('压缩')}</button>
-                </div>
-              {:else}
-                <div class="rr"><span class="rr-dim">{session.busy ? t('首次模型回复后显示上下文用量。') : t('暂无上下文用量数据，发送消息后显示。')}</span></div>
-              {/if}
-            </div>
-          {/if}
-        </section>
-      {/if}
+        {/if}
+      </section>
 
       <!-- 连接器 -->
       {#if servers.length}
@@ -495,7 +492,7 @@
                 <div class="rr">
                   {@render ic('<path d="M9 7V4M15 7V4M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v4"/>')}
                   <span class="rr-txt">{s.name}</span><span class="rr-grow"></span>
-                  {#if s.status === 'needs-auth' && !IS_CSNAP && !authFlow(sid, s.name)}
+                  {#if s.status === 'needs-auth' && !authFlow(sid, s.name)}
                     <button class="rr-auth" title={t('需要登录')} onclick={() => startAuth(sid, s.name)}>{t('授权')}</button>
                   {:else}
                     <span class="rr-st" class:warn={s.status === 'failed' || s.status === 'needs-auth'}>{STATUS_TXT[s.status] || tr(s.status)}</span>
@@ -531,7 +528,7 @@
       {/if}
 
       <!-- 拉取请求（PrCard.svelte）：不是主机本人 / 不在 GitHub 仓库里时整张卡不出现 -->
-      {#if !IS_CSNAP && pluginOn('pr')}<PrCard {sid} />{/if}
+      {#if pluginOn('pr')}<PrCard {sid} />{/if}
 
       <!-- 更改 -->
       {#if review.git}

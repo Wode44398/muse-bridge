@@ -1,0 +1,574 @@
+{
+ "pages": [
+  "agents/claude",
+  "agents/claude/accounts",
+  "agents/claude/account",
+  "agents/claude/subagent",
+  "agents/claude/advanced"
+ ],
+ "replies": {
+  "GET /api/admin/claude-accounts": {
+   "shape": {
+    "accounts": [
+     {
+      "id": "string",
+      "label": "string",
+      "active": "boolean",
+      "hasToken": "boolean",
+      "tokenTail": "string",
+      "plan": "string",
+      "frozen": "boolean",
+      "frozenAt": "number",
+      "frozenUntil": "number"
+     }
+    ],
+    "apiKeyMode": "string",
+    "localAuthed": "boolean"
+   },
+   "body": {
+    "accounts": [
+     {
+      "id": "acct-1",
+      "label": "个人",
+      "active": true,
+      "hasToken": true,
+      "tokenTail": "a1b2c3",
+      "plan": "ultra",
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0
+     },
+     {
+      "id": "acct-2",
+      "label": "工作室",
+      "active": false,
+      "hasToken": true,
+      "tokenTail": "a1b2c3",
+      "plan": "ultra",
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0
+     },
+     {
+      "id": "acct-3",
+      "label": "团队",
+      "active": false,
+      "hasToken": true,
+      "tokenTail": "a1b2c3",
+      "plan": "max5x",
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0
+     },
+     {
+      "id": "acct-4",
+      "label": "备用",
+      "active": false,
+      "hasToken": true,
+      "tokenTail": "a1b2c3",
+      "plan": "max5x",
+      "frozen": true,
+      "frozenAt": 1,
+      "frozenUntil": 0
+     },
+     {
+      "id": "acct-5",
+      "label": "旧账号",
+      "active": false,
+      "hasToken": true,
+      "tokenTail": "a1b2c3",
+      "plan": "",
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0
+     }
+    ],
+    "apiKeyMode": "",
+    "localAuthed": false
+   }
+  },
+  "GET /api/admin/claude-accounts/usage": {
+   "shape": {
+    "usage": {
+     "*": {
+      "five_hour?": {
+       "any": [
+        "null",
+        {
+         "status": "string",
+         "pct": "number",
+         "resetsAt": "number",
+         "at": "number"
+        }
+       ]
+      },
+      "seven_day?": {
+       "any": [
+        "null",
+        {
+         "status": "string",
+         "pct": "number",
+         "resetsAt": "number",
+         "at": "number"
+        }
+       ]
+      },
+      "fable?": {
+       "any": [
+        "null",
+        {
+         "status": "string",
+         "pct": "number",
+         "resetsAt": "number",
+         "at": "number"
+        }
+       ]
+      },
+      "no_five_hour?": "boolean",
+      "source?": "string",
+      "error": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "at": "number",
+      "plan": {
+       "any": [
+        "null",
+        "string"
+       ]
+      }
+     }
+    }
+   },
+   "body": {
+    "usage": {
+     "acct-1": {
+      "five_hour": {
+       "status": "allowed",
+       "pct": 34,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "seven_day": {
+       "status": "allowed",
+       "pct": 74,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "fable": {
+       "status": "allowed",
+       "pct": 41,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "error": null,
+      "at": 1,
+      "plan": "ultra",
+      "source": "last-use"
+     },
+     "acct-2": {
+      "five_hour": {
+       "status": "allowed",
+       "pct": 78,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "seven_day": {
+       "status": "allowed",
+       "pct": 57,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "fable": {
+       "status": "allowed",
+       "pct": 30,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "error": null,
+      "at": 1,
+      "plan": "ultra",
+      "source": "last-use"
+     },
+     "acct-3": {
+      "five_hour": {
+       "status": "allowed",
+       "pct": 12,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "seven_day": {
+       "status": "allowed",
+       "pct": 93,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "fable": {
+       "status": "allowed",
+       "pct": 60,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "error": null,
+      "at": 1,
+      "plan": "max5x",
+      "source": "last-use"
+     },
+     "acct-4": {
+      "five_hour": {
+       "status": "allowed",
+       "pct": 100,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "seven_day": {
+       "status": "allowed",
+       "pct": 70,
+       "resetsAt": 4102477200000,
+       "at": 1
+      },
+      "fable": null,
+      "error": null,
+      "at": 1,
+      "plan": "max5x",
+      "source": "last-use"
+     },
+     "acct-5": {
+      "error": "token 失效",
+      "at": 1,
+      "plan": null
+     }
+    }
+   },
+   "amended": "实例里没有登录过的账号，只录到 error 与 plan；三个周期的字段照 src/runtime/account-usage.mjs 的 lastUse() 核对"
+  },
+  "GET /api/admin/claude-accounts/router": {
+   "shape": {
+    "settings": {
+     "enabled": "boolean",
+     "strategy": "string",
+     "returnToPrimary": "boolean",
+     "seamless": "boolean"
+    },
+    "blocks": {
+     "*": {
+      "until": "number",
+      "type": "string",
+      "terms?": "boolean"
+     }
+    },
+    "log": [
+     {
+      "at": "number",
+      "from": "string",
+      "fromLabel": "string",
+      "to": "string",
+      "toLabel": "string",
+      "reason": "string"
+     }
+    ]
+   },
+   "body": {
+    "settings": {
+     "enabled": true,
+     "strategy": "fill",
+     "returnToPrimary": false,
+     "seamless": false
+    },
+    "blocks": {
+     "acct-5": {
+      "until": 0,
+      "type": "auth"
+     }
+    },
+    "log": [
+     {
+      "at": 1766300000000,
+      "from": "acct-3",
+      "fromLabel": "团队",
+      "to": "acct-1",
+      "toLabel": "个人",
+      "reason": "five_hour"
+     }
+    ]
+   },
+   "amended": "实例里没有被挡的账号与切换记录；blocks、log 照 src/runtime/account-router.mjs 的 routerStatus() 与切换记录核对"
+  },
+  "GET /api/admin/claude-accounts/resets": {
+   "shape": {
+    "available": "boolean",
+    "accounts": {
+     "*": {
+      "login": {
+       "any": [
+        "null",
+        {
+         "email": "string",
+         "source": "string"
+        }
+       ]
+      },
+      "needLogin": "boolean",
+      "error": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "at": "number",
+      "grants?": [
+       {
+        "id": "string",
+        "label": "string",
+        "total": "number",
+        "left": "number",
+        "startsAt": "number",
+        "endsAt": "number",
+        "clears": [
+         "string"
+        ],
+        "paused": "boolean",
+        "usable": "boolean",
+        "requiresLimit": "boolean",
+        "percentUsed": {
+         "*": "number"
+        },
+        "givesBackWeekly": "boolean",
+        "unavailable": "string"
+       }
+      ],
+      "atLimit?": "boolean"
+     }
+    }
+   },
+   "body": {
+    "available": true,
+    "accounts": {
+     "acct-1": {
+      "login": {
+       "email": "someone@example.com",
+       "source": "token"
+      },
+      "needLogin": false,
+      "error": null,
+      "at": 1,
+      "atLimit": false,
+      "grants": [
+       {
+        "id": "g1",
+        "label": "Example grant",
+        "total": 1,
+        "left": 1,
+        "startsAt": 1,
+        "endsAt": 4102477200000,
+        "clears": [
+         "five_hour",
+         "seven_day"
+        ],
+        "paused": false,
+        "usable": true,
+        "requiresLimit": false,
+        "percentUsed": {
+         "five_hour": 34,
+         "seven_day": 74
+        },
+        "givesBackWeekly": false,
+        "unavailable": ""
+       }
+      ]
+     },
+     "acct-2": {
+      "login": null,
+      "needLogin": true,
+      "error": null,
+      "at": 1
+     }
+    }
+   },
+   "amended": "实例里没有做过完整登录的账号；有卡时的字段照 src/runtime/limit-resets.mjs 开头的说明核对"
+  },
+  "GET /api/claude-cli": {
+   "shape": {
+    "ok": "boolean",
+    "state": "string",
+    "source": "string",
+    "path": "string",
+    "version": "string",
+    "want": "string",
+    "platform": "string",
+    "progress": "null",
+    "error": "null",
+    "attempts": [],
+    "download": "boolean",
+    "size": "number"
+   },
+   "body": {
+    "ok": true,
+    "state": "ready",
+    "source": "managed",
+    "path": "D:/示例/claude.exe",
+    "version": "2.1.319",
+    "want": "2.1.319",
+    "platform": "win32-x64",
+    "progress": null,
+    "error": null,
+    "attempts": [],
+    "download": true,
+    "size": 240000000
+   }
+  },
+  "GET /api/agents": {
+   "shape": {
+    "ok": "boolean",
+    "features": {
+     "multiUser": "boolean",
+     "remoteAdmin": "boolean"
+    },
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "multiUser": "boolean",
+      "fullTrust": "boolean",
+      "switch": "boolean",
+      "runnable": "boolean",
+      "authed": "boolean",
+      "enabled": "boolean",
+      "note": "string",
+      "module": {
+       "any": [
+        "null",
+        {
+         "id": "string",
+         "label": "string",
+         "agents": [
+          "string"
+         ],
+         "installed": "boolean",
+         "loaded": "boolean",
+         "source": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "dir": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "version": "string",
+         "error": "null"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "body": {
+    "ok": true,
+    "features": {
+     "multiUser": true,
+     "remoteAdmin": false
+    },
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude Code",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": false,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": false,
+      "runnable": true,
+      "authed": true,
+      "enabled": false,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     }
+    ]
+   },
+   "amended": "module 有的是 null、有的是对象，录下来的形状并在一起分不开，照同一份回包手工分成两种"
+  }
+ },
+ "writes": {
+  "claudePool.auto": {
+   "request": "POST /api/admin/claude-account/router",
+   "body": {
+    "enabled": "$next"
+   }
+  },
+  "claudePool.strategy": {
+   "request": "POST /api/admin/claude-account/router",
+   "body": {
+    "strategy": "$next"
+   }
+  },
+  "claudePool.seamless": {
+   "request": "POST /api/admin/claude-account/router",
+   "body": {
+    "seamless": "$next"
+   }
+  },
+  "claudeDispatch.on": {
+   "request": "POST /api/claude/dispatch/update",
+   "body": {
+    "patch": {
+     "enabled": "$next"
+    }
+   }
+  }
+ },
+ "linked": {
+  "claudePool.strategy": []
+ }
+}

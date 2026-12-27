@@ -4,6 +4,7 @@
 // 收尸：流程结束时 release；另有硬超时兜底（授权流程本身 10 分钟过期，这里多给 2 分钟）。
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { claudeCliOptions } from './claude-cli.mjs';
+import { boxedClaudeOptions, readyBox } from './member-box.mjs';
 import { claudeEngineEnv } from './claude-account.mjs';
 import { claudeExtensionsFor, sharedExtensionDirs } from '../extensions.mjs';
 import { memberClaudePlugins, memberSkillRootIfAny } from '../member-skills.mjs';
@@ -23,6 +24,7 @@ export async function spawnAuthQuery(ctx, { only } = {}) {
   async function* input() { await gate; }   // 一条消息都不发，release 时结束
   const ext = only ? { mcpServers: only, plugins: [] } : claudeExtensionsFor(ctx);
   if (!only && ctx.kind === 'user') ext.plugins.push(...memberClaudePlugins(ctx.user));
+  await readyBox(ctx);
   const q = query({
     prompt: input(),
     options: {
@@ -35,6 +37,7 @@ export async function spawnAuthQuery(ctx, { only } = {}) {
       settings: JSON.stringify({ ...PEER_OFF_SETTINGS }),
       ...(ctx.sandbox ? { hooks: { PreToolUse: [{ hooks: [makeSandboxPreToolUse(ctx)] }] }, settingSources: [] } : {}),
       ...(only ? { strictMcpConfig: true, settingSources: [] } : {}),   // 只连这几个，用户 / 项目 / claude.ai 的 MCP 一个都不碰
+      ...boxedClaudeOptions(ctx, { readable: [...(ctx.kind === 'user' ? [...sharedExtensionDirs(), memberSkillRootIfAny(ctx.user)] : []), ...ext.plugins.map((p) => p && p.path)].filter(Boolean) }),
       permissionMode: 'default',
       abortController: abort,
       canUseTool: async () => ({ behavior: 'deny', message: '授权专用进程，不执行工具' }),

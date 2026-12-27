@@ -15,6 +15,9 @@ export function codexGenKey(key = 'admin') { return `codex:${key}`; }
 // 移动端切后台 / 换网络常常几分钟，完成的轮比 Claude 默认留得久一些，回来还能整轮重放
 const KEEP_DONE_MS = 5 * 60_000;
 
+/** 从外面停下一轮，收尾时说 text（不写成「任务已停止」）。 */
+export function stopGen(gen, text) { gen.stopText ||= text; try { gen.abort.abort(); } catch {} }
+
 /** 并发上限：管理员不限；成员每人 memberMaxRuns 轮（默认 1）。 */
 export function runLimits(ctx, settings = {}) {
   if (ctx?.kind === 'admin') return {};

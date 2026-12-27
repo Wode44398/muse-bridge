@@ -1,0 +1,122 @@
+{
+ "pages": [
+  "server/files",
+  "me/shares"
+ ],
+ "replies": {
+  "GET /api/admin/vault": {
+   "shape": {
+    "active": "string",
+    "saved": "string",
+    "envLocked": "boolean",
+    "pending": "boolean",
+    "exists": "boolean",
+    "membersRoot": "string"
+   },
+   "body": {
+    "active": "D:\\Bridge",
+    "saved": "D:\\Bridge",
+    "envLocked": false,
+    "pending": false,
+    "exists": true,
+    "membersRoot": "D:\\Bridge-users"
+   }
+  },
+  "GET /api/share/list": {
+   "shape": {
+    "links": [
+     {
+      "kind": "string",
+      "token": "string",
+      "name": "string",
+      "rel?": "string",
+      "size?": "number",
+      "mime?": "string",
+      "path": "string",
+      "url": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "createdAt": "number",
+      "expiresAt": "number",
+      "hits?": "number",
+      "maxDownloads?": "number",
+      "downloads?": "number",
+      "locked": "boolean",
+      "owner": "string",
+      "count?": "number",
+      "bytes?": "number"
+     }
+    ]
+   },
+   "amended": "实例里只造了一条文件直链，分享空间的字段见 src/routes/share-space.mjs 的 listShareSpaces()",
+   "body": {
+    "links": [
+     {
+      "kind": "file",
+      "token": "t1",
+      "name": "十二月发布说明.md",
+      "rel": "十二月发布说明.md",
+      "size": 1258291,
+      "mime": "text/plain",
+      "path": "/s/t1",
+      "url": "https://bridge.example.com/s/t1",
+      "createdAt": 1797915900000,
+      "expiresAt": 1798013100000,
+      "hits": 5,
+      "locked": false,
+      "owner": "admin"
+     },
+     {
+      "kind": "file",
+      "token": "t2",
+      "name": "架构图.png",
+      "rel": "架构图.png",
+      "size": 1258291,
+      "mime": "text/plain",
+      "path": "/s/t2",
+      "url": "https://bridge.example.com/s/t2",
+      "createdAt": 1797915900000,
+      "expiresAt": 1798013100000,
+      "hits": 2,
+      "locked": true,
+      "owner": "u:river-ab12",
+      "maxDownloads": 5,
+      "downloads": 2
+     },
+     {
+      "kind": "space",
+      "token": "t3",
+      "name": "活动照片",
+      "count": 24,
+      "bytes": 188743680,
+      "path": "/w/t3",
+      "url": "https://bridge.example.com/w/t3",
+      "createdAt": 1797908700000,
+      "expiresAt": 1798171500000,
+      "locked": true,
+      "owner": "u:forest-cd34"
+     },
+     {
+      "kind": "file",
+      "token": "t4",
+      "name": "报价单.xlsx",
+      "rel": "报价单.xlsx",
+      "size": 1258291,
+      "mime": "text/plain",
+      "path": "/s/t4",
+      "url": "https://bridge.example.com/s/t4",
+      "createdAt": 1797915900000,
+      "expiresAt": 1797912300000,
+      "hits": 5,
+      "locked": false,
+      "owner": "u:river-ab12"
+     }
+    ]
+   }
+  }
+ },
+ "writes": {}
+}

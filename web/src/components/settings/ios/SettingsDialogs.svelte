@@ -170,7 +170,7 @@
 {/if}
 
 {#if srv.folderEdit}
-  <Alert title={t('默认文件夹')} message={t('输入服务器上文件夹的完整路径。更改后需重启服务端才能生效。')} error={srv.folderEdit.err || ''}
+  <Alert title={t('默认文件夹')} message={t('输入服务器上文件夹的完整路径。更改后需重启服务器才能生效。')} error={srv.folderEdit.err || ''}
     onclose={() => { if (!srv.folderEdit.busy) srv.folderEdit = null; }}
     actions={[
       { label: srv.folderEdit.busy ? t('保存中…') : t('保存'), role: 'default', disabled: srv.folderEdit.busy, onclick: () => srv.saveFolder() },
@@ -187,13 +187,13 @@
 {/if}
 
 {#if srv.restart === 'ask'}
-  <Alert title={t('重启服务端？')} message={t('将在没有运行中的对话时重启。在线用户将短暂断开连接，服务端恢复后自动重新连接。')}
+  <Alert title={t('重启服务器？')} message={t('将在没有运行中的对话时重启。在线用户将短暂断开连接，服务器恢复后自动重新连接。')}
     onclose={() => (srv.restart = '')}
     actions={[{ label: t('重启'), role: 'default', onclick: srv.doRestart }, { label: t('取消'), role: 'cancel', onclick: () => (srv.restart = '') }]} />
 {/if}
 
 {#if ov.restartAsk}
-  <Alert title={t('重启服务端？')} message={t('扩展已安装，重启后可用。将在没有运行中的对话时重启，服务端恢复后自动重新连接。')}
+  <Alert title={t('重启服务器？')} message={t('扩展已安装，重启后可用。将在没有运行中的对话时重启，服务器恢复后自动重新连接。')}
     onclose={() => (ov.restartAsk = false)}
     actions={[{ label: t('重启'), role: 'default', onclick: ov.restartServer }, { label: t('取消'), role: 'cancel', onclick: () => (ov.restartAsk = false) }]} />
 {/if}

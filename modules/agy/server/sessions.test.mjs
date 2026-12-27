@@ -24,7 +24,7 @@ import {
 import { buildEffectiveAgySystemPrompt } from './settings.mjs';
 import { createProject } from './projects.mjs';
 import { reconstructHistoryMessages } from './events.mjs';
-import { agyCredentialsPresent, prepareReadOnlyDaemonDir, unlockDaemonDir, defaultDaemonCwd } from './acp/binary.mjs';
+import { agyCredentialsPresent, agyOnboarded, prepareReadOnlyDaemonDir, unlockDaemonDir, defaultDaemonCwd } from './acp/binary.mjs';
 import { setAcpClientForTest } from './acp/index.mjs';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-sessions-'));
@@ -323,6 +323,11 @@ test('agyCredentialsPresent：仅有 installation_id 不算已登录，存在真
   try {
     writeFileSync(path.join(fakeAppDir, 'installation_id'), '00000000-1111-2222-3333-444444444444');
     assert.equal(agyCredentialsPresent(), false, '仅含 installation_id 时不应判为已认证');
+
+    // 走完引导的记号退出登录以后还在：它不是凭据
+    writeFileSync(path.join(fakeAppDir, 'jetski_state.pbtxt'), 'post_onboarding: {\n  completed_steps: POST_ONBOARDING_STEP_TYPE_USAGE_MODE\n}\ninstallation_uuid: "x"\n');
+    assert.equal(agyCredentialsPresent(), false, '引导完成的记号不应判为已认证');
+    assert.equal(agyOnboarded(), true);
 
     writeFileSync(path.join(fakeAppDir, 'oauth_creds.json'), '{"refresh_token":"x"}');
     assert.equal(agyCredentialsPresent(), true);

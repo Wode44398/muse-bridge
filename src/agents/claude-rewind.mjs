@@ -19,6 +19,7 @@ import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { ROOT } from '../config/index.mjs';
 import { claudeEngineEnv, CLI_COMPAT_ENV } from '../runtime/claude-account.mjs';
+import { boxedClaudeOptions, readyBox } from '../runtime/member-box.mjs';
 import { claudeCliOptions, cliCompatArgs } from '../runtime/claude-cli.mjs';   // Claude Code 可执行文件在哪（SDK 自带的不传）
 import { PEER_OFF_ENV, PEER_OFF_SETTINGS } from '../runtime/session-peers.mjs';   // 这个临时 CLI 不进跨会话通道
 
@@ -82,6 +83,27 @@ export function rewindSkips(r) {
   return { total: Math.max(n(r && r.skippedLinks), backup), backup };
 }
 
+// 这个临时 CLI 的启动选项。沙箱身份（注册用户）不读文件里的设置：他目录里的 .claude/settings.json 能写钩子，
+// CLI 一起来就会在服务器上执行，等于给了没有命令行的人命令行。和主聊天、无头轮同一条规矩
+export function rewindOptions({ sessionId, cwd, ctx, engineEnv, abort }) {
+  return {
+    ...claudeCliOptions(),
+    cwd,
+    resume: sessionId,
+    enableFileCheckpointing: true,
+    systemPrompt: { type: 'preset', preset: 'claude_code' },
+    maxTurns: 1,
+    abortController: abort,
+    // resume 同一个会话 id：通道开着的话它会以这个会话的身份登记、开收件箱（session-peers.mjs PEER_OFF_*）
+    // 回退要续接的会话可能是别的号建的：同主聊天带上 CLI 兼容开关
+    env: { ...CLI_COMPAT_ENV, ...(engineEnv || process.env), ...PEER_OFF_ENV },
+    extraArgs: cliCompatArgs(),
+    settings: JSON.stringify(PEER_OFF_SETTINGS),
+    ...(ctx && ctx.sandbox ? { settingSources: [] } : {}),
+    ...boxedClaudeOptions(ctx),
+  };
+}
+
 // 文件回滚执行器。resolve 为 SDK 的 RewindFilesResult；检查点缺失等业务失败会 throw，
 // 由路由层归类（旧会话没开过检查点 / 该消息后没改过文件 → 软失败）。
 export async function rewindClaudeFiles({ sessionId, cwd, ctx, userUuid }) {
@@ -90,22 +112,10 @@ export async function rewindClaudeFiles({ sessionId, cwd, ctx, userUuid }) {
   const abort = new AbortController();
   const engineEnv = claudeEngineEnv(ctx);
   async function* silent() { await gate; }   // 保活输入流：不 yield 任何消息
+  await readyBox(ctx);
   const q = query({
     prompt: silent(),
-    options: {
-      ...claudeCliOptions(),
-      cwd,
-      resume: sessionId,
-      enableFileCheckpointing: true,
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
-      maxTurns: 1,
-      abortController: abort,
-      // resume 同一个会话 id：通道开着的话它会以这个会话的身份登记、开收件箱（session-peers.mjs PEER_OFF_*）
-      // 回退要续接的会话可能是别的号建的：同主聊天带上 CLI 兼容开关
-      env: { ...CLI_COMPAT_ENV, ...(engineEnv || process.env), ...PEER_OFF_ENV },
-      extraArgs: cliCompatArgs(),
-      settings: JSON.stringify(PEER_OFF_SETTINGS),
-    },
+    options: rewindOptions({ sessionId, cwd, ctx, engineEnv, abort }),
   });
   // 注意：不发消息的 resume query 不一定会发 init 事件（实测等 init 会白等超时）。
   // 策略：任何消息到达即视为就绪快进；否则 1.5s 宽限后直接尝试调用，

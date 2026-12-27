@@ -16,7 +16,7 @@
   import { api } from '../../lib/api.js';
   import { hasTaskOutput, isLeftover, outputPollMode } from '../../lib/taskActions.js';
 
-  // sessionId：给了才读后台 shell / Monitor 的输出末尾（展开时）；快照页等只读场景不给
+  // sessionId：给了才读后台 shell / Monitor 的输出末尾（展开时）；只读场景不给
   let { tool, focused = false, statusOverride = undefined, onTranscript = undefined, onStop = undefined, sessionId = '' } = $props();
   // 时长显示倍数：演出台把拟真的自然时长压进片子时会给（lib/stage.js），平时是 1
   const ts = $derived(stageTimeScale(tool && tool.id));
@@ -94,7 +94,7 @@
         if (stick) tick().then(() => { if (tailEl) tailEl.scrollTop = tailEl.scrollHeight; });
       }
     } catch (e) {
-      // 拿不到（404）或无权读（快照页访客 401）：不再显示输出区；网络抖动等其它失败保留上一次的内容，下一拍再试
+      // 拿不到（404）或无权读（401）：不再显示输出区；网络抖动等其它失败保留上一次的内容，下一拍再试
       if (e && (e.status === 404 || e.status === 401 || e.status === 403 || e.status === 400)) tailGone = true;
     }
   }

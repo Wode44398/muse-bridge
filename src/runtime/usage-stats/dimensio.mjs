@@ -10,6 +10,7 @@
 // Gemini 是 promptTokenCount（含 cachedContentTokenCount）——所以未缓存输入 = input − cacheRead − cacheWrite；
 // output：OpenAI 兼容的 completion_tokens 含推理，Gemini 已把 thoughtsTokenCount 加进去，Anthropic 的 output_tokens 含思考。
 // 会话：有用量的会话在最早一个分桶的小时计 1；带旧账的按 createdAt。
+// 谁的：成员实例在每行记着 src（own = 他自己填的 Key，shared = 服务器提供的），以前的行没有。
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { cellBook, hourOf, nonNeg } from './cells.mjs';
@@ -44,6 +45,7 @@ export const dimensioSource = {
   },
 };
 
+const SIDE = Object.freeze({ own: 'o', shared: 's' });
 const unCached = (input, cacheRead, cacheWrite) => Math.max(0, input - cacheRead - cacheWrite);
 
 export function summarizeDimensioRecord(rec) {
@@ -55,19 +57,19 @@ export function summarizeDimensioRecord(rec) {
   let firstMain = null, firstAny = null;
   for (const row of Object.values(ledger)) {
     if (!row || typeof row !== 'object' || typeof row.model !== 'string') continue;
-    const model = row.model;
+    const model = row.model, side = SIDE[row.src] || '';
     const left = [nonNeg(row.input), nonNeg(row.output), nonNeg(row.cacheRead), nonNeg(row.cacheWrite), nonNeg(row.calls)];
     const hours = row.hours && typeof row.hours === 'object' ? row.hours : {};
     for (const [h, v] of Object.entries(hours)) {
       const hour = Number(h);
       if (!Number.isInteger(hour) || hour <= 0 || !Array.isArray(v)) continue;
       const b = [0, 1, 2, 3, 4].map((i) => nonNeg(v[i]));
-      book.add(hour, model, unCached(b[0], b[2], b[3]), b[2], b[3], b[1], b[4]);
-      book.start(hour, model);
+      book.add(hour, model, unCached(b[0], b[2], b[3]), b[2], b[3], b[1], b[4], side);
+      book.start(hour, model, side);
       for (let i = 0; i < 5; i++) left[i] = Math.max(0, left[i] - b[i]);
     }
     if ((left[0] || left[1] || left[4]) && fallbackHour != null) {
-      book.add(fallbackHour, model, unCached(left[0], left[2], left[3]), left[2], left[3], left[1], left[4]);
+      book.add(fallbackHour, model, unCached(left[0], left[2], left[3]), left[2], left[3], left[1], left[4], side);
       approxCalls += left[4];
       if (row.task === 'main' && !firstMain) firstMain = model;
       if (!firstAny) firstAny = model;

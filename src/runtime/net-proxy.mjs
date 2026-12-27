@@ -31,8 +31,8 @@
 // 生效面：
 //   · 进程内 fetch —— setGlobalDispatcher(EnvHttpProxyAgent)，自动尊重 NO_PROXY；
 //   · 子进程 —— 直接改 process.env，之后 spawn 的 claude.exe / codex / harness 继承。
-//     注意：【已在跑】的常驻子进程（codex app-server、harness）不会热更新，代理状态
-//     翻转后它们要重启才跟上。
+//     注意：【已在跑】的常驻子进程不会热更新。codex app-server 靠 onOutboundChange 在
+//     空闲时换新进程；harness 自己探测。新增常驻子进程也要二选一。
 //
 // config.json 旋钮（都可选）：
 //   outboundProxy: "auto"（默认）| "off" | "http://127.0.0.1:7897"（写死）
@@ -52,6 +52,8 @@ let currentGlobal = null, currentPlain = null, currentLongIdle = null, currentMa
 export const plainDispatcher = () => currentPlain;
 /** 同一出口、不保温、空闲连接留 3 分钟的另一个连接池（KEEPALIVE_LONG_IDLE）：给对端空闲回收很久、又不许发心跳的上游。 */
 export const longIdleDispatcher = () => currentLongIdle;
+/** 同一出口另造一个连接池，和上面几份不共用连接：探网络通不通用（runtime/net-resume.mjs），用完由调用方 destroy。出口还没装好时回 null。 */
+export const freshDispatcher = () => (currentMake ? currentMake({ keepAliveTimeout: 1_000 }) : null);
 /**
  * 把长空闲连接池整个换新（同一出口），返回新池；旧池里空闲的连接随之关掉，在途的请求照常跑完。
  * 给「请求发出去后对端一声不吭」用：连接在代理那头已经断了却没回断开，留在池里的同批连接多半也一样，不能再借。
@@ -182,6 +184,10 @@ async function validateDirect() {
   finally { await agent.destroy().catch(() => {}); }
 }
 
+const changeListeners = new Set();
+/** 出口换了（process.env 已改好）时叫一声：fn(proxyUrl)，直连为 ''。返回退订函数。 */
+export function onOutboundChange(fn) { changeListeners.add(fn); return () => changeListeners.delete(fn); }
+
 function applyProxy(url) {
   if (url) {
     process.env.HTTP_PROXY = url;
@@ -195,7 +201,11 @@ function applyProxy(url) {
     for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) delete process.env[k];
     installGlobal((o) => new Agent(o));
   }
+  for (const fn of changeListeners) {
+    try { fn(url || ''); } catch (e) { console.warn('[net] 出口变更的后续处理失败：', e?.message || e); }
+  }
 }
+export { applyProxy as _applyProxyForTest };
 
 // 一轮探测的结论。'unknown' = 代理与直连都没验证通过，此时不该动配置。
 // config 的 off/pinned 每轮现读，所以改 config.json 无需重启即可在 60s 内生效。

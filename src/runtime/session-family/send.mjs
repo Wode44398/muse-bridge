@@ -9,9 +9,10 @@ import { resolveProject } from './projects.mjs';
 import { MAX_MSG, replayFor, enabled } from './state.mjs';
 import { familyLink, relationOf, agentOf, isClaudeSession, driverFor, ownInboxOf, inSpace, dirOf, resolveTargetEx, directTarget } from './links.mjs';
 import { stateOf, titleOf } from './status.mjs';
-import { push, RETRY_MAX, RETRY_MS, SLOW_MS, scheduleWake, wake } from './wake.mjs';
+import { crossLane, ranByAdmin } from '../principal.mjs';
+import { noteUnread, push, RETRY_MAX, RETRY_MS, SLOW_MS, scheduleWake, wake } from './wake.mjs';
 import { bodyFor, applySpawnEffort, startTurn } from './launch.mjs';
-import { MULTICAST_RE, groupMembers } from './group-hooks.mjs';
+import { MULTICAST_RE, groupMembers, groupPaused } from './group-hooks.mjs';
 
 // 给同一棵树里的会话发消息（老口，返回形状不变：{ ok, target, how } / { ok:false, target?, reason }）。
 // opts.gen = 发起方此刻这一轮的 gen（不给时 Claude 发起方按 gen 表找）：记下「这一轮主动给谁发过消息」，对方收尾时就不再补回执。
@@ -88,9 +89,12 @@ export async function sendFor(ctx, caller = {}, { to, text, ifBusy, direct = fal
   }
   const d = driverFor(toAgent);
   const label = labelOf(toAgent);
+  if (ranByAdmin(ctx) && !driverAvailable(ctx, d)) return settle({ ok: false, target, reason: `管理员代发的任务不能使用该成员的 ${label}` });
   if (ownInboxOf(toAgent)) {
     // 对方那家的收件箱在它自己那边（dimensio）：交给它（它那边判在跑插话 / 空闲唤醒 / 先存着）
     if (!driverAvailable(ctx, d) || typeof d.deliver !== 'function') return settle({ ok: false, target, reason: `${label} 没开（或你的账号没有 ${label}），送不到那个会话` });
+    // 它的收件箱在那边，这里扣不住：组暂停着就不送
+    if (groupPaused(ctx, toAgent, target) === 'member') return settle({ ok: false, target, reason: '工作组已暂停，先恢复再发' });
     try {
       const r = await d.deliver(ctx, target, body, {
         ifBusy: ifBusy === 'queue' ? 'queue' : 'steer', from: [fromSid], fromName, fromTitle, fromAgent: callerAgent, kind: 'message',
@@ -117,9 +121,14 @@ export async function sendFor(ctx, caller = {}, { to, text, ifBusy, direct = fal
   if (!r.ok && r.reason === 'live') scheduleWake(ctx, target, 0, RETRY_MS);   // 同时在跑到上限：稍后再试（别的轮收尾不会来叫它）
   if (r.ok) return settle({ ok: true, target, how: r.how === 'queued' ? 'queued' : r.how === 'inserted' ? 'inserted' : 'woke' });
   if (r.reason === 'streak') return settle({ ok: true, target, how: 'held' });
+  if (r.reason === 'paused') return settle({ ok: true, target, how: 'held', paused: true });
   return settle(r.reason === 'busy' || r.reason === 'live' || r.reason === 'queued' ? { ok: true, target, how: 'queued' } : { ok: false, target, reason: r.reason });
 }
 
+const HOW_SHORT = Object.freeze({
+  inserted: '已送到它正在进行的这一轮', woke: '已唤醒它处理', queued: '排队中，对方这一轮正在收尾，收完就送',
+  held: '先存着（连续自动续到上限，等用户在那边发话）',
+});
 /**
  * 组播：收件人由组模块给（只有规划者能发、只发直属组员），逐个 sendFor（每人一条调用；组员这一轮结束时的汇报照常回到规划者）。
  * → { ok: 至少送到一个, multicast: true, group, results: [{ to, ok, how?, target?, callId?, agent?, reason? }], summary, reason? }
@@ -138,7 +147,7 @@ async function multicast(ctx, caller, grp, { text, ifBusy } = {}) {
   }
   const sent = results.filter((r) => r.ok);
   const name = (r) => { const l = familyLink(ctx, r.target || ''); return l && l.name ? l.name : r.to; };
-  const lines = results.map((r) => `- ${name(r)}：${r.ok ? (r.how === 'held' ? '先存着（连续自动续到上限，等用户在那边发话）' : '已送到') + (r.callId ? `（调用号 ${r.callId}）` : '') : '没送到：' + (r.reason || '原因不明')}`);
+  const lines = results.map((r) => `- ${name(r)}：${r.ok ? (r.paused ? '先存着（工作组已暂停，恢复时送）' : HOW_SHORT[r.how] || '已送到') + (r.callId ? `（调用号 ${r.callId}）` : '') : '没送到：' + (r.reason || '原因不明')}`);
   const summary = `组播给工作组 ${m.id} 的 ${results.length} 位直属组员，送到 ${sent.length} 位：\n${lines.join('\n')}\n各组员这一轮结束时的汇报会自动回到你这里，不用轮询。`;
   return { ok: sent.length > 0, multicast: true, group: m.id, results, summary, ...(sent.length ? {} : { reason: summary }) };
 }
@@ -161,12 +170,23 @@ async function targetExists(ctx, agent, sid) {
 // queue（只有 sendFor 的 ifBusy:'queue' 会给）：在跑也不插话，进收件箱，这一轮收尾时（turnEndedCore）唤醒送进去
 export async function deliverLocal(ctx, fromSid, target, item, { queue = false } = {}) {
   const g = findGenBySession(ctx.key, target);
+  // 说完话、只在等后台任务的：按空闲唤醒（数连续自动续、看工作组暂停没有），只是送进它挂着的那一轮。要「排在这一轮之后」的也一样，它已经说完了
+  if (g && !g.done && g.idleHold?.()) {
+    push(ctx, target, item);
+    const r = await wake(ctx, target, { force: false });
+    if (r.ok) return { ok: true, target, how: 'inserted', idle: true };
+    if (r.reason === 'streak') return { ok: true, target, how: 'held' };
+    if (r.reason === 'paused') return { ok: true, target, how: 'held', paused: true };
+    return { ok: true, target, how: 'queued' };
+  }
   if (g && !g.done) {
-    if (!queue && typeof g.steer === 'function') {
+    if (groupPaused(ctx, 'claude', target) === 'member') { push(ctx, target, item); return { ok: true, target, how: 'held', paused: true }; }
+    if (!queue && !crossLane(ctx, g) && typeof g.steer === 'function') {
       const u = g.steer({ message: messageBlock(item) + '\n\n' + hintFor(item.fromName || fromSid, item), attachments: [] });
       if (u) {
         (g.familyTouched ||= new Set()).add(fromSid);
-        if (item.call) (g.familyCalls ||= new Set()).add(item.call);   // 这一轮收尾时据此结案、发回执
+        if (item.call) (g.familyCalls ||= new Set()).add(item.call);   // 答完这一段时据此结案、发回执
+        noteUnread(g, u, [item]);
         return { ok: true, target, how: 'inserted' };
       }
     }
@@ -177,6 +197,7 @@ export async function deliverLocal(ctx, fromSid, target, item, { queue = false }
   const r = await wake(ctx, target, { force: false });
   if (r.ok) return { ok: true, target, how: r.how === 'queued' ? 'queued' : 'woke' };
   if (r.reason === 'streak') return { ok: true, target, how: 'held' };
+  if (r.reason === 'paused') return { ok: true, target, how: 'held', paused: true };
   if (r.status === 409) return { ok: false, target, reason: '对方会话正开在 Claude Desktop 或终端里，bridge 送不进去' };
   return r.reason === 'busy' ? { ok: true, target, how: 'queued' } : { ok: false, target, reason: r.reason };
 }
@@ -208,7 +229,7 @@ export async function claudeDeliverText(ctx, sid, text, { ifBusy = 'steer', from
   const g = findGenBySession(ctx.key, sid);
   const froms = Array.isArray(from) ? from : [];
   if (g && !g.done) {
-    if (ifBusy === 'steer' && typeof g.steer === 'function') {
+    if (ifBusy === 'steer' && !crossLane(ctx, g) && typeof g.steer === 'function') {
       const u = g.steer({ message: String(text || ''), attachments: [] });
       if (u) {
         for (const f of froms) (g.familyTouched ||= new Set()).add(f);

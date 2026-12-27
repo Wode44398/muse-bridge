@@ -12,7 +12,6 @@ import { moveId } from '../claudeSplit.js';
 import { soloUrl } from '../solo.js';
 import { CHAT_REF, canQuoteRef, quoteRef } from '../chatQuote.js';
 import { setSessionDT, endSessionDT, peekSessionDT, readSessionDT, sessionDrag, foreignFingerLift } from '../sessionRef.svelte.js';
-import { IS_CSNAP } from '../csnap.js';
 import { createReorderScroll } from '../sideReorderScroll.js';
 import { t, tc, tr } from '../i18n.js';
 
@@ -25,7 +24,7 @@ export function createSideDnd(pc) {
   // 手指（手机抽屉 / 折叠屏）走全站那套「长按拿起」（lib/dragdrop.svelte.js），只做项目排序：
   // 分屏要宽屏、拖出窗口手机上不存在。
   const SIDE_DT = 'application/x-bridge-claude-side';
-  const mouseDnd = $derived(pointer.fine && !IS_CSNAP);
+  const mouseDnd = $derived(pointer.fine);
   let sideDrag = $state(null);     // 正在拖的：{ kind:'session'|'project', id, title }（驱动落点显形）
   let dragRec = null;              // 同一份的非响应式副本：dragstart/dragend 同步读，别等 Svelte flush
   let dragOut = false;             // 指针出了窗口（贴着视口边缘、relatedTarget=null 的 dragleave）
@@ -282,7 +281,7 @@ export function createSideDnd(pc) {
   let touchProj = $state(null);    // 手指拎着的项目 id
   const hold = makeHold();
   function projHoldDown(e, p) {
-    if (e.pointerType === 'mouse' || IS_CSNAP) return;
+    if (e.pointerType === 'mouse') return;
     hold.arm(e, (f) => {
       const ok = beginDrag({ type: 'claude-project', id: p.id, name: p.name, path: p.path || '' }, {
         x: f.x, y: f.y, pointerId: f.pointerId, pointerType: f.pointerType, sourceEl: f.el,
@@ -304,7 +303,7 @@ export function createSideDnd(pc) {
   const CHAT_GHOST_IC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.2c0 3.9-3.6 7-8 7-1.1 0-2.2-.2-3.1-.6L4.5 20l1.2-3.5C4.6 15.3 4 13.8 4 12.2c0-3.9 3.6-7 8-7s8 3.1 8 7z"/><path d="M8.6 11h6.8M8.6 14h4.2"/></svg>';
   // stay：原地按住又松手时做什么（工作组块里的行没有 ⋮，由块交来它自己的菜单）；不给就点这一行的 ⋮
   function sessHoldDown(e, s, stay = null) {
-    if (e.pointerType === 'mouse' || IS_CSNAP) return;
+    if (e.pointerType === 'mouse') return;
     const row = e.currentTarget;
     sessHold.arm(e, (f) => {
       const title = tr(titleFor(s.id, s.title)) || t('无标题');

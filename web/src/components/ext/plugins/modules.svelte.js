@@ -5,6 +5,7 @@
 import { api, authHeaders } from '../../../lib/api.js';
 import { apiUrl } from '../../../lib/server.js';
 import { t, tr } from '../../../lib/i18n.js';
+import { latestRead } from '../../../lib/latestRead.js';
 
 export const MODULE_DESC = {
   studio: t('Media Studio 分页：使用自有服务与 API Key 生成图像、视频、配音与音乐，并提供 Claude 媒体工具'),
@@ -48,6 +49,7 @@ export class Modules {
   #waiting = new Set();       // 这台设备发起、还在后台装的（装完由这台提示一句）
   #poll = 0;
   #checks = 0;
+  #read = latestRead();
   mutate = (fn) => fn();
 
   constructor({ toast = () => {}, confirm = async () => true } = {}) { this.toast = toast; this.confirm = confirm; }
@@ -57,12 +59,11 @@ export class Modules {
   get pendingCount() { return this.list.filter((m) => m.pending).length; }
 
   async load(refresh = false) {
-    try {
-      const r = await api.get('/api/modules' + (refresh ? '?refresh=1' : ''));
+    await this.#read(() => api.get('/api/modules' + (refresh ? '?refresh=1' : '')), (r) => {
       if (!this.data) this.data = r; else this.mutate(() => { this.data = r; });
       this.loadErr = '';
       this.#settle();
-    } catch (e) { this.loadErr = errMsg(e); }
+    }, (e) => { this.loadErr = errMsg(e); });
     this.#schedule();
   }
   // 兜底轮询：有在装的（总线断了也能看到进度和结果）；第一次查 GitHub 还没回（服务端先回 checking）

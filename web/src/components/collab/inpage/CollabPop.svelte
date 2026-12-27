@@ -10,6 +10,7 @@
   import { onMount } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import GroupBlock from './GroupBlock.svelte';
+  import CtlButton from '../CtlButton.svelte';
   import { anchorBox, placePop } from './place.js';
   import { calm } from '../calm.js';
   import { t } from '../../../lib/i18n.js';
@@ -24,6 +25,7 @@
   const view = $derived(source.view());
   const G = $derived(space && source.on ? source.groupOf(agent, sessionId) : null);
   const home = $derived(G && source.homeOfGroup?.(G));
+  const ctl = $derived(G && typeof source.ctlOf === 'function' ? source.ctlOf(G) : null);
   // 退组后同步清掉宿主页的开关和返回键监听，重新入组时保持关闭。
   $effect(() => { if (!G) onclose?.(); });
   // 点了一行就收起这张卡：本页的会话交给页面，别家的由数据来源跳过去（这里包一层，先关再跳）
@@ -80,10 +82,10 @@
 <div class="pop co-page co-pop" class:dark role="dialog" aria-label={t('工作组')} bind:this={node}
   transition:grow|global onintroend={() => (grown = true)}
   style:left="{pos.left}px" style:bottom="{pos.bottom}px" style:width="{pos.width}px" style:max-height="{pos.maxH}px" style:transform-origin="{pos.ox}px 100%">
-  <div class="ph"><span class="sn">{home?.name || space.name}</span></div>
+  <div class="ph"><span class="sn">{home?.name || space.name}</span>{#if ctl}<CtlButton {ctl} />{/if}</div>
   <div class="pl">
     <GroupBlock {view} {G} now={source.now} {dark} {agent} selected={sessionId} collapsible={false}
-      open={true} onopen={onopen ? openOwn : null} source={inner} />
+      open={true} inCard onopen={onopen ? openOwn : null} source={inner} />
   </div>
 </div>
 {/if}

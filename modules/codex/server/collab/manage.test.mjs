@@ -22,6 +22,9 @@ const { _resetOwnershipForTest, claimThread, threadAccount } = await import('../
 const codexHist = await import('../codex-history.mjs');
 const { codexCollabDriver, _setCodexInstalledForTest, _resetCodexCollabCache } = await import('../collab.mjs');
 const { getAppServer } = await import('../runtime/instances.mjs');
+// 没单独打桩的实例也不许拉起真 Codex：漏一个，它的 app-server 就挂在后面，测试跑完进程不退
+const { CodexAppServer } = await import('../runtime/turn.mjs');
+CodexAppServer.prototype._spawnAndInitialize = async () => { throw new Error('测试里不起真 Codex'); };
 const { tryStartGen, genFinish, clearCurrentGenIfMatches } = await import('@bridge/core/runtime/gen.mjs');
 const { codexGenKey } = await import('../agents/codex/gen.mjs');
 const { sessionQuestions, waitForAnswer, pendingQuestions } = await import('@bridge/core/runtime/questions.mjs');

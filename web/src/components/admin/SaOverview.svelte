@@ -39,7 +39,7 @@
 {/snippet}
 
 {#if !ov}
-  <div class="sa-empty">{t('正在连接本机服务…')}</div>
+  <div class="sa-empty">{t('正在连接服务器…')}</div>
 {:else}
   <div class="tiles" class:four={!!agy}>
     <div class="sa-card sa-stat">
@@ -70,7 +70,7 @@
 
   <div class="two">
     <div class="sa-card">
-      <div class="sa-card-h">{t('服务进程')}</div>
+      <div class="sa-card-h">{t('服务器进程')}</div>
       {#if svcUnavailable}
         <div class="sa-rows">
           <div class="sa-row">
@@ -82,7 +82,7 @@
       {:else}
         <div class="sa-rows">
           <div class="sa-row">
-            <span class="sa-row-tx">{t('主服务')}</span>
+            <span class="sa-row-tx">{t('服务器')}</span>
             {@render badge(server)}
             <span class="sa-mono sa-dim pid">PID {server.pid || '—'}</span>
             <span class="sa-mono sa-dim">{fmtUptime(server.uptimeSec)}</span>
@@ -116,9 +116,9 @@
       {#if pub && pub.available !== false}
         <div class="sa-rows pubrow">
           <div class="sa-row">
-            <span class="sa-row-tx">{t('公网访问')}<small class:sa-mono={!!pub.url} class="sa-trunc">{pub.url || tr(pub.hint)}</small></span>
+            <span class="sa-row-tx">{t('公网访问')}<small class:sa-mono={!!pub.url}>{pub.url || tr(pub.hint)}</small></span>
             <span class="sa-badge {pubBadge[0]}">{#if pub.status === 'running'}<span class="sa-live"></span>{/if}{pubBadge[1]}</span>
-            {#if !pub.managedBy?.locked}<button class="sa-btn sm" onclick={() => { sa.page = 'control'; }}>{t('设置')}</button>{/if}
+            {#if !pub.managedBy?.locked}<button class="sa-btn sm" onclick={() => { sa.section = 'public'; sa.page = 'control'; }}>{t('设置')}</button>{/if}
           </div>
         </div>
         <div style="height:10px"></div>
@@ -154,18 +154,18 @@
 {/if}
 
 <style>
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
-  .tiles.four { grid-template-columns: repeat(4, 1fr); }
-  .two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
+  /* 列一律 minmax(0, …)：1fr 的下限是内容最小宽度，卡里一条不折行的长文字就能把整列撑出屏幕 */
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .two { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
   .rings { display: flex; flex-direction: column; gap: 16px; padding: 14px 18px 18px; }
   .ring-row { display: flex; align-items: center; gap: 16px; }
   .pubrow { border-top: 1px solid var(--sa-sep); }
   .rl { font-size: 14.5px; font-weight: 600; }
-  @media (max-width: 1080px) { .two { grid-template-columns: 1fr; } .tiles.four { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 1080px) { .two { grid-template-columns: minmax(0, 1fr); } .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   /* 手机：三块瓦片仍并排（数字短），四块折成两行两列；进程行藏 PID / 自启明细，免得把状态挤没 */
   @media (max-width: 699px) {
-    .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-    .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tiles { gap: 8px; }
     .tiles .sa-stat { padding: 12px 13px; }
     .tiles :global(.sa-stat .v) { font-size: 24px; }
     .tiles :global(.sa-stat .k) { margin-bottom: 6px; line-height: 1.35; }

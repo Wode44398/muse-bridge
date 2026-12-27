@@ -25,7 +25,7 @@ writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({
 
 await (await import('@bridge/core/modules/registry.mjs')).loadModules();
 const P = await import('./providers.mjs');
-const H = await import('./hub-bridge.mjs');
+const B = await import('./hub-bridge.mjs'), H = { ...B, ...B.hub };   // 主机那一份
 const { hub } = await import('./index.mjs');
 const { DIALECT_KINDS } = await import('./presets.mjs');
 

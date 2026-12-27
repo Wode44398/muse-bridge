@@ -17,6 +17,7 @@ import { readBody } from '../runtime/body.mjs';
 import { getCodeStats } from '../runtime/code-stats.mjs';
 import { cliAtLeast } from '../runtime/claude-cli.mjs';
 import { fromControlReply, findTaskOutputFile, readTaskOutputTail } from '../runtime/task-output.mjs';
+import { taskRootsOf } from '../runtime/tool-summary.mjs';
 import { WF_AGENT_STOP_CLI } from '../agents/claude/task-events.mjs';
 
 const MAX_BYTES = 32 * 1024 * 1024;   // 子 agent 转录通常几十 KB 到几 MB；再大就不整读了
@@ -163,7 +164,7 @@ export function registerClaudeTaskRoutes(router, { identify }) {
 
   // GET /api/claude/code-stats(?force=1) —— 新对话空态的用量卡（官方 /code 落地页 getCodeStats 同款口径，
   // 见 runtime/code-stats.mjs）。只给本人的 Claude 配置目录：admin=~/.claude，注册用户=自己的沙箱 configDir；
-  // 公开分享 / 聊天快照身份不给（快照桶不是谁的历史，也不该看见宿主的用量）。
+  // 公开分享 / 插件沙箱身份不给（它们没有自己的历史，也不该看见宿主的用量）。
   router.on('GET', '/api/claude/code-stats', async (req, res, url) => {
     const who = identify(req);
     const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
@@ -222,7 +223,7 @@ export function registerClaudeTaskRoutes(router, { identify }) {
         if (r) return json(200, r);
       } catch { /* 不是本会话的 shell / Monitor、或旧 CLI 不认：退回读文件 */ }
     }
-    const file = findTaskOutputFile(sid, taskId);
+    const file = findTaskOutputFile(sid, taskId, taskRootsOf(ctx));
     const r = file ? readTaskOutputTail(file) : null;
     if (!r) return json(404, { error: 'not found' });
     json(200, r);

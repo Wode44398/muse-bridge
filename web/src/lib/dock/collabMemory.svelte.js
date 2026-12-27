@@ -40,7 +40,7 @@ export const anyCollabSpace = () => hub.workspaces.some((w) => w && w.collab);
 
 /** ws 在不在协作空间里（响应式；在 $derived / 模板里读）。worktree = 工作区 meta 说它是 git worktree。拿不准时先回 false，问到了再变。 */
 export function collabMemoryAt(ws, worktree = false) {
-  if (!ws || ws === 'snap') return false;
+  if (!ws) return false;
   const ready = hub.ready, on = ready && collabOn();
   const g = sharedGate({
     ready, on, inSpace: on && !!spaceOfDir(ws), anySpace: on && anyCollabSpace(), worktree: !!worktree,

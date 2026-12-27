@@ -6,7 +6,7 @@
 //       { on:true, dir, entries（新的在前）, more } | { on:false, reason }
 //   GET /api/collab/memory/audit?ws=[&fresh=1]
 //       { on:true, ...体检结果（缓存 60 秒；fresh=1 现跑） } | { on:false, reason }
-// 快照访客 403（分享身份 requireCtx 已 401）；ws 过 authorizeProjectPath（成员只能看自己空间里的，不给 = 这个身份的工作目录）；
+// 插件沙箱 403（分享身份 requireCtx 已 401）；ws 过 authorizeProjectPath（成员只能看自己空间里的，不给 = 这个身份的工作目录）；
 // 台账、监听都在 ctx.dataDir 下，天然按账号隔离。实现在 src/collab/memory/（只经 index.mjs）。
 
 import { requireCtx } from '../runtime/identity.mjs';
@@ -19,7 +19,7 @@ const fail = (res, e) => json(res, e?.status || 500, { error: e?.message || Stri
 function memCtx(identify, req, res) {
   const ctx = requireCtx(identify, req, res);
   if (!ctx) return null;
-  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '快照访客无法查看共用记忆' }); return null; }
+  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '此身份无法查看共用记忆' }); return null; }
   return ctx;
 }
 const paramsOf = (req, url) => (url || new URL(req.url, 'http://x')).searchParams;

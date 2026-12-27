@@ -5,7 +5,7 @@
 //   GET /api/memory/search?dir=<记忆目录>&q=<词>
 //       记忆目录里正文含这个词的篇（标题、钩子前端自己搜）→ { hits: [{ rel, snip }] }
 // 目录一律经 authorizeProjectPath 圈定（admin 任意本地目录、成员限自己空间）：手册里身份读不了的目录（例如别人的配置目录）不列。
-// 快照访客 403。
+// 插件沙箱 403。
 
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +22,7 @@ const fail = (res, e) => json(res, e?.status || 500, { error: e?.message || Stri
 function memCtx(identify, req, res) {
   const ctx = requireCtx(identify, req, res);
   if (!ctx) return null;
-  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '快照访客无权查看记忆' }); return null; }
+  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '此身份无权查看记忆' }); return null; }
   return ctx;
 }
 

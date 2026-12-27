@@ -9,6 +9,7 @@
   import { ui } from '../../lib/state.svelte.js';
   import { isNativeDesktop } from '../../lib/nativeDesktop.js';
   import { wcoActive, wcoHeight, setOverlayColors } from './wco.svelte.js';
+  import { requestCloseSettings } from '../../settings/index.js';
 
   const active = wcoActive();
 
@@ -20,7 +21,7 @@
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     e.preventDefault();
-    ui.settingsOpen = !ui.settingsOpen;
+    if (ui.settingsOpen) requestCloseSettings(); else ui.settingsOpen = true;
   }
   const h = $derived(wcoHeight());   // geometrychange 驱动（早期 rect 可能还是 0）
 
@@ -144,6 +145,7 @@
      手机/网页永不匹配，规则零成本）。 */
   :global(html[data-wco="1"] .brand),
   :global(html[data-wco="1"] .plabel),
+  :global(html[data-wco="1"] .acct-bd),
   :global(html[data-wco="1"] .card),
   :global(html[data-wco="1"] .card-bd) {
     -webkit-app-region: no-drag;

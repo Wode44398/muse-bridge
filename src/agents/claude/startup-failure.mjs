@@ -43,9 +43,9 @@ export function termsUrl(msg) {
 
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
 
-// 原因 → { kind, title, hint }。label：出事的号在号池里的名字（只给看得到号池的人；空 = 不点名）。
+// 原因 → { kind, title, hint }。label：出事的号在号池里的名字（只给看得到号池的人；空 = 不点名）。own：是成员自己登录的号。
 // 返回 null = 不是启动失败（旧 CLI / 普通出错），调用方照旧分类。
-export function startupFailureCard(msg, { label = '' } = {}) {
+export function startupFailureCard(msg, { label = '', own = false } = {}) {
   const r = startupReason(msg);
   if (!r) return null;
   const raw = errorsText(msg);
@@ -60,11 +60,11 @@ export function startupFailureCard(msg, { label = '' } = {}) {
     case 'resume_target_not_found':
       return { kind: 'session', title: '未找到此会话的记录', hint: '会话记录可能已被删除、移动或暂时无法读取。请新建对话后继续。' };
     case 'org_signin_ended':
-      return { kind: 'auth', title: `${who}的组织登录已结束`, hint: '请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」中更新该账号的令牌。' };
+      return { kind: 'auth', title: `${who}的组织登录已结束`, hint: own ? '请在设置 › Claude › 账号中重新登录此账号。' : '请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」中更新该账号的令牌。' };
     case 'org_config_refused':
       return { kind: 'auth', title: label ? `组织拒绝了账号「${label}」使用 Claude Code` : '组织拒绝了此账号使用 Claude Code', hint: '登录可能已过期或被撤销，或组织未允许该账号使用 Claude Code。请重新登录或联系组织管理员。' };
     case 'org_config_required_unavailable':
-      return { kind: 'network', title: '无法加载组织要求的策略设置', hint: '请检查服务端的网络与代理设置后重试。' };
+      return { kind: 'network', title: '无法加载组织要求的策略设置', hint: '请检查服务器的网络与代理设置后重试。' };
     case 'sideload_flags_disabled':
       return { kind: 'config', title: '组织策略禁止加载额外的插件、agent 或 MCP 服务器', hint: '组织的托管设置开启了 disableSideloadFlags，bridge 启动 Claude Code 时附带的 MCP 服务器被拒绝。请联系组织管理员调整该设置。' };
     case 'session_held_by_background':
@@ -72,7 +72,7 @@ export function startupFailureCard(msg, { label = '' } = {}) {
     case 'cwd_unavailable':
       return { kind: 'config', title: '工作目录不可用', hint: '项目目录已被删除、移动或无法读取。请检查项目路径。' };
     case 'shell_tool_missing':
-      return { kind: 'config', title: '服务端缺少命令行工具', hint: '未找到 Git Bash，且 PowerShell 不可用。请在服务端电脑上安装 Git for Windows。' };
+      return { kind: 'config', title: '服务器缺少命令行工具', hint: '未找到 Git Bash，且 PowerShell 不可用。请在服务器所在电脑上安装 Git for Windows。' };
     case 'cli_version_too_old':
       return { kind: 'engine', title: 'Claude Code 版本过低', hint: '当前版本低于 Anthropic 要求的最低版本。请更新 bridge。' };
     case 'config_file_invalid': {
@@ -80,9 +80,9 @@ export function startupFailureCard(msg, { label = '' } = {}) {
       return { kind: 'config', title: 'Claude Code 配置文件格式错误', hint: p ? `${p} 不是有效的 JSON，修复前无法启动。` : clip(raw || '配置文件不是有效的 JSON，修复前无法启动。', 400) };
     }
     case 'proxy_invalid':
-      return { kind: 'network', title: '代理设置无效', hint: '代理地址不是完整的 URL。请检查服务端的 HTTPS_PROXY 等环境变量。' };
+      return { kind: 'network', title: '代理设置无效', hint: '代理地址不是完整的 URL。请检查服务器的 HTTPS_PROXY 等环境变量。' };
     case 'temp_dir_unusable':
-      return { kind: 'config', title: '临时目录不可用', hint: '服务端的临时目录不安全或无法创建。' };
+      return { kind: 'config', title: '临时目录不可用', hint: '服务器的临时目录不安全或无法创建。' };
     case 'worktree_unverified':
       return { kind: 'session', title: '暂时无法验证此会话的工作树', hint: '请重试。' };
     case 'bypass_root':

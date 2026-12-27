@@ -121,7 +121,7 @@
   function rDown(e) {
     if (!dur || !src) return;
     scrubbing = true;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     seekAt(e.clientX);
   }
   function rMove(e) { if (scrubbing) seekAt(e.clientX); }

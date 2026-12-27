@@ -8,7 +8,7 @@
 // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图，见那边的 P。
 import { joinAbs } from '../../../lib/dragOut.js';
 import { hasNativeDragOut, nativeDragPaths, nativeDragWorkspace, nativePathForFile, nativeWorkspaceImportPaths, pcPathForFile } from '../../../lib/nativeDesktop.js';
-import { canMoveInto, sameFs, wsFilePayload } from '../../../lib/fileDrag.js';
+import { canMoveInto, crossCloud, sameFs, wsFilePayload } from '../../../lib/fileDrag.js';
 import { CARD_SIZE, beginDrag, drag } from '../../../lib/dragdrop.svelte.js';
 import { t, tr } from '../../../lib/i18n.js';
 import { M } from '../../../lib/files/wsMotion.js';
@@ -145,11 +145,11 @@ export function createFdDrag(P) {
     const lead = rows.find((r) => r.rel === p.rel) || rows[0];
     if (!lead) return;
     P.closeFloat();
-    const ctx = dragCtx, items = [lead, ...rows.filter((r) => r !== lead)].map(snapOf);
+    const ctx = dragCtx, at = P.aiScope(), items = [lead, ...rows.filter((r) => r !== lead)].map(snapOf);
     const payload = wsFilePayload({
       items, ctx,
       moveOne: (s, destRel, destCtx) => P.moveVia(ctx, s.rel, destCtx || ctx, destRel).then(() => ({ ok: true }), (err) => ({ ok: false, error: err?.body?.error || err?.message || '' })),
-      materialOne: (s, direct) => P.aiMaterial(s, direct),
+      materialOne: (s, direct) => P.aiMaterial(s, direct, at),
       afterMove: () => P.refresh(),
     });
     // 手里那一叠（全应用共用的拖拽层画）：每一张按拖拽层要的大小现拼图标，从自己那一行的图标位置接过去；
@@ -216,44 +216,49 @@ export function createFdDrag(P) {
   const sideZone = (loc) => makeZone('fd-side:' + loc.id, { name: () => P.locName(loc), rel: () => '', ctx: () => locCtx(loc) });
 
   // —— 原生拖出（桌面壳）+ 拖回本页的内部移动 ——
-  let dragRels = null;
+  // 拖着的时候可以切去别的位置（右键顶替左键点侧栏，见 lib/dragRightTap.js），所以起拖时连「从哪个位置拎的」一起记下
+  let dragFrom = null;                        // { rels, ctx }
+  // 搬得过去的才算内部移动：同一个位置，或两边都在服务器上。换到了别的盘就当成从系统拖进来的文件（复制进去）
+  const ownDrag = () => (dragFrom && (sameFs(dragFrom.ctx, dragCtx) || crossCloud(dragFrom.ctx, dragCtx)) ? dragFrom : null);
   function rowDragStart(e, it) {
     // 不是从图标 / 名字上起手的：那是框选，不是拖
     if (P.renaming || !dragOutOn || !pressGrab) { e.preventDefault(); return; }
     press = null;
     if (!P.selected.has(it.rel)) P.single(it.rel);
-    dragRels = [...P.selected];
-    // 换成原生 OS 拖拽：可拖进 Explorer / 微信 / Word，也可拖进聊天输入栏（零拷贝直接引用）。拖回本页时 dragRels 仍在，
+    const own = dragFrom = { rels: [...P.selected], ctx: dragCtx };
+    // 换成原生 OS 拖拽：可拖进 Explorer / 微信 / Word，也可拖进聊天输入栏（零拷贝直接引用）。拖回本页时 dragFrom 仍在，
     // 内部移动分支照旧接管。Windows DoDragDrop 是模态——promise resolve＝拖拽结束，在此清态并兜底刷新（外部 Shift 移动会把源文件搬走）。
     // 云端作用域（项目目录不在 primary 位置内）同样原生拖出：服务端在本机，绝对路径就是本机路径。
     e.preventDefault();
-    const rels = dragRels;
+    const rels = own.rels;
     const run = P.nativeFs ? nativeDragWorkspace(rels, P.locationId) : nativeDragPaths(rels.map((r) => joinAbs(P.wsRoot, r)));
     run.catch(() => {}).finally(() => {
-      if (dragRels === rels) { dragRels = null; P.dropOn = null; }
+      if (dragFrom === own) { dragFrom = null; P.dropOn = null; }
       P.refresh();
     });
   }
-  function rowDragEnd() { dragRels = null; P.dropOn = null; }
+  function rowDragEnd() { dragFrom = null; P.dropOn = null; }
   function dirDropOk(destRel) {
-    if (!dragRels) return false;
-    return dragRels.every((rel) => rel !== destRel && !destRel.startsWith(rel + '/'));
+    const own = ownDrag();
+    if (!own) return false;
+    return !sameFs(own.ctx, dragCtx) || own.rels.every((rel) => rel !== destRel && !destRel.startsWith(rel + '/'));
   }
   // 悬在列表上：落在某个文件夹上就是放进它，否则是当前目录
   function dragOverList(e) {
+    const own = ownDrag();
     const el = e.target.closest?.('.fd-it');
     const it = el?.dataset.rel != null ? P.rowOf(el.dataset.rel) : null;
     if (it?.isDir && it.linkType !== 'external-link') {
-      if (dragRels ? dirDropOk(it.rel) : dtHasFiles(e) && P.canDropImport && P.inBrowse) {
+      if (own ? dirDropOk(it.rel) : dtHasFiles(e) && P.canDropImport && P.inBrowse) {
         e.preventDefault();
-        try { e.dataTransfer.dropEffect = dragRels && !e.ctrlKey ? 'move' : 'copy'; } catch {}
+        try { e.dataTransfer.dropEffect = own && !e.ctrlKey ? 'move' : 'copy'; } catch {}
         P.dropOn = it.rel;
         return;
       }
     }
-    if (dragRels) {
+    if (own) {
       if (!P.inBrowse) return;
-      if (!dragRels.some((rel) => P.parentOf(rel) !== P.path) && !e.ctrlKey) { P.dropOn = null; return; }   // 拖回原地无意义
+      if (sameFs(own.ctx, dragCtx) && !own.rels.some((rel) => P.parentOf(rel) !== P.path) && !e.ctrlKey) { P.dropOn = null; return; }   // 拖回原地无意义
       e.preventDefault();
       try { e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; } catch {}
       P.dropOn = '';
@@ -265,8 +270,7 @@ export function createFdDrag(P) {
   }
   function dragLeaveList(e) { if (!e.currentTarget.contains(e.relatedTarget)) P.dropOn = null; }
   function dragOverCrumb(e, destRel) {
-    if (!dragRels || destRel == null) return;
-    if (destRel === P.path || !dirDropOk(destRel)) return;
+    if (destRel == null || destRel === P.path || !dirDropOk(destRel)) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; } catch {}
     P.dropOn = 'crumb:' + destRel;
@@ -276,9 +280,10 @@ export function createFdDrag(P) {
     if (target === null) return;
     e.preventDefault(); e.stopPropagation();
     const destRel = target.startsWith('crumb:') ? target.slice(6) : (target ? target : P.path);
-    if (dragRels) {
-      const rels = dragRels; dragRels = null;
-      await P.transfer({ rels, src: dragCtx, dest: dragCtx, destRel, copy: e.ctrlKey });
+    const own = ownDrag();
+    if (own) {
+      dragFrom = null;
+      await P.transfer({ rels: own.rels, src: own.ctx, dest: dragCtx, destRel, copy: e.ctrlKey });
       return;
     }
     const files = [...(e.dataTransfer?.files || [])];

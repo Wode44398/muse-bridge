@@ -10,7 +10,7 @@
   import { plText } from '../../../lib/pluginPanels.svelte.js';
   import { CATS, PLUGIN_G, svg } from './cats.js';
 
-  let { items = [], mktOf = () => null, busy = {}, nameOf = (id) => id, onopen = () => {}, ontoggle = () => {}, ping = null, open = $bindable(false) } = $props();
+  let { items = [], mktOf = () => null, busy = {}, nameOf = (id) => id, onopen = () => {}, ontoggle = () => {}, ping = null, open = $bindable(false), kit: K = null, ops = null } = $props();   // kit、ops：新设置外壳的控件、开关走的写入口（settings/panels/ops.js）
   const pName = (p) => plText(p, 'name', p.name || p.id);
   const pDesc = (p) => plText(p, 'description', p.description || '');
 
@@ -153,19 +153,20 @@
   }
 </script>
 
-{#snippet sw(on, label, onclick, dis = false)}
-  <button class="cz-sw" class:on role="switch" aria-checked={on} aria-label={label} disabled={dis} onclick={(ev) => { ev.stopPropagation(); onclick(); }}><span></span></button>
+{#snippet sw(on, label, onclick, dis = false, id = '')}
+  {#if K}{@const op = ops.at('enabled', id)}<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions --><span class="cz-stop" onclick={(e) => e.stopPropagation()}><K.Switch on={op.on} state={op.state} {label} disabled={dis || op.disabled} onchange={(v) => ops.set('enabled', id, v)} /></span>{:else}<button class="cz-sw" class:on role="switch" aria-checked={on} aria-label={label} disabled={dis} onclick={(ev) => { ev.stopPropagation(); onclick(); }}><span></span></button>{/if}
 {/snippet}
 
 {#snippet row(r)}
   <div class="bd-row" class:off={!r.p.active} class:ping={ping === r.p.id} data-row={r.k} role="button" tabindex="0"
     onclick={() => onopen(r.p)} onkeydown={(ev) => { if (ev.key === 'Enter') onopen(r.p); }}>
-    <span class="bd-rtx"><span class="bd-rn">{pName(r.p)}</span><small>{#if r.st.tag}<i class="bd-tag {r.st.tone}">{r.st.tag}</i>{/if}{r.st.text}</small></span>
-    {#if !r.p.locked}{@render sw(r.p.enabled, t('启用 {name}', { name: pName(r.p) }), () => ontoggle(r.p), !!busy[r.p.id])}{/if}
+    <span class="bd-rtx"><span class="bd-rn">{pName(r.p)}</span>{#snippet foot()}<small>{#if r.st.tag}<i class="bd-tag {r.st.tone}">{r.st.tag}</i>{/if}{r.st.text}</small>{/snippet}
+      {#if K}{@const op = ops.at('enabled', r.p.id)}<K.Said state={op.state} error={op.error} onretry={op.onretry} onrecheck={op.onrecheck} children={foot} />{:else}{@render foot()}{/if}</span>
+    {#if !r.p.locked}{@render sw(r.p.enabled, t('启用 {name}', { name: pName(r.p) }), () => ontoggle(r.p), !!busy[r.p.id], r.p.id)}{/if}
   </div>
 {/snippet}
 
-<section class="bd" class:open data-fk="drawer">
+<section class="bd" class:open data-fk="drawer" data-row={K ? 'plugins.builtins' : null}>
   <button class="bd-head" bind:this={headEl} aria-expanded={open} onclick={() => setOpen(!open)}>
     <span class="bd-tile" aria-hidden="true">
       <svg class="mb" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">

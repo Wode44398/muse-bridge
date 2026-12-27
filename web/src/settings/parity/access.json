@@ -1,0 +1,5 @@
+{
+  "web/src/components/settings/ios/DevicePages.svelte": {"from":"558f7c716d1c","batch":["B6"],"what":"Agent 接入","taken":{"shared/access":{"blob":"fbec611f2c7dcd9afb8e93c383746242456d3857","what":"Agent 接入"}}},
+  "web/src/desktop/settings/AgentKeysSection.svelte": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/access":{"blob":"c570f8977d4062f737d3230a2d0f837173c7e5d5","what":"Agent 接入"}}},
+  "web/src/desktop/settings/ConnectorSection.svelte": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/access":{"blob":"90f14695766b69e86018da7b258f7ac6736ea4ee","what":"Agent 接入"}}}
+}

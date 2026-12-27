@@ -1,0 +1,942 @@
+{
+ "未登录的网页": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ]
+ },
+ "成员的手机": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[mine] | who:member",
+   "claudeMine.day：status claudePool.day",
+   "claudeMine.week：status claudePool.week",
+   "[closed] ? who:member 且 claudePool.closed",
+   "claudeOwn.closed：status claudePool.shut",
+   "[source] ? who:member 且 claudePool.held 且 claudePool.choose",
+   "claudeOwn.source：choice claudePool.source",
+   "claudeOwn.ownToShared：toggle claudePool.ownToShared ? claudePool.own 且 claudePool.source = \"own\" 且 claudePool.sharedOk",
+   "claudeOwn.sharedToOwn：toggle claudePool.sharedToOwn ? claudePool.own 且 claudePool.source = \"shared\" 且 claudePool.count",
+   "[list] ? （probe:claudePool 或 who:member 且 claudePool.held）",
+   "claudePool.list：list",
+   "claudeOwn.add：link → 弹层 OwnClaude ? who:member 且 claudePool.own",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto"
+  ],
+  "agents/claude/account ? agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeOwnAccount.edit：link → 弹层 OwnClaudeEdit ? who:member 且 claudePool.own",
+   "claudeOwnAccount.login：link → 弹层 OwnClaude ? who:member 且 claudePool.own",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[drop] ? who:member 且 claudePool.held",
+   "claudeOwnAccount.remove：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ]
+ },
+ "完全信任成员的网页": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[mine] | who:member",
+   "claudeMine.day：status claudePool.day",
+   "claudeMine.week：status claudePool.week",
+   "[closed] ? who:member 且 claudePool.closed",
+   "claudeOwn.closed：status claudePool.shut",
+   "[source] ? who:member 且 claudePool.held 且 claudePool.choose",
+   "claudeOwn.source：choice claudePool.source",
+   "claudeOwn.ownToShared：toggle claudePool.ownToShared ? claudePool.own 且 claudePool.source = \"own\" 且 claudePool.sharedOk",
+   "claudeOwn.sharedToOwn：toggle claudePool.sharedToOwn ? claudePool.own 且 claudePool.source = \"shared\" 且 claudePool.count",
+   "[list] ? （probe:claudePool 或 who:member 且 claudePool.held）",
+   "claudePool.list：list",
+   "claudeOwn.add：link → 弹层 OwnClaude ? who:member 且 claudePool.own",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto"
+  ],
+  "agents/claude/account ? agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeOwnAccount.edit：link → 弹层 OwnClaudeEdit ? who:member 且 claudePool.own",
+   "claudeOwnAccount.login：link → 弹层 OwnClaude ? who:member 且 claudePool.own",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[drop] ? who:member 且 claudePool.held",
+   "claudeOwnAccount.remove：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/subagent | agent:claude 且 who:trusted": [
+   "[main]",
+   "claude.enableWorkflows：toggle",
+   "claudeDispatch.on：toggle",
+   "claudeDispatch.open：link → agents/claude/dispatch"
+  ],
+  "agents/claude/dispatch | agent:claude 且 who:trusted": [
+   "[main]",
+   "claudeDispatch.policy：panel Dispatch",
+   "claudeDispatch.policy › claudeDispatch.scope",
+   "claudeDispatch.policy › claudeDispatch.strategy",
+   "claudeDispatch.policy › claudeDispatch.tiers",
+   "claudeDispatch.policy › claudeDispatch.chart",
+   "claudeDispatch.policy › claudeDispatch.note"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "claude.newSessionPolicy：choice",
+   "[project]",
+   "claude.projectAskFirst：toggle",
+   "claude.projectMaxLive：choice",
+   "claude.projectDailyThreads：choice",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice",
+   "[git]",
+   "claude.branchPrefix：text",
+   "claude.worktreeBaseRef：choice",
+   "claude.autoFixPullRequests：toggle",
+   "claude.autoArchiveOnPrClose：toggle",
+   "claude.attribution：choice"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.worktree：toggle | who:trusted",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ]
+ },
+ "管理员的手机": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claude.cli：status claudeCli.state ? who:admin 且 claudeCli.show",
+   "claude.cli › retry：claudeCli.retry ? claudeCli.retry",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "claudeSetup.upload：link → plugins/manage@pages ? agents.need.claude = \"install\" 且 非（agents.remote.claude）",
+   "claudeSetup.login：link → 弹层 ClaudeAccount ? agents.need.claude = \"login\" 且 probe:claudePool",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[tools] | who:admin",
+   "claude.skills：link → shared/skills",
+   "claude.routines：link → agents.openRoutines ? agents.routines",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[list] | （probe:claudePool 或 who:member 且 claudePool.held）",
+   "[list] › refresh：claudePool.refresh | probe:claudePool",
+   "claudePool.list：list",
+   "claudePool.add：link → 弹层 ClaudeAccount | probe:claudePool",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle | （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto",
+   "claudePool.seamless：toggle ? probe:claudePool 且 claudePool.auto",
+   "[running] ? probe:claudePool 且 claudePool.running",
+   "claudePool.running：list",
+   "[log] ? probe:claudePool 且 claudePool.log",
+   "claudePool.log：list"
+  ],
+  "agents/claude/account | agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeAccount.edit：link → 弹层 ClaudeAccount | probe:claudePool",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[remove] ? probe:claudePool 且 claudePool.spare",
+   "claudeAccount.delete：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.moreModes：link → agents/claude/safety ? who:admin 且 非（claude.allowBypass 且 claude.allowAutoMode）",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/subagent | agent:claude 且 who:trusted": [
+   "[main]",
+   "claude.enableWorkflows：toggle",
+   "claudeDispatch.on：toggle",
+   "claudeDispatch.open：link → agents/claude/dispatch"
+  ],
+  "agents/claude/dispatch | agent:claude 且 who:trusted": [
+   "[main]",
+   "claudeDispatch.policy：panel Dispatch",
+   "claudeDispatch.policy › claudeDispatch.scope",
+   "claudeDispatch.policy › claudeDispatch.strategy",
+   "claudeDispatch.policy › claudeDispatch.tiers",
+   "claudeDispatch.policy › claudeDispatch.chart",
+   "claudeDispatch.policy › claudeDispatch.note"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "claude.newSessionPolicy：choice",
+   "claude.crossSessionInbound：choice",
+   "[project]",
+   "claude.projectAskFirst：toggle",
+   "claude.projectMaxLive：choice",
+   "claude.projectDailyThreads：choice",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice",
+   "claude.followDesktopArchive：toggle",
+   "[git]",
+   "claude.branchPrefix：text",
+   "claude.worktreeBaseRef：choice",
+   "claude.autoFixPullRequests：toggle",
+   "claude.autoArchiveOnPrClose：toggle",
+   "claude.attribution：choice"
+  ],
+  "agents/claude/safety | agent:claude 且 who:admin": [
+   "[main]",
+   "claude.allowBypass：toggle，要确认",
+   "claude.allowAutoMode：toggle",
+   "claude.allowMemberAutoMode：toggle ? multiUser:true 且 claude.allowAutoMode"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.worktree：toggle | who:trusted",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ],
+  "agents/claude/advanced | agent:claude 且 who:admin": [
+   "[runtime]",
+   "claude.runtime：panel AgentRuntime",
+   "claude.runtime › claudeRuntime.current",
+   "claude.runtime › claudeRuntime.latest",
+   "[debug]",
+   "claude.debugMode：toggle"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claude.cli：status claudeCli.state ? who:admin 且 claudeCli.show",
+   "claude.cli › retry：claudeCli.retry ? claudeCli.retry",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "claudeSetup.upload：link → plugins/manage@pages ? agents.need.claude = \"install\" 且 非（agents.remote.claude）",
+   "claudeSetup.login：link → 弹层 ClaudeAccount ? agents.need.claude = \"login\" 且 probe:claudePool",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[tools] | who:admin",
+   "claude.skills：link → shared/skills",
+   "claude.routines：link → agents.openRoutines ? agents.routines",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[list] | （probe:claudePool 或 who:member 且 claudePool.held）",
+   "[list] › refresh：claudePool.refresh | probe:claudePool",
+   "claudePool.list：list",
+   "claudePool.add：link → 弹层 ClaudeAccount | probe:claudePool",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle | （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto",
+   "claudePool.seamless：toggle ? probe:claudePool 且 claudePool.auto",
+   "[running] ? probe:claudePool 且 claudePool.running",
+   "claudePool.running：list",
+   "[log] ? probe:claudePool 且 claudePool.log",
+   "claudePool.log：list"
+  ],
+  "agents/claude/account | agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeAccount.edit：link → 弹层 ClaudeAccount | probe:claudePool",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[remove] ? probe:claudePool 且 claudePool.spare",
+   "claudeAccount.delete：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.moreModes：link → agents/claude/safety ? who:admin 且 非（claude.allowBypass 且 claude.allowAutoMode）",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/subagent | agent:claude 且 who:trusted": [
+   "[main]",
+   "claude.enableWorkflows：toggle",
+   "claudeDispatch.on：toggle",
+   "claudeDispatch.open：link → agents/claude/dispatch"
+  ],
+  "agents/claude/dispatch | agent:claude 且 who:trusted": [
+   "[main]",
+   "claudeDispatch.policy：panel Dispatch",
+   "claudeDispatch.policy › claudeDispatch.scope",
+   "claudeDispatch.policy › claudeDispatch.strategy",
+   "claudeDispatch.policy › claudeDispatch.tiers",
+   "claudeDispatch.policy › claudeDispatch.chart",
+   "claudeDispatch.policy › claudeDispatch.note"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "claude.newSessionPolicy：choice",
+   "claude.crossSessionInbound：choice",
+   "[project]",
+   "claude.projectAskFirst：toggle",
+   "claude.projectMaxLive：choice",
+   "claude.projectDailyThreads：choice",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice",
+   "claude.followDesktopArchive：toggle",
+   "[git]",
+   "claude.branchPrefix：text",
+   "claude.worktreeBaseRef：choice",
+   "claude.autoFixPullRequests：toggle",
+   "claude.autoArchiveOnPrClose：toggle",
+   "claude.attribution：choice"
+  ],
+  "agents/claude/safety | agent:claude 且 who:admin": [
+   "[main]",
+   "claude.allowBypass：toggle，要确认",
+   "claude.allowAutoMode：toggle",
+   "claude.allowMemberAutoMode：toggle ? multiUser:true 且 claude.allowAutoMode"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.worktree：toggle | who:trusted",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ],
+  "agents/claude/advanced | agent:claude 且 who:admin": [
+   "[runtime]",
+   "claude.runtime：panel AgentRuntime",
+   "claude.runtime › claudeRuntime.current",
+   "claude.runtime › claudeRuntime.latest",
+   "[debug]",
+   "claude.debugMode：toggle"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claude.cli：status claudeCli.state ? who:admin 且 claudeCli.show",
+   "claude.cli › retry：claudeCli.retry ? claudeCli.retry",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "claudeSetup.upload：link → plugins/manage@pages ? agents.need.claude = \"install\" 且 非（agents.remote.claude）",
+   "claudeSetup.login：link → 弹层 ClaudeAccount ? agents.need.claude = \"login\" 且 probe:claudePool",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[tools] | who:admin",
+   "claude.skills：link → shared/skills",
+   "claude.routines：link → agents.openRoutines ? agents.routines",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[list] | （probe:claudePool 或 who:member 且 claudePool.held）",
+   "[list] › refresh：claudePool.refresh | probe:claudePool",
+   "claudePool.list：list",
+   "claudePool.add：link → 弹层 ClaudeAccount | probe:claudePool",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle | （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto",
+   "claudePool.seamless：toggle ? probe:claudePool 且 claudePool.auto",
+   "[running] ? probe:claudePool 且 claudePool.running",
+   "claudePool.running：list",
+   "[log] ? probe:claudePool 且 claudePool.log",
+   "claudePool.log：list"
+  ],
+  "agents/claude/account | agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeAccount.edit：link → 弹层 ClaudeAccount | probe:claudePool",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[remove] ? probe:claudePool 且 claudePool.spare",
+   "claudeAccount.delete：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.moreModes：link → agents/claude/safety ? who:admin 且 非（claude.allowBypass 且 claude.allowAutoMode）",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/subagent | agent:claude 且 who:trusted": [
+   "[main]",
+   "claude.enableWorkflows：toggle",
+   "claudeDispatch.on：toggle",
+   "claudeDispatch.open：link → agents/claude/dispatch"
+  ],
+  "agents/claude/dispatch | agent:claude 且 who:trusted": [
+   "[main]",
+   "claudeDispatch.policy：panel Dispatch",
+   "claudeDispatch.policy › claudeDispatch.scope",
+   "claudeDispatch.policy › claudeDispatch.strategy",
+   "claudeDispatch.policy › claudeDispatch.tiers",
+   "claudeDispatch.policy › claudeDispatch.chart",
+   "claudeDispatch.policy › claudeDispatch.note"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "claude.newSessionPolicy：choice",
+   "claude.crossSessionInbound：choice",
+   "[project]",
+   "claude.projectAskFirst：toggle",
+   "claude.projectMaxLive：choice",
+   "claude.projectDailyThreads：choice",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice",
+   "claude.followDesktopArchive：toggle",
+   "[git]",
+   "claude.branchPrefix：text",
+   "claude.worktreeBaseRef：choice",
+   "claude.autoFixPullRequests：toggle",
+   "claude.autoArchiveOnPrClose：toggle",
+   "claude.attribution：choice"
+  ],
+  "agents/claude/safety | agent:claude 且 who:admin": [
+   "[main]",
+   "claude.allowBypass：toggle，要确认",
+   "claude.allowAutoMode：toggle",
+   "claude.allowMemberAutoMode：toggle ? multiUser:true 且 claude.allowAutoMode"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.worktree：toggle | who:trusted",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ],
+  "agents/claude/advanced | agent:claude 且 who:admin": [
+   "[runtime]",
+   "claude.runtime：panel AgentRuntime",
+   "claude.runtime › claudeRuntime.current",
+   "claude.runtime › claudeRuntime.latest",
+   "[debug]",
+   "claude.debugMode：toggle"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claude.cli：status claudeCli.state ? who:admin 且 claudeCli.show",
+   "claude.cli › retry：claudeCli.retry ? claudeCli.retry",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "claudeSetup.upload：link → plugins/manage@pages ? agents.need.claude = \"install\" 且 非（agents.remote.claude）",
+   "claudeSetup.login：link → 弹层 ClaudeAccount ? agents.need.claude = \"login\" 且 probe:claudePool",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[tools] | who:admin",
+   "claude.skills：link → shared/skills",
+   "claude.routines：link → agents.openRoutines ? agents.routines",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[list] | （probe:claudePool 或 who:member 且 claudePool.held）",
+   "[list] › refresh：claudePool.refresh | probe:claudePool",
+   "claudePool.list：list",
+   "claudePool.add：link → 弹层 ClaudeAccount | probe:claudePool",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle | （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto",
+   "claudePool.seamless：toggle ? probe:claudePool 且 claudePool.auto",
+   "[running] ? probe:claudePool 且 claudePool.running",
+   "claudePool.running：list",
+   "[log] ? probe:claudePool 且 claudePool.log",
+   "claudePool.log：list"
+  ],
+  "agents/claude/account | agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeAccount.edit：link → 弹层 ClaudeAccount | probe:claudePool",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[remove] ? probe:claudePool 且 claudePool.spare",
+   "claudeAccount.delete：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.moreModes：link → agents/claude/safety ? who:admin 且 非（claude.allowBypass 且 claude.allowAutoMode）",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/subagent | agent:claude 且 who:trusted": [
+   "[main]",
+   "claude.enableWorkflows：toggle",
+   "claudeDispatch.on：toggle",
+   "claudeDispatch.open：link → agents/claude/dispatch"
+  ],
+  "agents/claude/dispatch | agent:claude 且 who:trusted": [
+   "[main]",
+   "claudeDispatch.policy：panel Dispatch",
+   "claudeDispatch.policy › claudeDispatch.scope",
+   "claudeDispatch.policy › claudeDispatch.strategy",
+   "claudeDispatch.policy › claudeDispatch.tiers",
+   "claudeDispatch.policy › claudeDispatch.chart",
+   "claudeDispatch.policy › claudeDispatch.note"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "claude.newSessionPolicy：choice",
+   "claude.crossSessionInbound：choice",
+   "[project]",
+   "claude.projectAskFirst：toggle",
+   "claude.projectMaxLive：choice",
+   "claude.projectDailyThreads：choice",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice",
+   "claude.followDesktopArchive：toggle",
+   "[git]",
+   "claude.branchPrefix：text",
+   "claude.worktreeBaseRef：choice",
+   "claude.autoFixPullRequests：toggle",
+   "claude.autoArchiveOnPrClose：toggle",
+   "claude.attribution：choice"
+  ],
+  "agents/claude/safety | agent:claude 且 who:admin": [
+   "[main]",
+   "claude.allowBypass：toggle，要确认",
+   "claude.allowAutoMode：toggle",
+   "claude.allowMemberAutoMode：toggle ? multiUser:true 且 claude.allowAutoMode"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.worktree：toggle | who:trusted",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ],
+  "agents/claude/advanced | agent:claude 且 who:admin": [
+   "[runtime]",
+   "claude.runtime：panel AgentRuntime",
+   "claude.runtime › claudeRuntime.current",
+   "claude.runtime › claudeRuntime.latest",
+   "[debug]",
+   "claude.debugMode：toggle"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claude.cli：status claudeCli.state ? who:admin 且 claudeCli.show",
+   "claude.cli › retry：claudeCli.retry ? claudeCli.retry",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "claudeSetup.upload：link → plugins/manage@pages ? agents.need.claude = \"install\" 且 非（agents.remote.claude）",
+   "claudeSetup.login：link → 弹层 ClaudeAccount ? agents.need.claude = \"login\" 且 probe:claudePool",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[tools] | who:admin",
+   "claude.skills：link → shared/skills",
+   "claude.routines：link → agents.openRoutines ? agents.routines",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[list] | （probe:claudePool 或 who:member 且 claudePool.held）",
+   "[list] › refresh：claudePool.refresh | probe:claudePool",
+   "claudePool.list：list",
+   "claudePool.add：link → 弹层 ClaudeAccount | probe:claudePool",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle | （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto",
+   "claudePool.seamless：toggle ? probe:claudePool 且 claudePool.auto",
+   "[running] ? probe:claudePool 且 claudePool.running",
+   "claudePool.running：list",
+   "[log] ? probe:claudePool 且 claudePool.log",
+   "claudePool.log：list"
+  ],
+  "agents/claude/account | agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeAccount.edit：link → 弹层 ClaudeAccount | probe:claudePool",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[remove] ? probe:claudePool 且 claudePool.spare",
+   "claudeAccount.delete：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.moreModes：link → agents/claude/safety ? who:admin 且 非（claude.allowBypass 且 claude.allowAutoMode）",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/subagent | agent:claude 且 who:trusted": [
+   "[main]",
+   "claude.enableWorkflows：toggle",
+   "claudeDispatch.on：toggle",
+   "claudeDispatch.open：link → agents/claude/dispatch"
+  ],
+  "agents/claude/dispatch | agent:claude 且 who:trusted": [
+   "[main]",
+   "claudeDispatch.policy：panel Dispatch",
+   "claudeDispatch.policy › claudeDispatch.scope",
+   "claudeDispatch.policy › claudeDispatch.strategy",
+   "claudeDispatch.policy › claudeDispatch.tiers",
+   "claudeDispatch.policy › claudeDispatch.chart",
+   "claudeDispatch.policy › claudeDispatch.note"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "claude.newSessionPolicy：choice",
+   "claude.crossSessionInbound：choice",
+   "[project]",
+   "claude.projectAskFirst：toggle",
+   "claude.projectMaxLive：choice",
+   "claude.projectDailyThreads：choice",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice",
+   "claude.followDesktopArchive：toggle",
+   "[git]",
+   "claude.branchPrefix：text",
+   "claude.worktreeBaseRef：choice",
+   "claude.autoFixPullRequests：toggle",
+   "claude.autoArchiveOnPrClose：toggle",
+   "claude.attribution：choice"
+  ],
+  "agents/claude/safety | agent:claude 且 who:admin": [
+   "[main]",
+   "claude.allowBypass：toggle，要确认",
+   "claude.allowAutoMode：toggle",
+   "claude.allowMemberAutoMode：toggle ? multiUser:true 且 claude.allowAutoMode"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.worktree：toggle | who:trusted",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ],
+  "agents/claude/advanced | agent:claude 且 who:admin": [
+   "[runtime]",
+   "claude.runtime：panel AgentRuntime",
+   "claude.runtime › claudeRuntime.current",
+   "claude.runtime › claudeRuntime.latest",
+   "[debug]",
+   "claude.debugMode：toggle"
+  ]
+ },
+ "只开一个分页的管理员": {
+  "agents/claude | agent:claude": [
+   "[setup]",
+   "claude.cli：status claudeCli.state ? who:admin 且 claudeCli.show",
+   "claude.cli › retry：claudeCli.retry ? claudeCli.retry",
+   "claudeSetup.install：action agents.install.claude ? agents.need.claude = \"install\" 且 agents.remote.claude",
+   "claudeSetup.upload：link → plugins/manage@pages ? agents.need.claude = \"install\" 且 非（agents.remote.claude）",
+   "claudeSetup.login：link → 弹层 ClaudeAccount ? agents.need.claude = \"login\" 且 probe:claudePool",
+   "[common] | 非（who:guest）",
+   "claude.common：panel AgentCommon",
+   "[tools] | who:admin",
+   "claude.skills：link → shared/skills",
+   "claude.routines：link → agents.openRoutines ? agents.routines",
+   "[all]",
+   "claude.pages：panel AgentPages"
+  ],
+  "agents/claude/accounts | agent:claude 且 非（who:guest）": [
+   "[list] | （probe:claudePool 或 who:member 且 claudePool.held）",
+   "[list] › refresh：claudePool.refresh | probe:claudePool",
+   "claudePool.list：list",
+   "claudePool.add：link → 弹层 ClaudeAccount | probe:claudePool",
+   "[limit]",
+   "claude.autoContinueOnLimit：toggle",
+   "claudePool.auto：toggle | （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count）",
+   "claudePool.strategy：choice ? （probe:claudePool 或 who:member 且 claudePool.own 且 claudePool.count） 且 claudePool.auto",
+   "claudePool.seamless：toggle ? probe:claudePool 且 claudePool.auto",
+   "[running] ? probe:claudePool 且 claudePool.running",
+   "claudePool.running：list",
+   "[log] ? probe:claudePool 且 claudePool.log",
+   "claudePool.log：list"
+  ],
+  "agents/claude/account | agent:claude 且 （probe:claudePool 或 who:member 且 claudePool.held）": [
+   "[main]",
+   "claudeAccount.terms：link → claudePool.termsUrl ? claudePool.terms",
+   "claudeAccount.use：action claudePool.activate ? claudePool.idle",
+   "claudeAccount.edit：link → 弹层 ClaudeAccount | probe:claudePool",
+   "claudeAccount.order：status claudePool.order ? claudePool.many",
+   "claudeAccount.order › up：claudePool.moveUp ? claudePool.up",
+   "claudeAccount.order › down：claudePool.moveDown ? claudePool.down",
+   "claudeAccount.freeze：panel AgentFreeze ? （claudePool.many 或 who:member 且 claudePool.thaw）",
+   "[resets] ? claudePool.resets",
+   "claudeAccount.resets：panel ClaudeResetCards",
+   "[remove] ? probe:claudePool 且 claudePool.spare",
+   "claudeAccount.delete：action claudePool.delete，危险，要确认"
+  ],
+  "agents/claude/new | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.permissionMode：choice",
+   "claude.moreModes：link → agents/claude/safety ? who:admin 且 非（claude.allowBypass 且 claude.allowAutoMode）",
+   "claude.outputStyle：choice",
+   "claude.newChatLanding：choice"
+  ],
+  "agents/claude/chat | agent:claude 且 非（who:guest）": [
+   "[reply]",
+   "claude.replyLanguage：choice",
+   "claude.promptSuggestions：toggle",
+   "claude.inlineVisualizations：toggle",
+   "[pause]",
+   "claude.switchModelsOnFlag：toggle",
+   "claude.planClearContext：toggle",
+   "claude.questionTimeout：choice",
+   "[context]",
+   "claude.cacheExpiry：choice",
+   "claude.compactFrac：number"
+  ],
+  "agents/claude/subagent | agent:claude 且 who:trusted": [
+   "[main]",
+   "claude.enableWorkflows：toggle",
+   "claudeDispatch.on：toggle",
+   "claudeDispatch.open：link → agents/claude/dispatch"
+  ],
+  "agents/claude/dispatch | agent:claude 且 who:trusted": [
+   "[main]",
+   "claudeDispatch.policy：panel Dispatch",
+   "claudeDispatch.policy › claudeDispatch.scope",
+   "claudeDispatch.policy › claudeDispatch.strategy",
+   "claudeDispatch.policy › claudeDispatch.tiers",
+   "claudeDispatch.policy › claudeDispatch.chart",
+   "claudeDispatch.policy › claudeDispatch.note"
+  ],
+  "agents/claude/sessions | agent:claude 且 非（who:guest）": [
+   "[main]",
+   "claude.autoResumeOnRestart：toggle",
+   "claude.autoResumeOnNetwork：toggle",
+   "claude.newSessionPolicy：choice",
+   "claude.crossSessionInbound：choice",
+   "[project]",
+   "claude.projectAskFirst：toggle",
+   "claude.projectMaxLive：choice",
+   "claude.projectDailyThreads：choice",
+   "[tidy]",
+   "claude.autoArchiveDays：choice",
+   "claude.quickRetention：choice",
+   "claude.followDesktopArchive：toggle",
+   "[git]",
+   "claude.branchPrefix：text",
+   "claude.worktreeBaseRef：choice",
+   "claude.autoFixPullRequests：toggle",
+   "claude.autoArchiveOnPrClose：toggle",
+   "claude.attribution：choice"
+  ],
+  "agents/claude/safety | agent:claude 且 who:admin": [
+   "[main]",
+   "claude.allowBypass：toggle，要确认",
+   "claude.allowAutoMode：toggle",
+   "claude.allowMemberAutoMode：toggle ? multiUser:true 且 claude.allowAutoMode"
+  ],
+  "agents/claude/device | agent:claude": [
+   "[main]",
+   "claudeLocal.worktree：toggle | who:trusted",
+   "claudeLocal.mark：choice",
+   "claudeLocal.tokRate：toggle",
+   "claudeLocal.clawd：toggle",
+   "claudeLocal.manualAsk：toggle ? claudeLocal.manualShow"
+  ],
+  "agents/claude/advanced | agent:claude 且 who:admin": [
+   "[runtime]",
+   "claude.runtime：panel AgentRuntime",
+   "claude.runtime › claudeRuntime.current",
+   "claude.runtime › claudeRuntime.latest",
+   "[debug]",
+   "claude.debugMode：toggle"
+  ]
+ }
+}

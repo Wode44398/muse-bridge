@@ -3,6 +3,8 @@
 //     ctl: 'toggle' 开关 | 'seg' 两三个互斥值（回车轮换）| 'pick' 多个值（回车进下一步选）| 'go' 只能跳过去,
 //     options?: [[值, 名字]…], get(), set(v), text()（当前值的名字）, note?（切换时会发生什么，比如重新载入）}
 //
+// 改之前要先确认的（注册表写了 confirm）在这里只给跳转：面板回车即写，没有地方放确认框，自然语言、撤销那几条路也都经 set()。
+//
 // 只收有现成读写口的：外观与通用是本机偏好（lib/state、lib/notices、lib/wallpaper），Claude Code 那一大组直接读它的设置注册表
 //（src/config/claude-settings.mjs，设置页用的同一张），所以那边加一项这里就多一项。其余分区只给跳转。
 import { ui, prefs, savePrefs, pickTheme, applyFollowSys, me, screenOn } from '../state.svelte.js';
@@ -67,7 +69,8 @@ function claude() {
     if (!CLAUDE[s.key] || !visible(s.key)) continue;
     const sec = 'Claude Code';
     const keys = [tr(groupName.get(s.group) || ''), s.key].join(' ');
-    if (s.type === 'bool') {
+    if (s.confirm) L.push({ ...base, sec, id: 'cl.' + s.key, label: claudeLabel(s.key), keys, ctl: 'go', get: () => null, set: () => {}, text: () => '' });
+    else if (s.type === 'bool') {
       L.push(toggle({ ...base, sec, id: 'cl.' + s.key, label: claudeLabel(s.key), keys, get: () => !!val(s.key), set: (v) => setVal(s.key, !!v) }));
     } else if (s.type === 'enum') {
       const opts = claudeOptions(s.key).filter((o) => !o.disabled);
@@ -88,7 +91,7 @@ function sections() {
     ...(screenOn('agy') ? [['ag-agy', 'Antigravity']] : []),
     ...(screenOn('harness') ? [['ag-dimensio', 'dimensio']] : []),
     ...(screenOn('studio') ? [['studio', 'Media Studio']] : []),
-    ['collab', t('协作')], ['model-hub', t('模型中心')], ['extensions', t('功能扩展')], ['devices', t('设备')], ['connect', t('连接与更新')], ['help', t('帮助')],
+    ['collab', t('协作')], ['model-hub', t('模型中心')], ['extensions', t('功能扩展')], ['devices', t('我的设备')], ['connect', t('连接与更新')], ['help', t('帮助')],
   ];
   return A.map(([sec, label]) => ({ id: 'go.' + sec, sec: t('设置'), secId: sec, label, keys: SEC_KEYS[sec] || '', ctl: 'go', get: () => null, set: () => {}, text: () => '' }));
 }

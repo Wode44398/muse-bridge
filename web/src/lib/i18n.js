@@ -39,11 +39,11 @@ function browserLang() {
   } catch { return null; }
 }
 
-// 没存过偏好时的默认：公开页（/w/ 只读分享、/c/ 聊天快照）的访客多半是外人，跟浏览器走；
+// 没存过偏好时的默认：公开页（/w/ 只读分享）的访客多半是外人，跟浏览器走；
 // 发行版声明跟浏览器的（langDefault:'browser'）整站都跟浏览器走；其余默认中文
 function defaultLang() {
   try {
-    if (/^\/(w|c)\/[^/?#]+/.test(location.pathname)) return browserLang() || 'zh';
+    if (/^\/w\/[^/?#]+/.test(location.pathname)) return browserLang() || 'zh';
   } catch {}
   return (DISTRO.langDefault === 'browser' && browserLang()) || 'zh';
 }

@@ -1,0 +1,339 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ },
+ "完全信任成员的网页": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ },
+ "管理员的手机": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ },
+ "只开一个分页的管理员": {
+  "shared/access | 非（who:guest） 且 （plugin:agent-api 或 plugin:connector）": [
+   "[address] | plugin:agent-api",
+   "access.agent：status",
+   "access.agent › copy：access.copyAgent",
+   "access.manual：status",
+   "access.manual › open：access.openManual",
+   "access.manual › copy：access.copyManual",
+   "[keys] | plugin:agent-api",
+   "access.keys：list",
+   "access.new：panel AccessKey",
+   "access.new › access.create ? 非（access.fresh）",
+   "[mcp] | plugin:connector",
+   "connector.url：status",
+   "connector.url › copy：connector.copyUrl",
+   "connector.state：status",
+   "[grants] ? plugin:connector 且 connector.url",
+   "connector.grants：panel AccessGrants",
+   "connector.log：link → shared/access-log",
+   "[apps] ? plugin:connector 且 connector.url",
+   "connector.apps：list",
+   "connector.new：panel AccessApp",
+   "connector.new › connector.register ? 非（connector.fresh）",
+   "[rules] ? plugin:connector 且 connector.manage",
+   "connector.enabled：toggle",
+   "connector.allowFull：toggle，改成 true 时确认",
+   "connector.confirm：choice，选项 bridge、client、none，改成 none 时确认",
+   "connector.windowMin：choice ? 非（connector.confirm = \"none\"）",
+   "connector.defaultDevice：choice"
+  ],
+  "shared/access-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › refresh：connector.refreshLog",
+   "connector.allLog：panel AccessLog"
+  ],
+  "shared/access-app-log | 非（who:guest） 且 plugin:connector": [
+   "[log]",
+   "[log] › all：connector.allLog",
+   "[log] › refresh：connector.refreshLog",
+   "connector.appLog：panel AccessLog"
+  ]
+ }
+}

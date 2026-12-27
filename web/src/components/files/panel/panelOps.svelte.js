@@ -113,9 +113,9 @@ export function createPanelOps(P) {
     else if (P.selecting) P.exitSelect();
   }
   // 拖到「分享」上、或多选栏点「分享」：能交给系统的交给系统（app 里的文件），其余出一条分享链接
-  const canLink = () => !P.readonly && !P.guest && !P.isLocal && !P.desktopExtra && pluginOn('share');
+  const canLink = () => !P.readonly && !P.isLocal && !P.desktopExtra && pluginOn('share');
   const shareWay = (list) => {
-    if (!list.length || P.readonly || P.guest) return '';
+    if (!list.length || P.readonly) return '';
     const files = list.every((x) => !x.isDir);
     if (!P.desktopNative && P.canShare && files && (list.length === 1 || (P.isLocal && hasShareMany()))) return 'sys';
     return canLink() ? 'link' : '';
@@ -312,7 +312,7 @@ export function createPanelOps(P) {
   // 手机、网页、旧壳：内置选项 sheet → bridge 服务端压缩（/api/files/compress，后台任务 + 轮询）。
   const zipWizard = $derived(hasNativeCompressWizard() && (P.desktopNative || /^([A-Za-z]:|\\\\)/.test(P.cloudRoot)));
   const zipServer = $derived(!P.desktopNative || !P.desktopExtra);
-  const canZip = $derived(!P.isLocal && !P.readonly && !P.guest && (zipWizard || zipServer));
+  const canZip = $derived(!P.isLocal && !P.readonly && (zipWizard || zipServer));
   let wizardOpen = false;
   async function doCompress(itemOrList) {
     const list = Array.isArray(itemOrList) ? itemOrList : [itemOrList], item = list[0];

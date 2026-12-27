@@ -312,10 +312,11 @@ export function peekArranged(arranged = [], { limit = 8, expanded = false, curre
  * 块里没有会话行可以就地改名，重命名交给 onRename 弹改名框。confirm = 删除已点过一次，这一项变成「确认删除」。
  * 回 AgyContextMenu 的条目。
  */
-export function blockSessionMenu({ favorite = false, confirm = false, onFavorite, onRename, onDelete } = {}) {
+export function blockSessionMenu({ favorite = false, confirm = false, group = [], onFavorite, onRename, onDelete } = {}) {
   return [
     { id: 'fav', label: favorite ? t('取消收藏') : t('收藏'), icon: 'star', onclick: () => onFavorite?.(!favorite) },
     { id: 'rename', label: t('重命名'), icon: 'edit', onclick: () => onRename?.() },
+    ...(group.length ? [{ sep: true }, ...group.map((it) => ({ id: 'group-' + it.key, label: it.label, svg: it.svg, disabled: it.busy, onclick: it.run }))] : []),
     { sep: true },
     { id: 'delete', label: confirm ? t('确认删除') : t('删除'), icon: 'delete', danger: true, onclick: () => onDelete?.(confirm) },
   ];

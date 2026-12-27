@@ -1,5 +1,5 @@
 // 共用记忆的接口与用户回执（协作第 5 期 M1）：
-//   · /api/collab/memory、/memory/log、/memory/audit：快照访客 403、没登录 401、按账号隔离（ws 过路径授权，成员看不到别人的）；
+//   · /api/collab/memory、/memory/log、/memory/audit：插件沙箱 403、没登录 401、按账号隔离（ws 过路径授权，成员看不到别人的）；
 //   · POST /api/collab/space 的 memoryDir：越界 403、相对路径 400、钉住后返回的 space 是定完之后的样子、'' 重新判定；
 //   · 文件路由的回执三种来源：真人 → user（save）；进程内请求带 x-bridge-actor → 那个会话（op）；进程内不带头 → 认不出是谁（by:null、op、不确定）；
 //     网络请求自带 x-bridge-actor 不认（照样算真人）；协作空间外的路径不收、保存行为不变；
@@ -103,7 +103,7 @@ test('开空间 → 钉住 <空间>/memory；POST /api/collab/space 回的 space
   await later();
 });
 
-test('记忆接口：快照访客 403、没登录 401、成员看不到别人的（ws 越界 403）；空间外 on:false', async () => {
+test('记忆接口：插件沙箱 403、没登录 401、成员看不到别人的（ws 越界 403）；空间外 on:false', async () => {
   const v = await get('/api/collab/memory?ws=' + q(projA), 'alice');
   assert.equal(v.status, 200);
   assert.equal(v.json.on, true);

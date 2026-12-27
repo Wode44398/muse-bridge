@@ -39,7 +39,7 @@ setInternalRouter(router);
 const adminId = { kind: 'admin', user: null };
 const admin = contextFor(adminId);
 const memberOf = async (name, tier) => {
-  await users.createUser(name, 'pw-' + name + '-123', tier);
+  await users.createUser(name, 'pw-' + name + '-123', tier); users.setAgents(name, ['claude', 'studio']);
   const id = identityOfCtx(contextFor({ kind: 'user', user: users.getUser(name).id || name }));
   return { id, ctx: contextFor(id) };
 };

@@ -20,6 +20,9 @@ export default {
   // —— 实验性质功能 / 个性化 ——
   '实验功能': 'Experimental features',
   '请求用户输入': 'Request user input',
+  '提问后等待回答': 'Wait for answers',
+  'Codex 提问后等待回答': 'Codex: wait for answers',
+  'Codex 提问 暂停 等待回答 wait for answer': 'Codex question pause wait for answer',
   '允许 Codex 在对话里向你提问': 'Let Codex ask you questions during a chat',
   '目标': 'Goal',
   '没人看着时 Codex 会按目标自己接着跑，持续消耗额度': 'Codex keeps working toward the goal on its own when no one is watching, using up usage limits',

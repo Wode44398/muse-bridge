@@ -11,7 +11,6 @@
 import {
   closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { sessionBrainDir } from './background.mjs';
 import { normalizeAgyPath } from './paths.mjs';
@@ -20,6 +19,8 @@ import { extractUserRequestText } from './user-media.mjs';
 import { hasActiveSwarm, listSwarmMemberNodes, readSwarmSummary } from './swarm.mjs';
 import { agyProcessEpoch } from './proc-epoch.mjs';
 import { bridgeCallView } from './mcp/call-mcp-tool.mjs';
+import { readActivity } from './db-activity.mjs';
+import { askActivity, readsInBox } from './member/db.mjs';
 
 const ID_RE = /^[0-9a-f-]{8,64}$/i;
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
@@ -29,9 +30,6 @@ const OUTPUT_CAP = 8_000;
 const TEXT_CAP = 24_000;
 const MAX_ENTRIES = 1_500;
 const ORPHAN_STALE_MS = 30 * 60_000;
-const STEP_STATUS_WAITING = 9;
-const ACTIVE_STEP_STATUSES = new Set([1, 2, 8, STEP_STATUS_WAITING]);
-const STEP_TYPE_PLANNER = 15;
 const SUBAGENT_ID_IN_TEXT_RE = /\bconversationId['":\s=]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 const BG_TASK_RE = /background task with task id:\s*([^\s.,;]+)/i;
 const TASK_DONE_RE = /Task id "([^"]+)"\s+(finished|was canceled|failed)/i;
@@ -52,15 +50,6 @@ export function parseModelAndEffort(rawModel = '') {
     return { raw, modelBase, effort: m[2].toLowerCase() };
   }
   return { raw, modelBase: raw, effort: '' };
-}
-
-let sqliteMod;
-function openSqliteReadOnly(file) {
-  if (sqliteMod === undefined) {
-    try { sqliteMod = createRequire(import.meta.url)('node:sqlite'); } catch { sqliteMod = null; }
-  }
-  if (!sqliteMod?.DatabaseSync || !existsSync(file)) return null;
-  return new sqliteMod.DatabaseSync(file, { readOnly: true });
 }
 
 function readJsonSafe(file) {
@@ -249,23 +238,37 @@ export function unwrapSystemMessage(raw) {
   };
 }
 
+const NO_DB = Object.freeze({
+  exists: false, totalSteps: 0, activeSteps: 0, waitingSteps: 0, activeStepIdxs: new Set(), activeTurnStepIdxs: new Set(), waitingStepIdxs: new Set(),
+  hasActiveSteps: false, hasRunning: false, hasWaiting: false, lastIdx: -1, lastStatus: 0, maxPlannerIdx: -1,
+});
+const withSets = (r) => (r?.exists ? { ...r, activeStepIdxs: new Set(r.activeStepIdxs), activeTurnStepIdxs: new Set(r.activeTurnStepIdxs), waitingStepIdxs: new Set(r.waitingStepIdxs) } : NO_DB);
+
+// 进沙箱的成员：库在他写得到的目录里，不在服务进程里打开，交给他沙箱里的小进程读（member/db.mjs），读回来进同一份缓存。
+// 这期间先回上一次的结果；一次都没读到过的带 pending（不知道有没有后台，调用方按「有」保守处理）。
+const reading = new Map();   // db 文件 → Promise
+function readLater(dbFile, key) {
+  if (reading.has(dbFile)) return;
+  // 没读到的（正被改写、小进程起不来）过十秒再问，别每拍都去起
+  reading.set(dbFile, askActivity(dbFile).then((r) => cacheSet(dbActivityCache, dbFile, { key, res: withSets(r), ...(r ? {} : { until: Date.now() + 10_000 }) })).catch(() => {}).finally(() => reading.delete(dbFile)));
+}
+/** 等手头在读的都读完（最多等 ms）；没有在读的立刻回 false。 */
+export async function dbReadsSettled(ms = 1500) {
+  if (!reading.size) return false;
+  let t;
+  await Promise.race([Promise.all(reading.values()), new Promise((r) => { t = setTimeout(r, ms); })]);
+  clearTimeout(t);
+  return true;
+}
+/** 同 readSubagentTree，要读的库都等读完。 */
+export async function readSubagentTreeFresh(dataDir, sessionId, opts) {
+  const tree = readSubagentTree(dataDir, sessionId, opts);
+  return await dbReadsSettled() ? readSubagentTree(dataDir, sessionId, opts) : tree;
+}
+
 /** 读取 conversations/<id>.db 里的步骤活动状态（只读，不占锁；db 缺失时安全退化）。 */
 export function readDbActivity(dataDir, sessionId) {
-  const empty = {
-    exists: false,
-    totalSteps: 0,
-    activeSteps: 0,
-    waitingSteps: 0,
-    activeStepIdxs: new Set(),
-    activeTurnStepIdxs: new Set(),
-    waitingStepIdxs: new Set(),
-    hasActiveSteps: false,
-    hasRunning: false,
-    hasWaiting: false,
-    lastIdx: -1,
-    lastStatus: 0,
-    maxPlannerIdx: -1,
-  };
+  const empty = NO_DB;
   const id = String(sessionId || '').trim();
   if (!dataDir || !ID_RE.test(id)) return empty;
   const dbFile = path.join(dataDir, 'conversations', id + '.db');
@@ -275,84 +278,11 @@ export function readDbActivity(dataDir, sessionId) {
   // 只读打开 WAL 库会顺手建一个 0 字节的 -wal（不含数据），空 WAL 视同不存在，否则第二次必然失配。
   const key = dbKey + '|' + walKey(dbFile + '-wal');
   const hit = dbActivityCache.get(dbFile);
-  if (hit && hit.key === key) return hit.res;
-  const res = readDbActivityUncached(dbFile, empty);
+  if (hit && hit.key === key && !(hit.until < Date.now())) return hit.res;
+  if (readsInBox(dbFile)) { readLater(dbFile, key); return hit ? hit.res : { ...NO_DB, exists: true, pending: true }; }
+  const res = withSets(readActivity(dbFile));
   if (res.exists) cacheSet(dbActivityCache, dbFile, { key, res });
   return res;
-}
-
-function readDbActivityUncached(dbFile, empty) {
-  let db = null;
-  try {
-    db = openSqliteReadOnly(dbFile);
-    if (!db) return empty;
-    const cols = new Set(db.prepare('PRAGMA table_info(steps)').all().map((c) => c?.name));
-    const hasStepType = cols.has('step_type');
-    const agg = db.prepare(
-      'SELECT count(*) AS total, sum(CASE WHEN status IN (1, 2, 8, 9) THEN 1 ELSE 0 END) AS active, sum(CASE WHEN status = 9 THEN 1 ELSE 0 END) AS waiting, max(idx) AS maxIdx FROM steps'
-    ).get();
-    const totalSteps = Number(agg?.total) || 0;
-    const activeSteps = Number(agg?.active) || 0;
-    const waitingSteps = Number(agg?.waiting) || 0;
-    const lastIdx = agg?.maxIdx != null ? Number(agg.maxIdx) : -1;
-    let lastStatus = 0;
-    if (lastIdx >= 0) {
-      const lastRow = db.prepare('SELECT status FROM steps WHERE idx = ?').get(lastIdx);
-      lastStatus = Number(lastRow?.status) || 0;
-    }
-    let maxPlannerIdx = -1;
-    if (hasStepType) {
-      const pRow = db.prepare('SELECT max(idx) AS maxIdx FROM steps WHERE step_type = ?').get(STEP_TYPE_PLANNER);
-      if (pRow?.maxIdx != null) maxPlannerIdx = Number(pRow.maxIdx);
-    }
-    const activeStepIdxs = new Set();
-    const activeTurnStepIdxs = new Set();
-    const waitingStepIdxs = new Set();
-    if (activeSteps > 0) {
-      const sql = hasStepType
-        ? 'SELECT idx, status, step_type FROM steps WHERE status IN (1, 2, 8, 9)'
-        : 'SELECT idx, status FROM steps WHERE status IN (1, 2, 8, 9)';
-      for (const row of db.prepare(sql).all()) {
-        if (row?.idx == null) continue;
-        const idx = Number(row.idx);
-        const st = Number(row.status) || 0;
-        activeStepIdxs.add(idx);
-        if (st === STEP_STATUS_WAITING) waitingStepIdxs.add(idx);
-        // 转入后台运行的工具命令（run_command / schedule）在模型已继续生成后续 PLANNER_RESPONSE 收尾后
-        // 仍会在 steps 表里保留 status=2(RUNNING)，其 step_type≠15 且 idx < maxPlannerIdx。
-        // 必须把它与前台轮（模型生成中、最新 PLANNER_RESPONSE 之后的同步工具或 status=9 待审批步骤）区分开，
-        // 否则后台监视器会把它误判成「模型正在后台自动唤醒」并永久卡在空直播态。
-        const isTurnStep = !hasStepType
-          || st === STEP_STATUS_WAITING
-          || Number(row.step_type) === STEP_TYPE_PLANNER
-          || maxPlannerIdx < 0
-          || idx >= maxPlannerIdx;
-        if (isTurnStep) activeTurnStepIdxs.add(idx);
-      }
-    }
-    const hasWaiting = waitingSteps > 0 || lastStatus === STEP_STATUS_WAITING;
-    const hasActiveSteps = activeSteps > 0 || ACTIVE_STEP_STATUSES.has(lastStatus);
-    const hasRunning = activeTurnStepIdxs.size > 0 || ACTIVE_STEP_STATUSES.has(lastStatus);
-    return {
-      exists: true,
-      totalSteps,
-      activeSteps,
-      waitingSteps,
-      activeStepIdxs,
-      activeTurnStepIdxs,
-      waitingStepIdxs,
-      hasActiveSteps,
-      hasRunning,
-      hasWaiting,
-      lastIdx,
-      lastStatus,
-      maxPlannerIdx,
-    };
-  } catch {
-    return empty;
-  } finally {
-    try { db?.close(); } catch {}
-  }
 }
 
 function readMessagesRaw(dataDir, sessionId) {
@@ -1157,7 +1087,7 @@ export function hasProtectedSubagents(dataDir, sessionId) {
   const subDir = dir ? path.join(dir, '.system_generated', 'subagents') : '';
   const hasSubDir = Boolean(subDir && existsSync(subDir));
   const db = readDbActivity(dataDir, id);
-  if (db.hasActiveSteps) return true;
+  if (db.hasActiveSteps || db.pending) return true;
   if (hasActiveSwarm(dataDir, id)) return true;
   if (!hasSubDir) return false;
   const tree = readSubagentTree(dataDir, id);

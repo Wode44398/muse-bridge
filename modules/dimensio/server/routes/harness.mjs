@@ -19,7 +19,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
 import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import { PV_PUBLIC_DOMAIN, PORT as BRIDGE_PORT, ROOT, NATIVE_ROOT, SYSTEM_DIR, VAULT, config, userRoot } from '@bridge/core/config/index.mjs';
@@ -38,6 +38,10 @@ import { CORE_REGISTER_URL } from '@bridge/core/modules/core-resolve.mjs';
 import { agentEnabled } from '@bridge/core/runtime/agent-status.mjs';
 import { HARNESS_VERSION_PATH_RE } from '@bridge/core/runtime/harness-version/common.mjs';
 import { accountEvents } from '@bridge/core/runtime/account-lifecycle.mjs';
+import { onOwnKeysChange, ownKeysOpen } from '@bridge/core/runtime/own-keys.mjs';
+import { ownerKey, ranByAdmin } from '@bridge/core/runtime/principal.mjs';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
+import { boxedVars, openBoxed, spawnBoxed } from '../runtime/boxed.mjs';
 import { dropDimensioRuns } from '../runtime/collab-live.mjs';   // 协作在跑表的缓存：子进程退出就清掉这个账号的
 
 // harness 位置见 harness-dir.mjs（仓库满配 = 程序目录的 harness/，离线包 = 扩展目录自带）。
@@ -87,6 +91,7 @@ export const adminCustomProvidersDir = () => harnessItemPath('custom-providers',
 // 会话记录目录（设置 › 用量读各会话的用量账本，见 ../usage.mjs）：管理员实例按它的 .env / 数据目录推，成员 = 他自己的 .bridge/dimensio/sessions
 export const adminSessionsDir = () => harnessItemPath('sessions', { env: adminDataEnv(), envFile: currentAdminEnvFile(), harnessDir: HARNESS_DIR });
 export const tenantSessionsDir = (user) => tenantDirs(user).SESSIONS_DIR;
+export const tenantProvidersDir = (user) => tenantDirs(user).DIMENSIO_CUSTOM_PROVIDERS_DIR;
 // 可经环境变量覆盖：并行 worktree 各跑一份 bridge，就得各带一个 harness，不能共抢 8799。
 const HARNESS_PORT = Number(process.env.HARNESS_PORT || 8799);
 const HARNESS_HOST = '127.0.0.1';
@@ -129,9 +134,10 @@ export function setInstanceUpHook(fn) { onInstanceUp = typeof fn === 'function' 
 
 // ── 一个 harness 实例（管理员那个，或某个用户的）──────────────────────────────────
 class HarnessInstance {
-  constructor({ key, port, token, env, ready = null }) {
+  constructor({ key, port, token, env, ready = null, box = null }) {
     this.key = key;
-    this.port = port;
+    this.port = port;                // 进沙箱的由 openBoxed 给，每次拉起前现占
+    this.box = box;                  // { id, registries }：成员的进程在他的沙箱里起（../runtime/boxed.mjs）
     this.token = token;
     this.envFn = env;              // () => 子进程环境（每次拉起时现算：出站代理旋钮等可能变过）
     this.ready = ready;            // 拉起前要等完的准备（管理员实例：旧数据搬进数据目录，见 harness-data.mjs）
@@ -167,7 +173,7 @@ class HarnessInstance {
     // node runs the .ts entry natively (Node 24). Force PORT so an inherited bridge PORT can't hijack it.
     // --import 核心解析钩子：离线包装在数据目录时 harness 不在程序目录底下，它用到的 undici 等
     // 宿主依赖（不在 harness 自己的 package.json 里，仓库里靠往上找到根 node_modules）要回落到程序目录。
-    const c = spawn(process.execPath, ['--import', CORE_REGISTER_URL, 'server/index.ts'], {
+    const c = this.box ? spawnBoxed(this.box.id, { harnessDir: HARNESS_DIR, env: this.envFn(), registries: this.box.registries }) : spawn(process.execPath, ['--import', CORE_REGISTER_URL, 'server/index.ts'], {
       cwd: HARNESS_DIR,
       env: this.envFn(),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -190,7 +196,7 @@ class HarnessInstance {
   // S9（#24）：子进程活着却长时间不应答（主线程冻住）时整树杀掉重拉，见 harness-watchdog.mjs。
   ensure() {
     if (this.starting) return this.starting;
-    this.starting = Promise.resolve(this.ready).then(() => ensureHarnessUp({
+    this.starting = Promise.resolve(this.ready).then(async () => { if (this.box && !this.child) this.port = await openBoxed(this.box.id); }).then(() => ensureHarnessUp({
       probe: () => this.probe(),
       hasChild: () => this.child !== null,
       childAgeMs: () => Date.now() - this.spawnedAt,
@@ -200,7 +206,7 @@ class HarnessInstance {
       // 这个进程第一次确认它起来了、或者换了一个子进程：告诉协作那边推一次配置（../collab.mjs；钩子只排个定时器，不拖慢这里）
       try { if (up && this.upSeen !== this.spawnedAt) { this.upSeen = this.spawnedAt; onInstanceUp?.(this.key); } } catch {}
       return up;
-    }).finally(() => { this.starting = null; });
+    }).catch((e) => { console.error(`[harness ${this.key}] 起不来：`, e?.message || e); return false; }).finally(() => { this.starting = null; });
     return this.starting;
   }
 
@@ -385,7 +391,6 @@ function skillRegistries(user) {
 }
 
 function tenantEnv(user, port, token, { shell }) {
-  const dirs = tenantDirs(user);
   const base = {};
   for (const [k, v] of Object.entries(process.env)) if (!TENANT_ENV_DROP.some((re) => re.test(k))) base[k] = v;
   // 共用管理员那份厂商 key 文件（HARNESS_ENV_FILE > 数据目录 > harness 目录里的 .env，见 harnessEnvFile）。
@@ -397,12 +402,26 @@ function tenantEnv(user, port, token, { shell }) {
   const deny = [ROOT, PROGRAM_ROOT, NATIVE_ROOT, SYSTEM_DIR, VAULT, sharedProviders].filter(Boolean).join(path.delimiter);
   return {
     ...base,
+    ...tenantVars(user, port, token, { shell }),
+    DIMENSIO_OUTBOUND_PROXY: outboundKnob(),
+    HARNESS_ENV_FILE: envFile,
+    DIMENSIO_SHARED_PROVIDERS_DIR: sharedProviders,
+    DIMENSIO_DENY_PATHS: deny,
+    // 设备通道：他自己的电脑（按人令牌，见 deviceEnv）。
+    ...deviceEnv(user),
+    // 不传 BRIDGE_DATA_ROOT / BRIDGE_ROOT / 扩展注册表（技能另走两份清单）/ 桌面壳宿主：租户模式下 harness 也一概不认 bridge 的集成件
+    // （paths.ts bridgeRootCandidates 返回空）。
+  };
+}
+
+// 成员实例都有的：他自己的数据位置与租户模式。在服务器上直接跑（tenantEnv）和进沙箱（boxedVars）都从它拼起
+function tenantVars(user, port, token, { shell }) {
+  const dirs = tenantDirs(user);
+  return {
     PORT: String(port),
     BRIDGE_PORT: String(BRIDGE_PORT),
     DIMENSIO_HOST: HARNESS_HOST,
     DIMENSIO_INTERNAL_TOKEN: token,
-    DIMENSIO_OUTBOUND_PROXY: outboundKnob(),
-    HARNESS_ENV_FILE: envFile,
     // 数据目录也指到他自己那份：下面逐项都给了，这里兜住 harness 以后新加的默认位置（不落进管理员的数据目录）
     DIMENSIO_DATA_DIR: dirs.d,
     SESSIONS_DIR: dirs.SESSIONS_DIR,
@@ -416,23 +435,19 @@ function tenantEnv(user, port, token, { shell }) {
     WORKSPACE_DIR: dirs.WORKSPACE_DIR,
     DIMENSIO_GLOBAL_GUIDE: dirs.DIMENSIO_GLOBAL_GUIDE,
     DIMENSIO_CUSTOM_PROVIDERS_DIR: dirs.DIMENSIO_CUSTOM_PROVIDERS_DIR,
-    DIMENSIO_SHARED_PROVIDERS_DIR: sharedProviders,
     // 租户模式（harness 侧的锁定见 harness/server/tenant.ts）：
     DIMENSIO_TENANT: '1',
     SANDBOX_ACCESS: 'workspace',
     DIMENSIO_READONLY_PATHS: '',
-    DIMENSIO_DENY_PATHS: deny,
     DIMENSIO_TENANT_SHELL: shell ? '1' : '0',
+    // 服主停用了成员自己的 API Key：他填过的留着不用（harness/server/tenant.ts）；在跑的实例由下面的 onOwnKeysChange 当场告诉它
+    DIMENSIO_OWN_KEYS: ownKeysOpen(ownerKey('user', user)) ? '1' : '0',
     // 子进程的隔离 HOME 与 $WORKSPACE_TMP 各用各的（默认是整机共用的临时目录，彼此看得见）。
     DIMENSIO_CHILD_HOME: path.join(dirs.d, 'child-home'),
     DIMENSIO_SCRATCH_DIR: path.join(dirs.d, 'tmp'),
     // 技能：他自己添加的 + 管理员加装给全服的（两份只含技能的清单，不含连接器与凭据；见 member-skills.mjs）。
     // harness 现读，装 / 删技能不用重启实例（新会话生效）。
     DIMENSIO_SKILL_REGISTRIES: skillRegistries(user),
-    // 设备通道：他自己的电脑（按人令牌，见 deviceEnv）。
-    ...deviceEnv(user),
-    // 不传 BRIDGE_DATA_ROOT / BRIDGE_ROOT / 扩展注册表（技能另走上面两份清单）/ 桌面壳宿主：租户模式下 harness 也一概不认 bridge 的集成件
-    // （paths.ts bridgeRootCandidates 返回空）。
   };
 }
 
@@ -473,13 +488,15 @@ function tenantFor(ctx) {
     let t = tenants.get(ctx.key);
     if (t) return t;
     if (tenants.size >= TENANT_MAX && !(await makeRoom())) return null;
-    const port = await allocPort();
-    if (!port) return null;
+    const box = boxed(ctx);
+    const port = box ? 0 : await allocPort();
+    if (!port && !box) return null;
     const dirs = tenantDirs(ctx.user);
     for (const k of ['SESSIONS_DIR', 'MEMORY_DIR', 'KNOWLEDGE_DIR', 'DIMENSIO_QUICK_ROOT']) { try { mkdirSync(dirs[k], { recursive: true }); } catch {} }
     const token = randomBytes(32).toString('base64url');
     const shell = !!ctx.shell;
-    t = new HarnessInstance({ key: ctx.key, port, token, env: () => tenantEnv(ctx.user, port, token, { shell }) });
+    t = new HarnessInstance({ key: ctx.key, port, token, ...(box ? { box: { id: box, registries: skillRegistries(ctx.user).split(path.delimiter).filter(Boolean) } } : {}),
+      env: () => (box ? { ...tenantVars(ctx.user, t.port, token, { shell }), ...boxedVars(box) } : tenantEnv(ctx.user, port, token, { shell })) });
     t.shell = shell;
     tenants.set(ctx.key, t);
     return t;
@@ -515,8 +532,30 @@ function endTenant(key, why) {
   tenantLock = run.catch(() => {});
   return run;
 }
+// 删号：他存在 dimensio 里的 Key 先删掉再动目录——归档的那份不带凭据
+function dropTenantSecrets(id) {
+  if (!id) return;
+  const dir = tenantDirs(id).DIMENSIO_CUSTOM_PROVIDERS_DIR;
+  let names = [];
+  try { names = readdirSync(dir).filter((n) => n.startsWith('connector-secrets')); } catch { return; }
+  for (const n of names) { try { rmSync(path.join(dir, n), { force: true }); } catch (e) { console.error('[dimensio] 删除成员保存的 Key 失败：', e?.code || e?.message || e); } }
+}
+accountEvents.on('ended', (e) => { if (e?.reason === 'deleted') dropTenantSecrets(e.id); });
 accountEvents.on('ended', (e) => { if (e && e.key) endTenant(e.key, e.reason === 'disabled' ? '账号已停用' : '账号已删除').catch(() => {}); });
 accountEvents.on('downgraded', (e) => { if (e && e.key) endTenant(e.key, '降为普通档').catch(() => {}); });
+accountEvents.on('narrowed', (e) => { if (e?.agents?.includes('dimensio')) endTenant(e.key, '管理员已停用此分页').catch(() => {}); });
+
+// 服主开关了「成员使用自己的 API Key」：告诉在跑的成员实例，当场生效，不打断别的轮。告诉不到的（没应答）换掉，新起的按新的来
+onOwnKeysChange((open) => {
+  for (const t of [...tenants.values()]) {
+    if (!t.alive()) continue;
+    t.request('POST', '/api/family/own-keys', { open }, { headers: { [FAMILY_CALL_HEADER]: '1' }, timeoutMs: 5_000 })
+      .then((r) => (r.ok ? null : endTenant(t.key, '没能更新 API Key 的开关'))).catch(() => {});
+  }
+});
+
+// 管理员代发的那一轮里，agent 也会调到成员的 dimensio（开子会话、调接口）。给不给用由核心算好（identity.mjs agentsFor），这里只把原因说清楚
+const noAccess = (ctx, text) => (ranByAdmin(ctx) ? '该成员的 dimensio 未启用、未授权，或成员已填写自己的 API Key、登录自己的账号：此时仅限成员本人使用，管理员代为发送的消息不能使用' : text);
 
 // 每个账号最近一次用 dimensio 时的身份（协作配置的推送要按身份算「能派给哪几家、哪些协作空间」，推送由总线 / 实例起来触发、手上没有 ctx）
 const lastCtx = new Map();   // ctx.key → ctx
@@ -601,7 +640,7 @@ const FAMILY_CALL_HEADER = 'x-dimensio-family-call';
 const FAMILY_OPS = new Set(['spawn', 'deliver', 'state', 'info', 'routine', 'routine-status', 'stop', 'config', 'configure', 'manage']);
 export async function familyCall(ctx, op, body, timeoutMs = 30_000) {
   if (!FAMILY_OPS.has(op)) throw new Error('unknown family op: ' + op);
-  if (!agentEnabled('dimensio') || !ctx || !ctx.allowDimensio) throw new Error('dimensio 没开，或这个账号没有 dimensio');
+  if (!agentEnabled('dimensio') || !ctx || !ctx.allowDimensio) throw new Error(noAccess(ctx, 'dimensio 没开，或这个账号没有 dimensio'));
   const inst = await instanceFor(ctx);
   if (!inst) throw new Error(`dimensio 当前使用人数已达上限（${TENANT_MAX}），请稍后重试`);
   if (inst === admin && !adminDataSettled) throw new Error('dimensio 正在将旧数据复制到新的数据目录，请稍后重试');
@@ -620,7 +659,7 @@ export async function familyCall(ctx, op, body, timeoutMs = 30_000) {
 // 设置页要的四档落点由这个身份的实例按传过来的策略现算（harness/server/dispatch-routes.ts）。实例没起就拉起来（同进 dimensio 设置分区）。
 async function readyInstance(ctx) {
   if (!agentEnabled('dimensio')) throw new Error('dimensio 没开');
-  // 只给管理员与有 dimensio 的成员：快照访客等别的身份在 instanceFor 里会落到管理员实例上，不能借它看到管理员能用的型号
+  // 只给管理员与有 dimensio 的成员：插件沙箱等别的身份在 instanceFor 里会落到管理员实例上，不能借它看到管理员能用的型号
   if (!ctx || ctx.snap || (ctx.kind !== 'admin' && ctx.kind !== 'user')) throw new Error('这个身份用不了 dimensio');
   if (ctx.kind === 'user' && !ctx.allowDimensio) throw new Error('这个账号没有 dimensio 的使用权限');
   const inst = await instanceFor(ctx);
@@ -669,7 +708,7 @@ export function registerHarnessRoutes(router, { identify }) {
     if (!ctx) return false;
     if (!ctx.allowDimensio) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'dimensio 未启用，或你的账号无使用权限' }));
+      res.end(JSON.stringify({ error: noAccess(ctx, 'dimensio 未启用，或你的账号无使用权限') }));
       return false;
     }
     const inst = await instanceFor(ctx);
@@ -722,6 +761,23 @@ export async function busyRuns() {
     return runs || (r.json?.running ? 1 : 0);
   }));
   return counts.reduce((a, b) => a + b, 0);
+}
+
+// 轮说完之后还挂着的：后台子 agent、后台命令、终端算在干活；约好的定时唤醒算有计划。问不到按说不清处理。
+// 主实例是有人打开才拉起的。盘上还有约好的唤醒、它却没在跑（容器重启过、没人进过 dimensio）时先拉起来：到点触发的定时器在它那边。
+const sleepingWakeups = () => {
+  try { return agentEnabled('dimensio') && !admin.alive() && !!process.env.SESSIONS_DIR && readdirSync(path.join(process.env.SESSIONS_DIR, 'wakeups')).some((f) => f.endsWith('.json')); }
+  catch { return false; }
+};
+export async function pendingWork() {
+  if (sleepingWakeups() && !(await admin.ensure())) return null;
+  const all = [admin, ...tenants.values()].filter((t) => t.alive());
+  const got = await Promise.all(all.map((t) => t.request('GET', '/api/standing-work')));
+  if (got.some((r) => !r.ok || !r.json)) return null;
+  return {
+    busy: got.some(({ json }) => json.agents || json.jobs > 0 || json.terminals > 0),
+    planned: got.some(({ json }) => json.wakeups > 0),
+  };
 }
 
 // 协作在跑表（runtime/collab-live.mjs）对账用：各实例的属主键（= ctx.key）、是否在跑、此刻在跑哪些会话（问不到回 null）。

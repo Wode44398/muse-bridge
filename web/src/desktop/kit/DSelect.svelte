@@ -4,7 +4,8 @@
   // 注意：弹层是 position:fixed——放进带 transform 的祖先会被劫持定位，
   // 页面过渡场景（如设置 sheet 动画中）请等落定再开。
   import '../tokens.css';
-  let { options = [], value = $bindable(), disabled = false, onchange, width = '' } = $props();
+  // label：读屏念的名字，旁边的文字和它没有关联时给
+  let { options = [], value = $bindable(), disabled = false, onchange, width = '', label = '' } = $props();
 
   let open = $state(false);
   let hi = $state(0);                 // 弹层内高亮下标
@@ -50,7 +51,7 @@
 <svelte:window onpointerdowncapture={onDocDown} onresize={() => { open = false; }} />
 
 <button class="trg" bind:this={btnEl} {disabled} style:width={width || undefined}
-        aria-haspopup="listbox" aria-expanded={open}
+        aria-haspopup="listbox" aria-expanded={open} aria-label={label ? `${label} ${current.label}` : undefined}
         onclick={() => (open ? (open = false) : openPop())} onkeydown={onkey}>
   <span class="lbl">{current.label}</span>
   <svg class="chev" class:up={open} viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
@@ -59,7 +60,7 @@
 </button>
 
 {#if open}
-  <div class="pop" bind:this={popEl} style={popStyle} role="listbox">
+  <div class="pop" bind:this={popEl} style={popStyle} role="listbox" aria-label={label || undefined}>
     {#each options as o, i (o.value)}
       {#if o.group && o.group !== options[i - 1]?.group}
         <div class="grp-hd">{o.group}</div>

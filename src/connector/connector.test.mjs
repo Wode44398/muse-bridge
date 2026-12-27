@@ -168,6 +168,13 @@ test('在 bridge 里确认：卡上不带数字、输错计次、输对后等待
   assert.ok(!names.includes('run_command') && !names.includes('read_file') && !names.includes('browser'));
   const r = await callTool(tok.body.access_token, 'bridge_call', { op: 'files.list', args: {} });
   assert.ok(r.isError && /完全访问/.test(textOf(r)));
+  // agent 密钥等同本人登录，拿它直连就是完全访问：本档能生成的话，档位形同虚设。放行模式下没有批准卡兜着，也要拒
+  await api('/api/connector/settings', { confirm: 'none' });
+  try {
+    const mint = await callTool(tok.body.access_token, 'bridge_call', { op: 'keys.create', args: { label: '越档' } });
+    assert.ok(mint.isError && /完全访问/.test(textOf(mint)) && !/bak_/.test(textOf(mint)), 'keys.create：' + textOf(mint).slice(0, 60));
+    assert.ok(!(await callTool(tok.body.access_token, 'bridge_call', { op: 'keys.list' })).isError, '看有哪些密钥照给');
+  } finally { await api('/api/connector/settings', { confirm: 'bridge' }); }
   // 通用接口能调任意 /api 路由（含文件与连接器设置），本档同样不给
   for (const op of ['api.get', 'api.call', 'api.routes']) {
     const a = await callTool(tok.body.access_token, 'bridge_call', { op, args: { path: '/api/files?path=.' } });

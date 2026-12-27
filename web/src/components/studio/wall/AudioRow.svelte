@@ -132,7 +132,7 @@
     const el = e.currentTarget;
     const go = (ev) => { const r = el.getBoundingClientRect(); ctl.seek(take, Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width))); };
     go(e);
-    el.setPointerCapture?.(e.pointerId);
+    try { el.setPointerCapture(e.pointerId); } catch {}
     const mv = (ev) => go(ev), up = () => { el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
     el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   }

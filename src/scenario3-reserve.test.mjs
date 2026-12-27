@@ -319,12 +319,12 @@ test('审计：目录在运行中被删会重建；multiUser / hidden 进白名�
   assert.equal(rows[0].meta.codeHash, rows[1].meta.codeHash, '发码与作废对得上');
   assert.equal(JSON.stringify(rows).includes('SECRETCODE12'), false, '码本身不进文件');
   assert.deepEqual(safeMeta({ multiUser: false, hidden: true, what: 'routines' }), { multiUser: false, hidden: true, what: 'routines' });
-  // 用量事件：快照访客那一轮 scope 是快照令牌，账记给铸造者
+  // 用量事件：scope 与计费人各记各的
   const { USAGE_EVENT_DIR } = await import('./runtime/audit-log.mjs');
   rmSync(USAGE_EVENT_DIR, { recursive: true, force: true });
-  assert.equal(await appendUsageEvent({ actor: 'c:tk', scope: 'c:tk', billedTo: 'u:alice', tokens: 3, cost: 0.1, source: 'snap' }), true);
+  assert.equal(await appendUsageEvent({ actor: 'admin', scope: 'u:bob', billedTo: 'u:alice', tokens: 3, cost: 0.1, source: 'proxy' }), true);
   const ev = await readUsageEvents({ limit: 1 });
-  assert.equal(ev[0].scope, 'c:tk');
+  assert.equal(ev[0].scope, 'u:bob');
   assert.equal(ev[0].billedTo, 'u:alice');
 });
 
@@ -350,7 +350,7 @@ test('noteTurnUsage（对话 / 定时任务收尾时调）：actor / scope 取�
   assert.equal(contextFor(null).key, 'admin');
 });
 
-test('浏览器：只有主机身份开进桌面壳，其他属主无头（成员持久配置档、快照访客临时 profile）；closeBrowsersOf 只收那个人的，启动途中被收也不留孤儿', async () => {
+test('浏览器：只有主机身份开进桌面壳，其他属主无头（成员持久配置档、插件沙箱临时 profile）；closeBrowsersOf 只收那个人的，启动途中被收也不留孤儿', async () => {
   const { CdpSession } = await import('./runtime/cdp.mjs');
   const br = await import('./runtime/claude-browser.mjs');
   const origLaunch = CdpSession.prototype.launch;
@@ -373,7 +373,7 @@ test('浏览器：只有主机身份开进桌面壳，其他属主无头（成�
     assert.equal(br._desktopAllowed(ws), true, '只给路径的老调用方（Codex 通道）照旧');
     assert.equal(br._desktopAllowed(poolRef('admin', ws)), true);
     assert.equal(br._desktopAllowed(poolRef('u:alice', ws)), false);
-    assert.equal(br._desktopAllowed(poolRef('c:tk', ws)), false, '快照访客也不进壳');
+    assert.equal(br._desktopAllowed(poolRef('c:tk', ws)), false, '插件沙箱也不进壳');
     const proxied = contextFor({ kind: 'user', user: 'alice', tier: 'pro', actor: 'admin' });
     assert.equal(br._desktopAllowed(poolRef(proxied, ws)), false, '管理员代聊时用的是被代那个人的浏览器');
     const a = await br.getBrowser(poolRef('admin', ws));
@@ -381,7 +381,7 @@ test('浏览器：只有主机身份开进桌面壳，其他属主无头（成�
     const m = await br.getBrowser(poolRef('u:alice', ws));
     const s = await br.getBrowser(poolRef('c:tk', ws));
     assert.deepEqual(calls, [true, false, false]);
-    assert.deepEqual(profiles, [br.profileDirFor('admin'), br.profileDirFor('u:alice'), ''], '主机 / 成员持久，快照访客临时');
+    assert.deepEqual(profiles, [br.profileDirFor('admin'), br.profileDirFor('u:alice'), ''], '主机 / 成员持久，插件沙箱临时');
     assert.match(profiles[1], /alice[\\/]\.bridge[\\/]browser-profile$/);
     assert.notEqual(m, a);
     assert.equal(br.closeBrowsersOf('u:alice'), 1);

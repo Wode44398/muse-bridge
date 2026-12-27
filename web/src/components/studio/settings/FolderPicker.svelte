@@ -4,11 +4,14 @@
   // 可以逐级进入、面包屑回退、就地新建文件夹；选定 = 当前所在的这一层。
   // 宽屏是居中小对话框，手机（< 700px）是推入的整页；返回键 / Esc 先退一层目录，到根再关。
   import { onMount, untrack } from 'svelte';
+  import '../../modelhub/look.css';
+  import './look.css';
   import { api } from '../../../lib/api.js';
   import { pushBackLayer } from '../../../lib/nav.js';
   import { t, tr } from '../../../lib/i18n.js';
 
-  let { value = '', title = '', onPick, onClose } = $props();
+  // look：从新设置外壳里打开的
+  let { value = '', title = '', look = false, onPick, onClose } = $props();
 
   const norm = (p) => String(p || '').replace(/\\/g, '/').split('/').filter(Boolean).join('/');
   let path = $state('');
@@ -59,7 +62,7 @@
   });
 </script>
 
-<div class="ov" class:narrow role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+<div class="ov" class:narrow class:look class:hbl={look} class:msl={look} class:fp={look} class:lk-raw={look} class:phone={look && narrow} role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
   <div class="dlg" role="dialog" aria-modal="true" aria-label={title || t('保存位置')}>
     <header class="top">
       <button type="button" class="hbtn" aria-label={path ? t('上一级') : t('关闭')} onclick={back}>

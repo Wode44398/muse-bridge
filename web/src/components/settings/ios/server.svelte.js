@@ -1,5 +1,5 @@
 // 设置 › 服务器（iOS 外壳，只给管理员）：原来盖在设置上的「服务端控制台」并进来的几行——
-// 服务状态、成员与额度、默认文件夹、扩展、公网访问。控制台里还没拆出来的细页从这几行直达控制台对应那一页（openServerAdmin）。
+// 服务器管理、成员与额度、默认文件夹、扩展、公网访问。控制台里还没拆出来的细页从这几行直达控制台对应那一页（openServerAdmin）。
 import { me } from '../../../lib/state.svelte.js';
 import { api } from '../../../lib/api.js';
 import { t, tr } from '../../../lib/i18n.js';

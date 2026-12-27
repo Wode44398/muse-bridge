@@ -11,6 +11,7 @@ import * as claudeProjects from '../../claude-projects.mjs';
 import { CALL_RE, _resetCalls, _reloadCalls } from '../../collab/calls.mjs';
 import { builtinLimits, cap } from '../../collab/spaces.mjs';
 import { INTERNAL_IDENTITY, replayHeadersOf, identityOfCtx } from '../identity.mjs';
+import { laneKey, ranByAdmin } from '../principal.mjs';
 import { linkExtras, linkAgent, idReOf, reservedNames, claudeOwn, driverOverride, dirCache } from './links.mjs';
 import { attachedCalls, autoFamily } from './turn.mjs';
 import { _setWakeTiming, scheduleWake } from './wake.mjs';
@@ -76,7 +77,7 @@ const cache = new Map();         // file -> { links }
 export const K = (key, sid) => key + '|' + sid;
 export const inbox = new Map();         // key|sid -> [{ kind:'message'|'note', from, ... }]
 export const streak = new Map();        // key|sid -> 连续自动续的轮数
-export const replayByKey = new Map();   // key -> { headers, url, body }（最近一次真人请求的身份）
+export const replayByKey = new Map();   // laneKey(ctx) -> { headers, url, body }（最近一次真人请求的身份；管理员代发的另记一格）
 export const wakeTimers = new Map();
 // 唤醒计时器走宿主计时器（runtime/host-timer.mjs）：演出实例里它挂在演出时钟上，「一轮收尾后等 1.5 秒再判要不要叫醒」按演出时间算。
 export const wakeTimer = hostTimer;
@@ -96,7 +97,7 @@ export const inFlight = new Map();      // key|sid -> 正在 wake 里送出、�
 let flushQueued = false;
 
 // 读回的条目按白名单收紧（文件可能被手改过）：只留认识的字段，取值逐个校验；不合格的整条丢掉
-const ITEM_STATUS = new Set(['done', 'failed', 'stopped']);
+const ITEM_STATUS = new Set(['done', 'failed', 'stopped', 'background']);
 const ITEM_RELATION = new Set(['parent', 'child', 'sibling', 'linked']);
 function cleanItem(it, now) {
   if (!it || typeof it !== 'object' || (it.kind !== 'message' && it.kind !== 'note' && it.kind !== 'receipt')) return null;
@@ -119,10 +120,13 @@ function cleanItem(it, now) {
   if (it.driver === 'user') o.driver = 'user';
   if (it.notice === true) o.notice = true;
   if (it.queue === true) o.queue = true;
+  if (it.lent === true) o.lent = true;
   if (it.followUp === true) o.followUp = true;
   if (it.replyVia === 'chat') { o.replyVia = 'chat'; if (typeof it.replyAgent === 'string' && PARENT_AGENT_RE.test(it.replyAgent)) o.replyAgent = it.replyAgent; }
   if (typeof it.fromAgent === 'string' && PARENT_AGENT_RE.test(it.fromAgent) && it.fromAgent !== 'claude') o.fromAgent = it.fromAgent;
   if (typeof it.call === 'string' && CALL_RE.test(it.call)) o.call = it.call;
+  if (Array.isArray(it.calls)) { const cs = it.calls.filter((x) => typeof x === 'string' && CALL_RE.test(x)).slice(0, 20); if (cs.length > 1) o.calls = cs; }
+  if (it.halted === true) { o.halted = true; if (it.released === true) o.released = true; }
   o.at = at;
   return o;
 }
@@ -149,14 +153,14 @@ export function ensureFamilyLoaded(ctx) {
   if (raw.inbox && typeof raw.inbox === 'object') {
     for (const [sid, list] of Object.entries(raw.inbox)) {
       if (!LOOSE_SID_RE.test(sid) || !Array.isArray(list)) continue;
-      // 等待凭据仅对当前进程中的活轮有效，重启不能把旧阶段当作已完成的回报重放。
-      const items = list.filter(it => !it?.waitId).map((it) => cleanItem(it, now)).filter(Boolean);
+      // 等待凭据仅对当前进程中的活轮有效：停滞提醒重启后作废；阶段答复是正文，照送，只是不再带凭据（cleanItem 不收 waitId）。
+      const items = list.filter(it => !it?.waitId || it.status === 'background').map((it) => cleanItem(it, now)).filter(Boolean);
       if (!items.length) continue;
       const k = K(ctx.key, sid);
       const merged = [...items, ...(inbox.get(k) || [])];
       while (merged.length > 30) merged.shift();
       inbox.set(k, merged);
-      if (items.some((it) => !it.quiet && it.at && now - it.at <= REPLAY_WINDOW_MS)) toWake.push(sid);
+      if (items.some((it) => !it.quiet && !(it.halted && !it.released) && it.at && now - it.at <= REPLAY_WINDOW_MS)) toWake.push(sid);
     }
   }
   if (raw.streak && typeof raw.streak === 'object') {
@@ -228,12 +232,14 @@ function flushFamilyNow() {
 // 重放身份：记到了真人请求的身份就用它；没有（服务刚重启、还没人发过话）就按这个身份现拼一份（同 agent 接口的进程内身份标记），
 // 现拼的不写回缓存——之后来了真人请求，以真人的为准。
 // given = 调用方已经认好的身份（dimensio 实例凭据、agy / Codex 会话的主人）：没有记到真人请求时优先用它现拼，同样不写回。
+// 管理员代发的那一轮（ranByAdmin）只认代发那一格，现拼的也带上这一点：拿成员本人的来用，就花得了他自己的 Key。
 export function replayFor(ctx, given = null) {
-  const rp = ctx ? replayByKey.get(ctx.key) : null;
+  const rp = ctx ? replayByKey.get(laneKey(ctx)) : null;
   if (rp) return rp;
   let identity = given && typeof given === 'object' && given.kind ? given : null;
   if (!identity) { try { identity = identityOfCtx(ctx); } catch { identity = null; } }
   if (!identity) return null;
+  if (ranByAdmin(ctx)) identity = { ...identity, actor: ctx.actor };
   try { return { headers: replayHeadersOf({ headers: {}, [INTERNAL_IDENTITY]: identity }), url: '/api/chat', body: { client: 'web' } }; } catch { return null; }
 }
 

@@ -296,6 +296,13 @@ export function applySdkUsage(u, acct) {
 
 // 化石清理：重置时刻已过去 1 小时以上的桶直接删——老版本 SDK 留下的过期 pct
 // （如 5 月底的 seven_day 78%）曾被前端当成"唯一有数据的行"永久展示。各号的槽都清。
+/** 忘掉几个号的读数（成员移除自己的账号、账号删除时）。 */
+export function forgetAccounts(ids) {
+  let changed = false;
+  for (const id of ids) if (byAccount[id]) { delete byAccount[id]; changed = true; }
+  if (changed) persistStatus();
+}
+
 export function pruneStaleLimits() {
   let changed = false;
   for (const st of Object.values(byAccount)) {
@@ -416,7 +423,7 @@ export function classifyError(raw, kind) {
   const k = kind || '';
   // SDK 自己找不到二进制（绕过了 claude-cli.mjs 的路径）：同一类问题，指到设置页看进度 / 重试
   if (/native cli binary .*not found/.test(s)) {
-    return { kind: 'engine', title: 'Claude Code 运行组件尚未就绪', hint: '服务端将自动下载该组件，管理员可在「设置 › Claude」中查看进度或重试。' };
+    return { kind: 'engine', title: 'Claude Code 运行组件尚未就绪', hint: '服务器将自动下载该组件，管理员可在「设置 › Claude」中查看进度或重试。' };
   }
   if (k === 'rate_limit' || /rate.?limit|usage limit|too many requests|\b429\b/.test(s)) {
     const rej = lastRejection || {};
@@ -441,20 +448,20 @@ export function classifyError(raw, kind) {
       }
       return configured
         ? { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」中更新该账号的令牌，更新后立即生效；也可在托盘菜单「本机服务端 › 重新配置…」中重新填写。' }
-        : { kind: 'auth', title: '服务端尚未配置 Claude 认证', hint: '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key，在托盘菜单「本机服务端 › 重新配置…」中填写。订阅令牌也可添加到「设置 › Claude › 订阅账号池」，添加后立即生效。' };
+        : { kind: 'auth', title: '服务器尚未配置 Claude 认证', hint: '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key，在托盘菜单「本机服务端 › 重新配置…」中填写。订阅令牌也可添加到「设置 › Claude › 订阅账号池」，添加后立即生效。' };
     }
     if (keyMode === 'env') {
-      return { kind: 'auth', title: 'API Key 无效', hint: 'API Key 无效或已被撤销。请更换为有效的 ANTHROPIC_API_KEY 后重启服务：Docker 部署需修改 .env 并运行 docker compose up -d，直接部署需修改服务的环境变量。设置该变量时，账号池中的订阅令牌不会生效。' };
+      return { kind: 'auth', title: 'API Key 无效', hint: 'API Key 无效或已被撤销。请更换为有效的 ANTHROPIC_API_KEY 后重启服务器：Docker 部署需修改 .env 并运行 docker compose up -d，直接部署需修改服务的环境变量。设置该变量时，账号池中的订阅令牌不会生效。' };
     }
     if (keyMode === 'config') {
-      return { kind: 'auth', title: 'API Key 无效', hint: 'config.json 中的 anthropicApiKey 无效或已被撤销。请更换后重启服务，或将订阅令牌添加到「设置 › Claude › 订阅账号池」，添加后立即改用订阅账号。' };
+      return { kind: 'auth', title: 'API Key 无效', hint: 'config.json 中的 anthropicApiKey 无效或已被撤销。请更换后重启服务器，或将订阅令牌添加到「设置 › Claude › 订阅账号池」，添加后立即改用订阅账号。' };
     }
     if (configured && keyMode === 'config-unused') {
-      return { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」中更新该账号的令牌，更新后立即生效。config.json 中的 anthropicApiKey 当前未使用：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY（Docker 部署写入 .env）后重启服务。' };
+      return { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或「服务器管理 › Claude 账号」中更新该账号的令牌，更新后立即生效。config.json 中的 anthropicApiKey 当前未使用：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY（Docker 部署写入 .env）后重启服务器。' };
     }
     return configured
-      ? { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」中更新该账号的令牌，更新后立即生效；也可运行 npm run set-auth -- <新令牌> 后重启服务。' }
-      : { kind: 'auth', title: '服务端尚未配置 Claude 认证', hint: '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key（ANTHROPIC_API_KEY）。订阅令牌可添加到「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」，添加后立即生效。也可在 Docker 部署中将令牌写入 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后运行 docker compose up -d；直接部署时运行 npm run set-auth -- <令牌> 后重启服务。' };
+      ? { kind: 'auth', title: '登录已失效', hint: '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或「服务器管理 › Claude 账号」中更新该账号的令牌，更新后立即生效；也可运行 npm run set-auth -- <新令牌> 后重启服务器。' }
+      : { kind: 'auth', title: '服务器尚未配置 Claude 认证', hint: '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key（ANTHROPIC_API_KEY）。订阅令牌可添加到「设置 › Claude › 订阅账号池」或「服务器管理 › Claude 账号」，添加后立即生效。也可在 Docker 部署中将令牌写入 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后运行 docker compose up -d；直接部署时运行 npm run set-auth -- <令牌> 后重启服务器。' };
   }
   if (k === 'billing_error' || /billing|payment|insufficient|out of credit/.test(s)) {
     return { kind: 'billing', title: '账户额度或计费异常', hint: '请检查 Claude 订阅与额度状态。' };
@@ -463,7 +470,7 @@ export function classifyError(raw, kind) {
     return { kind: 'server', title: 'Claude 服务器暂时不可用', hint: '通常为临时过载，请稍后重新发送。' };
   }
   if (/econnrefused|enotfound|etimedout|econnreset|fetch failed|network|socket hang|getaddrinfo|dns|timeout/.test(s)) {
-    return { kind: 'network', title: '无法连接 Claude 服务器', hint: '请检查服务端所在电脑的网络与隧道，以及当前地区是否可以访问 api.anthropic.com。' };
+    return { kind: 'network', title: '无法连接 Claude 服务器', hint: '请检查服务器所在电脑的网络与隧道，以及当前地区是否可以访问 api.anthropic.com。' };
   }
   if (k === 'model_not_found' || /model.*not.*found|unknown model|does not exist/.test(s)) {
     return { kind: 'model', title: '所选模型不可用', hint: '请在右上角选择其他模型后重试。' };

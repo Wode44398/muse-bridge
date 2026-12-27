@@ -76,7 +76,7 @@ button:disabled{opacity:.6;cursor:default;filter:none}
 const LOCK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/></svg>';
 const GONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17H7A5 5 0 0 1 7 7"/><path d="M15 7h2a5 5 0 0 1 4 8"/><path d="M8 12h4"/><path d="m3 3 18 18"/></svg>';
 
-// 访客页语言（share / share-space / chat-snapshot / preview-host / site 共用）：默认中文，输出与改动前逐字节相同。
+// 访客页语言（share / share-space / preview-host / site 共用）：默认中文，输出与改动前逐字节相同。
 // 访客没有登录态、也拿不到 SPA 里的语言偏好，只能看地址与浏览器语言：
 //   ?lang=en / ?lang=zh 显式指定（同 SPA 的调试参数）> Accept-Language 里一个 zh 标签都没有 → 英文 > 其余（含缺省请求头）→ 中文。
 // 只要浏览器语言列表里有中文就出中文——系统是英文但也读中文的人（比如 en-US 的 Windows）不会被突然切成英文。

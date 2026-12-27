@@ -2,7 +2,7 @@
 // （经 loopback 路由）、远程客户端执行器（remote-control-client.mjs）都调 runBrowserAction，
 // 驱动同一个按工作空间隔离的 CDP 实例——侧栏面板实时直播 agent 的每一步。
 // 2026-10-21 之前 Claude 与 Codex 各有一套 switch，加动作要两边接；现合成一套，Claude 的
-// 聊天快照限制（去处白名单、关 eval、upload 限目录）经 opts 传进来。
+// 调用方的限制（去处白名单、upload 限目录）经 opts 传进来。
 
 import * as svc from './claude-browser.mjs';
 import { EXTRA_ACTIONS, EXTRA_DESC, runExtraAction, withDialogNote, networkList } from './browser-extra.mjs';
@@ -134,9 +134,8 @@ function appendNote(result, note) {
 }
 
 /**
- * opts（Claude 快照模式用；Codex / 远程客户端不传）：
+ * opts：
  *  - urlDenied(url) → Promise<拒绝原因|null>：去处白名单，动作前后都验（eval 前也验）
- *  - snap：快照访客（关 eval、拒 upload）
  *  - roots：upload 允许的目录（null = 不限）
  *  - caller：发起这次调用的对话（Claude 的 session id）；空 = 认不出，不做「别的对话动过」的提示
  *  - structured：结果对象上另挂 data（eval 的值类型 / 异常类别、network 列表、dprprobe 结论、截图的等待情况），不进给模型的文字；
@@ -155,7 +154,7 @@ export async function runBrowserAction(ws, args = {}, onActivity = null, opts = 
 
 async function runOne(ws, args, onActivity, opts) {
   const action = String(args.action || '') === 'tab_switch' ? 'tab_select' : String(args.action || '');
-  const { urlDenied = null, snap = false, roots = null, caller = '', structured = false } = opts;
+  const { urlDenied = null, roots = null, caller = '', structured = false } = opts;
   let data = null;   // structured 时挂到结果上（见 opts.structured）
   const withData = (r) => { if (structured && data && r && typeof r === 'object') r.data = data; return r; };
   // pool：浏览器实例从哪来。缺省 = claude-browser.mjs（服务器上 / 客户端内置浏览器）；Web Bridge（用户自己的浏览器）
@@ -163,7 +162,7 @@ async function runOne(ws, args, onActivity, opts) {
   const pool = opts.pool || svc;
   const emit = (browser) => onActivity?.({ action, url: browser?.url || '' });
   const verify = args.verify !== false;
-  // 快照：每次动作【之后】再验一遍当前 URL——点链接/页面自己跳转/重定向都可能把页面带到
+  // 有去处限制的调用方：每次动作【之后】再验一遍当前 URL——点链接/页面自己跳转/重定向都可能把页面带到
   // 白名单外，光在 navigate 入口拦不住。越界即刻拽回 about:blank。
   const strayed = async (browser) => {
     if (!urlDenied || !browser) return null;
@@ -422,7 +421,7 @@ async function runOne(ws, args, onActivity, opts) {
           return text(`已滚动 ${what}\n结果：${r.lines.join('；')}`);
         }
         case 'read_page': {
-          // 快照下先验 URL 再读——页面可能被定时器/重定向带出白名单，
+          // 有去处限制时先验 URL 再读——页面可能被定时器/重定向带出白名单，
           // read_page / screenshot 正是把页面内容交到模型手里的那两个口子。
           const stray = await strayed(b); if (stray) return stray;
           let rootBackendId;
@@ -457,8 +456,6 @@ async function runOne(ws, args, onActivity, opts) {
           return error(`${head}没通过：\n- ${rep.problems.join('\n- ')}`);
         }
         case 'eval': {
-          // 快照下关掉：任意 JS 等于把 URL 白名单一句 location.href 绕过去。
-          if (snap) return error('快照里不提供 eval——需要看页面内容请用 read_page / screenshot / console。');
           // 有去处限制的调用方：当前页已经在限制外（脚本跳转、定时器）就先拽回来，别在那一页上跑脚本读内容
           { const stray = await strayed(b); if (stray) return stray; }
           let value;
@@ -551,9 +548,9 @@ async function runOne(ws, args, onActivity, opts) {
         case 'upload':
         case 'set_value':
         case 'page_text': {
-          // find/network 都把页面内容交给模型：快照下先验 URL（同 read_page）。
+          // find/network 都把页面内容交给模型：有去处限制时先验 URL（同 read_page）。
           const stray = await strayed(b); if (stray) return stray;
-          const r = await runExtraAction(b, action, args, { roots, snap });
+          const r = await runExtraAction(b, action, args, { roots });
           if (structured && action === 'network' && (args.id == null || String(args.id).trim() === '')) {
             data = { network: networkList(b, args).map((e) => ({ id: e.id, url: e.url, method: e.method, status: e.status ?? null, state: e.state, error: e.error || '' })) };
           }

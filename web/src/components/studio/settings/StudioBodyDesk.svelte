@@ -22,12 +22,14 @@
   // Studio 列表读失败时，照旧在这里管自己的媒体服务。引的是核心 lib，不违反「核心不静态引扩展」。
   import { hub, loadHub, openHubSheet } from '../../../lib/modelHub.svelte.js';
   import { openSettings } from '../../../lib/settingsNav.svelte.js';
+  import { closedNote } from '../../../lib/ownKeys.js';
 
   let { fl = () => false, agentIds = null, openMgr = () => {}, openFolder = () => {} } = $props();
 
   // 设置外壳打开时已经拉过；这一页单独挂起来（直达 Studio 分区、外壳先挂后到）也补一次，同一时刻只发一个请求
   if (!hub.ok) loadHub();
-  const viaHub = $derived(hub.ok && !!hub.v2 && !hub.studioErr);
+  // 成员的照旧在这里管：他那一份只管交过去的几个，点开时各自去模型中心
+  const viaHub = $derived(hub.ok && !hub.member && !!hub.v2 && !hub.studioErr);
   // 行尾状态：只数 Studio 自己的服务与启用的模型（同服务管理器顶上那句），没有服务就不写
   const svcSum = $derived.by(() => {
     if (!sp.providers.length) return '';
@@ -92,7 +94,7 @@
       <DRow title={t('Google 云凭据')} highlight={fl('st-google')} onclick={() => openHubSheet({ type: 'vertex' })} />
     </DGroup>
   {:else}
-    <DGroup label={t('媒体服务')} foot={sp.err || ''}>
+    <DGroup label={t('媒体服务')} foot={sp.err || (sp.own?.ok === false ? closedNote(sp.own) : '')}>
       {#each sp.providers as p (p.id)}
         <button class="drow prow" class:hl={fl('st-providers') && p === sp.providers[0]} onclick={() => openMgr({ view: 'edit', id: p.id })}>
           {@render plogo(p)}
@@ -101,7 +103,7 @@
           <svg class="chev" viewBox="0 0 6 10" width="6" height="10" aria-hidden="true"><path d="M1 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       {/each}
-      <DRow title={t('添加服务…')} highlight={fl('st-providers') && !sp.providers.length} onclick={() => openMgr({ view: 'presets' })} />
+      {#if sp.own?.ok !== false}<DRow title={t('添加服务…')} highlight={fl('st-providers') && !sp.providers.length} onclick={() => openMgr({ view: 'presets' })} />{/if}
       {#if sp.providers.length}<DRow title={t('管理全部服务')} onclick={() => openMgr({ view: 'list' })} />{/if}
     </DGroup>
   {/if}

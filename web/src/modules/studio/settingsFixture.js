@@ -188,7 +188,7 @@ function doImport() {
   };
   for (const id of ['google', 'gemini', 'openrouter', 'local']) {
     if (!S.available[id]) {
-      items.push({ id, ok: false, status: 'missing', reason: id === 'local' ? '这台电脑上还没部署本机图像模型（设置 › Gemini › 本机图像模型）' : '主机上没有配置' });
+      items.push({ id, ok: false, status: 'missing', reason: id === 'local' ? '此电脑尚未部署本机图像模型' : '主机上没有配置' });
       continue;
     }
     const base = id === 'google'

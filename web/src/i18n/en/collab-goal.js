@@ -22,7 +22,7 @@ export default {
   '规划者会话状态未确认，可到 {agent} 分页查看。该会话若在 2 分钟内写入看板，将自动归入此目标。': 'Planner session status unconfirmed. Check the {agent} page. If the session writes to the board within 2 minutes, it joins this goal automatically.',
   '这个目标正在创建。可到 {agent} 分页查看': 'This goal is already being created. Check the {agent} tab',
   '此协作空间暂无可担任规划者的 agent。请在「设置 › 协作」中调整参与的 agent。': 'No agent in this collaboration space can be the planner. Change participating agents in Settings → Collaboration.',
-  '创建工作组失败：服务端异常': 'Couldn’t create the work group: server error',
+  '创建工作组失败：服务器异常': 'Couldn’t create the work group: server error',
   '创建工作组失败（{code}）': 'Couldn’t create the work group ({code})',
   // —— 工作组详情 ——
   '工作组详情': 'Work group details',
@@ -58,7 +58,7 @@ export default {
   'dimensio 不支持接任': 'dimensio can’t take over',
   '接任者需在同一协作空间内': 'The new planner must be in the same collaboration space',
   '当前账号不能使用 {agent}': 'This account can’t use {agent}',
-  '当前服务端不支持接任': 'This server doesn’t support reassignment',
+  '当前服务器不支持接任': 'This server doesn’t support reassignment',
   '无法确认会话状态': 'Can’t confirm the session’s status',
   '当前账号无法修改此工作组': 'This account can’t change this work group',
   '与工作组当前状态冲突': 'Conflicts with the work group’s current state',

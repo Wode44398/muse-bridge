@@ -96,6 +96,7 @@ export interface ProviderAdapter {
   id: ProviderId;
   model: string;
   capabilities: Capabilities;
+  own?: boolean; // 成员实例：带的是他自己填的 Key（用量账本据此记来源）
   // Encode the neutral turn to the provider wire format, call the API, and
   // translate the provider's stream back into neutral StreamEvents.
   stream(turn: Turn, signal?: AbortSignal): AsyncIterable<StreamEvent>;

@@ -7,14 +7,9 @@
 //
 // 工作空间路径一律经 authorizeProjectPath 圈定（admin 任意本地目录、Pro 限自己空间、
 // share 走 requireCtx 直接 401），全局 Origin CSRF 闸已覆盖所有 POST。
-//
-// 聊天快照（kind:'snap'，公开 /c/ 链接的匿名访客）拿到的是【阉割版工作台】：
-//   审阅 ✓ / 文件 ✓ / 浏览器【只读直播】✓ / 终端 ✗
-// ws 参数对 snap 一律忽略、强制取 ctx.cwd（快照桶），前端传什么都改不了作用域。
 
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import { promises as fsp } from 'node:fs';
 import { readBody } from '../runtime/body.mjs';
 import { requireCtx } from '../runtime/identity.mjs';
@@ -22,7 +17,7 @@ import { withinRoot } from '../runtime/http-file.mjs';
 import { authorizeProjectPath } from '../claude-projects.mjs';
 import { writeSseHeaders, sseWrite, startHeartbeat } from '../runtime/sse.mjs';
 import { poolRef, cleanSessionId } from '../runtime/principal.mjs';
-import { gitInvocation } from '../runtime/member-boundary.mjs';
+import { runGit } from '../runtime/member-box.mjs';
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // git 恒定空树 hash
 // 浏览器直播帧流控：每个观众最多这么多帧在路上没回 ack（见 stream 路由）。
@@ -33,19 +28,14 @@ const GIT_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const fail = (res, e) => json(res, e?.status || 500, { error: e?.message || String(e) });
 
-// 成员目录里的仓库配置是成员自己能写的：经 gitInvocation 加覆盖（钩子、fsmonitor、签名程序、外部 diff）并剔凭据环境
+// 成员目录里的仓库配置是成员自己能写的：runGit 加覆盖（钩子、fsmonitor、签名程序、外部 diff）、剔凭据环境，开着成员沙箱时在他的沙箱里跑
 function git(ws, args, { maxBuffer = 16 * 1024 * 1024 } = {}) {
-  const inv = gitInvocation(ws, ['-c', 'core.quotepath=false', ...args], GIT_ENV);
-  return new Promise((resolve) => {
-    execFile('git', inv.args, { cwd: ws, env: inv.env, timeout: 15_000, maxBuffer, windowsHide: true }, (err, stdout) => {
-      resolve(err ? null : String(stdout ?? ''));
-    });
-  });
+  return runGit(ws, ['-c', 'core.quotepath=false', ...args], { env: GIT_ENV, timeout: 15_000, maxBuffer }).then((r) => (r.err ? null : r.stdout));
 }
 
 // 工作空间在仓库里的相对前缀（仓库根 → ''，子目录 → 'a/b/'）。
-// 工作空间是某个仓库的【子目录】时（快照桶就落在 claude-bridge 仓里！），不加限定的
-// git diff/status 会把【整个仓库】的变更端上来——对公开快照访客等于泄露整份源码工作树。
+// 工作空间是某个仓库的【子目录】时（源码直跑的部署，成员目录就落在 claude-bridge 仓里！），不加限定的
+// git diff/status 会把【整个仓库】的变更端上来——对成员等于泄露整份源码工作树。
 // 所以下面所有 git 调用一律 `-- .` 限定到本目录子树，并把输出路径拉回工作空间相对：
 // diff 用 --relative（git 自己按 cwd 剥前缀），status 只认仓库相对路径、手工剥 prefix。
 // 「是不是仓库」与前缀并成一次 rev-parse（Windows 上每起一个 git 约 100ms，以前审阅一次串行起 8 个）。
@@ -282,21 +272,17 @@ async function computeGitMeta(ws) {
 
 export function registerClaudeDockRoutes(router, { identify }) {
   // 统一守卫：登录 → ctx；ws 参数 → 授权后的绝对路径。失败已回响应，返回 null。
-  //   shell:true = 需要完整权限（终端、浏览器的一切【操作】）——snap/普通 user 403。
-  //   watch:true = 只读旁观也放行（浏览器 state/stream）：snap 访客看得见直播、动不了。
+  //   shell:true = 需要完整权限（终端、浏览器）——普通 user 403。
   //   session = 浏览器要细到哪个对话（前端传 session.id）；bref 是带会话的浏览器池引用，终端仍用 ref（整个工作空间一个 shell）。
-  const dockCtx = (req, res, wsRaw, { shell = false, watch = false, session = '' } = {}) => {
+  const dockCtx = (req, res, wsRaw, { shell = false, session = '' } = {}) => {
     const ctx = requireCtx(identify, req, res);
     if (!ctx) return null;
-    const isSnap = ctx.kind === 'snap';
-    if (shell && !ctx.shell && !(watch && isSnap)) { json(res, 403, { error: '该功能仅对完整权限用户开放' }); return null; }
+    if (shell && !ctx.shell) { json(res, 403, { error: '该功能仅对完整权限用户开放' }); return null; }
     let ws;
-    // 快照身份忽略客户端传来的 ws，一律锁死在自己的桶：作用域不由前端说了算。
-    try { ws = authorizeProjectPath(ctx, isSnap ? ctx.cwd : wsRaw); } catch (e) { fail(res, e); return null; }
+    try { ws = authorizeProjectPath(ctx, wsRaw); } catch (e) { fail(res, e); return null; }
     // ref = 终端 / 浏览器池的引用（属主, 工作空间）：与 agent 侧同一把键（claude.mjs 按 poolRef(ctx, cwd) 取），
     // 面板与 agent 继续共用同一个 shell / 浏览器；别人进了同一个目录拿到的是另一份（开源路线 C6）。
-    // 快照不分会话：快照桶本身就是一个对话独占的目录，agent 那边也不带会话。
-    return { ctx, ws, ref: poolRef(ctx, ws), bref: poolRef(ctx, ws, isSnap ? '' : cleanSessionId(session)) };
+    return { ctx, ws, ref: poolRef(ctx, ws), bref: poolRef(ctx, ws, cleanSessionId(session)) };
   };
 
   // ── 元信息：文件页跳转用的相对路径 + git 仓库判定 + 能力位 ──────────────────
@@ -308,10 +294,9 @@ export function registerClaudeDockRoutes(router, { identify }) {
     const relRaw = path.relative(root, ws);
     const rel = relRaw === '' ? '' : (!relRaw.startsWith('..') && !path.isAbsolute(relRaw) ? relRaw.split(path.sep).join('/') : null);
     const { isGit, branch, worktree } = await gitMetaOf(ws);
-    // snap = 快照访客：前端据此只摆 审阅/文件/浏览器（只读）三件，并藏掉工作空间路径。
-    // wtNew = 本服务端能在这里开 worktree 会话（git 主检出、非快照）——输入栏 worktree 勾选框只认它：
+    // wtNew = 本服务端能在这里开 worktree 会话（git 主检出）——输入栏 worktree 勾选框只认它：
     // 前端先于服务端上线（apk 连着没重启的老服务端）时勾选框不出现，不会勾了却悄悄跑在主检出里。
-    json(res, 200, { rel, git: isGit, branch, worktree, wtNew: isGit && !worktree && ctx.kind !== 'snap', shell: !!ctx.shell, snap: ctx.kind === 'snap' });
+    json(res, 200, { rel, git: isGit, branch, worktree, wtNew: isGit && !worktree, shell: !!ctx.shell });
   });
 
   // ── 审阅：变更概览 ──────────────────────────────────────────────────────────
@@ -330,10 +315,10 @@ export function registerClaudeDockRoutes(router, { identify }) {
     const from = String(url.searchParams.get('from') || '');
     const abs = insideWs(ws, rel);
     if (!abs) return json(res, 400, { error: 'bad file path' });
-    // S4：from=重命名旧路径（组 diff 用），与 file 同规矩过 insideWs——否则公开 /c/ 快照
-    // 访客可用 ../../ 把 git pathspec 指到工作空间子树之外，读整个仓库任意文件的 diff。
+    // S4：from=重命名旧路径（组 diff 用），与 file 同规矩过 insideWs——否则成员
+    // 可用 ../../ 把 git pathspec 指到工作空间子树之外，读整个仓库任意文件的 diff。
     if (from && from !== rel && !insideWs(ws, from)) return json(res, 400, { error: 'bad from path' });
-    // 未跟踪标记用 u=1——st/ct 是身份系统的保留查询参数（share/snap 能力 token），
+    // 未跟踪标记用 u=1——st 是身份系统的保留查询参数（share 能力 token），
     // 带 st=U 会被 identify 当成过期分享 token 解析成 none → 401。
     const untracked = String(url.searchParams.get('u') || '') === '1';
     if (untracked) {
@@ -374,6 +359,7 @@ export function registerClaudeDockRoutes(router, { identify }) {
     let term;
     try {
       const svc = await import('../runtime/claude-term.mjs');
+      await svc.readyTerm(g.ref);
       const t = svc.ensureTerm(g.ref, url.searchParams.get('cols'), url.searchParams.get('rows'));
       term = { svc, t };
     } catch (e) { return fail(res, e); }
@@ -414,19 +400,19 @@ export function registerClaudeDockRoutes(router, { identify }) {
 
   // ── 浏览器：状态 / 直播流 / 导航 / 输入 / 视口 / 关闭 ───────────────────────
   router.on('GET', '/api/claude/browser/state', async (req, res, url) => {
-    const g = dockCtx(req, res, url.searchParams.get('ws'), { session: url.searchParams.get('session'), shell: true, watch: true });
+    const g = dockCtx(req, res, url.searchParams.get('ws'), { session: url.searchParams.get('session'), shell: true });
     if (!g) return;
     const { existingBrowser, browserIsolated } = await import('../runtime/claude-browser.mjs');
     const b = existingBrowser(g.bref);
     // isolated：这个会话开没开隔离存储（面板菜单的勾）；浏览器没起时也要报，面板才知道勾的状态
     const isolated = browserIsolated(g.bref);
     if (!b) return json(res, 200, { alive: false, isolated });
-    // desktop = 这份浏览器开在桌面壳里（只有主机身份会）。成员 / 快照访客的是无头浏览器：本机桌面客户端挂不上原生视图，面板要走帧流。
+    // desktop = 这份浏览器开在桌面壳里（只有主机身份会）。成员的是无头浏览器：本机桌面客户端挂不上原生视图，面板要走帧流。
     json(res, 200, { alive: true, url: b.url, tabs: b.tabs, desktop: !!b.desktopBroker, isolated, ...b.viewportReport() });
   });
 
   router.on('GET', '/api/claude/browser/stream', async (req, res, url) => {
-    const g = dockCtx(req, res, url.searchParams.get('ws'), { session: url.searchParams.get('session'), shell: true, watch: true });
+    const g = dockCtx(req, res, url.searchParams.get('ws'), { session: url.searchParams.get('session'), shell: true });
     if (!g) return;
     const { existingBrowser, touchBrowser, browserIsolated } = await import('../runtime/claude-browser.mjs');
     const b = existingBrowser(g.bref);
@@ -444,7 +430,7 @@ export function registerClaudeDockRoutes(router, { identify }) {
     // 登记观众：agent 的 navigate / tabs 据此告诉它用户此刻看不看得到页面（runtime/claude-browser.mjs viewerReport）
     const ua = String(req.headers['user-agent'] || '');
     const offViewer = b.addViewer({
-      kind: g.ctx.kind === 'snap' ? 'guest' : nativeView ? 'native' : 'stream',
+      kind: nativeView ? 'native' : 'stream',
       where: /bridge-client/i.test(ua) ? '桌面客户端' : /Android|iPhone|iPad|Mobile/i.test(ua) ? '手机' : '网页端',
     });
     let offCast = null;

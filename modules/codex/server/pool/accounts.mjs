@@ -14,6 +14,8 @@ import { FREEZE_ERR, isFrozen, makeFreeze, normFreeze } from '@bridge/core/runti
 
 export const LOCAL_ID = 'local';
 export const STRATEGIES = Object.freeze(['smart', 'fill', 'primary']);
+// 登录前还不知道是谁，先占位的名字
+export const PLACEHOLDER_LABEL = 'ChatGPT 账号';
 export const KINDS = Object.freeze(['local', 'chatgpt', 'apikey']);
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -107,6 +109,15 @@ export function newAccountId() {
   return id;
 }
 
+/**
+ * 给管理员看的账号名：没起过名字的显示登录邮箱（同一邮箱可以在几个工作区里，有工作区名就带上）。
+ * 只算不存：共享给成员的号，成员看到的仍是 label，管理员的邮箱不会跟着名字露出去。
+ */
+export function adminLabel(a) {
+  if (a.label === PLACEHOLDER_LABEL && a.email) return [a.email, a.workspaceName].filter(Boolean).join(' · ');
+  return a.label || a.id;
+}
+
 /** 新增或整条更新（登录成功后补全信息用）。 */
 export function upsertAccount(entry) {
   const reg = load();
@@ -126,7 +137,7 @@ export function updateAccount(id, patch = {}) {
   for (const [k, fix] of Object.entries(EDITABLE)) {
     if (!Object.hasOwn(patch, k)) continue;
     const v = fix(patch[k]);
-    if (k === 'label' && !v) continue;
+    if (k === 'label' && (!v || v === fix(adminLabel(a)))) continue;   // 原样存回来的显示名不算起名，邮箱不能就此变成成员也看得到的 label
     a[k] = v;
   }
   save('update');

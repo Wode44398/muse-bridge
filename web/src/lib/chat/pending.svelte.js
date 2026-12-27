@@ -1,5 +1,4 @@
 import { session } from '../state.svelte.js';
-import { IS_CSNAP } from '../csnap.js';
 
 // ---- 新会话首轮的占位（id 还没回来）----------------------------------------------
 // 新会话的 id 要等 CLI 起好（init 帧）才有，冷启动要几秒；这段时间侧栏里本来没有它——刚发出去就切走的话，
@@ -10,7 +9,7 @@ import { IS_CSNAP } from '../csnap.js';
 export const pendingNew = $state({ list: [], mine: null });   // list: [{ key, text, at, projectId }]
 let pendSeq = 0;
 export function notePendingNew(text) {
-  if (session.id || IS_CSNAP) return;
+  if (session.id) return;
   const key = 'new:' + (++pendSeq);
   pendingNew.list.push({ key, text, at: Date.now(), projectId: session.projectId || null });
   pendingNew.mine = key;

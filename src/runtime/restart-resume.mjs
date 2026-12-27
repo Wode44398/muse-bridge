@@ -1,4 +1,4 @@
-// 服务意外重启后自动继续被中断的对话（2026-10-28，设置 › Claude「服务意外重启时 › 自动继续被中断的对话」，默认开）。
+// 服务意外重启后自动继续被中断的对话（2026-10-28，设置 › Claude「服务器意外重启时 › 自动继续被中断的对话」，默认开）。
 //
 // inflight.mjs 已经能在启动时认出上一条命没跑完的轮，并在 transcript 末尾留下「被中断」；这里接着做一步：
 // 用那一轮开跑时记下的请求（身份头 + 请求体）在服务端替用户发一句「继续」。发法与限额续跑、排队消息相同——
@@ -209,6 +209,11 @@ function skipReason(rec, now) {
   try { if (!enabledFor({ dataDir: rec.dataDir || '' })) return '设置已关'; } catch {}
   return '';
 }
+
+/** 这个会话排着重启后的自动继续吗（net-resume.mjs 启动时据此让位）。 */
+/** 会话被停下：排着的自动继续作废。 */
+export function cancelRestartResume(key, sid) { load(); drop(K(key, sid), '已停下'); }
+export const restartPending = (key, sid) => { load(); return !!state.entries[K(key, sid)]; };
 
 // 单测用：不等计时器，立刻发
 export function _fireForTest(key, sid) { load(); return fire(K(key, sid)); }

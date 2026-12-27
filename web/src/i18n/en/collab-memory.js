@@ -15,5 +15,5 @@ export default {
   '当前目录不在协作空间内': 'This folder is not in a collaboration space',
   '共用记忆目录为空': 'Shared memory folder is empty',
   // —— 服务端下发与运行时拼接的文案 ——
-  '快照访客无法查看共用记忆': 'Snapshot visitors can’t view shared memory',
+  '此身份无法查看共用记忆': 'Shared memory isn’t available for this account',
 };

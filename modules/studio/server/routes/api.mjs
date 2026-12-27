@@ -38,12 +38,14 @@ import { readBody } from '@bridge/core/runtime/body.mjs';
 import { contextFor, INTERNAL_IDENTITY } from '@bridge/core/runtime/identity.mjs';
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { FEATURES } from '@bridge/core/config/index.mjs';
-import { assertPublicUrl, publicDispatcher } from '@bridge/core/runtime/public-net.mjs';
+import { assertPublicUrl } from '@bridge/core/runtime/public-net.mjs';
+import { assertOwnKeys, onOwnKeysChange, ownKeysView } from '@bridge/core/runtime/own-keys.mjs';
+import { dispatcherFor } from '../net.mjs';
 import {
   studioHostSnapshot, setStudioHostSettings, studioMineSnapshot, setStudioMineSettings, effectiveStudioSettings, onStudioSettingsChange,
 } from '@bridge/core/runtime/studio-settings.mjs';
 import {
-  studioOwner, isMemberOwner, listProviders, createProvider, updateProvider, deleteProvider, getProvider, normalizeProvider, normalizeBaseUrl,
+  lookupOwner, studioOwner, isMemberOwner, listProviders, createProvider, updateProvider, deleteProvider, getProvider, normalizeProvider, normalizeBaseUrl,
   providerSecret, sharedProvidersView, findProvider, loadedOwners, providersRev, onProvidersChange, HOST_OWNER, MEMBER_MAX_PROVIDERS, parseServiceAccount,
   DISCOVERABLE, isManaged,
 } from '../providers.mjs';
@@ -76,7 +78,8 @@ export function registerStudioApi(router, { identify }) {
     const ctx = contextFor(who);
     const owner = studioOwner(ctx);
     if (!owner) { json(res, 403, { error: 'Media Studio 未向你开放。管理员尚未启用或未授予你访问权限。' }); return null; }
-    return { ctx, owner };
+    // keys = 服务与 Key 按谁找：管理员代发的那一轮里来的，只看得到服务器共享的。作品、任务、设置照旧按 owner
+    return { ctx, owner, keys: lookupOwner(ctx) };
   };
   const body = async (req, res, max = 512 * 1024) => {
     try { return JSON.parse((await readBody(req, max)) || '{}') || {}; } catch { json(res, 400, { error: 'bad json' }); return null; }
@@ -87,7 +90,8 @@ export function registerStudioApi(router, { identify }) {
   };
 
   // —— 总线 ——
-  const snapshot = (owner) => ({ providers: listProviders(owner), rev: providersRev(owner), ...(isMemberOwner(owner) ? { shared: sharedProvidersView(owner) } : {}) });
+  // own：成员自己的 Key 现在给不给用（own-keys.mjs）。不给用时只剩看列表、看记录和删除，别的 403
+  const snapshot = (owner) => ({ providers: listProviders(owner), rev: providersRev(owner), ...(isMemberOwner(owner) ? { shared: sharedProvidersView(owner), own: ownKeysView(owner) } : {}) });
   const publishOne = (owner) => busPublish(owner, { type: 'studio.providers', ...snapshot(owner) });
   // 管理员的改动可能动到共享给成员的服务：读过注册表的成员一起推
   onProvidersChange((owner) => {
@@ -99,6 +103,8 @@ export function registerStudioApi(router, { identify }) {
     if (scope === 'host') for (const o of loadedOwners()) if (isMemberOwner(o)) busPublish(o, { type: 'studio.settings', scope });
   });
 
+  onOwnKeysChange(() => { for (const o of loadedOwners()) if (isMemberOwner(o)) { publishOne(o); busPublish(o, { type: 'studio.catalog' }); } });
+
   registerModelConfigRoutes(router, { guard, body, run });
 
   // —— 服务 ——
@@ -106,6 +112,7 @@ export function registerStudioApi(router, { identify }) {
   const checkUrl = async (owner, dialect, url) => { if (isMemberOwner(owner) && url && !NO_BASEURL.has(dialect)) await assertPublicUrl(normalizeBaseUrl(url)); };
   // 已存的服务按存档；编辑中的草稿先规范化（带上 id 用已存的 Key、临时 apiKey / serviceAccount 覆盖）
   const draftOf = async (owner, b) => {
+    assertOwnKeys(owner);
     const saved = b.id ? getProvider(String(b.id), owner) : null;
     if (!b.draft || typeof b.draft !== 'object') {
       if (!saved) throw Object.assign(new Error('没有这个媒体服务'), { status: 404 });
@@ -120,14 +127,14 @@ export function registerStudioApi(router, { identify }) {
       secret: { key: typeof b.draft.apiKey === 'string' && b.draft.apiKey.trim() ? b.draft.apiKey.trim() : base.key, sa: typeof b.draft.serviceAccount === 'string' && b.draft.serviceAccount.trim() ? b.draft.serviceAccount.trim() : base.sa },
     };
   };
-  const actx = (owner, secret) => ({ secret, dispatcher: isMemberOwner(owner) ? publicDispatcher() : undefined, signal: AbortSignal.timeout(45_000) });
+  const actx = (provider, owner, secret) => ({ secret, dispatcher: dispatcherFor(provider, owner), signal: AbortSignal.timeout(45_000) });
 
   router.on('GET', '/api/studio/providers', async (req, res) => {
     const g = guard(req, res); if (!g) return;
-    const member = isMemberOwner(g.owner);
+    const member = isMemberOwner(g.keys);
     run(res, async () => ({
-      ...snapshot(g.owner), presets: presetsView(member), dialects: DIALECT_KINDS, discoverable: DISCOVERABLE, authStyles: AUTH_STYLES, dialectAuth: DIALECT_AUTH, member,
-      canShare: g.owner === HOST_OWNER && FEATURES.multiUser === true,
+      ...snapshot(g.keys), presets: presetsView(member), dialects: DIALECT_KINDS, discoverable: DISCOVERABLE, authStyles: AUTH_STYLES, dialectAuth: DIALECT_AUTH, member,
+      canShare: g.keys === HOST_OWNER && FEATURES.multiUser === true,
       ...(member ? { maxProviders: MEMBER_MAX_PROVIDERS } : { vertexImport: { available: await importAvailable(), last: lastImport() } }),
     }));
   });
@@ -135,17 +142,18 @@ export function registerStudioApi(router, { identify }) {
   router.on('POST', '/api/studio/providers/create', async (req, res) => {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res); if (!b) return;
-    run(res, async () => { await checkUrl(g.owner, b.dialect, b.baseUrl); return { provider: createProvider(withoutHubFields(b), g.owner) }; });
+    run(res, async () => { assertOwnKeys(g.keys); await checkUrl(g.keys, b.dialect, b.baseUrl); return { provider: createProvider(withoutHubFields(b), g.keys) }; });
   });
 
   router.on('POST', '/api/studio/providers/update', async (req, res) => {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res); if (!b) return;
     run(res, async () => {
-      const cur = getProvider(String(b.id || ''), g.owner);
+      assertOwnKeys(g.keys);
+      const cur = getProvider(String(b.id || ''), g.keys);
       if (isManaged(cur)) throw managedError();
-      await checkUrl(g.owner, b.patch?.dialect || cur?.dialect, b.patch && b.patch.baseUrl);
-      return { provider: updateProvider(String(b.id || ''), withoutHubFields(b.patch), g.owner) };
+      await checkUrl(g.keys, b.patch?.dialect || cur?.dialect, b.patch && b.patch.baseUrl);
+      return { provider: updateProvider(String(b.id || ''), withoutHubFields(b.patch), g.keys) };
     });
   });
 
@@ -154,8 +162,8 @@ export function registerStudioApi(router, { identify }) {
     const b = await body(req, res); if (!b) return;
     run(res, () => {
       const id = String(b.id || '');
-      if (isManaged(getProvider(id, g.owner))) throw managedError();
-      deleteProvider(id, g.owner); dropLog(g.owner, id); return {};
+      if (isManaged(getProvider(id, g.keys))) throw managedError();
+      deleteProvider(id, g.keys); dropLog(g.keys, id); return {};
     });
   });
 
@@ -163,11 +171,11 @@ export function registerStudioApi(router, { identify }) {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res); if (!b) return;
     run(res, async () => {
-      const { provider, secret } = await draftOf(g.owner, b);
+      const { provider, secret } = await draftOf(g.keys, b);
       const t0 = Date.now();
       let result;
       try {
-        const r = await adapterFor(provider.dialect).test(provider, { ...actx(g.owner, secret), model: b.model ? String(b.model) : '' });
+        const r = await adapterFor(provider.dialect).test(provider, { ...actx(provider, g.keys, secret), model: b.model ? String(b.model) : '' });
         result = { ok: true, ms: Date.now() - t0, ...(r && r.detail ? { detail: r.detail } : {}) };
       } catch (e) {
         result = { ok: false, ms: Date.now() - t0, ...(e && e.status ? { status: e.status } : {}), error: (e && e.message) || String(e), ...(e && e.detail ? { detail: String(e.detail).slice(0, 400) } : {}) };
@@ -181,8 +189,8 @@ export function registerStudioApi(router, { identify }) {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res); if (!b) return;
     run(res, async () => {
-      const { provider, secret } = await draftOf(g.owner, b);
-      const remote = await adapterFor(provider.dialect).listModels(provider, actx(g.owner, secret));
+      const { provider, secret } = await draftOf(g.keys, b);
+      const remote = await adapterFor(provider.dialect).listModels(provider, actx(provider, g.keys, secret));
       // 方言自带的常见模型（有模型卡）排在前面、去重
       const seen = new Set();
       const models = [...dialectBuiltinModels(provider.dialect), ...remote]
@@ -194,7 +202,7 @@ export function registerStudioApi(router, { identify }) {
 
   router.on('POST', '/api/studio/providers/import-vertex', async (req, res) => {
     const g = guard(req, res); if (!g) return;
-    if (g.owner !== HOST_OWNER) return json(res, 403, { error: '仅服务器管理员可导入 Vertex' });
+    if (g.keys !== HOST_OWNER) return json(res, 403, { error: '仅服务器管理员可导入 Vertex' });
     run(res, () => importVertex());
   });
 
@@ -202,8 +210,8 @@ export function registerStudioApi(router, { identify }) {
     const g = guard(req, res); if (!g) return;
     const id = String(url.searchParams.get('id') || '');
     run(res, () => {
-      if (!getProvider(id, g.owner)) throw Object.assign(new Error('没有这个媒体服务'), { status: 404 });
-      return { log: providerLog(g.owner, id) };
+      if (!getProvider(id, g.keys)) throw Object.assign(new Error('没有这个媒体服务'), { status: 404 });
+      return { log: providerLog(g.keys, id) };
     });
   });
 
@@ -212,48 +220,49 @@ export function registerStudioApi(router, { identify }) {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res, 4096); if (!b) return;
     run(res, async () => {
+      assertOwnKeys(g.keys);
       let results = {};
       if (b.id) {
-        const p = getProvider(String(b.id), g.owner);
+        const p = getProvider(String(b.id), g.keys);
         if (!p) throw Object.assign(new Error('没有这个媒体服务'), { status: 404 });
         if (isManaged(p)) throw managedError();
         if (!discoverable(p)) throw Object.assign(new Error('此类服务不提供模型列表接口，无法自动发现模型'), { status: 400 });
-        await syncProvider(g.owner, p.id, { reason: 'manual' });
-        results[p.id] = syncView(g.owner, p.id);
+        await syncProvider(g.keys, p.id, { reason: 'manual' });
+        results[p.id] = syncView(g.keys, p.id);
       } else {
-        const r = await syncOwner(g.owner, { force: true, includeManaged: false });
-        results = Object.fromEntries(Object.keys(r).map((id) => [id, syncView(g.owner, id)]));
+        const r = await syncOwner(g.keys, { force: true, includeManaged: false });
+        results = Object.fromEntries(Object.keys(r).map((id) => [id, syncView(g.keys, id)]));
       }
-      return { results, providers: listProviders(g.owner) };
+      return { results, providers: listProviders(g.keys) };
     });
   });
 
   // —— 目录 ——
   router.on('GET', '/api/studio/catalog', async (req, res) => {
     const g = guard(req, res); if (!g) return;
-    try { maybeSyncStale(g.owner); } catch {}   // 后台补巡检（不等、同服务去重；成员只补自己的服务）
-    run(res, () => catalog(g.owner));
+    try { maybeSyncStale(g.keys); } catch {}   // 后台补巡检（不等、同服务去重；成员只补自己的服务）
+    run(res, () => catalog(g.keys));
   });
 
   // 备选模型的完整条目（选择器里选中 / 搜到时取）；Replicate / fal 没缓存 schema 的现取一次
   router.on('GET', '/api/studio/models/resolve', async (req, res, url) => {
     const g = guard(req, res); if (!g) return;
     run(res, async () => {
-      const hit = resolveKey(String(url.searchParams.get('key') || ''), g.owner);
+      const hit = resolveKey(String(url.searchParams.get('key') || ''), g.keys);
       if (!hit) throw Object.assign(new Error('找不到这个模型（服务被停用 / 删除，或模型关掉了）'), { status: 404 });
-      try { await ensureSchema(g.owner, hit.provider, hit.entry); } catch {}
-      return { model: resolvedModel(hit.provider, hit.entry, g.owner) };
+      try { await ensureSchema(g.keys, hit.provider, hit.entry); } catch {}
+      return { model: resolvedModel(hit.provider, hit.entry, g.keys) };
     });
   });
 
   router.on('GET', '/api/studio/voices', async (req, res, url) => {
     const g = guard(req, res); if (!g) return;
     run(res, async () => {
-      const hit = resolveKey(String(url.searchParams.get('key') || ''), g.owner, 'speech');
+      const hit = resolveKey(String(url.searchParams.get('key') || ''), g.keys, 'speech');
       if (!hit) throw Object.assign(new Error('找不到这个配音模型'), { status: 404 });
       const a = adapterFor(hit.provider.dialect);
       if (typeof a.voices === 'function') {
-        const voices = await a.voices(hit.provider, { ...actx(hit.provider.owner, providerSecret(hit.provider)) }, hit.entry.id);
+        const voices = await a.voices(hit.provider, actx(hit.provider, g.keys, providerSecret(hit.provider)), hit.entry.id);
         if (Array.isArray(voices) && voices.length) return { voices };
       }
       const spec = (hit.card.params || []).find((s) => s.type === 'voice' && Array.isArray(s.options));
@@ -353,7 +362,7 @@ export function registerStudioApi(router, { identify }) {
     if (d && typeof d === 'object' && !Array.isArray(d)) {
       for (const [kind, x] of Object.entries(d)) {
         if (!x || typeof x !== 'object') continue;
-        const p = findProvider(String(x.provider || ''), scope === 'host' ? HOST_OWNER : g.owner);
+        const p = findProvider(String(x.provider || ''), scope === 'host' ? HOST_OWNER : g.keys);
         if (!p) return json(res, 400, { error: `未找到默认模型所用的服务：${String(x.provider || '').slice(0, 40)}` });
         if (!p.models.some((m) => m.id === x.model && m.kind === kind)) return json(res, 400, { error: `服务「${p.name}」里没有这个${{ image: '图像', video: '视频', speech: '配音', music: '音乐' }[kind] || ''}模型：${String(x.model || '').slice(0, 80)}` });
       }

@@ -27,14 +27,14 @@ const router = createRouter();
 registerHtmlShell(router, { appDir });
 router.on('GET', '/', (_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(HTML); });
 router.use((req, res, url) => {   // 模拟 /w/<token> 分享页（中间件按前缀接管）
-  if (!url.pathname.startsWith('/w/')) return;
+  if (!url.pathname.startsWith('/w/') || url.pathname === '/w/marked') return;
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(HTML) });
   res.end(HTML);
   return false;
 });
 const MARKED_HTML = '<!doctype html><html><head><script>window.__DISTRO__={"id":"x"};</script></head><body></body></html>';
 router.use((req, res, url) => {   // 已经带着发行版声明的壳
-  if (url.pathname !== '/c/marked') return;
+  if (url.pathname !== '/w/marked') return;
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(MARKED_HTML);
   return false;
@@ -62,7 +62,7 @@ test('HTML 壳：</head> 前插发行版声明；带 Content-Length 的也改对
 });
 
 test('HTML 壳：已经带着发行版声明的不再插第二份', async () => {
-  const { body } = await get('/c/marked');
+  const { body } = await get('/w/marked');
   assert.equal(body.toString(), MARKED_HTML);
 });
 

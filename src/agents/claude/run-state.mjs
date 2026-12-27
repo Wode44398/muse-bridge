@@ -34,6 +34,8 @@ export function createRun(plan) {
     bgInfo: new Map(),   // taskId → Stop hook 的富信息（type/status/description/command）
     holdStartedAt: 0,   // 悬停起点（封顶计时）
     heldResult: null,   // 悬停中暂存的 result（若 CLI 意外停机，以它定局兜底）
+    // 悬停过之后 CLI 又开了一段、正在作答。heldResult 要留着兜底，不能拿它判断「现在闲着」，所以另记一个
+    heldBusy: false,
     doneEmitted: false,   // done 只发一次（正常定局 / 看门狗 / 兜底三路互斥）
     bgFinalized: false,   // 看门狗主动定局后，abort 引发的异常不再当错误上报
     phantomTimer: null,   // 幻影 result 之后的兜底定局计时器（见 result 分支）

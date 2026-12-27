@@ -1,0 +1,476 @@
+{
+ "未登录的网页": {
+  "me/login | who:guest": [
+   "[saved] ? login.mode = \"login\" 且 login.accounts",
+   "login.accounts：list",
+   "[recents] ? login.mode = \"login\" 且 login.recents",
+   "login.recents：list",
+   "[form]",
+   "login.form：panel SignIn",
+   "[ways] ? login.mode = \"login\"",
+   "login.providers：list ? login.providers",
+   "login.qr：link → login.qr ? login.canQr",
+   "login.token：link → login.token",
+   "login.register：link → login.register ? login.canRegister",
+   "[back] ? 非（login.mode = \"login\"）",
+   "login.back：action login.reset"
+  ]
+ },
+ "成员的手机": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "account.login：status | who:member",
+   "account.password：link → 弹层 Password | who:member",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[visibility] 在标签 account | who:member",
+   "account.view：toggle",
+   "account.assist：toggle",
+   "account.device：toggle",
+   "[log] 在标签 account ? who:member 且 account.log",
+   "account.log：list",
+   "account.allLog：action ? account.moreLog",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ },
+ "完全信任成员的网页": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "account.login：status | who:member",
+   "account.password：link → 弹层 Password | who:member",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[visibility] 在标签 account | who:member",
+   "account.view：toggle",
+   "account.assist：toggle",
+   "account.device：toggle",
+   "[log] 在标签 account ? who:member 且 account.log",
+   "account.log：list",
+   "account.allLog：action ? account.moreLog",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ },
+ "管理员的手机": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[sessions] 在标签 account | probe:serverAdmin",
+   "account.sessions：list",
+   "account.revokeOthers：action，危险，要确认 ? account.others",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[sessions] 在标签 account | probe:serverAdmin",
+   "account.sessions：list",
+   "account.revokeOthers：action，危险，要确认 ? account.others",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[sessions] 在标签 account | probe:serverAdmin",
+   "account.sessions：list",
+   "account.revokeOthers：action，危险，要确认 ? account.others",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[sessions] 在标签 account | probe:serverAdmin",
+   "account.sessions：list",
+   "account.revokeOthers：action，危险，要确认 ? account.others",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ },
+ "只开一个分页的管理员": {
+  "me/account | 非（who:guest）": [
+   "标签 usage",
+   "标签 account",
+   "[usage] 在标签 usage",
+   "account.usage：panel Usage",
+   "[profile] 在标签 account",
+   "account.avatar：status",
+   "account.avatar › pick：account.pickAvatar",
+   "account.avatar › drop：account.dropAvatar，危险，要确认 ? account.avatar",
+   "account.name：text",
+   "[accounts] 在标签 account",
+   "account.saved：list login.accounts ? login.accounts",
+   "account.add：action",
+   "[sessions] 在标签 account | probe:serverAdmin",
+   "account.sessions：list",
+   "account.revokeOthers：action，危险，要确认 ? account.others",
+   "[given] 在标签 account",
+   "account.grants：link → me/grants ? 看目标页",
+   "account.shares：link → me/shares ? 看目标页",
+   "[end] 在标签 account",
+   "account.signOut：action，危险，要确认"
+  ],
+  "me/grants ? 非（who:guest） 且 grants.any": [],
+  "me/devices | 非（who:guest）": [
+   "[list] | plugin:devices",
+   "devices.list：panel Devices",
+   "[forwards] | plugin:devices",
+   "devices.forwards：panel Forwards",
+   "devices.forwards › devices.newForward ? devices.canForward",
+   "浮起 devices.add：link → 弹层 AddDevice"
+  ],
+  "me/device | 非（who:guest） 且 plugin:devices": [
+   "[main]",
+   "devices.name：text",
+   "devices.tier：status",
+   "[info]",
+   "devices.state：status",
+   "devices.system：status",
+   "devices.host：status",
+   "devices.kind：status",
+   "devices.version：status",
+   "devices.same：status",
+   "devices.id：status",
+   "[end]",
+   "devices.end：panel DeviceEnd"
+  ],
+  "me/forward-new | 非（who:guest） 且 plugin:devices": [
+   "[new]",
+   "devices.forward：panel ForwardNew"
+  ],
+  "me/shares ? 非（who:guest） 且 shares.mine": [
+   "[links]",
+   "shares.links：panel ShareLinks"
+  ]
+ }
+}

@@ -43,7 +43,7 @@
     if (open[f.path]) { const { [f.path]: _, ...rest } = open; open = rest; return; }
     open = { ...open, [f.path]: { loading: true } };
     try {
-      // 注意别用 st= 传状态——st/ct 是身份系统保留参数（share/snap token），会被识别成假身份 401。
+      // 注意别用 st= 传状态——st 是身份系统保留参数（share token），会被识别成假身份 401。
       const q = `ws=${enc(dockState.ws)}&file=${enc(f.path)}${f.st === 'U' ? '&u=1' : ''}${f.from ? `&from=${enc(f.from)}` : ''}`;
       const d = await api.get(`/api/claude/review/diff?${q}`);
       open = { ...open, [f.path]: { loading: false, text: d.text || '', bin: !!d.bin, truncated: !!d.truncated } };

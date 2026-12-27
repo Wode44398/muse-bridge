@@ -1,0 +1,1043 @@
+{
+ "pages": [
+  "plugins/manage",
+  "plugins/detail",
+  "plugins/entry",
+  "plugins/publish",
+  "plugins/panel"
+ ],
+ "replies": {
+  "GET /api/plugins": {
+   "shape": {
+    "plugins": [
+     {
+      "id": "string",
+      "name": "string",
+      "description": "string",
+      "category": "string",
+      "source": "string",
+      "version": "string",
+      "author": "string",
+      "homepage": "string",
+      "locked": "boolean",
+      "restart": "boolean",
+      "requires": [],
+      "replaces": [],
+      "replacedBy": "null",
+      "enabled": "boolean",
+      "defaultEnabled": "boolean",
+      "customized": "boolean",
+      "active": "boolean",
+      "status": "string",
+      "error": {
+       "any": [
+        "string",
+        "null"
+       ]
+      },
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": "boolean",
+      "schema": {
+       "*": {
+        "type": "string",
+        "label": "string",
+        "default": {
+         "any": [
+          "string",
+          "boolean",
+          "number"
+         ]
+        },
+        "max?": "number",
+        "desc?": "string"
+       }
+      },
+      "config": {
+       "*": {
+        "any": [
+         "string",
+         "boolean",
+         "number"
+        ]
+       }
+      },
+      "web": {
+       "any": [
+        "null",
+        {
+         "page": "string"
+        }
+       ]
+      },
+      "hasPage": "boolean",
+      "hasLogs": "boolean",
+      "agents?": [
+       "string"
+      ],
+      "dir?": "string",
+      "ui?": {
+       "panel": {
+        "any": [
+         {
+          "page": "string",
+          "title": "string",
+          "icon": "string"
+         },
+         "null"
+        ]
+       },
+       "settings": "null",
+       "who": "string",
+       "apps": [
+        {
+         "id": "string",
+         "title": "string",
+         "titleEn": "string",
+         "page": "string",
+         "icon": {
+          "light": "string",
+          "dark": "string"
+         },
+         "who": "string",
+         "order": "number"
+        }
+       ]
+      },
+      "lint?": [
+       "string"
+      ],
+      "permissions?": [
+       {
+        "id": "string",
+        "label": "string"
+       }
+      ],
+      "i18n?": {
+       "en": {}
+      },
+      "panelStatus?": {
+       "text": "string",
+       "tone": "string",
+       "items": []
+      },
+      "market?": {
+       "market": "string",
+       "version": "string"
+      },
+      "usage?": {
+       "today": {
+        "turns": "number",
+        "costUsd": "number"
+       },
+       "total": {
+        "turns": "number",
+        "costUsd": "number"
+       }
+      },
+      "schedules?": [],
+      "actions?": [],
+      "processes?": []
+     }
+    ],
+    "restartPending": "boolean",
+    "updates": []
+   },
+   "body": {
+    "restartPending": false,
+    "updates": [],
+    "plugins": [
+     {
+      "version": "1.2.0",
+      "author": "example",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": true,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": true,
+      "status": "active",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {
+       "prefix": {
+        "type": "string",
+        "label": "触发前缀",
+        "default": "/",
+        "max": 8
+       },
+       "daily": {
+        "type": "boolean",
+        "label": "每日小结",
+        "default": false,
+        "desc": "每天 21:00 汇总一次"
+       }
+      },
+      "config": {
+       "prefix": "/",
+       "daily": false
+      },
+      "web": {
+       "page": "web/index.html"
+      },
+      "hasPage": false,
+      "hasLogs": true,
+      "source": "installed",
+      "dir": "plugins/x",
+      "id": "chat-relay",
+      "name": "群消息助手",
+      "description": "把群聊里点名的消息转给 Claude，并发回答复",
+      "category": "integration",
+      "market": {
+       "market": "official",
+       "version": "1.2.0"
+      },
+      "ui": {
+       "panel": {
+        "page": "web/index.html",
+        "title": "群消息助手",
+        "icon": "chat"
+       },
+       "settings": null,
+       "who": "admin",
+       "apps": []
+      },
+      "permissions": [
+       {
+        "id": "routes",
+        "label": "添加自定义接口"
+       },
+       {
+        "id": "page.chat",
+        "label": "在页面中与 Claude 对话"
+       }
+      ],
+      "panelStatus": {
+       "text": "已连接，今天处理 12 条",
+       "tone": "ok",
+       "items": []
+      },
+      "usage": {
+       "today": {
+        "turns": 12,
+        "costUsd": 0.42
+       },
+       "total": {
+        "turns": 380,
+        "costUsd": 11.6
+       }
+      }
+     },
+     {
+      "version": "0.9.1",
+      "author": "example",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": false,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": false,
+      "status": "disabled",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": true,
+      "source": "local",
+      "dir": "plugins/x",
+      "id": "ledger",
+      "name": "记账本",
+      "description": "记录收支并按月汇总",
+      "category": "app",
+      "ui": {
+       "panel": null,
+       "settings": null,
+       "who": "user",
+       "apps": [
+        {
+         "id": "main",
+         "title": "记账本",
+         "titleEn": "Ledger",
+         "page": "web/app.html",
+         "icon": {
+          "light": "web/l.svg",
+          "dark": "web/d.svg"
+         },
+         "who": "user",
+         "order": 100
+        }
+       ]
+      }
+     },
+     {
+      "version": "1.2.0",
+      "author": "example",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": true,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": false,
+      "status": "error",
+      "error": "无法连接邮件服务器",
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": true,
+      "source": "installed",
+      "dir": "plugins/x",
+      "id": "mail-digest",
+      "name": "邮件摘要",
+      "description": "每天早上汇总未读邮件",
+      "category": "automation"
+     },
+     {
+      "version": "",
+      "author": "",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": true,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": true,
+      "status": "active",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": false,
+      "id": "browser",
+      "name": "内置浏览器",
+      "description": "Claude 页右侧的「浏览器」面板与 Claude 的 browser 工具",
+      "category": "agent-tools",
+      "source": "builtin"
+     },
+     {
+      "version": "",
+      "author": "",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": true,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": true,
+      "status": "active",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": false,
+      "id": "terminal",
+      "name": "共享终端",
+      "description": "Claude 页右侧的「终端」面板与 Claude 的 terminal 工具",
+      "category": "agent-tools",
+      "source": "builtin"
+     },
+     {
+      "version": "",
+      "author": "",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": true,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": true,
+      "status": "active",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": false,
+      "id": "routines",
+      "name": "定时任务",
+      "description": "按计划发起对话",
+      "category": "automation",
+      "source": "builtin"
+     },
+     {
+      "version": "",
+      "author": "",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": true,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": true,
+      "status": "active",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": false,
+      "id": "share",
+      "name": "分享链接",
+      "description": "为文件或文件夹生成公开只读链接",
+      "category": "sharing",
+      "source": "builtin"
+     },
+     {
+      "version": "",
+      "author": "",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": false,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": false,
+      "status": "disabled",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": false,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": false,
+      "id": "devices",
+      "name": "我的设备",
+      "description": "让 agent 操作已连接的电脑",
+      "category": "devices",
+      "source": "builtin"
+     },
+     {
+      "version": "",
+      "author": "",
+      "homepage": "",
+      "locked": false,
+      "restart": false,
+      "requires": [],
+      "replaces": [],
+      "replacedBy": null,
+      "enabled": true,
+      "defaultEnabled": true,
+      "customized": false,
+      "active": false,
+      "status": "disabled",
+      "error": null,
+      "problems": [],
+      "blockedBy": [],
+      "pendingRestart": true,
+      "schema": {},
+      "config": {},
+      "web": null,
+      "hasPage": false,
+      "hasLogs": false,
+      "id": "keep-awake",
+      "name": "保持唤醒",
+      "description": "对话进行时不让电脑睡眠",
+      "category": "system",
+      "source": "builtin"
+     }
+    ]
+   },
+   "amended": "实例里的插件都没有出错、没有状态块和用量，这几项照 src/plugins/panel.mjs 与 PluginsPanel 用到的字段补"
+  },
+  "GET /api/plugins/market": {
+   "shape": {
+    "market": {
+     "off": "boolean",
+     "official": "boolean",
+     "ok": "boolean",
+     "seq": "number",
+     "generatedAt": "string",
+     "checkedAt": "number",
+     "error": "null"
+    },
+    "plugins": [
+     {
+      "id": "string",
+      "name": "string",
+      "nameEn": "string",
+      "description": "string",
+      "descriptionEn": "string",
+      "category": "string",
+      "author": "string",
+      "homepage": "string",
+      "icon": "string",
+      "builtin": "boolean",
+      "channel": "string",
+      "state": "string",
+      "current": {
+       "any": [
+        "string",
+        "null"
+       ]
+      },
+      "update": "boolean",
+      "latest": {
+       "version": "string",
+       "date": "string",
+       "notes": "string",
+       "restart": "boolean",
+       "size": "number"
+      },
+      "blocked": "string",
+      "versions": [
+       {
+        "version": "string",
+        "date": "string",
+        "notes": "string",
+        "restart": "boolean",
+        "size": "number",
+        "problem": "string"
+       }
+      ],
+      "rollback": "null"
+     }
+    ],
+    "updates": [],
+    "community": {
+     "market": {
+      "off": "boolean",
+      "official": "boolean",
+      "ok": "boolean",
+      "seq": "number",
+      "generatedAt": "string",
+      "checkedAt": "number",
+      "error": "null"
+     },
+     "plugins": [
+      {
+       "id": "string",
+       "name": "string",
+       "nameEn": "string",
+       "description": "string",
+       "descriptionEn": "string",
+       "category": "string",
+       "author": "string",
+       "publisher": "string",
+       "homepage": "string",
+       "icon": "string",
+       "builtin": "boolean",
+       "channel": "string",
+       "state": "string",
+       "current": {
+        "any": [
+         "string",
+         "null"
+        ]
+       },
+       "update": "boolean",
+       "latest": {
+        "version": "string",
+        "date": "string",
+        "notes": "string",
+        "restart": "boolean",
+        "size": "number",
+        "kind": "string",
+        "caps": [
+         "string"
+        ],
+        "permissions": [
+         "string"
+        ],
+        "source": "string",
+        "problem": "string"
+       },
+       "blocked": "string",
+       "versions": [
+        {
+         "version": "string",
+         "date": "string",
+         "notes": "string",
+         "restart": "boolean",
+         "size": "number",
+         "kind": "string",
+         "caps": [
+          "string"
+         ],
+         "permissions": [
+          "string"
+         ],
+         "source": "string",
+         "problem": "string"
+        }
+       ],
+       "rollback": "null",
+       "report": "string"
+      }
+     ]
+    }
+   },
+   "body": {
+    "market": {
+     "off": false,
+     "official": true,
+     "ok": true,
+     "seq": 12,
+     "generatedAt": "2026-12-20T00:00:00.000Z",
+     "checkedAt": 1797739200000,
+     "error": null
+    },
+    "updates": [],
+    "plugins": [
+     {
+      "id": "chat-relay",
+      "name": "群消息助手",
+      "nameEn": "",
+      "description": "把群聊里点名的消息转给 Claude，并发回答复",
+      "descriptionEn": "",
+      "category": "integration",
+      "author": "example",
+      "homepage": "https://example.com/chat-relay",
+      "icon": "",
+      "builtin": false,
+      "channel": "official",
+      "state": "installed",
+      "current": "1.2.0",
+      "update": true,
+      "latest": {
+       "version": "1.3.0",
+       "date": "2026-12-01",
+       "notes": "支持按群设置触发前缀",
+       "restart": false,
+       "size": 48000
+      },
+      "blocked": "",
+      "versions": [
+       {
+        "version": "1.3.0",
+        "date": "2026-12-01",
+        "notes": "支持按群设置触发前缀",
+        "restart": false,
+        "size": 48000,
+        "problem": ""
+       },
+       {
+        "version": "1.2.0",
+        "date": "2026-12-01",
+        "notes": "首个公开版本",
+        "restart": false,
+        "size": 48000,
+        "problem": ""
+       }
+      ],
+      "rollback": null
+     },
+     {
+      "id": "kanban",
+      "name": "看板",
+      "nameEn": "",
+      "description": "用卡片安排任务，Claude 可以读写",
+      "descriptionEn": "",
+      "category": "app",
+      "author": "example",
+      "homepage": "https://example.com/kanban",
+      "icon": "",
+      "builtin": false,
+      "channel": "official",
+      "state": "none",
+      "current": null,
+      "update": false,
+      "latest": {
+       "version": "0.4.0",
+       "date": "2026-12-01",
+       "notes": "支持拖动排序",
+       "restart": false,
+       "size": 48000
+      },
+      "blocked": "",
+      "versions": [
+       {
+        "version": "0.4.0",
+        "date": "2026-12-01",
+        "notes": "支持拖动排序",
+        "restart": false,
+        "size": 48000,
+        "problem": ""
+       }
+      ],
+      "rollback": null
+     },
+     {
+      "id": "photo-sort",
+      "name": "照片整理",
+      "nameEn": "",
+      "description": "按时间与地点归类照片",
+      "descriptionEn": "",
+      "category": "automation",
+      "author": "example",
+      "homepage": "https://example.com/photo-sort",
+      "icon": "",
+      "builtin": false,
+      "channel": "official",
+      "state": "none",
+      "current": null,
+      "update": false,
+      "latest": {
+       "version": "1.0.1",
+       "date": "2026-12-01",
+       "notes": "修正旧照片的时间读取",
+       "restart": false,
+       "size": 48000
+      },
+      "blocked": "",
+      "versions": [
+       {
+        "version": "1.0.1",
+        "date": "2026-12-01",
+        "notes": "修正旧照片的时间读取",
+        "restart": false,
+        "size": 48000,
+        "problem": ""
+       }
+      ],
+      "rollback": null
+     },
+     {
+      "id": "local-model",
+      "name": "本机模型",
+      "nameEn": "",
+      "description": "在服务器上运行开源模型",
+      "descriptionEn": "",
+      "category": "integration",
+      "author": "example",
+      "homepage": "https://example.com/local-model",
+      "icon": "",
+      "builtin": false,
+      "channel": "official",
+      "state": "none",
+      "current": null,
+      "update": false,
+      "latest": {
+       "version": "0.6.0",
+       "date": "2026-12-01",
+       "notes": "首个版本",
+       "restart": false,
+       "size": 48000
+      },
+      "blocked": "",
+      "versions": [
+       {
+        "version": "0.6.0",
+        "date": "2026-12-01",
+        "notes": "首个版本",
+        "restart": false,
+        "size": 48000,
+        "problem": ""
+       }
+      ],
+      "rollback": null
+     }
+    ],
+    "community": {
+     "market": {
+      "off": false,
+      "official": true,
+      "ok": true,
+      "seq": 3,
+      "generatedAt": "2026-12-20T00:00:00.000Z",
+      "checkedAt": 1797739200000,
+      "error": null
+     },
+     "plugins": [
+      {
+       "id": "session-tidy",
+       "name": "会话整理",
+       "nameEn": "",
+       "description": "按文件夹整理会话，批量归档",
+       "descriptionEn": "",
+       "category": "agent-tools",
+       "author": "",
+       "homepage": "https://example.com/session-tidy",
+       "icon": "",
+       "builtin": false,
+       "channel": "community",
+       "state": "none",
+       "current": null,
+       "update": false,
+       "latest": {
+        "version": "0.1.0",
+        "date": "2026-12-01",
+        "notes": "首个版本",
+        "restart": false,
+        "size": 48000,
+        "problem": "",
+        "kind": "server",
+        "caps": [
+         "core"
+        ],
+        "permissions": [
+         "routes",
+         "ui"
+        ],
+        "source": "https://example.com/source"
+       },
+       "blocked": "",
+       "versions": [
+        {
+         "version": "0.1.0",
+         "date": "2026-12-01",
+         "notes": "首个版本",
+         "restart": false,
+         "size": 48000,
+         "problem": "",
+         "kind": "server",
+         "caps": [
+          "core"
+         ],
+         "permissions": [
+          "routes",
+          "ui"
+         ],
+         "source": "https://example.com/source"
+        }
+       ],
+       "rollback": null,
+       "publisher": "example-dev",
+       "report": "https://example.com/report"
+      }
+     ]
+    }
+   },
+   "amended": "实例里没有从市场装过的，current 只录到 null"
+  },
+  "GET /api/modules": {
+   "shape": {
+    "modules": [
+     {
+      "id": "string",
+      "label": "string",
+      "agents": [
+       "string"
+      ],
+      "installed": "boolean",
+      "loaded": "boolean",
+      "source": {
+       "any": [
+        "string",
+        "null"
+       ]
+      },
+      "version": "string",
+      "error": "null",
+      "builtin": "boolean",
+      "pending": "null",
+      "enabled": "boolean",
+      "remote": {
+       "action": "null",
+       "reason": "string",
+       "code": "string"
+      },
+      "job": "null"
+     }
+    ],
+    "buildId": "null",
+    "restartNeeded": "boolean",
+    "release": {
+     "ok": "boolean",
+     "code": "string",
+     "reason": "string"
+    }
+   },
+   "body": {
+    "modules": [
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "agents": [
+       "studio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "agents": [
+       "codex"
+      ],
+      "installed": false,
+      "loaded": false,
+      "source": null,
+      "version": "",
+      "error": null,
+      "builtin": false,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "source"
+      },
+      "job": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "agents": [
+       "agy"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "agents": [
+       "dimensio"
+      ],
+      "installed": false,
+      "loaded": false,
+      "source": null,
+      "version": "",
+      "error": null,
+      "builtin": false,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "source"
+      },
+      "job": null
+     }
+    ],
+    "buildId": null,
+    "restartNeeded": false,
+    "release": {
+     "ok": false,
+     "code": "source",
+     "reason": ""
+    }
+   }
+  },
+  "GET /api/plugins/panels": {
+   "shape": {
+    "panels": [
+     {
+      "id": "string",
+      "name": "string",
+      "title": "string",
+      "icon": "string",
+      "page": "string",
+      "titleEn": "string"
+     }
+    ]
+   },
+   "body": {
+    "panels": [
+     {
+      "id": "chat-relay",
+      "name": "群消息助手",
+      "title": "群消息助手",
+      "icon": "chat",
+      "page": "web/index.html",
+      "titleEn": "Chat relay"
+     }
+    ]
+   }
+  },
+  "GET /api/plugins/grants": {
+   "unrecorded": "没装过要页面权限的插件；对着 src/routes/plugins.mjs 的 /grants 核对：{ declared, granted }",
+   "body": {
+    "declared": [
+     {
+      "id": "page.chat",
+      "label": "在页面中与 Claude 对话"
+     }
+    ],
+    "granted": {
+     "page.chat": "2026-12-18T08:00:00.000Z"
+    }
+   }
+  },
+  "GET /api/plugins/community/account": {
+   "unrecorded": "会读到这台电脑上 gh 登录的真账号，不录；对着 src/routes/plugins-community.mjs 核对",
+   "body": {
+    "ok": false,
+    "deviceLogin": true
+   }
+  },
+  "GET /api/plugins/community/submission": {
+   "unrecorded": "要去问 GitHub，不录；同上",
+   "body": {
+    "status": "none"
+   }
+  }
+ },
+ "writes": {}
+}

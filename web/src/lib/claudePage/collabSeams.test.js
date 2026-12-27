@@ -32,7 +32,7 @@ test('侧栏：块只来自协作空间的摆法；项目行的标识、外观�
   assert.match(blocks, /map\.set\(p\.id, nestFamilies\(blockRows\(plans && plans\[i\], all\.get\(p\.id\), \{ keep, gidOf, grouped \}\)\)\)/);
   // 协作空间里不出现父子会话树（维护者 12-15）：在组里的会话不缩进、不挂别家子会话；会话列表自带的组信息登记给数据层（组件脚本里直接登记）
   assert.match(tree, /const inGrp = \(id\) => anySpace && inGroup\('claude', id\);/);
-  assert.match(tree, /const offSeed = IS_CSNAP \? null : seedSource\('claude', \(\) => pc\.sessions\);/);
+  assert.match(tree, /const offSeed = seedSource\('claude', \(\) => pc\.sessions\);/);
   assert.match(tree, /const peerKidsAfter = \(rows\) => placePeerKids\(rows\.every\(peerHost\) \? rows : rows\.filter\(peerHost\), peerKids, famFolded\);/);
   assert.equal(count(tree, 'usePages()'), 1);
 
@@ -43,7 +43,7 @@ test('侧栏：块只来自协作空间的摆法；项目行的标识、外观�
   assert.match(side, /\{@const sp = pc\.spaceOfProject\.get\(p\.id\) \|\| null\}\n\s*\{@const dc = sp \? null : decorFor\('claude', p\.path\)\}/, '协作空间上插件外观整槽让位，别处照旧');
   assert.match(side, /\{#if sp\}<span class="d-space"><SpaceBadge agent="claude" space=\{sp\} counts=\{!!pc\.collapsed\[p\.id\]\}/);
   // 块里本页会话的菜单只给侧栏列表里有的那条，开的还是侧栏现有的会话菜单
-  assert.match(side, /function menuFromBlock\(target, at\) \{\n\s*if \(IS_CSNAP \|\| !target \|\| !target\.mine[\s\S]{0,200}openMenu\(\{ type: 'contextmenu'[\s\S]{0,160}'session', target\.sessionId\);/);
+  assert.match(side, /function menuFromBlock\(target, at\) \{\n\s*if \(!target \|\| !target\.mine[\s\S]{0,200}openMenu\(\{ type: 'contextmenu'[\s\S]{0,160}'session', target\.sessionId\);/);
 });
 
 test('输入框：协作芯片与它的卡都在 space（协作空间）之后；卡开着时芯片槽抬层', () => {
@@ -107,7 +107,7 @@ test('提议态：offer 卡、提议卡、进行中、结束四个画法的文�
   assert.match(ssc, /answerOffer\(p, esc \? 'here' : 'new_session'\);/);
   assert.match(ssc, /async function startAll\(\) \{\n\s*if \(groupBusy \|\| startableIds\.length < 2\) return;/);
   // 「停止」：不在行上，在行的菜单里；只给正在干活的 Claude 会话，调用还是 api.stop
-  assert.match(ssc, /if \(IS_CSNAP \|\| !target \|\| !target\.mine \|\| !target\.sessionId \|\| !busyOf\('claude', target\.sessionId\)\) return;/);
+  assert.match(ssc, /if \(!target \|\| !target\.mine \|\| !target\.sessionId \|\| !busyOf\('claude', target\.sessionId\)\) return;/);
   assert.match(ssc, /try \{ await api\.stop\(id\); \}/);
   assert.equal(count(ssc, "t('停止')"), 1);
   // 关菜单时只拨开关：位置与哪一条留着，退场过渡的参数与模板在出场那一刻重新读时还在（读到 null 会抛错、菜单卡在屏上）

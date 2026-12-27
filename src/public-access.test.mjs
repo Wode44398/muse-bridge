@@ -266,8 +266,8 @@ test('看门狗：/ready 连续失败才重启隧道；本机端口不通时不�
 test('manual：只探活不起进程；探不通给人话', async () => {
   const { m, origins, pubOk } = make();
   await m.init();
-  assert.match((await m.apply({ mode: 'manual' })).error, /对外地址/);
-  assert.match((await m.apply({ mode: 'manual', url: 'ftp://x' })).error, /对外地址无效/);
+  assert.match((await m.apply({ mode: 'manual' })).error, /公网地址/);
+  assert.match((await m.apply({ mode: 'manual', url: 'ftp://x' })).error, /公网地址无效/);
   await m.apply({ mode: 'manual', url: 'bridge.example.net' });
   assert.equal(origins.at(-1), 'https://bridge.example.net');
   assert.equal(m._state().cur, null);
@@ -289,7 +289,7 @@ test('维护者的个人脚本在位：锁住 quick / token / manual，按 off �
   assert.equal(m.status().managedBy?.kind, 'script');
   assert.match((await m.apply({ mode: 'quick' })).error, /由本机脚本（admin\.ps1 \/ task-tunnel\.vbs）托管/);
   // 手填的对外地址也不行：它会持久覆盖运行态的 PUBLIC_ORIGIN（设备拿到的地址、分享链接、扫码登录）
-  assert.match((await m.apply({ mode: 'manual', url: 'https://other.example.com' })).error, /对外地址由本机脚本/);
+  assert.match((await m.apply({ mode: 'manual', url: 'https://other.example.com' })).error, /公网地址由本机脚本/);
   assert.ok(!origins.includes('https://other.example.com'));
   assert.equal(m.status().mode, 'off');
   assert.match(m.status().hint, /由本机脚本（admin\.ps1 \/ task-tunnel\.vbs）托管/);
@@ -317,12 +317,12 @@ test('远程经隧道进来：不许关掉 / 换掉正在用的隧道；本机�
   assert.match(m.selfCutReason({ mode: 'manual', url: 'x.com' }, { host }), /将导致你无法访问/);
   assert.match(m.selfCutReason({}, { host, restart: true }), /新地址/);
   // 服务端重启 / 更新：cloudflared 跟着收掉、新进程再申请，临时地址必变
-  assert.match(m.selfCutReason({}, { host, server: true }), /服务端重启（包括更新后的自动重启）后，快速隧道将更换地址/);
+  assert.match(m.selfCutReason({}, { host, server: true }), /服务器重启（包括更新后的自动重启）后，快速隧道将更换地址/);
   assert.equal(m.selfCutReason({}, { host, server: true, local: true }), '', '本机直连照常能重启');
   assert.equal(m.selfCutReason({}, { host: '192.168.1.5:8787', server: true }), '', '经局域网连着的不受影响');
   // → 命名隧道：先接后拆，新的一连上旧的快速隧道就拆了——得事先知道新地址
-  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A }, { host }), /尚无法获取新的对外地址/);
-  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A, url: '' }, { host }), /尚无法获取新的对外地址/);
+  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A }, { host }), /尚无法获取新的公网地址/);
+  assert.match(m.selfCutReason({ mode: 'token', token: TOKEN_A, url: '' }, { host }), /尚无法获取新的公网地址/);
   assert.equal(m.selfCutReason({ mode: 'token', token: TOKEN_A, url: 'bridge.example.com' }, { host }), '', '填了对外地址就放行');
   assert.equal(m.selfCutReason({ mode: 'off' }, { host, local: true }), '');
   assert.equal(m.selfCutReason({ mode: 'off' }, { host: '192.168.1.5:8787' }), '', '不是经这条隧道来的');

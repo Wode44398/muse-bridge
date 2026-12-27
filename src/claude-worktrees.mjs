@@ -20,11 +20,10 @@
 
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, appendFileSync, copyFileSync, statSync, realpathSync } from 'node:fs';
 import { readJson, writeJson } from './jsonfile.mjs';
 import { branchPrefixError } from './config/claude-settings.mjs';
-import { gitInvocation } from './runtime/member-boundary.mjs';
+import { boxed, memberOfPath, runGit } from './runtime/member-box.mjs';
 
 const MAX_RECORDS = 500;
 const MAX_INCLUDE_FILES = 2000;
@@ -60,14 +59,10 @@ function record(projectsFile, entry) {
   writeJson(storeFile(projectsFile), store, 2);
 }
 
-// 成员目录里的仓库配置不可信：经 member-boundary 的 gitInvocation 加覆盖、剔凭据环境（主机自己的目录原样）
+// 成员目录里的仓库配置不可信：runGit 加覆盖、剔凭据环境、开着成员沙箱时在他的沙箱里跑（主机自己的目录原样）
 function git(cwd, args, { timeout = 60_000 } = {}) {
-  const inv = gitInvocation(cwd, ['-c', 'core.quotepath=false', ...args], GIT_ENV);
-  return new Promise((resolve) => {
-    execFile('git', inv.args, { cwd, env: inv.env, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-      resolve(err ? { ok: false, out: '', err: String(stderr || err.message || err).trim() } : { ok: true, out: String(stdout ?? ''), err: '' });
-    });
-  });
+  return runGit(cwd, ['-c', 'core.quotepath=false', ...args], { env: GIT_ENV, timeout })
+    .then(({ err, stdout, stderr }) => (err ? { ok: false, out: '', err: String(stderr || err.message || err).trim() } : { ok: true, out: stdout, err: '' }));
 }
 
 // 官方名字表的同款做法（ai/oi 两张词表 + randomBytes(3)），词表自拟。
@@ -151,6 +146,9 @@ export async function createSessionWorktree(projectsFile, project, opts = {}) {
   const common = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!common.ok) throw fail('读取 git 仓库信息失败：' + common.err);
   const commonDir = path.resolve(common.out.trim());
+  // 成员的仓库由他自己的 git 报位置（沙箱里跑的）：服务端要往那里建目录、写文件，不在他自己目录里的不认
+  const who = boxed(dir);
+  if (who && [toplevel, commonDir].some((p) => memberOfPath(p)?.id !== who)) throw fail('此仓库的位置不在你的目录中，无法创建 worktree');
   const head = await git(dir, ['rev-parse', '--verify', '-q', 'HEAD']);
   const start = opts.startPoint ? String(opts.startPoint) : null;
   if (start && (start.startsWith('-') || !(await git(dir, ['rev-parse', '--verify', '-q', start + '^{commit}'])).ok)) throw fail(`在此仓库中未找到起点「${start}」`);

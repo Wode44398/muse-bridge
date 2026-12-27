@@ -29,6 +29,7 @@ export function makePlan({ files, full = false, index, exists, demoDirOf = () =>
   const repoFiles = files.filter((f) => !isExternal(f));
   const external = files.filter(isExternal);
   const ctx = {
+    full,
     demoDirOf,
     testsOf: (runner) => index.tests.filter((t) => runnerOf(t) === runner && exists(t)),
   };

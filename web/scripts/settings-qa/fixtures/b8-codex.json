@@ -1,0 +1,975 @@
+{
+ "pages": [
+  "agents/codex",
+  "agents/codex/accounts",
+  "agents/codex/account",
+  "agents/codex/account-new",
+  "agents/codex/new",
+  "agents/codex/chat",
+  "agents/codex/memory",
+  "agents/codex/sessions",
+  "agents/codex/archived",
+  "agents/codex/safety",
+  "agents/codex/device",
+  "agents/codex/advanced"
+ ],
+ "replies": {
+  "GET /api/agents": {
+   "shape": {
+    "ok": "boolean",
+    "features": {
+     "multiUser": "boolean",
+     "remoteAdmin": "boolean"
+    },
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "multiUser": "boolean",
+      "fullTrust": "boolean",
+      "switch": "boolean",
+      "runnable": "boolean",
+      "authed": "boolean",
+      "enabled": "boolean",
+      "note": "string",
+      "module": {
+       "any": [
+        "null",
+        {
+         "id": "string",
+         "label": "string",
+         "agents": [
+          "string"
+         ],
+         "installed": "boolean",
+         "loaded": "boolean",
+         "source": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "dir": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "version": "string",
+         "error": "null"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "body": {
+    "ok": true,
+    "features": {
+     "multiUser": true,
+     "remoteAdmin": false
+    },
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude Code",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     }
+    ]
+   }
+  },
+  "GET /api/modules": {
+   "unrecorded": "字段多半跟着发布源变；用到的只有 id、installed、builtin、pending、remote，对着 src/modules/remote.mjs 的 decorate() 核对",
+   "body": {
+    "modules": [
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "agents": [
+       "studio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "agents": [
+       "codex"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "agents": [
+       "agy"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "agents": [
+       "dimensio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     }
+    ],
+    "buildId": null,
+    "restartNeeded": false,
+    "release": {
+     "ok": false,
+     "code": "source",
+     "reason": ""
+    }
+   }
+  },
+  "GET /api/codex/settings": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/routes/settings.mjs 的 adminView() 核对",
+   "body": {
+    "effective": {
+     "approvalPolicy": "on-request",
+     "sandbox": "workspace-write",
+     "approvals": [
+      "never",
+      "on-request",
+      "untrusted"
+     ],
+     "sandboxes": [
+      "read-only",
+      "workspace-write",
+      "danger-full-access"
+     ],
+     "maxRuns": null,
+     "goalsEnabled": false
+    },
+    "settings": {
+     "approval": {
+      "admin": {
+       "approvalPolicy": "on-request",
+       "sandbox": "workspace-write"
+      },
+      "member": {
+       "approvalPolicy": "on-request",
+       "sandbox": "workspace-write"
+      }
+     },
+     "idleStopMinutes": 60,
+     "memberMaxRuns": 2,
+     "goalsEnabled": false,
+     "behavior": {
+      "baseStyle": "candid",
+      "warmth": "",
+      "enthusiasm": "less",
+      "formatting": "",
+      "emoji": "",
+      "webSearch": "",
+      "reasoningSummary": "",
+      "verbosity": "",
+      "askUser": true,
+      "networkAccess": false,
+      "instructions": "先说结论，再说依据。"
+     }
+    },
+    "choices": {
+     "approvals": [
+      "never",
+      "on-request",
+      "untrusted"
+     ],
+     "sandboxes": [
+      "read-only",
+      "workspace-write",
+      "danger-full-access"
+     ],
+     "member": {
+      "approvals": [
+       "on-request",
+       "untrusted"
+      ],
+      "sandboxes": [
+       "read-only",
+       "workspace-write"
+      ],
+      "approvalPolicy": "on-request",
+      "sandbox": "workspace-write"
+     },
+     "behavior": {
+      "webSearch": [
+       "live",
+       "cached",
+       "indexed",
+       "disabled"
+      ],
+      "reasoningSummary": [
+       "auto",
+       "concise",
+       "detailed",
+       "none"
+      ],
+      "verbosity": [
+       "low",
+       "medium",
+       "high"
+      ]
+     },
+     "instructionsMax": 8000
+    },
+    "platform": "win32",
+    "cli": {
+     "file": "D:/示例/codex.exe",
+     "command": "",
+     "source": "desktop",
+     "version": "0.171.0"
+    }
+   }
+  },
+  "GET /api/codex/pool/usage": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/pool/index.mjs 的 poolSnapshot() 与 limits.mjs 的 readLimits() 核对",
+   "body": {
+    "accounts": [
+     {
+      "id": "local",
+      "label": "本机账号",
+      "kind": "local",
+      "plan": "pro",
+      "shared": true,
+      "disabled": false,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0,
+      "email": "main@example.com",
+      "workspaceName": null,
+      "pending": false,
+      "loggedIn": true,
+      "addedAt": 1766000000000,
+      "lastLoginAt": 1766000000000,
+      "host": {
+       "state": "ready",
+       "pid": 4100,
+       "activeTurns": 0,
+       "pendingRequests": 0,
+       "lastError": null,
+       "lastUsed": 1766300000000,
+       "version": "0.171.0"
+      },
+      "cooling": null,
+      "resetCredits": 2,
+      "limits": {
+       "available": true,
+       "buckets": [
+        {
+         "id": "codex",
+         "name": "Codex",
+         "windows": [
+          {
+           "id": "primary",
+           "usedPercent": 42,
+           "durationMins": 300,
+           "resetsAt": 4102477200
+          },
+          {
+           "id": "secondary",
+           "usedPercent": 63,
+           "durationMins": 10080,
+           "resetsAt": 4102477200
+          }
+         ]
+        }
+       ],
+       "updatedAt": 1766300000000
+      }
+     },
+     {
+      "id": "cx-2",
+      "label": "工作室",
+      "kind": "chatgpt",
+      "plan": "team",
+      "shared": false,
+      "disabled": false,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0,
+      "email": "cx-2@example.com",
+      "workspaceName": "示例工作区",
+      "pending": false,
+      "loggedIn": true,
+      "addedAt": 1766000000000,
+      "lastLoginAt": 1766000000000,
+      "host": {
+       "state": "ready",
+       "pid": 4100,
+       "activeTurns": 0,
+       "pendingRequests": 0,
+       "lastError": null,
+       "lastUsed": 1766300000000,
+       "version": "0.171.0"
+      },
+      "cooling": null,
+      "resetCredits": 0,
+      "limits": {
+       "available": true,
+       "buckets": [
+        {
+         "id": "codex",
+         "name": "Codex",
+         "windows": [
+          {
+           "id": "primary",
+           "usedPercent": 8,
+           "durationMins": 300,
+           "resetsAt": 4102477200
+          },
+          {
+           "id": "secondary",
+           "usedPercent": 27,
+           "durationMins": 10080,
+           "resetsAt": 4102477200
+          }
+         ]
+        }
+       ],
+       "updatedAt": 1766300000000
+      }
+     },
+     {
+      "id": "cx-3",
+      "label": "备用",
+      "kind": "chatgpt",
+      "plan": "free",
+      "shared": false,
+      "disabled": false,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0,
+      "email": "cx-3@example.com",
+      "workspaceName": null,
+      "pending": false,
+      "loggedIn": false,
+      "addedAt": 1766000000000,
+      "lastLoginAt": 1766000000000,
+      "host": {
+       "state": "stopped",
+       "pid": null,
+       "activeTurns": 0,
+       "pendingRequests": 0,
+       "lastError": null,
+       "lastUsed": 1766300000000,
+       "version": "0.171.0"
+      },
+      "cooling": null,
+      "resetCredits": 0,
+      "limits": {
+       "available": false,
+       "buckets": [],
+       "updatedAt": null,
+       "reason": "not-running",
+       "cooling": null
+      }
+     }
+    ],
+    "activeId": "local",
+    "router": {
+     "enabled": true,
+     "strategy": "fill",
+     "seamless": true
+    },
+    "settings": {},
+    "logins": []
+   }
+  },
+  "GET /api/codex/pool": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 同上，不带 limits 核对",
+   "body": {
+    "accounts": [
+     {
+      "id": "local",
+      "label": "本机账号",
+      "kind": "local",
+      "plan": "pro",
+      "shared": true,
+      "disabled": false,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0,
+      "email": "main@example.com",
+      "workspaceName": null,
+      "pending": false,
+      "loggedIn": true,
+      "addedAt": 1766000000000,
+      "lastLoginAt": 1766000000000,
+      "host": {
+       "state": "ready",
+       "pid": 4100,
+       "activeTurns": 0,
+       "pendingRequests": 0,
+       "lastError": null,
+       "lastUsed": 1766300000000,
+       "version": "0.171.0"
+      },
+      "cooling": null,
+      "resetCredits": 2
+     },
+     {
+      "id": "cx-2",
+      "label": "工作室",
+      "kind": "chatgpt",
+      "plan": "team",
+      "shared": false,
+      "disabled": false,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0,
+      "email": "cx-2@example.com",
+      "workspaceName": "示例工作区",
+      "pending": false,
+      "loggedIn": true,
+      "addedAt": 1766000000000,
+      "lastLoginAt": 1766000000000,
+      "host": {
+       "state": "ready",
+       "pid": 4100,
+       "activeTurns": 0,
+       "pendingRequests": 0,
+       "lastError": null,
+       "lastUsed": 1766300000000,
+       "version": "0.171.0"
+      },
+      "cooling": null,
+      "resetCredits": 0
+     },
+     {
+      "id": "cx-3",
+      "label": "备用",
+      "kind": "chatgpt",
+      "plan": "free",
+      "shared": false,
+      "disabled": false,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0,
+      "email": "cx-3@example.com",
+      "workspaceName": null,
+      "pending": false,
+      "loggedIn": false,
+      "addedAt": 1766000000000,
+      "lastLoginAt": 1766000000000,
+      "host": {
+       "state": "stopped",
+       "pid": null,
+       "activeTurns": 0,
+       "pendingRequests": 0,
+       "lastError": null,
+       "lastUsed": 1766300000000,
+       "version": "0.171.0"
+      },
+      "cooling": null,
+      "resetCredits": 0
+     }
+    ],
+    "activeId": "local",
+    "router": {
+     "enabled": true,
+     "strategy": "fill",
+     "seamless": true
+    },
+    "settings": {},
+    "logins": []
+   }
+  },
+  "GET /api/codex/sessions": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/codex-history.mjs 的 listConversations() 核对",
+   "body": {
+    "sessions": [
+     {
+      "id": "s-1",
+      "title": "整理发布说明",
+      "mtime": 1766200000000,
+      "projectName": "示例项目",
+      "archived": true
+     },
+     {
+      "id": "s-2",
+      "title": "修复登录跳转",
+      "mtime": 1766100000000,
+      "projectName": "",
+      "archived": true
+     },
+     {
+      "id": "s-3",
+      "title": "进行中的对话",
+      "mtime": 1766300000000,
+      "projectName": "示例项目",
+      "archived": false
+     }
+    ]
+   }
+  },
+  "GET /api/codex/settings/memory": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/settings/memory.mjs 的 memorySettings() 核对",
+   "body": {
+    "enabled": true,
+    "allowTools": false
+   }
+  },
+  "GET /api/codex/settings/memory/view": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/routes/memory.mjs 核对",
+   "body": {
+    "blocks": [
+     "# 偏好\n- 回答先说结论。\n- 提交说明用中文。",
+     "# 示例项目\n- 接口在 api/ 目录下，测试用 node --test。"
+    ]
+   }
+  },
+  "GET /api/codex/settings/desktop": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/desktop/sync.mjs 的 status() 核对",
+   "body": {
+    "enabled": true,
+    "last": 1766300000000,
+    "error": ""
+   }
+  },
+  "GET /api/codex/settings/desktop/scan": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/desktop/sync.mjs 的 view() 核对",
+   "body": {
+    "enabled": true,
+    "last": 1766300000000,
+    "error": "",
+    "groups": [
+     {
+      "key": "D:/work/site",
+      "name": "site",
+      "path": "D:/work/site",
+      "workspace": true,
+      "exists": false,
+      "missing": false,
+      "projectless": false,
+      "threads": [
+       {
+        "id": "t-1",
+        "title": "首页改版",
+        "updated": 1766200000000,
+        "archived": false,
+        "linked": false,
+        "changed": true,
+        "pinned": false
+       },
+       {
+        "id": "t-2",
+        "title": "清理旧样式，顺带把没有用到的图片一起删掉",
+        "updated": 1766100000000,
+        "archived": true,
+        "linked": false,
+        "changed": true,
+        "pinned": false
+       }
+      ]
+     },
+     {
+      "key": "D:/work/api",
+      "name": "api",
+      "path": "D:/work/api",
+      "workspace": true,
+      "exists": true,
+      "missing": false,
+      "projectless": false,
+      "threads": [
+       {
+        "id": "t-3",
+        "title": "分页接口",
+        "updated": 1766000000000,
+        "archived": false,
+        "linked": true,
+        "changed": false,
+        "pinned": false
+       },
+       {
+        "id": "t-4",
+        "title": "限流策略",
+        "updated": 1766000000000,
+        "archived": false,
+        "linked": true,
+        "changed": true,
+        "pinned": false
+       }
+      ]
+     },
+     {
+      "key": "#none",
+      "name": "",
+      "path": "",
+      "workspace": false,
+      "exists": false,
+      "missing": false,
+      "projectless": true,
+      "threads": [
+       {
+        "id": "t-5",
+        "title": "随手一问",
+        "updated": 1765000000000,
+        "archived": false,
+        "linked": false,
+        "changed": true,
+        "pinned": false
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "GET /api/codex/assets/index": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/routes/assets.mjs 核对",
+   "body": {
+    "fonts": [],
+    "lottie": [],
+    "pets": [
+     "codex",
+     "dewey",
+     "fireball"
+    ],
+    "sounds": []
+   }
+  },
+  "GET /api/harness/codex": {
+   "unrecorded": "它在查版本以外还会顺手去问发布源；字段照实例里 /api/harness/claude 的回包，没有时间就会再查一次，所以写成刚查过",
+   "body": {
+    "agent": "codex",
+    "name": "Codex CLI",
+    "current": "0.171.0",
+    "parts": [],
+    "latest": "0.172.0",
+    "latestParts": [],
+    "newer": true,
+    "behind": null,
+    "checkedAt": 4102477200000,
+    "checkError": null,
+    "source": "desktop",
+    "path": "D:/示例/codex.exe",
+    "update": {
+     "can": true,
+     "how": "",
+     "restart": false,
+     "cancel": false
+    },
+    "job": null,
+    "autoUpdate": null
+   }
+  }
+ },
+ "writes": {
+  "codex.approval": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "approval": {
+     "admin": {
+      "approvalPolicy": "$next"
+     }
+    }
+   }
+  },
+  "codex.sandbox": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "approval": {
+     "admin": {
+      "sandbox": "$next"
+     }
+    }
+   }
+  },
+  "codex.network": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "networkAccess": "$next"
+    }
+   }
+  },
+  "codex.webSearch": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "webSearch": "$next"
+    }
+   }
+  },
+  "codex.verbosity": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "verbosity": "$next"
+    }
+   }
+  },
+  "codex.summary": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "reasoningSummary": "$next"
+    }
+   }
+  },
+  "codex.askUser": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "askUser": "$next"
+    }
+   }
+  },
+  "codex.goals": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "goalsEnabled": "$next"
+   }
+  },
+  "codex.baseStyle": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "baseStyle": "$next"
+    }
+   }
+  },
+  "codex.warmth": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "warmth": "$next"
+    }
+   }
+  },
+  "codex.enthusiasm": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "enthusiasm": "$next"
+    }
+   }
+  },
+  "codex.formatting": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "formatting": "$next"
+    }
+   }
+  },
+  "codex.emoji": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "emoji": "$next"
+    }
+   }
+  },
+  "codex.instructions": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "behavior": {
+     "instructions": "$next"
+    }
+   }
+  },
+  "codex.memberApproval": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "approval": {
+     "member": {
+      "approvalPolicy": "$next"
+     }
+    }
+   }
+  },
+  "codex.memberSandbox": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "approval": {
+     "member": {
+      "sandbox": "$next"
+     }
+    }
+   }
+  },
+  "codex.memberRuns": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "memberMaxRuns": "$next"
+   }
+  },
+  "codex.idle": {
+   "request": "POST /api/codex/settings",
+   "body": {
+    "idleStopMinutes": "$next"
+   }
+  },
+  "codexPool.auto": {
+   "request": "POST /api/codex/pool/router",
+   "body": {
+    "enabled": "$next"
+   }
+  },
+  "codexPool.strategy": {
+   "request": "POST /api/codex/pool/router",
+   "body": {
+    "strategy": "$next"
+   }
+  },
+  "codexPool.seamless": {
+   "request": "POST /api/codex/pool/router",
+   "body": {
+    "seamless": "$next"
+   }
+  },
+  "codexAccount.label": {
+   "request": "POST /api/codex/pool/update",
+   "body": {
+    "id": "cx-2",
+    "label": "$next"
+   }
+  },
+  "codexAccount.shared": {
+   "request": "POST /api/codex/pool/update",
+   "body": {
+    "id": "cx-2",
+    "shared": "$next"
+   }
+  },
+  "codexAccount.disabled": {
+   "request": "POST /api/codex/pool/update",
+   "body": {
+    "id": "cx-2",
+    "disabled": "$next"
+   }
+  },
+  "codexMemory.enabled": {
+   "request": "POST /api/codex/settings/memory",
+   "body": {
+    "patch": {
+     "enabled": "$next"
+    }
+   }
+  },
+  "codexMemory.allowTools": {
+   "request": "POST /api/codex/settings/memory",
+   "body": {
+    "patch": {
+     "allowTools": "$next"
+    }
+   }
+  },
+  "codexDesktop.auto": {
+   "request": "POST /api/codex/settings/desktop",
+   "body": {
+    "enabled": "$next"
+   }
+  }
+ }
+}

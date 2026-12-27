@@ -1,6 +1,6 @@
 // 扩展中心的两个范围：管理员自用（admin）与全服统一（shared）。
 //   · 两边各管各的同名与包，目录分开（shared 落 extensions/shared/），聚合插件分开（bridge / server）；
-//   · 注入口径：主机管理员 = 自用 + 全服，注册用户 = 只有全服，快照访客 = 都没有；
+//   · 注入口径：主机管理员 = 自用 + 全服，注册用户 = 只有全服，插件沙箱 = 都没有；
 //   · 沙箱用户对全服扩展目录只读：Read/Glob/Grep 放行、Write 照拦、管理员自用的目录照拦；Bash 里引用全服目录不算越界，
 //     但借它做 .. 穿越照样拦。
 // 临时数据根，不碰真实扩展中心。
@@ -57,7 +57,7 @@ test('shared items land in their own tree and aggregate; same name may exist in 
   assert.ok(ext.getExtension(mine.id));
 });
 
-test('injection: admin gets both scopes, registered users only shared, snapshot visitors nothing', () => {
+test('injection: admin gets both scopes, registered users only shared, plugin sandboxes nothing', () => {
   install('mine-skill');
   install('team-skill', { scope: 'shared' });
   ext.saveConnector({ name: 'mine-mcp', transport: 'stdio', command: 'node', args: ['a.js'] });

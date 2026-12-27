@@ -17,7 +17,6 @@
 // 顺带：Chat Completions 不认 reasoning_effort = 'max'（只到 xhigh），Responses 认——普通型号选了 Max 档也走这条翻译。
 // 速度档（Fast / Ultrafast）也在这里：型号名带 @fast / @ultrafast 后缀，见下面 speedTiersOf 一段。
 import { isOpenAIOfficialHost } from './advanced.mjs';
-import { readCatalog } from './catalog.mjs';
 import { readSse } from './responses/sse.mjs';
 import { chatToResponses } from './chatgpt/chat-in.mjs';
 import { ChatFromResponses, isTerminalEvent } from './chatgpt/chat-out.mjs';
@@ -116,11 +115,11 @@ export function withProVariants(models) {
 
 /**
  * 请求里的型号是不是这个服务上的 Pro 派生型号 → 本体型号；不是回 ''。
- * 目录里有这个名字：派生条目 → 本体，上游真型号 → ''。目录里没有（目录读不出、还没识别）：按名字找本体，本体探测过不支持就不改写。
+ * 目录由服务记录带着（service.catalog()，registry.mjs 交给网关时挂上）。目录里有这个名字：派生条目 → 本体，上游真型号 → ''。目录里没有（目录读不出、还没识别）：按名字找本体，本体探测过不支持就不改写。
  */
 export function proVariantOf(service, model) {
   let models = [];
-  try { models = readCatalog(service.id).models; } catch {}
+  try { models = service.catalog?.() || []; } catch {}
   const hit = models.find((m) => m.id === model);
   if (hit) return hit.source === 'variant' ? hit.variantOf || '' : '';
   const base = proBaseOf(model);
@@ -154,7 +153,7 @@ function fixFor(text, tried) {
 /** Chat Completions 请求 → 翻成 Responses 打上游 → 翻回 Chat Completions（流式或整段）。base 为空 = 普通型号（只为 Max 档）。 */
 async function chatViaResponses(pool, args, chat, base, tier = '') {
   const { service } = args;
-  const scope = `${service.id}/api`;
+  const scope = `${service.poolId || service.id}/api`;
   const build = (tried) => {
     const b = chatToResponses(chat, { recall: tried.has('noReplay') ? null : (q) => recallReasoning(scope, q) });
     // 订阅通道不收输出上限，API 收：照 agent 给的上限发（Claude 的代理发 max_completion_tokens，别家可能是 max_tokens）

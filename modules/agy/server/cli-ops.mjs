@@ -4,9 +4,9 @@
 import { existsSync, readdirSync, readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnAgyProcess, killProcessTree, agyDataDir, agyCredentialsPresent, listWorkerLogFiles } from './acp/binary.mjs';
+import { spawnAgyProcess, killProcessTree, agyDataDir, listWorkerLogFiles } from './acp/binary.mjs';
 import { normalizeAgyPath } from './paths.mjs';
-import { hostLoginEmail } from './pool/host-login.mjs';
+import { hostLoginEmail, hostSignedIn } from './pool/host-login.mjs';
 
 const SAFE_NAME_RE = /^[A-Za-z0-9._@-]{1,80}$/;
 
@@ -160,13 +160,13 @@ export function resolveAgyLogInfo(client) {
 
 export function readAgyAccountInfo(client) {
   const st = client ? client.status() : {};
-  const credsOnDisk = agyCredentialsPresent();
-  const authed = st.authState === 'logged_out' ? false : (st.authState === 'authed' || credsOnDisk);
+  const signedIn = hostSignedIn();
+  const authed = st.authState === 'logged_out' ? false : (st.authState === 'authed' || signedIn);
 
   let email = null;
   let authMethod = null;
   if (authed) {
-    if (process.env.GEMINI_API_KEY && !credsOnDisk) {
+    if (process.env.GEMINI_API_KEY && !signedIn) {
       authMethod = 'gemini-api-key';
     }
     const sources = [];
@@ -230,7 +230,7 @@ export async function getAgyCliVersion(client) {
 let probeInflight = null;
 export async function probeCatalogAndTierIfNeeded(client) {
   if (!client || client.lastCatalog) return;
-  if (!agyCredentialsPresent() || client.authState === 'logged_out') return;
+  if (!hostSignedIn() || client.authState === 'logged_out') return;
   if (probeInflight) return probeInflight;
 
   probeInflight = (async () => {

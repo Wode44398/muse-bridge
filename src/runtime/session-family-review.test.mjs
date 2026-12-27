@@ -112,7 +112,7 @@ test('A1：在跑插入的引言不说「都停下了」；不会插话的驱动
   const gc = liveClaude(Cc);
   F.familyTurnEnded(ctx, { sessionId: B, events: [{ type: 'done', result: 'B 好了' }], family: { origin: { kind: 'spawn', from: [A] } } });
   assert.equal(ga.steered.length, 1);
-  assert.match(ga.steered[0], /有子会话这一轮收工了（你开的其余子会话可能还在跑）/);
+  assert.match(ga.steered[0], /组员交来的汇报。真的都带 nonce=/);
   assert.doesNotMatch(ga.steered[0], /都停下了/);
   ga.done = true; gc.done = true;
   // 没声明会插话（没有 caps）的驱动当父会话（原来的老垫片，E4 删了）：在跑时子会话收工不插，等另一个子会话停下后一起送一次

@@ -2,6 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import path from 'node:path';
 import { DATA_ROOT } from './runtime/paths.mjs';
+import { fleetTokenHash, FLEET_TOKEN_HINT } from './config/fleet.mjs';
+
+if (fleetTokenHash()) { console.error(FLEET_TOKEN_HINT); process.exit(1); }
 
 // 跟服务端同一个数据根（BRIDGE_DATA_ROOT，没设就是程序目录）。
 const CONFIG_PATH = path.join(DATA_ROOT, 'config.json');

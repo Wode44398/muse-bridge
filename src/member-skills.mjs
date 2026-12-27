@@ -89,7 +89,7 @@ export async function installMemberSkill(user, filename, buf, { replaceId, pkg }
       mkdirSync(staging, { recursive: true });
       writeFileSync(path.join(staging, 'SKILL.md'), buf);
     } else {
-      await extractArchive(buf, staging);
+      await extractArchive(buf, staging, { who: root });
     }
     return installMemberSkillFromDir(user, staging, { replaceId, pkg });
   } finally {

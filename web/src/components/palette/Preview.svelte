@@ -199,7 +199,7 @@
         {#each m.actions as a, i (a.id)}
           <button type="button" class="act" class:danger={a.danger} data-a={i} role="option" aria-selected={m.col === 'act' && m.actHi === i} tabindex="-1"
             onpointermove={() => { if (m.col === 'act') m.actHi = i; }} onclick={() => mutate(() => m.run(it, a.id))}>
-            {#if a.agent}<Mark agent={a.agent} bare size={18} {dark} />{:else}<Pi name={a.icon} size={16} />{/if}
+            {#if a.agent}<Mark agent={a.agent} bare size={18} {dark} />{:else}<Pi name={a.icon} size={compact ? 20 : 16} />{/if}
             <span class="al">{a.label}</span>
             {#if a.keys}<kbd>{a.keys}</kbd>{/if}
           </button>
@@ -306,6 +306,8 @@
   /* 手机的动作卡：只有头和动作 */
   .compact .ph { padding: 12px 20px 8px; }
   .compact .acts { max-height: none; padding: 0 8px; -webkit-mask-image: none; mask-image: none; }
-  .compact .act { height: 48px; font-size: 15px; border-radius: 14px; }
+  /* 图标排在卡头那枚标志的正下方，字和标题对齐 */
+  .compact .act { height: 48px; font-size: 15px; border-radius: 18px; }
+  .compact .act > :global(:is(.pi, .mk)) { margin: 0 9px; }
   .compact .apad, .compact kbd { display: none; }
 </style>

@@ -81,9 +81,10 @@ export const inAndroidApp = () => typeof window !== 'undefined' && !!window.Andr
 // 独立打开一个插件页面（which: 'panel' | 'settings' | 'workbench'）。返回 false = 打不开（已提示）。
 // workbench（Claude 工作台标签）要带 page；context = { sessionId, cwd, agent, file? } 随地址的 # 交给页面（SDK 的 bridge.context()）。
 // which: 'panel'（控制面板）| 'workbench'（工作台标签，带 page）| 'app'（插件应用，带应用 id；服务端按登记的应用找页面签票）
-export async function openPluginStandalone(id, { which = 'panel', title = '', page = '', app = '', context = null } = {}) {
+export async function openPluginStandalone(id, { which = 'panel', title = '', page = '', app = '', context = null, signal = null } = {}) {
   const body = which === 'workbench' ? { id, which, page } : which === 'app' ? { id, which, app } : { id, which };
   const r = await api.post('/api/plugins/ticket', body);
+  if (signal?.aborted) return false;   // 取票的时候调用方那边叫停了
   const hash = new URLSearchParams({ t: r.ticket, theme: currentTheme(), lang: isEn() ? 'en' : 'zh', platform: hostPlatform() });
   if (which === 'app' && app) hash.set('app', String(app));   // SDK 读进 bridge.app()（独立页没有宿主 init 消息可带）
   if (context) {

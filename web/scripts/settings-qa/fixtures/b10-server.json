@@ -1,0 +1,72 @@
+{
+ "pages": [
+  "server/overview",
+  "server/health",
+  "server/logs",
+  "server/dist"
+ ],
+ "replies": {
+  "GET /api/admin/ping": {
+   "shape": { "ok": "boolean", "scriptAvailable": "boolean", "noAuth": "boolean", "multiUser": "boolean", "remote": "boolean", "supervisor": "null", "deploy": { "profile": "string", "label": "string", "source": "string", "headless": "boolean", "listenHost": "string" }
+   },
+   "body": { "ok": true, "scriptAvailable": true, "noAuth": false, "multiUser": true, "remote": false, "supervisor": null, "deploy": { "profile": "desktop", "label": "本机桌面", "source": "platform", "headless": false, "listenHost": "0.0.0.0" }
+   }
+  },
+  "GET /api/admin/service": {
+   "shape": { "supervisor": "null", "platform": "string", "pid": "number", "node": "string", "uptimeSec": "number", "rss": "number", "heapUsed": "number", "loadavg": [ "number" ], "cpus": "number", "cpuPercent": { "any": [ "null", "number" ] }, "memTotal": "number", "memFree": "number", "disk": { "total": "number", "free": "number" }, "liveTurns": "number", "liveKeys": "number", "extLiveTurns": "number", "harnessInstances": "number", "restart": { "pending": "boolean", "since": "number", "going": "boolean", "reason": "string", "version": "string", "deadline": "number", "live": "number" }, "update": { "running": "boolean", "startedAt": "number", "finishedAt": "number", "exitCode": "null", "result": "string", "head": "string", "blocked": "string" }, "apk": { "local": { "any": [ "null", { "code": "number", "source": "string" } ] }, "mirror": { "configured": "boolean", "latest": "null", "usable": "boolean", "error": "string", "checkedAt": "number", "serverCode": "number" }, "release": { "feed?": "string", "ok?": "boolean", "error?": "string", "checkedAt?": "number", "latest?": "null", "usable": "boolean", "code?": "number", "prefetch?": "boolean", "prefetchError?": "string" }, "serverCode": "number" }, "serverUpdate": { "packaged": "boolean" }, "deploy": { "profile": "string", "label": "string", "source": "string", "headless": "boolean", "listenHost": "string" }
+   },
+   "body": { "supervisor": null, "platform": "win32", "pid": 18204, "node": "v24.22.1", "uptimeSec": 533100, "rss": 312000000, "heapUsed": 100000000, "loadavg": [ 0, 0, 0 ], "cpus": 20, "cpuPercent": 31, "memTotal": 25769803776, "memFree": 12884901888, "disk": { "total": 687194767360, "free": 180388626432 }, "liveTurns": 3, "liveKeys": 2, "extLiveTurns": 0, "harnessInstances": 1, "restart": { "pending": false, "since": 0, "going": false, "reason": "", "version": "", "deadline": 0, "live": 0 }, "update": { "running": false, "startedAt": 0, "finishedAt": 0, "exitCode": null, "result": "", "head": "", "blocked": "" }, "apk": { "local": { "code": 1003, "source": "local" }, "mirror": { "configured": false, "latest": null, "usable": false, "error": "", "checkedAt": 0, "serverCode": 1003 }, "release": { "usable": false }, "serverCode": 1003 }, "serverUpdate": { "packaged": false }, "deploy": { "profile": "desktop", "label": "本机桌面", "source": "platform", "headless": false, "listenHost": "0.0.0.0" }
+   },
+   "amended": "实例没有守护进程、没有安装包，换成有本机构建安装包的样子；字段见 src/runtime/service-control.mjs 的 serviceInfo() 与 src/runtime/apk-source.mjs"
+  },
+  "GET /api/admin/overview": {
+   "shape": { "service": { "unavailable?": "boolean", "tunnel": { "url": "null", "running?": "boolean", "pid?": "number", "uptimeSec?": "number" }, "server?": { "running": "boolean", "pid": "number", "uptimeSec": "number" }, "autostart?": { "server": "boolean", "tunnel": "boolean", "watchdog": "boolean" }, "autostartTask?": "boolean", "phonePort?": "number" }, "host": { "name": "string", "lan": [ "string" ] }, "phonePort": "number", "gens": [ { "key": "string", "sessionId": "string", "userText": "string", "startedAt": "number", "elapsedMs": "number", "done": "boolean", "subscribers": "number", "events": "number" } ], "agy": { "enabled": "boolean", "installed": "boolean", "running": "boolean", "state": "string", "pid": "number", "uptimeSec": "number", "activeTurns": "number", "mountedSessions": "number", "stoppedAfterCrashes": "boolean", "tenants": { "count": "number", "busy": "number", "max": "number" } }, "routinesRunning": [ "string" ], "userCount": "number", "publicAccess": { "mode": "string", "status": "string", "url": "string", "hint": "string", "managedBy": { "any": [ { "kind": "string", "label": "string", "locked": "boolean" }, "null" ] }, "lastProbe": { "at": "number", "ok": "boolean", "ms": "number", "error": "string" }, "available": "boolean" }
+   },
+   "body": { "service": { "server": { "running": true, "pid": 4242, "uptimeSec": 533100 }, "tunnel": { "running": true, "pid": 4243, "uptimeSec": 5000, "url": null }, "autostart": { "server": true, "tunnel": true, "watchdog": true }, "autostartTask": true, "phonePort": 8787 }, "host": { "name": "example-host", "lan": [ "192.0.2.20" ] }, "phonePort": 8787, "gens": [ { "key": "u:river-ab12", "sessionId": "s1", "userText": "整理十二月发布说明", "startedAt": 1, "elapsedMs": 134000, "done": false, "subscribers": 1, "events": 9 }, { "key": "codex:admin", "sessionId": "s2", "userText": "修复安卓端返回手势在折叠屏上的偏移", "startedAt": 1, "elapsedMs": 761000, "done": false, "subscribers": 1, "events": 9 }, { "key": "admin", "sessionId": "s3", "userText": "核对备份恢复流程", "startedAt": 1, "elapsedMs": 2318000, "done": false, "subscribers": 1, "events": 9 } ], "agy": { "enabled": true, "installed": true, "running": true, "state": "running", "pid": 1, "uptimeSec": 38, "activeTurns": 0, "mountedSessions": 0, "stoppedAfterCrashes": false, "tenants": { "count": 0, "busy": 0, "max": 8 } }, "routinesRunning": [ "r1" ], "userCount": 6, "publicAccess": { "mode": "manual", "status": "running", "url": "https://bridge.example.com", "hint": "", "managedBy": null, "lastProbe": { "at": 1, "ok": true, "ms": 22, "error": "" }, "available": true }
+   },
+   "amended": "实例没有 admin.ps1，service 录到的只有 unavailable；有脚本时的字段见 admin.ps1 末尾的 status，对话的字段见 src/runtime/gen.mjs 的 listGens()"
+  },
+  "GET /api/admin/active": {
+   "shape": { "gens": [], "agy": { "enabled": "boolean", "installed": "boolean", "running": "boolean", "state": "string", "pid": "number", "uptimeSec": "number", "activeTurns": "number", "mountedSessions": "number", "stoppedAfterCrashes": "boolean", "tenants": { "count": "number", "busy": "number", "max": "number" } }
+   },
+   "body": { "gens": [ { "key": "u:river-ab12", "sessionId": "s1", "userText": "整理十二月发布说明", "startedAt": 1, "elapsedMs": 134000, "done": false, "subscribers": 1, "events": 9 }, { "key": "codex:admin", "sessionId": "s2", "userText": "修复安卓端返回手势在折叠屏上的偏移", "startedAt": 1, "elapsedMs": 761000, "done": false, "subscribers": 1, "events": 9 }, { "key": "admin", "sessionId": "s3", "userText": "核对备份恢复流程", "startedAt": 1, "elapsedMs": 2318000, "done": false, "subscribers": 1, "events": 9 } ], "agy": { "enabled": true, "installed": true, "running": true, "state": "running", "pid": 1, "uptimeSec": 38, "activeTurns": 0, "mountedSessions": 0, "stoppedAfterCrashes": false, "tenants": { "count": 0, "busy": 0, "max": 8 } }
+   }
+  },
+  "GET /api/admin/access": {
+   "shape": { "multiUser": "boolean", "next": "boolean", "pendingRestart": "boolean", "saved": { "any": [ "null", "boolean" ] }, "deploy": { "profile": "string", "label": "string", "labelEn": "string" }, "isolation": { "level": "string", "label": "string", "labelEn": "string", "platform": "string", "container": "boolean", "fullTrustIsolated": "boolean", "issuable": [ "string" ] }, "trustPending": [ { "id": "string", "name": "string" } ], "supervisor": { "any": [ "null", "string" ] }, "managed": "null"
+   },
+   "body": { "multiUser": true, "next": true, "pendingRestart": false, "saved": true, "deploy": { "profile": "desktop", "label": "本机桌面", "labelEn": "desktop" }, "isolation": { "level": "L1", "label": "逻辑隔离", "labelEn": "Logical isolation", "platform": "win32", "container": false, "fullTrustIsolated": false, "issuable": [ "user" ] }, "trustPending": [ { "id": "river-ab12", "name": "溪流" } ], "supervisor": "systemd", "managed": null
+   },
+   "amended": "实例没有待确认的账号，字段见 src/routes/admin-accounts.mjs 的 accessState()"
+  },
+  "GET /api/admin/server-update": {
+   "shape": { "form": "string", "app": "string", "current": "string", "latest": { "any": [ "null", "string" ] }, "newer": "boolean", "notes": "string", "page": "string", "feed": { "any": [ "null", { "ok": "boolean", "checkedAt": "number", "error": "string" } ] }, "oneClick": "boolean", "how": "string", "device": { "any": [ "null", { "id": "string", "name": "string", "version": "string" } ] }, "job": "null", "script": "null", "restart": "null"
+   },
+   "body": { "form": "desktop", "app": "12.7.1", "current": "12.7.1", "latest": "12.8.0", "newer": true, "notes": "修复若干问题。", "page": "https://example.com/releases", "feed": { "ok": true, "checkedAt": 1, "error": "" }, "oneClick": true, "how": "", "device": { "id": "dev-1", "name": "书房电脑", "version": "12.7.1" }, "job": null, "script": null, "restart": null
+   },
+   "amended": "实例的部署方式不能在设置里更新，换成桌面客户端托管的样子；字段见 src/runtime/server-update.mjs 的 serverUpdateStatus()"
+  },
+  "GET /api/net": {
+   "shape": { "mode": "string", "proxy": "string", "reason": "string", "checkedAt": "number", "verified?": "boolean"
+   },
+   "body": { "mode": "auto", "proxy": "", "reason": "直连可用", "checkedAt": 1, "verified": true
+   },
+   "amended": "实例沿用环境变量里的代理，自动模式多一个 verified，见 src/runtime/net-proxy.mjs 的 refresh()"
+  },
+  "GET /api/admin/public-lines": {
+   "shape": { "available": "boolean", "max": "number", "canAdd": "boolean", "managed": { "lines": "null", "share": "null" }, "primary": { "any": [ "null", { "origin": "string", "host": "string", "label": "string", "primary": "boolean", "enabled": "boolean", "issued": "boolean", "kind": "string", "share": "boolean", "current": "boolean", "addedAt": "number", "state": "string", "stateBy": "string", "probe": "null", "lastTrafficAt": "number", "devices": "number", "check": "null", "cert": { "validTo": "number", "daysLeft": "number" }, "history": [] } ] }, "lines": [ { "origin": "string", "host": "string", "label": "string", "primary": "boolean", "enabled": "boolean", "issued": "boolean", "kind": "string", "share": "boolean", "current": "boolean", "addedAt": "number", "state": "string", "stateBy": "string", "probe": "null", "lastTrafficAt": "number", "devices": "number", "check": "null", "cert": { "validTo": "number", "daysLeft": "number" }, "history": [] } ], "share": { "origin": "string", "mode": "string" }, "current": "string", "monitor": { "since": "number", "everyMs": "number", "bucketMs": "number", "now": "number" }
+   },
+   "body": { "available": true, "max": 4, "canAdd": true, "managed": { "lines": null, "share": null }, "primary": { "origin": "https://bridge.example.com", "host": "bridge.example.com", "label": "", "primary": true, "enabled": true, "issued": true, "kind": "domain", "share": false, "current": false, "addedAt": 0, "state": "up", "stateBy": "probe", "probe": null, "lastTrafficAt": 0, "devices": 0, "check": null, "cert": { "validTo": 0, "daysLeft": 60 }, "history": [] }, "lines": [ { "origin": "https://hk.example.com", "host": "hk.example.com", "label": "", "primary": false, "enabled": true, "issued": true, "kind": "domain", "share": false, "current": false, "addedAt": 0, "state": "up", "stateBy": "probe", "probe": null, "lastTrafficAt": 0, "devices": 0, "check": null, "cert": { "validTo": 0, "daysLeft": 6 }, "history": [] } ], "share": { "origin": "", "mode": "primary" }, "current": "", "monitor": { "since": 0, "everyMs": 60000, "bucketMs": 900000, "now": 1797951887754 }
+   },
+   "amended": "实例没有公网线路，字段见 src/runtime/public-lines/service.mjs 的 lineView()"
+  },
+  "GET /api/devices": {
+   "shape": { "enabled": "boolean", "devices": [ { "id": "string", "name": "string", "online": "boolean", "revoked": "boolean", "platform": "string" } ], "release": { "version": "string", "sha256": "string", "mirrors": [ "string" ], "size": "number", "notes": "string", "builtAt?": "string", "buildId?": "string", "modules?": { "studio": { "file": "string", "size": "number", "sha256": "string", "version": "string", "mirrors": [ "string" ] }, "codex": { "file": "string", "size": "number", "sha256": "string", "version": "string", "mirrors": [ "string" ] }, "agy": { "file": "string", "size": "number", "sha256": "string", "version": "string", "mirrors": [ "string" ] }, "dimensio": { "file": "string", "size": "number", "sha256": "string", "version": "string", "mirrors": [ "string" ] } }, "downloadPath?": "string", "source?": "string" }, "origin": "string"
+   },
+   "body": { "enabled": true, "origin": "", "release": { "version": "12.7.1", "sha256": "0", "mirrors": [ "https://example.com/x.exe" ], "size": 1, "notes": "示例" }, "devices": [ { "id": "a", "name": "a", "online": true, "revoked": false, "platform": "win32" }, { "id": "b", "name": "b", "online": true, "revoked": false, "platform": "win32" }, { "id": "c", "name": "c", "online": true, "revoked": false, "platform": "win32" }, { "id": "d", "name": "d", "online": true, "revoked": false, "platform": "win32" }, { "id": "e", "name": "e", "online": true, "revoked": false, "platform": "win32" }, { "id": "f", "name": "f", "online": false, "revoked": false, "platform": "win32" }, { "id": "g", "name": "g", "online": false, "revoked": false, "platform": "win32" }, { "id": "h", "name": "h", "online": false, "revoked": false, "platform": "win32" }, { "id": "i", "name": "i", "online": false, "revoked": false, "platform": "win32" }, { "id": "j", "name": "j", "online": false, "revoked": false, "platform": "win32" }, { "id": "k", "name": "k", "online": false, "revoked": false, "platform": "win32" } ]
+   },
+   "amended": "实例没有设备，在线与平台的字段见 src/runtime/devices.mjs 的 publicDevice()；只写了这几页读的"
+  }
+ },
+ "writes": {}
+}

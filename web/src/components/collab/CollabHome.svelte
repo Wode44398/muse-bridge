@@ -11,7 +11,7 @@
   //   bottom  通览底边离屏幕底多远（CSS 长度）= Dock 上沿加间距。主页上有插件卡片那一排时，这里自己量它、改贴在它上面
   //   top     通览最高长到哪（CSS 长度），让开右上的账户胶囊
   //   source  数据来源，默认是数据层（lib/collab 的 hub 与 open，见 wiring.js）；预览页只把其中的 open 换成记账的替身
-  //   bg      块的玻璃从哪取壁纸（同 FigmaGlass 的 bg：{ kind: 'image', url, box() } 或 { kind: 'live', subscribe, request }）；
+  //   bg      主页的玻璃从哪取壁纸（Dock、账户胶囊与块共用，经这里交给引擎：{ kind: 'image', url, box() } 或 { kind: 'live', subscribe, request }）；
   //           不给 = 不画玻璃，块退回磨砂（没有 WebGPU 时主页传 null）
   //   veil    主页暗角（.wp-veil）的起点与浓度 { from, a }：画进玻璃的背景里，玻璃里透出来的才和外面一样
   //
@@ -48,6 +48,7 @@
   import { setBackground, glassState, nativeShown } from './glass/engine.svelte.js';
   import { materialOf, CARD } from './glass/materials.js';
   import { calm } from './calm.js';
+  import { nextFrame } from './glass/frame.js';
 
   let { dark = false, wide = false, bottom = null, top = null, source = liveSource, bg = null, veil = null } = $props();
 
@@ -59,7 +60,7 @@
   // 人在主页上、上面也没盖着别的整页（设置、登录、定时触发都是盖在主页上的层，ui.screen 这时还是 home）
   const onHome = $derived(ui.screen === 'home' && !ui.settingsOpen && !ui.loginOpen && !ui.routinesOpen);
 
-  // —— 玻璃：壁纸来源与明暗交给引擎（没有块在画时引擎什么都不占）；材质里不归着色器管的几样（墨层、投影、圆角）写成 CSS 变量 ——
+  // —— 玻璃：壁纸来源与明暗交给引擎（没有块在画时引擎什么都不占）；没有 WebGPU 时的退路用的几样（墨层、投影、圆角）写成 CSS 变量 ——
   $effect(() => { setBackground(bg || null, { light: !dark, veil: veil || undefined }); });
   $effect(() => () => setBackground(null));
   // 原生画玻璃时主页藏着的那段没往原生发：露面时补一次
@@ -94,12 +95,12 @@
     pick();
     return () => { mo.disconnect(); ro?.disconnect(); removeEventListener('resize', measure); };
   });
-  const ovBottom = $derived(lift ? lift + 'px' : bottom ?? (wide ? '106px' : 'calc(max(10px, var(--sab, 0px)) + 90px)'));
+  const ovBottom = $derived(lift ? lift + 'px' : bottom ?? (wide ? '114px' : 'calc(max(10px, var(--sab, 0px)) + 98px)'));
   const ovTop = $derived(top ?? (wide ? 'calc(var(--sat, 0px) + 70px)' : 'calc(var(--sat, 0px) + 66px)'));
 
   // —— 一叠展开、详情卡、表单与菜单 ——
   let fans = $state({});      // { 工作空间键: true }：展开着的一叠（只管眼前，不存）
-  let detail = $state(null);  // { gid, el, fanned, armed }：正变大成详情的那一块（el = 它的按钮）；armed = 还只是预备着
+  let detail = $state(null);  // { gid, el, armed }：正变大成详情的那一块（el = 它的按钮）；armed = 还只是预备着
   let detailRef = $state();
   const opened = $derived(detail && !detail.armed ? detail : null);   // 详情真开着（预备着的不算）
   let goal = $state(null);    // { ws }：新建目标表单开着（含它离场的那一小段）
@@ -112,10 +113,12 @@
   const host = {
     openGoal: (ws) => { if (!ws || busy() || !source.on) return; menu = null; goal = { ws }; },
     openGroup: (id, o = {}) => { if (!id || busy()) return; menu = null; grp = { id, page: o.page || 'main', to: o.to || '' }; },
+    ctlOf: (G) => source.ctlOf?.(G) || null,
+    get canMove() { return !!source.canMove; },
     openCollabSettings: (path, ws) => { menu = null; openCollabSettings(ws); },
   };
   // 协作功能没连上时空间那几项（新建目标 / 协作设置… / 关闭协作）不出：只给组的
-  const menuHost = () => (source.on ? host : { openGroup: host.openGroup });
+  const menuHost = () => (source.on ? host : { openGroup: host.openGroup, ctlOf: host.ctlOf });
 
   const anyFan = $derived(stacks.some((x) => fans[x.sp.id] && x.groups.length > 1));
   function setFan(ws, on) {
@@ -139,16 +142,42 @@
     if (detail?.armed && detail.gid === G.id && detailRef) { clearTimeout(armT); detail.armed = false; detailRef.go(); return; }
     disarm();
     if (detail) return;
-    detail = { gid: G.id, el, fanned: fannedAt(G), armed: false };
+    detail = { gid: G.id, el, armed: false };
   }
   // 手指 / 鼠标刚按到一块上：详情卡先挂好、量好终点、玻璃先按动画的尺寸画一遍（都在看不见的地方），放手那一帧就能动。
   // 不演动效时不预备（点了直接到位）
-  let armT = 0;
+  // 挂载要排版一整张卡，会占掉一两帧：等按下的形变先画出两帧再挂，手指按到的那一刻玻璃立刻有反应。
+  // 这两帧里就松手了：不挂了，点的那一下走「没预备的」那条路（挂上就开演）
+  let armT = 0, armStop = null;
+  const armOff = () => { armStop?.(); armStop = null; };
   function arm(G, el) {
+    armOff();
     if (!G || !el || moving() || detail || goal || grp || menu || !onHome || calm()) return;
-    detail = { gid: G.id, el, fanned: fannedAt(G), armed: true };
+    const up = () => armOff();
+    addEventListener('pointerup', up, true);
+    addEventListener('pointercancel', up, true);
+    let stop = nextFrame(() => { stop = nextFrame(() => {
+      armOff();
+      if (el.isConnected && !detail && !goal && !grp && !menu && onHome) detail = { gid: G.id, el, armed: true };
+    }); });
+    armStop = () => { stop?.(); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); };
   }
-  function disarm() { clearTimeout(armT); if (detail?.armed) detail = null; }
+  function disarm() { armOff(); clearTimeout(armT); if (detail?.armed) detail = null; }
+  // 预热：详情卡第一次排版要现做一批字形，手机上一百多毫秒，正好落在第一次按下去的时候。
+  // 主页闲下来后先在看不见的地方挂一次、马上卸掉，之后再挂就只剩十几毫秒
+  let warmUp = false;
+  $effect(() => {
+    if (warmUp || !onHome || !stacks.length || calm()) return;
+    const t = setTimeout(() => {
+      const el = wrap?.querySelector('.ov .slot:not(.back) .nc[data-g] > .hit'), gid = el?.parentElement?.dataset?.g;
+      if (!gid || !view.groups[gid] || detail || goal || grp || menu || moving() || !onHome) return;
+      warmUp = true;
+      detail = { gid, el, armed: true };
+      armT = setTimeout(disarm, 60);
+    }, 1800);
+    return () => clearTimeout(t);
+  });
+  $effect(() => armOff);
   $effect(() => {
     if (!detail?.armed) return;
     // 放手之后「点」要晚一点才到（触屏的点是手势识别出来的，另一个任务）：等一小会儿还没点成就卸掉；被系统拿去滚动了当场卸
@@ -251,7 +280,7 @@
 </script>
 
 {#if shown || goal}
-  <!-- nhg：玻璃、墨层、投影、整屏虚化由原生画（glass/engine.svelte.js 的原生分支），网页这边那几层都不画（各组件的 :global(.nhg …) 规则） -->
+  <!-- nhg：玻璃、墨层、投影、整屏虚化由原生画（glass/engine.svelte.js 的原生分支），网页这边整屏虚化也不画（:global(.nhg …) 规则） -->
   <div class="collab-home collab-ink" class:dark class:nhg={glassState.native} bind:this={wrap}
     style:--nc-r={CARD.radius + 'px'} style:--r0={CARD.radius + 'px'} style:--nc-h={CARD.barH + 'px'}
     style:--ink-top={mat.inkTop} style:--ink-knee={pct(mat.inkKnee)} style:--ink-knee-a={mat.inkKneeA} style:--ink-bot={mat.inkBot}
@@ -264,7 +293,7 @@
     {#if detail && detailG}
       {#key detail.gid}
         <GroupDetail bind:this={detailRef} {view} G={detailG} wsName={detailWs} now={source.now} {dark} {wide} top={ovTop} bottom={ovBottom}
-          from={detail.el} fanned={detail.fanned} armed={detail.armed} blocked={covered} quiet={!homeVisible} board={source.board || null} boardRev={source.boardRev?.(detail.gid) || 0}
+          from={detail.el} fanned={fannedAt(detailG)} armed={detail.armed} blocked={covered} quiet={!homeVisible} ctl={detail.armed ? null : source.ctlOf?.(detailG) || null} board={source.board || null} boardRev={source.boardRev?.(detail.gid) || 0}
           pendingSid={source.opening?.sid || ''} onopen={openRow} onmenu={onRowMenu} onblockmenu={onBlockMenu}
           onboard={(gid) => host.openGroup(gid)} onclosed={() => (detail = null)} />
       {/key}

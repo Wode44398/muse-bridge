@@ -9,7 +9,8 @@
 //   from: { agent, sid, title, name },  to: { agent, sid | null, title, name },     // to.sid 为 null = 会话 id 还在分配（pending）
 //   brief: { title, text /* 前 2000 字 */ }, ws /* 发起方的工作目录 */, receipt: bool,
 //   state: 'starting' | 'running' | 'done' | 'failed' | 'stopped' | 'held' | 'refused' | 'collected',
-//   turns, endedAt, result /* 前 400 字 */, userTouched, nonces: [...]
+//   turns, endedAt, result /* 前 400 字 */, userTouched, nonces: [...],
+//   note?: { at, text /* 答复开头一句 */, kind: 'deliver' | 'ask' | 'progress' }   对方最近一次交回的答复（后台还没完、没结案时也有）
 // }
 // Claude ⇄ Claude 也照样记——只记，不改任何行为（会话协作内核 runtime/session-family.mjs 据此认 call_xxx、有往来的会话、回执）。
 
@@ -47,6 +48,9 @@ function cleanEnd(e, { sidOptional = false } = {}) {
   return { agent, sid, title: str(o.title, 120), name: str(o.name, 40), ...(o.gone === true ? { gone: true } : {}) };
 }
 
+const NOTE_KINDS = new Set(['deliver', 'ask', 'progress']);
+const cleanNote = (n) => (n && typeof n === 'object' && Number(n.at) > 0 ? { at: Number(n.at), text: str(n.text, 160), kind: NOTE_KINDS.has(n.kind) ? n.kind : 'deliver' } : null);
+
 function cleanCall(c, now) {
   if (!c || typeof c !== 'object' || !CALL_RE.test(String(c.id || ''))) return null;
   const at = Number(c.at) || 0;
@@ -64,6 +68,7 @@ function cleanCall(c, now) {
     result: str(c.result, RESULT_MAX),
     userTouched: c.userTouched === true,
     nonces: Array.isArray(c.nonces) ? c.nonces.filter((x) => typeof x === 'string' && /^[0-9a-f]{6,32}$/.test(x)).slice(-MAX_NONCES) : [],
+    ...(cleanNote(c.note) ? { note: cleanNote(c.note) } : {}),
   };
 }
 
@@ -140,6 +145,7 @@ const copy = (c) => (c ? { ...c, from: { ...c.from }, to: { ...c.to }, brief: { 
 export const callView = (c) => ({
   id: c.id, at: c.at, kind: c.kind, state: c.state, receipt: c.receipt, turns: c.turns, endedAt: c.endedAt,
   from: { ...c.from }, to: { ...c.to }, title: c.brief.title, result: c.result.slice(0, 200), userTouched: c.userTouched,
+  ...(c.note ? { note: { ...c.note } } : {}),
 });
 
 function publish(st, c) {
@@ -203,6 +209,7 @@ export function updateCall(ctx, id, patch = {}) {
     if (patch.result !== undefined) set('result', str(patch.result, RESULT_MAX));
     if (patch.userTouched !== undefined) set('userTouched', patch.userTouched === true);
     if (patch.receipt !== undefined) set('receipt', patch.receipt === true);
+    if (patch.note !== undefined) { const n = cleanNote(patch.note); if (n) set('note', n); }
     if (patch.to && typeof patch.to === 'object') {
       const t = patch.to;
       if (t.sid !== undefined && SID_RE.test(String(t.sid || '')) && c.to.sid !== t.sid) { c.to.sid = String(t.sid); if (!badTo(c)) st.agentBySid.set(c.to.sid, c.to.agent); changed = true; }

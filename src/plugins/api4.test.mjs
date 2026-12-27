@@ -122,7 +122,7 @@ test('钩子：PreToolUse 拦截 / 改参数 / matcher，context 拼接，who �
   // 成员：host 的钩子不给，members 的给
   const pm = CT.pluginClaudeTurn(turnOf(MEMBER));
   assert.deepEqual(Object.keys(pm.hooks), ['Stop']);
-  // 快照访客：什么都不给
+  // 插件沙箱：什么都不给
   assert.deepEqual(Object.keys(CT.pluginClaudeTurn({ kind: 'chat', ctx: { kind: 'snap', snap: { token: 'abc' } }, snap: { token: 'abc' } }).hooks), []);
   await kernel.setEnabled(id, false);
 });

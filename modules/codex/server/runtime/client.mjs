@@ -9,7 +9,7 @@ import { mkdirSync } from 'node:fs';
 import os from 'node:os';
 import { createInterface } from 'node:readline';
 import { forgetResolvedCodex, resolveCodex, spawnAppServer } from './binary.mjs';
-import { buildChildEnv } from './env.mjs';
+import { buildChildEnv, egressNow } from './env.mjs';
 
 export const METHOD_NOT_FOUND = -32601;
 const CLIENT_INFO = { name: 'claude_bridge', title: 'Bridge', version: '1.0.0' };
@@ -124,13 +124,19 @@ export class AppServerClient {
    * @param {(req:{id:any, method:string, params:object}, client:AppServerClient) => ({result:any}|{error:object}|undefined|Promise<any>)} [options.onServerRequest]
    *   进程级服务端请求处理器（线程处理器之后、安全默认之前）；返回 undefined 表示不接手
    * @param {(method:string, params:object) => void} [options.onNotification] 不带 threadId 的通知
+   * @param {object} [options.seat]   成员沙箱里的进程：哪个成员在哪个号上（member/seats.mjs）；别的实例没有
+   * @param {() => Promise<import('node:child_process').ChildProcess>} [options.launch] 换掉起进程那一步（进沙箱）
+   * @param {(id:string) => Promise<boolean>} [options.vouch] 它报上来的新线程号收不收（成员沙箱里的进程才有：它说的不能全信）
    */
-  constructor({ id = 'local', home = null, inherit = 'local', env = null, label = '', onServerRequest = null, onNotification = null, stableAfterMs = STABLE_AFTER_MS } = {}) {
+  constructor({ id = 'local', home = null, inherit = 'local', env = null, label = '', onServerRequest = null, onNotification = null, stableAfterMs = STABLE_AFTER_MS, seat = null, launch = null, vouch = null } = {}) {
     this.id = id;
     this.home = home || null;
     this.inherit = inherit;
     this.envExtra = env;
     this.label = label || id;
+    this.seat = seat;
+    this.launch = launch;
+    this.vouch = vouch;
     this.onServerRequest = onServerRequest;
     this.proc = null;
     this.reader = null;
@@ -140,7 +146,11 @@ export class AppServerClient {
     this.nextId = 1;
     this.pending = new Map();
     this.turns = new Map(); // threadId -> active bridge turn
+    // threadId -> { supersede() }：Codex 的轮已停下、bridge 还在等用户答提问（agents/codex/ask-wait.mjs）。线程仍算占着
+    this.holds = new Map();
     this.loadedThreads = new Set();
+    // 此刻有轮在跑的线程，按 Codex 自己的通知记：没人认领的轮（目标续跑、子 agent）不在 turns 里，换进程前也得等它们
+    this.runningThreads = new Set();
     this.stderrTail = [];
     this.serverRequests = new Map(); // 本连接上还没回复的服务端请求
     this.threadRequestHandlers = new Map();
@@ -224,9 +234,12 @@ export class AppServerClient {
 
   async _spawnAndInitialize() {
     let proc;
+    // 这个进程带着哪个代理出口起的：环境变量只在起的那一刻继承，出口变了要换进程（runtime/updater.mjs）。
+    // 沙箱里的（launch）出口按连接现取，不用换
+    this.egress = this.launch ? null : egressNow();
     try {
       if (this.home) mkdirSync(this.home, { recursive: true });
-      proc = spawnAppServer({
+      proc = this.launch ? await this.launch() : spawnAppServer({
         // app-server 把启动目录下的 .codex 当项目级目录加载技能：用户主目录下那个就是真 ~/.codex，
         // 独立 home 的实例（号池、测试）从自己的 home 起，才不会读到本机账号的东西
         cwd: this.home || os.homedir(),
@@ -294,6 +307,7 @@ export class AppServerClient {
     this.proc = null;
     this.ready = false;
     this.loadedThreads.clear();
+    this.runningThreads.clear();
     this.serverRequests.clear();
     forgetResolvedCodex();
     try { this.reader?.close(); } catch {}
@@ -440,6 +454,10 @@ export class AppServerClient {
   }
 
   _handleNotification(method, params) {
+    if (params.threadId) {
+      if (method === 'turn/started') this.runningThreads.add(params.threadId);
+      else if (method === 'turn/completed' || method === 'thread/closed' || method === 'thread/deleted') this.runningThreads.delete(params.threadId);
+    }
     if (method === 'serverRequest/resolved' && params.requestId != null) this.serverRequests.delete(params.requestId);
     if (params.threadId) {
       this._onThreadNotification(method, params);
@@ -501,15 +519,17 @@ export class AppServerClient {
    * 非 graceful：立即连子进程一起杀。停完下一次请求照常懒启动。
    */
   async stop({ graceful = true, timeoutMs = GRACEFUL_STOP_MS } = {}) {
-    if (graceful && this.turns.size) return false;
+    if (graceful && (this.turns.size || this.holds.size)) return false;
     if (this.stopping) { await this.stopping; return true; }
     if (this.starting) { try { await this.starting; } catch {} }
-    if (graceful && this.turns.size) return false;
+    if (graceful && (this.turns.size || this.holds.size)) return false;
     const proc = this.proc;
     if (!proc) return true;
     this.expectedExit = proc;
     // 从这一刻起不再往旧进程写新请求：ensureStarted 会等停完再起新进程
     this.ready = false;
+    // 进程一停这些线程就不在了：停止窗口里来的消息要重新载线程，备用空线程也不能再交出去
+    this.loadedThreads.clear();
     this.stopping = (async () => {
       const exited = new Promise((resolve) => {
         if (proc.exitCode != null || proc.signalCode != null) resolve();

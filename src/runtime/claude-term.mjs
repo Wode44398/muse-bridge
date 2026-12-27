@@ -7,7 +7,8 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { sseWrite } from './sse.mjs';
-import { poolKey, refPath, refOwner, HOST_OWNER } from './principal.mjs';
+import { poolKey, refPath, refOwner, parseOwnerKey, HOST_OWNER } from './principal.mjs';
+import { boxCommand, boxed, readyBox, trackMemberProcess } from './member-box.mjs';
 import { terminalEnv } from './member-boundary.mjs';
 import { createMirror, hostPtyCompat } from './term-mirror.mjs';
 
@@ -31,6 +32,7 @@ const keyOf = (ws) => poolKey(ws, fold);
 const ownerOfRef = (ref) => { const o = refOwner(ref); return o && o !== HOST_OWNER ? o : HOST_OWNER; };
 
 const terms = new Map(); // key((属主 +) folded ws) -> term
+export const hasOpenTerminal = () => [...terms.values()].some((t) => !t.exited);
 
 // ConPTY 兼容信息（Windows 上才有）：镜像用它，hello 里也发给面板（两边的 xterm 设置必须一致）
 export const PTY_COMPAT = hostPtyCompat();
@@ -39,6 +41,11 @@ function shellSpec() {
   if (process.platform === 'win32') return { file: 'powershell.exe', args: ['-NoLogo'] };
   return { file: process.env.SHELL || 'bash', args: [] };
 }
+
+// 这个终端归哪个成员的沙箱（不进沙箱 → ''）：先认属主，只给路径的老调用方按路径认
+const boxOf = (ref) => { const o = parseOwnerKey(refOwner(ref)); return boxed(o ? (o.kind === 'user' ? o.id : '') : path.resolve(refPath(ref))); };
+/** 开终端之前先等它：成员沙箱的网络要先建好（不进沙箱的立刻返回）。 */
+export async function readyTerm(ref) { const id = boxOf(ref); if (id) await readyBox(id); }
 
 // 取或创建该工作空间的终端。已退出的旧壳原地重生（保留同一个入口语义）。
 export function ensureTerm(ref, cols, rows) {
@@ -56,8 +63,12 @@ export function ensureTerm(ref, cols, rows) {
   }
   const { file, args } = shellSpec();
   const c = clampC(cols), r = clampR(rows);
-  // 成员工作区（属主不是主机身份，或路径在用户根 / 快照桶下）的终端：按名字剔掉凭据与 bridge 内部变量（runtime/member-boundary.mjs）
-  const pty = loadPty().spawn(file, args, { name: 'xterm-256color', cols: c, rows: r, cwd: ws, env: terminalEnv(ws, process.env, { owner: refOwner(ref) }) });
+  // 成员工作区（属主不是主机身份，或路径在用户根下）的终端：按名字剔掉凭据与 bridge 内部变量（runtime/member-boundary.mjs）
+  const id = boxOf(ref);
+  const cmd = id ? boxCommand(id, '/bin/bash', [], { cwd: path.resolve(ws), net: true, tty: true, env: { TERM: 'xterm-256color' } })
+    : { file, args, cwd: ws, env: terminalEnv(ws, process.env, { owner: refOwner(ref) }) };
+  const pty = loadPty().spawn(cmd.file, cmd.args, { name: 'xterm-256color', cols: c, rows: r, cwd: cmd.cwd, env: cmd.env });
+  const left = id ? trackMemberProcess(id, () => { try { pty.kill('SIGKILL'); } catch { /* 已退 */ } }, cmd.net) : null;
   // pending：正在接入的面板（attachTerm 切快照那一刻之后的输出先攒在这里，快照发完再补）
   t = { ws, key, owner: ownerOfRef(ref), pty, mirror: createMirror(c, r, { windowsPty: PTY_COMPAT }), lock: null, chunks: [], bytes: 0, subs: new Set(), taps: new Set(), pending: new Set(), lastUsed: Date.now(), cols: c, rows: r, exited: false, exitCode: null };
   pty.onData((d) => {
@@ -75,6 +86,7 @@ export function ensureTerm(ref, cols, rows) {
     for (const fn of t.taps) { try { fn(d); } catch { /* tap 不许拖垮输出泵 */ } }
   });
   pty.onExit(({ exitCode }) => {
+    left?.();
     t.exited = true;
     t.exitCode = exitCode;
     for (const res of t.subs) sseWrite(res, { type: 'exit', code: exitCode });

@@ -51,6 +51,7 @@ import { autoThinkSlots, slotView } from "./custom-tiers.ts";
 import { MK } from "./model-knowledge.ts";
 import { coreModule } from "./core-link.ts";
 import { DEFAULT_MEDIA_BUDGET } from "./agent/media-budget.ts";
+import { ownKeysClosed } from "./tenant.ts";
 import { isLegacyLocal, resolveLegacyProvider, takeoverProvider } from "./legacy-local.ts";
 import type { ThinkingLevel } from "./agent/turn.ts";
 
@@ -346,7 +347,8 @@ function customSpec(c: CustomProvider): ProviderSpec {
       ...(managed ? { managed: true } : c.shared ? { shared: true } : {}),
       ...(plugin ? { plugin: plugin.name, pluginId: plugin.id, ...(plugin.sid ? { ref: plugin.sid } : {}), ...(plugin.logo ? { logo: plugin.logo } : {}) } : {}),
       // 已经并进模型中心：目录里留着（老会话的型号名、档位照常查得到），面板与子 agent 候选不列
-      ...(c.hubRef && !managed ? { hidden: true } : {}),
+      // 成员自己的服务被服主停用着：同样处理，重新启用就回来
+      ...((c.hubRef || ownKeysClosed()) && !managed ? { hidden: true } : {}),
     },
     models: shown.map((m) => customModelSpec(m, c.protocol, officialAnthropic(c))),
   };

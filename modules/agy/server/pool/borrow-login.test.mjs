@@ -164,3 +164,48 @@ test('号池「默认账号」在主进程借着别的号时退出路由、不�
   accounts.setLocalSignedOut(false);
   assert.equal(accounts.activeAccountId(), local);
 });
+
+test('一时的登录报错：记成没登录后，状态接口的重查能改回来；真没登录时保持没登录', async () => {
+  freshPool();
+  const dataDir = newDataDir('agy-recheck');
+  const client = new AcpClient({
+    daemonCwd: path.join(tmp, 'daemon-' + n, 'daemon-cwd'),
+    logFile: null,
+    dataDir,
+    env: { ...process.env, SSH_CONNECTION: 'test', FAKE_ACP_LOGIN_DIR: dataDir, FAKE_ACP_STATE_FILE: path.join(tmp, 'state-' + n + '.json') },
+  });
+  clients.push(client);
+  await client.ensureStarted();
+  await assert.rejects(client.request('session/list', {}), /Authentication required/);
+  assert.equal(client.authState, 'logged_out');
+
+  await client.recheckAuth();
+  assert.equal(client.authState, 'logged_out', '确实没登录：不改');
+
+  writeFileSync(path.join(dataDir, 'antigravity-oauth-token'), JSON.stringify({ token: { refresh_token: 'x' }, auth_method: 'consumer' }));
+  await client.recheckAuth();
+  assert.equal(client.authState, 'logged_out', '刚问过：隔一会儿才再问');
+  await client.recheckAuth({ force: true });
+  assert.equal(client.authState, 'authed', '点「刷新」不等间隔');
+});
+
+test('登出时还在路上的列表请求后到：不把状态改回已登录', async () => {
+  const client = new AcpClient({ daemonCwd: path.join(tmp, 'daemon-late'), logFile: null });
+  clients.push(client);
+  client._send = () => {};
+  client.ready = true; client.proc = { pid: 0 };
+  const list = client._requestRaw('session/list', {});
+  const out = client.logout();
+  await new Promise((r) => setImmediate(r));
+  const [listId, outId] = [...client.pending.keys()];
+  client._handleLine(JSON.stringify({ id: outId, result: {} }));
+  await out;
+  client._handleLine(JSON.stringify({ id: listId, result: { sessions: [] } }));
+  await list;
+  assert.equal(client.authState, 'logged_out');
+  const again = client._requestRaw('session/list', {});
+  client._handleLine(JSON.stringify({ id: [...client.pending.keys()][0], result: { sessions: [] } }));
+  await again;
+  assert.equal(client.authState, 'authed', '登出之后才发的，成功了才算登录着');
+  client.ready = false; client.proc = null;
+});

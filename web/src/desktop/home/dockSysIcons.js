@@ -1,4 +1,5 @@
-// 桌面主页 Dock 右端两枚系统入口（工作空间、设置）的几何。样稿：bridge前端设计/已实装/dock-system-icons-demo（12-14 拍板，设置用推子）。
+// 系统入口的线稿几何：工作空间、设置（桌面主页 Dock 右端、主页账户菜单共用），扫码、成员门户（只在账户菜单里，
+// 由 components/login/MenuIcon 逐帧推动作）。样稿：bridge前端设计/已实装/dock-system-icons-demo（12-14 拍板，设置用推子）。
 //
 // 画法：64 格，按 42px 显示（.dico 的框），1 格 ≈ 0.656px——和 dimensio / Studio 标的 63.15 视窗几乎同比例，
 // 所以笔的粗细直接抄月桥（scripts/brand/mark.cjs）：
@@ -52,11 +53,23 @@ function build(kind) {
       { id: `f${i}-k`, svg: svg(`<circle cx="${F.kx}" cy="${F.y}" r="${FD.r}" stroke-width="${FD.ring}"/>`) },
     ] };
   });
+  // 扫码：取景框上半实、下半虚，中间那条线是水面
+  if (kind === 'scan') return [
+    { id: 'up', svg: svg(`<path d="M10.5 22.5V17.5a7 7 0 0 1 7-7h5M41.5 10.5h5a7 7 0 0 1 7 7v5" stroke-width="${SW}"/>`) },
+    { id: 'down', faint: true, svg: svg(`<path d="M53.5 41.5v5a7 7 0 0 1-7 7h-5M22.5 53.5h-5a7 7 0 0 1-7-7v-5" stroke-width="${SW}"/>`) },
+    { id: 'line', svg: svg(`<path d="M14 32H50" stroke-width="${SW}"/>`) },
+  ];
+  // 成员门户：一道拱门立在水面上，里面那道虚
+  if (kind === 'portal') return [
+    { id: 'inner', faint: true, svg: svg(`<path d="M25 51V34.5a7 7 0 0 1 14 0V51" stroke-width="${SW}"/>`) },
+    { id: 'outer', svg: svg(`<path d="M14.5 51V29.5a17.5 17.5 0 0 1 35 0V51" stroke-width="${SW}"/>`) },
+    { id: 'ground', svg: svg(`<path d="M7 51H57" stroke-width="${HAIR}"/>`) },
+  ];
   return [];
 }
-const LAYERS = { files: build('files'), faders: build('faders') };
+const LAYERS = { files: build('files'), faders: build('faders'), scan: build('scan'), portal: build('portal') };
 
-/** 某一枚的分层：[{ id, svg, faint?, group? }]，从下往上叠。kind：'files' | 'faders' */
+/** 某一枚的分层：[{ id, svg, faint?, group? }]，从下往上叠。kind：'files' | 'faders' | 'scan' | 'portal' */
 export const layers = (kind) => LAYERS[kind] || [];
 
 /** 悬停小动作：每层的 transform 原点与「悬停时」的 transform（px，42px 框内）。没列的层不动。 */
@@ -79,4 +92,10 @@ export const MOTION = {
     });
     return m;
   })(),
+  scan: {
+    up: { origin: 'center', on: 'scale(.88)' },
+    down: { origin: 'center', on: 'scale(.88)' },
+    line: { origin: 'center', on: `translateY(${f(-11 * U)}px) scaleX(.8)` },
+  },
+  portal: { inner: { origin: `50% ${f(51 * U)}px`, on: 'scale(1.32)' } },
 };

@@ -17,6 +17,9 @@ import * as codexHist from '../codex-history.mjs';
 import { ownsThread, threadAccount } from '../ownership.mjs';
 import { LOCAL_ID, listAccounts, accountIsFrozen } from '../pool/accounts.mjs';
 import { reachable, loggedIn } from '../pool/router.mjs';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
+import { seatOf } from '../member/seats.mjs';
+import { seatChoices } from '../member/view.mjs';
 import { cachedModels, clampTurn } from '../models/catalog.mjs';
 import { normSpeed, cleanSpeeds } from '../models/speed.mjs';
 import { HUB_ID, hubServices, hubCatalog, resolveHubModel } from '../hub/provider.mjs';
@@ -40,6 +43,8 @@ const isHubModel = (ctx, m) => { try { return String(m).includes('/') && !!resol
 
 // —— 模型与档位 ——
 
+// 模型目录、夹档都按进程记：进沙箱的成员在同一个号上各有自己的进程
+const keyOf = (ctx, acct) => (boxed(ctx) && seatOf(ctx, acct)?.key) || acct;
 function effortsOf(acct, model) {
   try {
     const hit = (cachedModels(acct) || []).find((x) => x.model === model || x.id === model);
@@ -62,7 +67,7 @@ export function planConfigure(ctx, sid, opts = {}) {
   const reqModel = wantM ? (String(o.model ?? '').trim() || null) : undefined;
   const reqEffort = wantE ? (String(o.effort ?? '').trim() || null) : undefined;
   const cur = codexHist.readThreadMeta(sid, ctx?.codexHist) || {};
-  const acct = o.account || accountOf(sid, cur);
+  const acct = keyOf(ctx, o.account || accountOf(sid, cur));
   const notes = [];
   let model, effort;
   if (acct === HUB_ID) {
@@ -143,19 +148,20 @@ function speedChoices(ctx, acct, model) {
 // —— 号 ——
 
 function accountChoices(ctx) {
+  if (boxed(ctx)) return seatChoices(ctx).map((a) => ({ id: a.id, label: a.label, note: a.own ? '自己的账号' : '服务器账号' }));
   const out = reachable(ctx, listAccounts())
     .filter((a) => !accountIsFrozen(a) && loggedIn(a))
     .map((a) => ({ id: a.id, label: a.label || a.id, ...(a.plan ? { note: String(a.plan) } : {}) }));
   if (hubServices(ctx).length) out.push({ id: HUB_ID, label: '模型中心' });
   return out;
 }
-const accountLabel = (ctx, id) => (id === HUB_ID ? '模型中心' : listAccounts().find((a) => a.id === id)?.label || id);
+const accountLabel = (ctx, id) => (id === HUB_ID ? '模型中心' : (boxed(ctx) ? seatOf(ctx, id) : listAccounts().find((a) => a.id === id))?.label || id);
 
 /** 这个会话能改的设置与现值（Setting 形状见 src/collab/drivers.mjs）。不是这个身份的会话回 []。 */
 export function codexSettings(ctx, sid) {
   if (!ctx?.allowCodex || !sid || !ownsThread(ctx, sid)) return [];
   const meta = codexHist.readThreadMeta(sid, ctx.codexHist) || {};
-  const acct = accountOf(sid, meta);
+  const id = accountOf(sid, meta), acct = keyOf(ctx, id);
   const hub = acct === HUB_ID;
   const defModel = hub ? null : poolDefaultModel(acct);
   const model = meta.model || defModel;
@@ -171,7 +177,7 @@ export function codexSettings(ctx, sid) {
       when: 'next', loosens: [...PERM_ORDER],
       note: `只管 bridge 发起的轮（转来的消息、bridge 操作发的），用户在 Codex 页发消息时用界面上选的档${def ? `；没设时按身份默认（${PERM_LABELS[def]}）` : ''}` },
     { key: 'speed', label: '速度', value: normSpeed(meta.serviceTier) || 'standard', default: 'standard', choices: speedChoices(ctx, acct, model), when: 'next' },
-    { key: 'account', label: '账号', value: acct, choices: accountChoices(ctx), when: 'idle',
+    { key: 'account', label: '账号', value: id, choices: accountChoices(ctx), when: 'idle',
       note: '换号 = 把会话记录迁过去，之前轮次的推理过程不带过去；号池与模型中心之间互迁时模型跟着换成那一边的' },
   ];
 }

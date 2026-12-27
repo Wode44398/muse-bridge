@@ -9,6 +9,7 @@ import { loadHub } from '../modelHub.svelte.js';
 import { watchPluginPanels } from '../pluginPanels.svelte.js';
 import { loadClaudeSettings } from '../claudeSettings.svelte.js';
 import { loadPage } from '../../modules/pages.js';
+import { quietPreload } from '../staleGuard.js';
 import { loadHubHome } from './bodies.svelte.js';
 
 let dataAt = 0;
@@ -32,12 +33,13 @@ export function warmSettingsBodies() {
   if (now - bodiesAt < 30000) return;
   bodiesAt = now;
   idle(() => {
-    const quiet = (p) => p?.catch?.(() => {});
-    if (me.kind === 'admin' || me.kind === 'user') quiet(loadHubHome());
+    // 取不到不刷新整页：用户没有要它，断网时一刷就只剩浏览器的断网页
+    const quiet = (load) => { quietPreload(async () => load()).catch(() => {}); };
+    if (me.kind === 'admin' || me.kind === 'user') quiet(() => loadHubHome());
     // 扩展的正文只在这台服务器真有那个 agent 时才取（没装扩展的构建里取了也是 reject）
     // Antigravity / Codex 页的数据也一并发出去（入口在各自懒加载的正文模块里，核心不静态 import 扩展的控制器）
-    if (agentById('agy')) quiet(loadPage.agyIosSettings()?.then((m) => m.warmAgySettings?.()));
-    if (agentById('codex') || (me.kind === 'user' && me.agents?.includes('codex'))) quiet(loadPage.codexIosSettings()?.then((m) => m.warmCodexSettings?.()));
-    if (agentById('studio') || (me.kind === 'user' && me.agents?.includes('studio'))) quiet(loadPage.studioSettings());
+    if (agentById('agy')) quiet(() => loadPage.agyIosSettings()?.then((m) => m.warmAgySettings?.()));
+    if (agentById('codex') || (me.kind === 'user' && me.agents?.includes('codex'))) quiet(() => loadPage.codexIosSettings()?.then((m) => m.warmCodexSettings?.()));
+    if (agentById('studio') || (me.kind === 'user' && me.agents?.includes('studio'))) quiet(() => loadPage.studioSettings());
   });
 }

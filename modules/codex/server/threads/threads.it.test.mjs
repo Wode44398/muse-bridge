@@ -14,6 +14,7 @@ import { startMockResponses, writeMockConfig, MOCK_ENV, mockText } from '../test
 import { codexChatEntry } from '../agents/codex/chat-entry.mjs';
 import { runCodexChat } from '../agents/codex.mjs';
 import { getGens } from '@bridge/core/runtime/gen.mjs';
+import { busTap } from '@bridge/core/runtime/bus.mjs';
 import * as codexHist from '../codex-history.mjs';
 import * as ops from './ops.mjs';
 import { forgetOwner } from '../agents/codex/adopt.mjs';
@@ -238,6 +239,41 @@ test('发送时机：撤回、择机插入和立即中断', { skip, timeout: 90_
   assert.ok(index('中断后这句优先') < index('先排队但后发送'));
   assert.equal((await list()).length, 0);
   for (let i = 0; i < 100 && hostOf(ACC).activeTurnId(session); i++) await sleep(50);
+});
+
+test('插话被收下、还没进模型这一轮就被打断：放回队列，不丢也不自己开跑', { skip, timeout: 90_000 }, async (t) => {
+  const { ctx, chat, mock } = await setup(t, (body) => ({ items: [mockText('收到')], delayMs: /慢一点/.test(JSON.stringify((body.input || []).filter((x) => x.role === 'user').at(-1))) ? 3000 : 0 }));
+  const { sessionId: session } = await chat('开头');
+  const pending = chat('慢一点', session, 'interrupted');
+  for (let i = 0; i < 200 && !mock.posts().some((p) => userTexts(p.body).includes('慢一点')); i++) await sleep(25);
+  const turnId = hostOf(ACC).activeTurnId(session);
+  const bus = [];
+  t.after(busTap((key, ev) => { if (key === ctx.key && ev.type === 'codex.queue') bus.push(ev); }));
+  await ops.steer(ctx, { session, text: '别丢了我', clientId: 'keep-me' }, { human: true });
+  await hostOf(ACC).request('turn/interrupt', { threadId: session, turnId });
+  const { res } = await pending;
+  const kinds = res.events.filter((e) => e.id === 'keep-me').map((e) => e.type);
+  assert.deepEqual(kinds, ['steer', 'steer-returned'], '气泡要在这一轮终态之前撤掉');
+  let queue = [];
+  for (let i = 0; i < 100 && !queue.length; i++) { queue = (await ops.queueList(ctx, { session })).queue; await sleep(50); }
+  assert.deepEqual(queue.map((q) => q.input[0].text), ['别丢了我']);
+  assert.equal(bus[0]?.steerId, 'keep-me', '断开了流的那台设备靠总线撤气泡');
+  await sleep(800);
+  assert.ok(!mock.posts().some((p) => userTexts(p.body).includes('别丢了我')), '用户停下之后不许自己开跑');
+  await chat('继续', session);
+  for (let i = 0; i < 200 && !mock.posts().some((p) => userTexts(p.body).includes('别丢了我')); i++) await sleep(50);
+  assert.ok(mock.posts().some((p) => userTexts(p.body).includes('别丢了我')), '下一轮跑完后发出去');
+  for (let i = 0; i < 100 && getGens('codex:' + ctx.key).some((g) => !g.done); i++) await sleep(50);
+
+  // 进程没了：不许为了放回去把它重新拉起来，把原话交还给用户
+  const again = chat('慢一点', session, 'error');
+  for (let i = 0; i < 200 && !hostOf(ACC).activeTurnId(session); i++) await sleep(25);
+  await ops.steer(ctx, { session, text: '进程没了', clientId: 'gone' }, { human: true });
+  hostOf(ACC).killSync();
+  await again;
+  for (let i = 0; i < 40 && !bus.some((e) => e.steerId === 'gone'); i++) await sleep(50);
+  assert.equal(bus.find((e) => e.steerId === 'gone')?.text, '进程没了');
+  assert.equal(hostOf(ACC).proc, null);
 });
 
 test('无项目首发、冷启动续聊和分叉保持工作目录', { skip, timeout: 90000 }, async t => {

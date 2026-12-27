@@ -5,7 +5,7 @@
 //   · 邀请码有效期与作废；
 //   · 设备令牌跟着登记它的那次登录走：退出 / 停用 / 删号即失效，401 区分 revoked / signed-out / account / unknown；
 //     吊销后同一次登录不能自动登记回来（409），重新登录后可以；
-//   · 删号联动：设备（留墓碑）、端口转发、用量、邀请记录、管理员可见性记录，数据删除或归档；停用时关掉他铸的聊天快照；
+//   · 删号联动：设备（留墓碑）、端口转发、用量、邀请记录、管理员可见性记录，数据删除或归档；
 //   · 「给别人用」开关只改 config.json 的 features.multiUser，其余配置原样；
 //   · 降为普通当场生效（在跑的轮中止）；账号名 / id 只认自己的键（__proto__ 改不到原型上）；
 //   · 升级前登记的成员设备回一次 signed-out、重新登记即绑上登录；升级前的完全信任码标 legacyFull；
@@ -37,12 +37,10 @@ mkdirSync(SYS, { recursive: true });
 mkdirSync(path.join(tmp, 'users', 'oldfriend', '.bridge'), { recursive: true });
 writeFileSync(path.join(SYS, 'users.json'), JSON.stringify({
   oldfriend: { name: 'oldfriend', salt: 'x', hash: 'y', created: 1, disabled: false },
-  snapowner: { name: 'snapowner', salt: 'x', hash: 'y', created: 2, disabled: false, tier: 'user', snapshot: true },
+  // 聊天快照移除前的账号记录：多一个已经没有意义的 snapshot 字段
+  oldsnap: { name: 'oldsnap', salt: 'x', hash: 'y', created: 2, disabled: false, tier: 'user', snapshot: true },
 }));
 writeFileSync(path.join(SYS, 'usage.json'), JSON.stringify({ oldfriend: { tokens: 5, calls: 1, costUsd: 0.5 } }));
-// snapowner 铸的一个还开着的聊天快照（停用他时要一并关掉）；快照模块第一次被 import 时读这份
-const SNAP_TOKEN = 'snaptok-0123456789abcdef0123';
-writeFileSync(path.join(tmp, 'chat-snapshots.json'), JSON.stringify({ [SNAP_TOKEN]: { owner: 'u:snapowner', createdAt: Date.now(), lastTouch: Date.now() } }));
 
 const users = await import('./users.mjs');
 const { createAuth } = await import('./auth.mjs');
@@ -138,6 +136,16 @@ test('改登录名：id、会话、用量都不动；旧名字（= 老账号的 
   assert.equal(contextFor(userIdentity('newfriend')).cwd, userRoot('oldfriend'), '目录还是原来那个');
   users.renameUser('newfriend', 'oldfriend');
   assert.equal(users.getUser('oldfriend').id, 'oldfriend', '改回原名也行');
+});
+
+test('Linux 上建号时改过勾选：表单里勾不了、没发回来的 Codex 与 Antigravity 不记成关掉，升为完全信任就用得上', async () => {
+  const own = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...own, value: 'linux' });
+  try { assert.equal((await admin('/api/admin/user/create', { name: 'tess', password: 'password123', tier: 'user', agents: ['claude', 'studio'] })).code, 200); }
+  finally { Object.defineProperty(process, 'platform', own); }
+  assert.deepEqual(users.userGrants(users.getUser('tess')).agents, ['claude', 'studio', 'codex', 'agy']);
+  assert.deepEqual(users.getUser('tess').agentsOff, ['dimensio'], '只有真去掉的那一家记成关掉');
+  users.deleteUser('tess');
 });
 
 test('完全信任要 ack：发码 / 建号 / 升档；降为普通随时可以并清掉确认', async () => {
@@ -279,13 +287,15 @@ test('停用：登录与设备都失效（account）；启用后原令牌照常'
   assert.equal((await whoami(reg.body.token)).code, 200);
 });
 
-test('停用：他铸的聊天快照（还在跑的公开对话）一并关掉', async () => {
-  const snap = await import('./routes/chat-snapshot.mjs');
-  assert.ok(snap.resolveSnapToken(SNAP_TOKEN), '停用前快照开着');
-  assert.equal((await admin('/api/admin/user/disable', { name: 'snapowner', disabled: true })).code, 200);
-  for (let i = 0; i < 20 && snap.resolveSnapToken(SNAP_TOKEN); i++) await new Promise((r) => setTimeout(r, 25));
-  assert.equal(snap.resolveSnapToken(SNAP_TOKEN), null);
-  assert.equal((await admin('/api/admin/user/disable', { name: 'snapowner', disabled: false })).code, 200);
+test('老账号记录里残留的 snapshot 字段：照常读、照常改，不出现在授权与列表里；改设置的接口已经没有', async () => {
+  const row = users.listUsers().find((u) => u.name === 'oldsnap');
+  assert.ok(row);
+  assert.equal('snapshot' in row, false);
+  assert.equal('snapshot' in users.userGrants(users.getUser('oldsnap')), false);
+  assert.equal(users.setAgents('oldsnap', ['claude']).ok, true);
+  assert.equal((await admin('/api/admin/user/disable', { name: 'oldsnap', disabled: true })).code, 200);
+  assert.equal((await admin('/api/admin/user/disable', { name: 'oldsnap', disabled: false })).code, 200);
+  assert.equal((await admin('/api/admin/user/snapshot', { name: 'oldsnap', snapshot: true })).code, 404);
 });
 
 test('删号：设备（留墓碑）、端口转发、用量、邀请记录一并清掉；数据默认删除；同名重新注册什么都继承不到', async () => {

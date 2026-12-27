@@ -25,7 +25,7 @@
   //    BridgeShot 进【所有帧】、不分源，图表脚本能直接调到——所以一律不跑脚本：DOMPurify 剥成静态 SVG/HTML 渲染进
   //    shadow root（高度自然撑开、变量从宿主继承，主题切换自动跟），卡角标「手机上为静态预览」。shadow 里模型写的样式
   //    （含 :host、!important）改得到宿主自己，所以宿主外面再包一层 .wf-clip 做隔离边界（contain + 裁剪，见样式）。
-  //  · 分享页 / 聊天快照（IS_SHARE / IS_CSNAP）：对齐官方「分享时不显示交互图表」，只给占位 + 查看代码，不跑任何东西。
+  //  · 分享页（IS_SHARE）：对齐官方「分享时不显示交互图表」，只给占位 + 查看代码，不跑任何东西。
   //
   // sendPrompt：壳把 {type:'prompt'} 发上来，父页再核一遍——必须是 iframe 里真实的用户点击（用户激活会传到祖先帧，
   // 且焦点在这个 iframe 上），1.5s 内只认一次；然后当作用户消息发出（Claude 在跑时进「稍后发送」队列）。
@@ -36,7 +36,6 @@
   import { session, ui } from '../../lib/state.svelte.js';
   import { send, queueSend } from '../../lib/chat.svelte.js';
   import { IS_SHARE } from '../../lib/share.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { isOffline } from '../../lib/server.js';
   import { isNativeDesktop, desktopOpenExternal } from '../../lib/nativeDesktop.js';
   import { buildSrcdoc, themeVars, currentMode, bridgeVarRefs, styleText, widgetCss, ARROW_DEFS, sanitizeStatic, stripScripts, visibleMarkup, isSvgCode, standaloneFile, fileStem } from '../../lib/widgetShell.js';
@@ -49,7 +48,7 @@
 
   // Android 壳：离线 apk 的 appassets 源（server.js isOffline），或在线壳里注入了原生桥（AndroidStore 在就是 apk）
   const STATIC = isOffline() || (typeof window !== 'undefined' && !!window.AndroidStore);
-  const HIDDEN = IS_SHARE || IS_CSNAP;
+  const HIDDEN = IS_SHARE;
   const MAX_H = 1800;          // 再高就在框里滚（官方同样有上限）
   const PARTIAL_MS = 120;      // 流式代码推给 iframe 的节流
   const BLANK_MS = 20_000;     // 定稿后这么久还什么都没画出来（脚本卡在 CDN 上）→ 按没画出来收尾
@@ -126,7 +125,7 @@
 
   // —— 跟随底部 ——
   // 卡片变高前对话正停在底部（与 ClaudePage onScroll 同一判据：差 120px 以内）→ 变高后补滚到底，高度过渡期间逐帧跟。
-  // 页面自己的跟随 effect 只追正文长度，看不到图表在长（ClaudePage / SnapPage / SoloPage 的滚动容器都是 .scroll）。
+  // 页面自己的跟随 effect 只追正文长度，看不到图表在长（ClaudePage / SoloPage 的滚动容器都是 .scroll）。
   let followUntil = 0, followRaf = 0, followAt = -1;
   function scrollBox() {
     const box = root && root.closest('.scroll');

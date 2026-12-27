@@ -2,6 +2,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { requireReadCtx } from '../runtime/identity.mjs';
+import { boxed, toolSpawn } from '../runtime/member-box.mjs';
 import { safeJoin } from '../runtime/http-file.mjs';
 import { bad, scopeCtx } from './file-core.mjs';
 import { FF_INPUT_GUARD } from './file-media.mjs';
@@ -59,7 +60,7 @@ function nvencAvailable() {
 const probeCache = new Map();
 function ffprobeMeta(file) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ffprobe', [
+    const child = toolSpawn(file, 'ffprobe', [
       '-v', 'error',
       '-show_entries', 'stream=codec_type,codec_name,profile,level,width,height,color_transfer:format=duration,bit_rate',
       '-of', 'json',
@@ -150,7 +151,8 @@ export async function handleStream(req, res, url, identify) {
       '-f', 'mp4', 'pipe:1',
     ];
   } else {
-    const nvenc = await nvencAvailable();
+    // 沙箱里没有显卡设备，用 CPU 编
+    const nvenc = !boxed(file) && await nvencAvailable();
     // HDR 源（PQ / HLG）缩完再做色调映射，不然 8 位 BT.709 的流畅档整片发灰；探测失败当 SDR，不挡转码
     const hdr = (await metaOf(file, stat).catch(() => null))?.hdr || '';
     const videoEncoder = nvenc
@@ -173,7 +175,7 @@ export async function handleStream(req, res, url, identify) {
     ];
   }
 
-  const child = spawn('ffmpeg', args, { windowsHide: true });
+  const child = toolSpawn(file, 'ffmpeg', args, { windowsHide: true });
   if (remux) remuxCount += 1;
   else streamCount += 1;
   let done = false;

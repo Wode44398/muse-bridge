@@ -176,6 +176,20 @@ export function userInputEvent({ qid, sessionId, requestId, params }) {
   };
 }
 
+/** request_user_input_async 的提问（agentMessage 里的 questions：{ title, options:string[] }）→ 同一种提问卡。 */
+export function asyncInputEvent({ qid, sessionId, threadId, turnId, itemId, questions }) {
+  return userInputEvent({
+    qid, sessionId: sessionId || threadId, requestId: null,
+    params: {
+      itemId, turnId,
+      questions: questions.map((q, i) => ({
+        id: String(i), header: '', question: q?.title, isOther: true,
+        options: (Array.isArray(q?.options) ? q.options : []).map((o) => ({ label: o, description: '' })),
+      })),
+    },
+  });
+}
+
 // MCP 表单里布尔字段的两个选项（作答时按标签换回 true / false）
 export const YES = '是';
 export const NO = '否';

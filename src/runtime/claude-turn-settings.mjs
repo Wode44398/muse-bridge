@@ -23,7 +23,7 @@ const NO_ATTRIBUTION = Object.freeze({ commit: '', pr: '', sessionUrl: false });
 
 /**
  * 这一轮该用的设置。
- *   ctx         身份上下文（快照访客 ctx.snap → 一律走老行为：不暂停、不建议、不下发任何偏好）
+ *   ctx         身份上下文（插件沙箱 ctx.snap → 一律走老行为：不暂停、不建议、不下发任何偏好）
  *   suggest     老客户端请求体里的 suggest（输入建议开关，原先存在每台设备的 localStorage）
  *   compactFrac 老客户端请求体里的自动压缩点
  *   sessionId   续聊的会话 id（取会话级输出风格覆盖）
@@ -112,7 +112,7 @@ function headLine(sc, workflowOn) {
 
 /**
  * 调用策略管着的轮拼进系统提示的一段（不管 → ''）。
- *   on          这一轮可以拼（快照访客 → false）
+ *   on          这一轮可以拼（插件沙箱 → false）
  *   policy      policyFor(ctx)：总开关、范围、是否调用非 Claude、生效的那套（判定线 / 档位自定义 / 口述备注）
  *   custom      主会话是自定义 API 模型：{ main, small }（型号 id）；官方模型为 null
  *   catalog     subagentModelCatalog()：能派给子 agent 的第三方模型

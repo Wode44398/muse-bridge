@@ -1,7 +1,7 @@
 // 上传壁纸管理。上传壁纸存进【工作空间】的可见文件夹（WALLPAPER_DIR，默认「壁纸」）：
 // 原图 <id>.<ext>、清单 index.json；上传时可附一张深度图（白=近、黑=远）存 <id>.depth.<ext>，
 // 有深度图的才提供空间壁纸。服务端不再生成深度（只有内置默认壁纸带随包预生成的深度图）。
-// 所有路径都在 ctx.cwd 沙箱内，且 id 由服务端生成（非用户输入）、清单里查得到才写，无遍历风险；
+// 清单在工作空间里，成员自己（和他的 Claude）能改：里面的 id、ext 是不可信输入，readManifest 只认服务端生成得出来的写法；
 // 鉴权沿用 requireCtx（cookie/Bearer）。
 import path from 'node:path';
 import { createWriteStream, mkdirSync, rmSync, readFileSync } from 'node:fs';
@@ -17,12 +17,15 @@ const MAX_WP = 40_000_000;   // 40MB 单张封顶（前端已降采样，正常 
 const OK_EXT = new Set(['jpg', 'jpeg', 'png', 'webp']);
 
 function wpDir(ctx) { const d = path.join(ctx.cwd, WALLPAPER_DIR); try { mkdirSync(d, { recursive: true }); } catch {} return d; }
+// 清单里的一条能不能拿去拼路径。手改成 ../ 之类的整条不认，否则删壁纸、附深度图就能删写到自己目录之外
+const okExt = (x) => typeof x === 'string' && OK_EXT.has(x);
+const safeItem = (it) => !!it && typeof it.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(it.id) && okExt(it.ext) && (!it.depthExt || okExt(it.depthExt));
 function manifestPath(dir) { return path.join(dir, 'index.json'); }
 function readManifest(dir) {
   try {
     const m = JSON.parse(readFileSync(manifestPath(dir), 'utf8'));
     if (!m || !Array.isArray(m.items)) throw new Error('invalid manifest shape');
-    return m;
+    return { ...m, items: m.items.filter(safeItem) };
   } catch (e) {
     if (e?.code === 'ENOENT') return { items: [] };
     // Never turn a corrupt manifest into an empty one and then overwrite it:

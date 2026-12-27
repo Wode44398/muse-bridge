@@ -90,13 +90,13 @@ function sweepLeftovers(ctx) {
   const live = new Set([...spares.values()].map((e) => e.sid));
   const stale = ledgerRead(ctx).filter((x) => !live.has(x.sid));
   if (!stale.length) return;
-  for (const it of stale) noteLeftoverSpare(it.sid);
+  for (const it of stale) noteLeftoverSpare(ctx, it.sid);
   // 真删放到后台：列会话这一下不等它
   setTimeout(() => {
     for (const it of stale) {
       if (neverUsed(ctx, it.sid)) purgeSpare(ctx, it.sid, it.dir || '');
       ledgerRemove(ctx, it.sid);
-      noteLeftoverSpare(it.sid, false);
+      noteLeftoverSpare(ctx, it.sid, false);
     }
   }, 0).unref?.();
 }
@@ -114,7 +114,7 @@ function onClaimed(entry) {
   entry.done = true;
   clearTimeout(entry.timer);
   if (spares.get(entry.key) === entry) spares.delete(entry.key);
-  unregisterSpareId(entry.sid);
+  unregisterSpareId(entry.ctx, entry.sid);
   ledgerRemove(entry.ctx, entry.sid);
 }
 
@@ -125,7 +125,7 @@ async function discardEntry(entry) {
   if (spares.get(entry.key) === entry) spares.delete(entry.key);
   // discardSpare 回 false = 它已经被一轮拿去用了：那是真会话，不收尸
   const wasSpare = await entry.client.discardSpare(entry.sid).catch(() => false);
-  unregisterSpareId(entry.sid);
+  unregisterSpareId(entry.ctx, entry.sid);
   if (wasSpare) purgeSpare(entry.ctx, entry.sid, entry.dirTaken ? '' : entry.standaloneDir);
   ledgerRemove(entry.ctx, entry.sid);
 }
@@ -196,7 +196,7 @@ export async function prewarmAgyNewChat(ctx, parsed = {}) {
     }
     // 建好的那一刻就已经被拿走了（第一句恰好在这时发出）：那是真会话，不登记
     if (entry.done || !client.isSpareSession(entry.sid)) return { ok: true, sessionId: entry.sid, claimed: true };
-    registerSpareId(entry.sid, () => !entry.done && client.isSpareSession(entry.sid));
+    registerSpareId(ctx, entry.sid, () => !entry.done && client.isSpareSession(entry.sid));
     ledgerAdd(ctx, { sid: entry.sid, dir: standaloneDir || '' });
     // 建的途中目标又换了：这个不留
     if (pending.get(key)?.promise !== promise) {

@@ -5,8 +5,8 @@
 // - codex：进程内部工具调用、命令、改文件绕过 bridge 的 canUseTool 沙箱守卫，相当于命令行权限——只开给完全信任档（同 agy）。
 // - dimensio（harness 底座）：单实例是【单租户】的；2026-09-28 起注册用户各用各的 harness 进程（routes/harness.mjs
 //   实例池，数据落在他自己的 .bridge/dimensio，harness 以 DIMENSIO_TENANT=1 锁在他的文件夹里），所以可以按人放行。
-//   但【默认名单里没有它】（新账号默认只有 Claude + Gemini），要管理员在控制台单独勾。
-// 这条测试防的就是有人日后顺手把 codex 开给普通档、或把 dimensio 塞进默认名单。
+//   默认名单按系统定（config/agents.mjs newAccountAgents）：Linux 上新建的成员有它，别的系统要管理员单独勾；以前的名单里没有的不会自己多出来。
+// 这条测试防的就是有人日后顺手把 codex 开给普通档、或把 dimensio 塞给没勾过它的老成员。
 // Antigravity（agy）已下线：users.json / config.json 里残留的 'agy' 不能再让任何身份拿到它。
 import { test } from 'node:test';
 import assert from 'node:assert';
@@ -66,8 +66,8 @@ test('pro 档仍保留命令行，普通档没有（本次只收 agent 入口）
   assert.equal(contextFor(plainUser).shell, false);
 });
 
-test('公开分享/快照身份永远进不去', () => {
-  // 这两种是公网可拿的能力 token（/w/、/c/ 链接），任何情况下都不能碰高权限 agent
+test('公开分享 / 插件沙箱身份永远进不去', () => {
+  // 分享是公网可拿的能力 token（/w/ 链接），插件沙箱替陌生人跑 Claude（QQ 群），任何情况下都不能碰高权限 agent
   const share = contextFor({ kind: 'share', token: 'tok', dir: process.cwd() });
   const snap = contextFor({ kind: 'snap', token: 'tok', dir: process.cwd() });
   for (const ctx of [share, snap]) {
@@ -75,7 +75,6 @@ test('公开分享/快照身份永远进不去', () => {
     assert.equal(ctx.allowAgy, false);
     assert.equal(ctx.allowDimensio, false);
     assert.equal(ctx.allowStudio, false);
-    assert.equal(ctx.canSnapshot, false);
   }
   assert.equal(share.allowClaude, false, '只读分享不能跑 Claude');
 });

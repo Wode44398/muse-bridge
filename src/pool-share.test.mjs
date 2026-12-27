@@ -1,7 +1,7 @@
 // 号池不被一个人吃光（开源路线 S2-6）的契约：
 //   · 策略默认值：新部署补推荐值，老部署（升级前已有账号）补成升级前的行为，并写回 config.json；
 //   · 成员的高消耗功能（fast / Ultracode / 1M / 媒体 / 视频）与每人并发、每人定时任务数按策略管，管理员 / 服务账号不受限；
-//   · 媒体 / 视频 / 全局助手按次计、按天限额；快照访客的轮记到铸造者头上；服务账号不吃默认额度。
+//   · 媒体 / 视频 / 全局助手按次计、按天限额；插件沙箱的轮不记账；服务账号不吃默认额度。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ test('新部署（启动时没有账号）补推荐值，并写回 config.json',
   assert.deepEqual(p.quota, rec.quota);
   assert.equal(p.maxParallelPerUser, 2);
   assert.equal(p.maxRoutinesPerUser, 10);
-  assert.deepEqual(p.member, { fast: false, ultracode: false, ctx1m: false, media: false, video: false });
+  assert.deepEqual(p.member, { fast: false, ultracode: false, ctx1m: false, media: false, video: false, ownAccounts: true, ownChatgpt: true, ownGoogle: true, ownKeys: true, hostSubscription: false, hostChatgpt: false, hostAgy: false });
   const saved = JSON.parse(readFileSync(CONFIG_PATH, 'utf8')).policy;
   assert.deepEqual(saved.member, p.member, '落盘了，以后改代码默认值不会改到这台');
 });
@@ -41,8 +41,8 @@ test('老部署补齐：升级前的行为（不限、成员全开）；已经�
   assert.deepEqual(raw.quota, {});
   assert.equal(raw.maxParallelPerUser, 0);
   assert.equal(raw.maxRoutinesPerUser, 0);
-  assert.deepEqual(raw.member, { fast: true, ultracode: true, ctx1m: true, media: true, video: true });
-  const kept = policy.fillPolicyDefaults({ quota: { dayTurns: 5 }, maxUserTurns: 3, maxParallelPerUser: 1, maxRoutinesPerUser: 4, member: { fast: false, ultracode: true, ctx1m: true, media: true, video: true } }, { legacy: true });
+  assert.deepEqual(raw.member, { fast: true, ultracode: true, ctx1m: true, media: true, video: true, ownAccounts: true, ownChatgpt: true, ownGoogle: true, ownKeys: true, hostSubscription: true, hostChatgpt: true, hostAgy: true }, '成员登录自己的账号默认开（没开沙箱时不起作用）；自己的 API Key、服务器的订阅以前就能用，照旧');
+  const kept = policy.fillPolicyDefaults({ quota: { dayTurns: 5 }, maxUserTurns: 3, maxParallelPerUser: 1, maxRoutinesPerUser: 4, member: { fast: false, ultracode: true, ctx1m: true, media: true, video: true, ownAccounts: false, ownChatgpt: false, ownGoogle: false, ownKeys: false, hostSubscription: false, hostChatgpt: false, hostAgy: false } }, { legacy: true });
   assert.equal(kept.changed, false);
   assert.deepEqual(kept.raw.quota, { dayTurns: 5 });
   const partial = policy.fillPolicyDefaults({ member: { fast: true } }, { legacy: false, totalMem: 16 * 2 ** 30 });
@@ -52,7 +52,15 @@ test('老部署补齐：升级前的行为（不限、成员全开）；已经�
   assert.equal(policy.recommendedPolicy(2 * 2 ** 30).maxUserTurns, 2, '小机器至少 2');
 });
 
-test('成员规则：没开放的功能关掉；管理员、服务账号、管理员代发不受限（快照见「算谁的账」）', () => {
+test('应用推荐值只动额度与高消耗功能：成员能不能用自己的账号、自己的 Key 照旧', () => {
+  policy.setPolicy({ member: { ownAccounts: true, ownKeys: false, fast: true } });
+  policy.setPolicy({ preset: 'recommended' });
+  const m = policy.getPolicy().member;
+  assert.deepEqual([m.ownAccounts, m.ownKeys, m.fast], [true, false, false]);
+  policy.setPolicy({ member: { ownAccounts: false, ownKeys: true } });
+});
+
+test('成员规则：没开放的功能关掉；管理员、服务账号、管理员代发不受限（插件沙箱见「算谁的账」）', () => {
   policy.setPolicy({ preset: 'recommended' });
   const m = quota.memberRules(ctxOf('mona'));
   assert.equal(m.fast, false); assert.equal(m.ultracode, false); assert.equal(m.ctx1m, false);
@@ -120,27 +128,17 @@ test('服务账号不吃默认额度，单独设了才算；已下线的 dayAssi
   users.setQuota('qqbot', null);
 });
 
-test('算谁的账：成员本人（含管理员代发）、快照记到铸造者、管理员不记', () => {
+test('算谁的账：成员本人（含管理员代发）；管理员、插件沙箱不记，插件沙箱的高消耗功能不受成员开关管', () => {
   const monaCtx = ctxOf('mona');
   assert.equal(quota.billingUser(monaCtx), monaCtx.user);
   assert.equal(quota.billingUser(ctxOf('mona', { actor: 'admin' })), monaCtx.user);
   assert.equal(quota.billingUser(contextFor({ kind: 'admin' })), null);
-  const owners = { tokA: 'u:' + monaCtx.user, tokB: 'admin' };
-  quota.setSnapOwnerResolver((t) => owners[t] || '');
-  assert.equal(quota.billingUser({ kind: 'snap', snap: { token: 'tokA' } }), monaCtx.user);
-  assert.equal(quota.billingUser({ kind: 'snap', snap: { token: 'tokB' } }), null);
-  assert.equal(quota.billingUser({ kind: 'snap', snap: { token: 'nope' } }), null);
-  assert.equal(quota.userFromOwnerKey('u:nobody'), null);
-  // 快照的高消耗功能跟铸造者走：成员铸的按成员开关（不能经快照链接绕开），服务账号与管理员铸的照旧全开
+  const sandbox = contextFor({ kind: 'snap', token: 'plugin-demo-g1', dir: tmp });
+  assert.equal(quota.billingUser(sandbox), null);
   policy.setPolicy({ member: { fast: false, ultracode: false, ctx1m: false } });
-  owners.tokC = 'u:' + ctxOf('qqbot').user;
-  const viaMona = quota.memberRules({ kind: 'snap', snap: { token: 'tokA' } });
-  assert.equal(viaMona.fast || viaMona.ultracode || viaMona.ctx1m, false);
-  assert.equal(viaMona.maxParallel, Infinity, '快照的并发另有通道上限，不按人');
-  for (const tok of ['tokB', 'tokC', 'nope']) {
-    const r = quota.memberRules({ kind: 'snap', snap: { token: tok } });
-    assert.equal(r.fast && r.ultracode && r.ctx1m, true, tok);
-  }
+  const r = quota.memberRules(sandbox);
+  assert.equal(r.fast && r.ultracode && r.ctx1m, true);
+  assert.equal(r.maxParallel, Infinity, '插件沙箱的并发由 ctx.chat 自己管');
 });
 
 test('用量窗口带上媒体 / 视频次数；轮数与花费照旧', () => {

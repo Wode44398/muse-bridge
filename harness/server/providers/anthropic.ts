@@ -6,6 +6,7 @@ import { readSSE } from "./sse.ts";
 import { httpErrorEvent, streamErrorEvent } from "./classify.ts";
 import { observeWire } from "./wire-fingerprint.ts";
 import { fetchReconnect } from "../net-proxy.ts";
+import { guardedExit } from "../endpoint-guard.ts";
 import { modelLimits, modelSupportsFast, modelSupportsImages, providerMediaBudget } from "../catalog.ts";
 import { applyCustomThinking } from "../custom-tiers.ts";
 import { applyCustomParams } from "../custom-params.ts";
@@ -150,7 +151,7 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ProviderAdapter {
           },
           body: JSON.stringify(payload),
           signal,
-          ...(custom?.noRedirect ? { redirect: "error" as const } : {}),
+          ...(custom?.noRedirect ? { redirect: "error" as const, ...guardedExit() } : {}),
         });
       };
       const errCtx = custom ? { url, name: custom.name, protocol: "anthropic" as const, model: cfg.model } : undefined;

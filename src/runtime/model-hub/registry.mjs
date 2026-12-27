@@ -21,9 +21,13 @@
 // 媒体 → {studio} 且种类在这个服务的媒体接口能做的范围内；other（向量、识别一类）不可添加。Vertex 这次不动：仍是服务级 agents。
 // Studio 的桥要等扩展加载完才有：启动时 server.mjs 在 loadModules 之后调 reconcileStudio() 对一次账（补删、补推、孤儿托管服务取消托管）。
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, copyFileSync, existsSync, constants as fsc } from 'node:fs';
+import { mkdirSync, copyFileSync, existsSync, rmSync, constants as fsc } from 'node:fs';
 import path from 'node:path';
 import { DATA_ROOT } from '../paths.mjs';
+import { HOST_OWNER, parseOwnerKey } from '../principal.mjs';
+import { agentsFor, userIdentity } from '../identity.mjs';
+import { ownHubGate } from '../own-keys.mjs';
+import * as vault from '../member-accounts/vault.mjs';
 import { readJson, writeJson } from '../../jsonfile.mjs';
 import { readSecrets, writeSecrets } from '../../extension-secrets.mjs';
 import { provideModelService, MODEL_AGENTS, DEFAULT_MODEL_AGENTS, modelServices, serviceHash, setAutoResponsesUrl } from '../model-services.mjs';
@@ -33,15 +37,8 @@ import { ensureGateway, gatewayUrl, setServiceResolver, registerUpstream } from 
 import { setResponsesModelSpec } from './responses.mjs';
 import { makePoolHandler, lineState, forgetService, clearCooldown, defaultAuthStyle, BAD_KEY_RE, BAD_KEY_MSG } from './pool.mjs';
 import { handleVertex, vertexConfigured, detectVertexChat, VERTEX_KNOWN_MODELS, VERTEX_DEFAULT_MODELS } from './vertex.mjs';
-import {
-  setCatalogRoot, setCatalogDecorator, readCatalog, writeCatalog, mergeCatalog, addCatalogModel, removeCatalogModel, removeCatalog, catalogMeta, cleanCatalogModel, CATALOG_MAX,
-  cleanProbe, probeCaps, patchCatalogProbe, patchCatalogPro,
-  _resetCatalogCacheForTests,
-} from './catalog.mjs';
-import {
-  NO_STUDIO, studioBridge, mediaInfo, mediaLine, studioModels, syncStudio, removeStudio, adoptStudio, releaseStudio, fromStudioKind,
-  primeStudioKey,
-} from './studio-link.mjs';
+import { createCatalog, cleanCatalogModel, CATALOG_MAX, cleanProbe, probeCaps } from './catalog.mjs';
+import { NO_STUDIO, mediaLine, studioModels, studioLink, fromStudioKind } from './studio-link.mjs';
 import { detectModels } from './detect.mjs';
 import { NATIVE_VENDOR_IDS, nativeVendor, nativeVendorOf, nativeEndpoint, hostedForeign } from '../../model-knowledge/dimensio-native.mjs';
 import { cleanOver, cleanParams, cleanCompat, autoCompat, hostCompat, isCustomized, cleanResponsesApi, autoResponsesApi } from './advanced.mjs';
@@ -59,6 +56,7 @@ import { planAudio, planCaps, planThinking, syncPlanModels } from './chatgpt/cap
 export const HUB_PLUGIN = 'model-hub';
 export const HUB_NAME = '模型中心';
 export const VERTEX_ID = 'vertex';
+const VAULT_NAME = 'model-hub';   // 成员这份的 Key 在他凭据库里的名字：{ '<服务>/<线路>': { key } }
 const KINDS = ['openai', 'anthropic', 'gemini'];
 // ChatGPT 订阅（chatgpt/）：不是「地址 + Key」，线路 = 登录的 ChatGPT 账号；对两边 agent 说 OpenAI（Chat Completions）协议
 const SERVICE_KINDS = [...KINDS, CHATGPT];
@@ -71,7 +69,7 @@ const CLAUDE_MIN_CTX = 4096;
 const HUB_ID_RE = /^h-[0-9a-f]{8}$/;
 const MAX_PENDING = 200;
 const STUDIO_ID_RE = /^p-[0-9a-f]{6,12}$/;
-const MAX_SERVICES = 40, MAX_LINES = 30, MAX_TEXT = 100, MAX_MEDIA = 1500;   // 媒体上限 = Studio 一个服务的模型上限
+const MAX_SERVICES = 40, MEMBER_MAX_SERVICES = 20, MAX_LINES = 30, MAX_TEXT = 100, MAX_MEDIA = 1500;   // 媒体上限 = Studio 一个服务的模型上限
 const TEXT_AGENTS = MODEL_AGENTS;
 // 没点名去向时给的（老数据、老接口、收编）：codex 只在用户明确勾了时才有，老数据读进来发布出去的集合不变
 const DEFAULT_TEXT_AGENTS = DEFAULT_MODEL_AGENTS;
@@ -92,16 +90,50 @@ const short = (id) => String(id).slice(0, 60);
 // 生效的上下文窗口：用户在高级设置里改过的优先（Claude 至少要 4096 也按它判）
 const ctxOf = (m) => m?.over?.contextWindow || m?.contextWindow;
 
+// 模型中心的开关（用户能改的设置，不是一次性记号）：
+//   agentMediaConfig  允许 AI 读写媒体模型的调用配置（参数覆盖、调用配方）并预演 / 试跑；12-13 起默认开（维护者：能力默认不砍，
+//                     要收紧由用户自己关）。只管 agent 的操作，人在界面里改不受它限制
+export const HUB_PREFS = Object.freeze({ agentMediaConfig: true });
+
+/**
+ * 一份模型中心。主机（管理员）一份，开了成员沙箱以后每个成员也有自己的一份（members.mjs）：数据、Key、目录、线路状态、发布出去的服务
+ * 全在这个闭包里，哪个函数都够不着别人的——所以没有「按服务 id 全局找」这种东西，别人的 id 在这里就是不存在。
+ *
+ * 成员那份和主机的不同（member 为真的地方）：
+ *   · Key 存进成员的凭据库（member-accounts/vault.mjs），他没了就一起没；服主停用「自己的 API Key」或沙箱不可用时取不出来、也不发布；
+ *   · 接口地址只许公网，每次发请求都查（pool.mjs publicOnly）；
+ *   · 没有 Vertex、ChatGPT 订阅、共享给别人、交给 dimensio 自带适配直连这几样；去向只有 Claude、dimensio、Media Studio。
+ *
+ * 函数体整段不缩进：1600 行只为多套一层函数而整体右移，以后每次合并都得对着整个文件的空白差异。
+ */
+export function createHub(owner = HOST_OWNER) {
+const member = owner !== HOST_OWNER, memberId = member ? parseOwnerKey(owner)?.id || '' : '';
+if (member && !memberId) throw new Error('模型中心只认主机管理员与成员账号');
+const maxServices = member ? MEMBER_MAX_SERVICES : MAX_SERVICES;
+// 这份里能给的去向；成员的 Antigravity 还没进沙箱
+const agentsHere = member ? ['claude', 'dimensio', 'codex', 'studio'] : ALL_AGENTS;
+/** 这个人现在用不用得上某一家（服主没授权、它还没进沙箱都算用不上）。用不上时不替他勾、视图里也不列；存着的去向不动，放开了自动接上。 */
+const agentHere = (agent) => { if (!member) return true; const who = userIdentity(memberId); return !!who && agentsFor(who).includes(agent); };
+const dimensioHere = () => agentHere('dimensio'), codexHere = () => agentHere('codex');
+const seen = (list) => (member ? list.filter((a) => !['dimensio', 'codex'].includes(a) || agentHere(a)) : [...list]);
+const linePool = (sid) => (member ? owner + '|' + sid : sid);   // 线路状态表是全进程一张，成员的键带上是谁的
+const urlOf = (sid, proto) => gatewayUrl(sid, proto, owner);
+/** 交给网关、探测、查余额的服务记录：成员的带上「只许公网」和线路状态的键，都带上目录（pro-mode.mjs 认派生型号用）。 */
+const wire = (s) => ({ ...s, catalog: () => readCatalog(s.id).models, ...(member ? { publicOnly: true, poolId: linePool(s.id) } : {}) });
+const { bridge: studioBridge, info: mediaInfo, sync: syncStudio, remove: removeStudio, adopt: adoptStudio, release: releaseStudio, primeKey: primeStudioKey } = studioLink(owner);
+
 let dirOverride = '';
-const dir = () => dirOverride || path.join(DATA_ROOT, 'model-hub');
+const dir = () => dirOverride || (member ? path.join(DATA_ROOT, 'model-hub', 'users', memberId) : path.join(DATA_ROOT, 'model-hub'));
 const file = () => path.join(dir(), 'services.json');
-setCatalogRoot(() => dir());   // 目录跟着注册表的数据目录走（测试换目录时一起换）
-// 官方 OpenAI 的服务：目录里给能开 Pro 推理模式的型号各派生一条 <本体>-pro（pro-mode.mjs）。注册表还没读进来时不派生（不缓存，下次读就有）
-setCatalogDecorator((sid, models) => {
-  const s = data && data.services.find((x) => x.id === sid);
-  return s && isOfficialOpenAI(s) ? withProVariants(models) : models;
+const { reset: resetCatalog, readCatalog, writeCatalog, mergeCatalog, addCatalogModel, removeCatalogModel, removeCatalog, catalogMeta, patchCatalogProbe, patchCatalogPro } = createCatalog({
+  root: () => dir(),   // 目录跟着注册表的数据目录走（测试换目录时一起换）
+  // 官方 OpenAI 的服务：目录里给能开 Pro 推理模式的型号各派生一条 <本体>-pro（pro-mode.mjs）。注册表还没读进来时不派生（不缓存，下次读就有）
+  decorate: (sid, models) => {
+    const s = data && data.services.find((x) => x.id === sid);
+    return s && isOfficialOpenAI(s) ? withProVariants(models) : models;
+  },
 });
-setChatgptRoot(() => dir());
+if (!member) setChatgptRoot(() => dir());
 
 let data = null;
 function load() {
@@ -166,9 +198,9 @@ function cleanMigrated(v) {
   return out;
 }
 /** 迁移台账里这个来源的全部记录 { 原 id: 去处 }（副本）。 */
-export function migratedOf(src) { return { ...(load().migrated?.[src] || {}) }; }
+function migratedOf(src) { return { ...(load().migrated?.[src] || {}) }; }
 /** 记一笔：原服务 id 已经并到 to（模型中心服务 id / 'vertex' / 'local'）。 */
-export function markMigrated(src, id, to) {
+function markMigrated(src, id, to) {
   if (!MIGRATE_SOURCES.includes(src)) throw bad('没有这个来源');
   if (!MIGRATED_TO_RE.test(String(to))) throw bad('去处不合法');
   const d = load();
@@ -190,8 +222,8 @@ function cleanFlags(v) {
   for (const k of FLAG_NAMES) if (v && typeof v === 'object' && v[k] === true) out[k] = true;
   return out;
 }
-export function hubFlag(name) { return load().flags?.[name] === true; }
-export function setHubFlag(name, on = true) {
+function hubFlag(name) { return load().flags?.[name] === true; }
+function setHubFlag(name, on = true) {
   if (!FLAG_NAMES.includes(name)) throw bad('没有这个记号');
   const d = load();
   if ((d.flags?.[name] === true) === (on === true)) return;
@@ -199,19 +231,15 @@ export function setHubFlag(name, on = true) {
   if (on === true) d.flags[name] = true; else delete d.flags[name];
   save(); changed();
 }
-// 模型中心的开关（用户能改的设置，不是一次性记号）：
-//   agentMediaConfig  允许 AI 读写媒体模型的调用配置（参数覆盖、调用配方）并预演 / 试跑；12-13 起默认开（维护者：能力默认不砍，
-//                     要收紧由用户自己关）。只管 agent 的操作，人在界面里改不受它限制
-export const HUB_PREFS = Object.freeze({ agentMediaConfig: true });
 function cleanPrefs(v) {
   const out = {};
   for (const [k, d] of Object.entries(HUB_PREFS)) if (v && typeof v === 'object' && typeof v[k] === typeof d && v[k] !== d) out[k] = v[k];
   return out;
 }
 /** 全部开关的生效值（没存的按默认）。 */
-export function hubPrefs() { return { ...HUB_PREFS, ...(load().prefs || {}) }; }
+function hubPrefs() { return { ...HUB_PREFS, ...(load().prefs || {}) }; }
 /** 改开关：patch 里不认识的键报错；和默认值一样的不存。回改完的生效值。 */
-export function setHubPrefs(patch) {
+function setHubPrefs(patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw bad('开关要是对象');
   const d = load();
   const next = { ...(d.prefs || {}) };
@@ -225,7 +253,7 @@ export function setHubPrefs(patch) {
   return hubPrefs();
 }
 /** 改动前留一份 services.json 的副本（已有同名副本就不覆盖）。读不到原文件 = 没什么可备份的。 */
-export function backupHubFile(name) {
+function backupHubFile(name) {
   if (!/^[a-z0-9.-]{1,40}$/.test(name)) throw bad('备份名不合法');
   try { copyFileSync(file(), path.join(dir(), name), fsc.COPYFILE_EXCL); }
   catch (e) { if (e?.code !== 'EEXIST' && e?.code !== 'ENOENT') console.error('[model-hub] services.json 没备份成：', e?.message || e); }
@@ -279,11 +307,17 @@ function seedV1Catalog(s, s0) {
 // 密文表读不出来（文件坏了 / 数据密钥不见了 / 解不开）回 null：读的地方当作没有 Key，写的地方（setKeys）一律拒绝——
 // 拿空表去覆盖会把所有服务的 Key 一起清掉
 function secretsOrNull() {
-  try { return readSecrets(dir()); } catch (e) { console.error('[model-hub] Key 存储读不出来：', e?.message || e); return null; }
+  try {
+    if (!member) return readSecrets(dir());
+    const map = vault.open(memberId, VAULT_NAME);
+    return map || (vault.has(memberId, VAULT_NAME) ? null : {});
+  } catch (e) { console.error('[model-hub] Key 存储读不出来：', e?.code || e?.message || e); return null; }
 }
 const secrets = () => secretsOrNull() || {};
 const keyIn = (map, sid, lid) => { const s = map[sid + '/' + lid]; return s && typeof s.key === 'string' ? s.key : ''; };
 const keyOf = (sid, lid) => keyIn(secrets(), sid, lid);
+// 真拿去发请求的 Key：成员的没放行就取不出来（own-keys.mjs），不管是从哪条路走到这里的
+const liveKeyOf = (sid, lid) => (!member || ownHubGate(owner).ok ? keyOf(sid, lid) : '');
 const KEYS_UNREADABLE = 'Key 存储读不出来（密钥文件损坏或解不开，详情见服务器日志）：为免把已存的 Key 一起清掉，这次没有保存';
 function setKeys(changes) {   // [[服务, 线路, key | '' = 删]]
   if (!changes.length) return;
@@ -291,7 +325,8 @@ function setKeys(changes) {   // [[服务, 线路, key | '' = 删]]
   if (!cur) throw Object.assign(new Error(KEYS_UNREADABLE), { status: 500 });
   const map = { ...cur };
   for (const [sid, lid, key] of changes) { if (key) map[sid + '/' + lid] = { key }; else delete map[sid + '/' + lid]; }
-  writeSecrets(dir(), map);   // 失败就抛——绝不退回明文
+  if (!member) writeSecrets(dir(), map);   // 失败就抛——绝不退回明文
+  else if (Object.keys(map).length) vault.seal(memberId, VAULT_NAME, map); else vault.drop(memberId, VAULT_NAME);
 }
 
 // —— 规范化 ——
@@ -339,6 +374,7 @@ function normalizeVertex(v, prev) {
  */
 function agentProblem(id, kind, a, protocol, mediaKinds, ctx) {
   if (!ALL_AGENTS.includes(a)) return `未知去向「${String(a).slice(0, 20)}」`;
+  if (!agentsHere.includes(a)) return 'Antigravity 暂不支持使用成员自己的模型服务';
   if (kind === 'text') {
     if (a === 'studio') return '文本模型无法添加到 Media Studio';
     if (a === 'claude' && !CLAUDE_ID_RE.test(id)) return `「${short(id)}」包含 Claude 不支持的字符（仅可使用字母、数字和 _ . : / @ + -），无法添加到 Claude`;
@@ -442,13 +478,13 @@ function serviceAdv(s, prev, lenient) {
 function normalizeService(input, prev, { lenient = false, strictModels = true, id: presetId = '' } = {}) {
   const s = input && typeof input === 'object' ? input : {};
   const kind = SERVICE_KINDS.includes(s.kind) ? s.kind : prev?.kind || (lenient ? 'openai' : null);
-  if (!kind) throw bad('协议仅支持 openai、anthropic、gemini');
+  if (!kind || (member && kind === CHATGPT)) throw bad('协议仅支持 openai、anthropic、gemini');
   const plan = kind === CHATGPT;
   const name = str(s.name ?? prev?.name, 40);
   if (!name) throw bad('要有名字');
   // 订阅通道的地址是定死的（官方只认这一个）；账号的凭据不在线路上，另存在 chatgpt/
   const baseUrl = plan ? PLAN_BASE : normalizeUrl(s.baseUrl ?? prev?.baseUrl, '接口地址');
-  const dflt = Array.isArray(s.agents) ? TEXT_AGENTS.filter((a) => s.agents.includes(a)) : [...DEFAULT_TEXT_AGENTS];
+  const dflt = Array.isArray(s.agents) ? TEXT_AGENTS.filter((a) => s.agents.includes(a)) : seen(DEFAULT_TEXT_AGENTS);
   const models = prev ? prev.models : normalizeModels(s.models, protoOf({ kind }), { strict: !lenient && strictModels, dflt, plan });
   const prevLines = new Map((prev?.lines || []).map((l) => [l.id, l]));
   const lines = [], pendingKeys = [];
@@ -471,7 +507,7 @@ function normalizeService(input, prev, { lenient = false, strictModels = true, i
   const detectedAt = lenient ? (Number.isFinite(s.detectedAt) && s.detectedAt > 0 ? s.detectedAt : 0) : prev?.detectedAt || 0;
   // native：这个服务对应 dimensio 自带适配的哪一家（dimensio-native.mjs）。只在建服务时定（按识别建的按地址认，迁移建的直接给），
   // 之后跟着服务走；改了地址才重认。以前就有的服务没有这个记号——它们在 dimensio 里的服务 id 不能变。
-  const givenNative = NATIVE_VENDOR_IDS.includes(s.native) ? s.native : '';
+  const givenNative = !member && NATIVE_VENDOR_IDS.includes(s.native) ? s.native : '';   // 成员的 Key 不进 dimensio 进程，一律经网关
   const native = plan ? '' : prev ? (prev.native ? (prev.baseUrl === baseUrl ? prev.native : nativeVendorOf(baseUrl)) : '') : givenNative;
   const out = {
     id: prev?.id || presetId || (lenient && /^h-[0-9a-f]{8}$/.test(s.id || '') ? s.id : newServiceId()),
@@ -479,7 +515,7 @@ function normalizeService(input, prev, { lenient = false, strictModels = true, i
     authStyle: plan ? 'bearer' : AUTH_STYLES.includes(s.authStyle) ? s.authStyle : prev?.authStyle || defaultAuthStyle(kind),
     headers: plan ? [] : s.headers !== undefined ? cleanHeaders(s.headers) : prev?.headers || [],
     // 共享给成员：ChatGPT 订阅也照普通服务（11-27 维护者要开；新建时默认不共享，额度是这个账号所有应用共用的）
-    members: typeof s.members === 'boolean' ? s.members : prev?.members === true,
+    members: !member && (typeof s.members === 'boolean' ? s.members : prev?.members === true),
     enabled: typeof s.enabled === 'boolean' ? s.enabled : prev?.enabled !== false,
     strategy: s.strategy === 'round-robin' || s.strategy === 'failover' ? s.strategy : prev?.strategy || 'failover',
     useProxy: typeof s.useProxy === 'boolean' ? s.useProxy : prev?.useProxy !== false,
@@ -576,7 +612,8 @@ const handles = new Map();   // model-services 的服务 id → 句柄
 const brandLogoOf = (baseUrl) => { try { return providerOf(baseUrl)?.logo || ''; } catch { return ''; } };
 function desiredSpecs() {
   const d = load(), out = new Map();
-  if (d.vertex.enabled && vertexConfigured()) {
+  if (member && !ownHubGate(owner).ok) return out;   // 没放行：一个都不发布，放行了会再发一遍
+  if (!member && d.vertex.enabled && vertexConfigured()) {
     const found = new Map((d.vertexDetect?.models || []).map((m) => [m.id, m.label]));
     const models = d.vertex.models.map((id) => (found.has(id) ? { id, label: found.get(id) } : { id }));
     // 两边都走原生 Gemini 接口（2026-11-13 起 Claude 的本机代理会翻译它；此前 Claude 走 OpenAI 兼容接口、网关代存思维签名）。
@@ -585,8 +622,8 @@ function desiredSpecs() {
     for (const [suffix, agent, proto] of [['c', 'claude', 'gemini'], ['d', 'dimensio', 'gemini'], ['x', 'codex', 'openai'], ['a', 'agy', 'gemini']]) {
       if (!d.vertex.agents.includes(agent)) continue;
       out.set(`${VERTEX_ID}-${suffix}`, {
-        id: `${VERTEX_ID}-${suffix}`, name: 'Vertex', protocol: proto, baseUrl: gatewayUrl(VERTEX_ID, proto), authStyle: 'none',
-        responsesUrl: gatewayUrl(VERTEX_ID, 'responses'),
+        id: `${VERTEX_ID}-${suffix}`, name: 'Vertex', protocol: proto, baseUrl: urlOf(VERTEX_ID, proto), authStyle: 'none',
+        responsesUrl: urlOf(VERTEX_ID, 'responses'),
         agents: [agent], members: d.vertex.members, models: models.map((m) => modelSpec(m, proto)), defaultModel: models[0].id, timeoutSec: 900, logo: 'vertexai-color',
         compat: { promptCaching: false, stripBetas: true, stripThinkingHistory: true },
       });
@@ -613,10 +650,11 @@ function desiredSpecs() {
     out.set(s.id, {
       // 这两个键每次都给全：已登记的服务是把新规格合并到旧规格上，不给就会留着旧值（改了地址、加了混挂线路之后还按官方处理）
       upstream,
+      ...(member ? { realUrl: s.lines.find((l) => l.enabled)?.baseUrl || s.baseUrl } : {}),
       compat, retries: s.retries ?? null,
-      id: s.id, name: s.name, protocol: protoOf(s), baseUrl: gatewayUrl(s.id, protoOf(s)), authStyle: 'none',
+      id: s.id, name: s.name, protocol: protoOf(s), baseUrl: urlOf(s.id, protoOf(s)), authStyle: 'none',
       // codex 的 provider base_url 填它（Codex 自己在后面拼 /responses）；网关按 responsesApi 透传或转换
-      responsesUrl: gatewayUrl(s.id, 'responses'),
+      responsesUrl: urlOf(s.id, 'responses'),
       agents: TEXT_AGENTS.filter((a) => texts.some((m) => m.agents.includes(a))), members: s.members,
       models: texts.map((m) => ({ ...modelSpec(m, protoOf(s), route), ...speedSpec(s, m.id), agents: [...m.agents] })),   // 不带 kind：Claude 的 normalizeModel 不认它
       defaultModel: pickDefault(texts, s.defaultModel), timeoutSec: s.timeoutSec, logo: brandLogoOf(s.baseUrl),
@@ -653,19 +691,19 @@ function speedSpec(s, id) {
 }
 
 function publish() {
-  if (!gatewayUrl('x', 'openai')) return;   // 网关还没起来：initModelHub 起好后会再发一遍
+  if (!urlOf('x', 'openai')) return;   // 网关还没起来：initModelHub 起好后会再发一遍
   const want = desiredSpecs();
   for (const [id, h] of handles) if (!want.has(id)) { h.dispose(); handles.delete(id); }
   for (const [id, spec] of want) {
     try {
       const h = handles.get(id);
-      if (h) h.update(spec); else handles.set(id, provideModelService(HUB_PLUGIN, HUB_NAME, spec));
+      if (h) h.update(spec); else handles.set(id, provideModelService(HUB_PLUGIN, HUB_NAME, spec, { owner }));
     } catch (e) { console.error(`[model-hub] 「${spec.name}」登记不上：`, e?.message || e); }
   }
 }
 
 const listeners = new Set();
-export function onHubChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function onHubChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function notify() { for (const fn of listeners) { try { fn(); } catch {} } }
 function changed() { publish(); notify(); }
 
@@ -907,7 +945,7 @@ function studioCatchUp(full) {
  * 启动时对一次账（server.mjs 在 loadModules 之后调：那时才拿得到 Studio 的桥）→ { removed, released, synced, warnings }。
  * 没有桥什么都不做（下次带着 Studio 启动时再对）。
  */
-export function reconcileStudio() {
+function reconcileStudio() {
   const r = studioCatchUp(true);
   if (r.removed.length || r.released.length || r.synced.length || r.warnings.length) {
     console.log(`[model-hub] 和 Media Studio 对账：补删 ${r.removed.length} 个、取消托管 ${r.released.length} 个、补推 ${r.synced.length} 个`
@@ -937,18 +975,21 @@ function pluginServiceFor(id) {
   };
 }
 
-export async function initModelHub() {
-  setServiceResolver((id) => {
-    if (id.startsWith(PLUGIN_PREFIX)) return pluginServiceFor(id);
-    const d = load();
-    if (id === VERTEX_ID) return d.vertex.enabled ? { id: VERTEX_ID, kind: 'vertex', name: 'Vertex', location: d.vertex.location, models: d.vertex.models.map((x) => ({ id: x })) } : null;
-    const s = d.services.find((x) => x.id === id);
-    return s && s.enabled ? s : null;
-  });
+const pool = makePoolHandler(liveKeyOf), official = withOfficialOpenAI(pool);   // 官方 OpenAI 的 Pro 型号与 Max 档改道 Responses
+/** 网关按 id 找服务，只在自己这份里找。 */
+function serviceForGateway(id) {
+  if (!member && id.startsWith(PLUGIN_PREFIX)) return pluginServiceFor(id);
+  const d = load();
+  if (!member && id === VERTEX_ID) return d.vertex.enabled ? { id: VERTEX_ID, kind: 'vertex', name: 'Vertex', location: d.vertex.location, models: d.vertex.models.map((x) => ({ id: x })) } : null;
+  const s = d.services.find((x) => x.id === id);
+  if (!s || !s.enabled || (member && !ownHubGate(owner).ok)) return null;
+  return { ...wire(s), ...(KINDS.includes(s.kind) ? { handler: s.kind === 'openai' ? official : pool } : {}) };
+}
+
+async function initModelHub() {
+  setServiceResolver((id, who) => (who === HOST_OWNER ? serviceForGateway(id) : memberHubs?.(who)?.serviceForGateway(id) || null));
   setResponsesModelSpec(responsesProfile);
   registerUpstream('vertex', handleVertex);
-  const pool = makePoolHandler(keyOf);
-  for (const k of KINDS) registerUpstream(k, k === 'openai' ? withOfficialOpenAI(pool) : pool);   // 官方 OpenAI 的 Pro 型号与 Max 档改道 Responses
   registerUpstream(CHATGPT, handleChatgpt);
   registerUpstream(PLUGIN_KIND, handlePluginUpstream);
   startKeepAlive();
@@ -956,7 +997,7 @@ export async function initModelHub() {
   onPublicCatalogUpdate(() => changed());
   await ensureGateway();
   // 插件的 OpenAI 服务点了 codex：自动拿到网关的 Responses 地址（网关起来前登记的这时重算补上）
-  setAutoResponsesUrl((plugin, sid) => (plugin === HUB_PLUGIN ? '' : gatewayUrl(pluginGatewayId(plugin, sid), 'responses')));
+  setAutoResponsesUrl((plugin, sid) => (plugin === HUB_PLUGIN ? '' : urlOf(pluginGatewayId(plugin, sid), 'responses')));
   publish();
   startProSupportTimer();
   // 老目录只有默认窗口。用现有登录刷新一次，失败保留旧配置，不阻塞服务启动。
@@ -975,7 +1016,7 @@ const PRO_STALE = 7 * 86_400_000;
 const PRO_PARALLEL = 4;
 const proRuns = new Map();   // 服务 id → 正在跑的探测（同一个服务不并发探）
 /** 探这个服务（官方 OpenAI、启用中）的候选型号 → { probed, flipped:[型号 id] }。all = 全部重探，否则只探没探过的与过期的。 */
-export function refreshProSupport(sid, { all = false } = {}) {
+function refreshProSupport(sid, { all = false } = {}) {
   const running = proRuns.get(sid);
   if (running) return all ? running.then(() => refreshProSupport(sid, { all })) : running;
   const run = (async () => {
@@ -1040,15 +1081,15 @@ function serviceView(s, sec = secrets()) {
     brand: brand ? { key: brand.key, name: brand.name, logo: brand.logo } : null,
     authStyle: s.authStyle, headers: s.headers, enabled: s.enabled, members: s.members, strategy: s.strategy, useProxy: s.useProxy, timeoutSec: s.timeoutSec,
     lines: s.lines.map((l) => {
-      if (plan) return { ...l, hasKey: plan.some((a) => a.lineId === l.id && a.status !== 'missing'), keyTail: '', state: lineState(s.id, l.id) };
-      const key = k(s.id, l.id); return { ...l, hasKey: !!key, keyTail: tail(key), state: lineState(s.id, l.id) };
+      if (plan) return { ...l, hasKey: plan.some((a) => a.lineId === l.id && a.status !== 'missing'), keyTail: '', state: lineState(linePool(s.id), l.id) };
+      const key = k(s.id, l.id); return { ...l, hasKey: !!key, keyTail: tail(key), state: lineState(linePool(s.id), l.id) };
     }),
     ...(plan ? { chatgpt: { usageUrl: USAGE_URL, accounts: plan } } : {}),
     // hostedForeign：自带适配的服务里托管的别家型号——dimensio 那边按这里的档位表发，思考写法对它也生效
-    models: s.models.map((m) => ({ ...m, agents: [...m.agents], vendor: vendorOf(m.id) || '', ...(m.kind === 'text' ? textExtras(s, m, route) : {}),
+    models: s.models.map((m) => ({ ...m, agents: seen(m.agents), vendor: vendorOf(m.id) || '', ...(m.kind === 'text' ? textExtras(s, m, route) : {}),
       ...(s.native && hostedForeign(s.native, m.id) ? { hostedForeign: true } : {}) })),
     counts,
-    agents: ALL_AGENTS.filter((a) => s.models.some((m) => m.agents.includes(a))),
+    agents: seen(ALL_AGENTS).filter((a) => s.models.some((m) => m.agents.includes(a))),
     defaultModel: s.defaultModel, createdAt: s.createdAt,
     detectedAt: s.detectedAt || 0, catalogSize: meta.size, media,
     native: s.native || '',
@@ -1084,7 +1125,7 @@ function autoCache(s, modelId) {
 }
 
 /** 改一个文本模型的提示缓存时长（POST /model）。cacheTtl：分钟，0 = 不缓存 / 不提示，null = 自动。→ { service } */
-export function setHubModelCache(id, modelId, value) {
+function setHubModelCache(id, modelId, value) {
   const s = findService(id);
   const m = s.models.find((x) => x.id === modelId);
   if (!m) throw Object.assign(new Error('此服务中未找到该模型'), { status: 404 });
@@ -1103,7 +1144,7 @@ export function setHubModelCache(id, modelId, value) {
  * 改一个已添加模型的备注 / 显示名（POST /model/label）→ { service }。文本、媒体都行（媒体的跟着同步到 Media Studio）。
  * label 空（或就是 id）= 恢复默认：用目录里识别到的名字，目录里也没有就只显示 id。
  */
-export function setHubModelLabel(id, modelId, value) {
+function setHubModelLabel(id, modelId, value) {
   const s = findService(id);
   const m = s.models.find((x) => x.id === modelId);
   if (!m) throw Object.assign(new Error('此服务中未找到该模型'), { status: 404 });
@@ -1126,7 +1167,7 @@ export function setHubModelLabel(id, modelId, value) {
  * over / params 给了就整块替换（null = 恢复自动）；没给的不动。cacheTtl 同 setHubModelCache（给了才改）。
  * 上下文窗口改到 4096 以下而这个模型给着 Claude：400（Claude 用不了，先在去向里去掉 Claude）。
  */
-export function setHubModelAdvanced(id, modelId, { over, params, cacheTtl } = {}) {
+function setHubModelAdvanced(id, modelId, { over, params, cacheTtl } = {}) {
   const s = findService(id);
   const m = s.models.find((x) => x.id === modelId);
   if (!m) throw Object.assign(new Error('此服务中未找到该模型'), { status: 404 });
@@ -1155,9 +1196,9 @@ export function setHubModelAdvanced(id, modelId, { over, params, cacheTtl } = {}
   return { service: serviceView(s) };
 }
 
-export function listHubServices() { const sec = secrets(); return load().services.map((s) => serviceView(s, sec)); }
-export function getHubService(id) { const s = load().services.find((x) => x.id === id); return s ? serviceView(s) : null; }
-export function vertexView() {
+function listHubServices() { const sec = secrets(); return load().services.map((s) => serviceView(s, sec)); }
+function getHubService(id) { const s = load().services.find((x) => x.id === id); return s ? serviceView(s) : null; }
+function vertexView() {
   const d = load(), v = d.vertex, det = d.vertexDetect;
   const builtin = new Set(VERTEX_KNOWN_MODELS.map((m) => m.id));
   // 可勾的型号 = 内置表 + 检测出来能调的；status：检测过的型号能不能调（ok / bad，说不准的不写）；isNew：最近一次检测才第一次见到
@@ -1179,7 +1220,7 @@ export function vertexView() {
 
 /** 检测 Vertex 上的对话模型（零成本探活）→ vertexView。只记结果、不动勾选；失败时记下原因（保留上次的型号结果）再抛。 */
 let vertexDetecting = null;
-export function detectVertex() {
+function detectVertex() {
   if (vertexDetecting) return vertexDetecting;
   vertexDetecting = (async () => {
     const d = load(), prev = d.vertexDetect;
@@ -1204,10 +1245,10 @@ export function detectVertex() {
  * 收编 Claude / dimensio 的自定义服务也走这里（型号带 agents：全部给原来那个 agent）。
  * catalogExtra：不算已添加、但要放进目录的型号（收编 Claude 服务时它那边停用着的型号）。
  */
-export function createHubService(input, { catalogExtra = [], allowEmpty = false } = {}) {
+function createHubService(input, { catalogExtra = [], allowEmpty = false } = {}) {
   catchUpStudio();
   const d = load();
-  if (d.services.length >= MAX_SERVICES) throw bad(`最多 ${MAX_SERVICES} 个服务`);
+  if (d.services.length >= maxServices) throw bad(`最多 ${maxServices} 个服务`);
   const s = normalizeService(input, null);
   // allowEmpty：自动迁移来的服务一个启用的型号都没有（原来全停用着）也照建，停用的进目录，勾一下就能加
   if (!s.models.length && !allowEmpty) throw bad('至少需要 1 个模型');
@@ -1224,10 +1265,10 @@ export function createHubService(input, { catalogExtra = [], allowEmpty = false 
  * b = { name?, baseUrl, kind, authStyle?, headers?, useProxy?, key, catalog:[CatalogModel], assign:[{ id, agents }], media?（识别结果原样）}。
  * 目录由前端把识别结果原样带回（服务端不重识别：一次识别最长 45 秒，建服务不该再等一遍）；assign 里的模型必须在目录里。
  */
-export function createHubFromDetect(b) {
+function createHubFromDetect(b) {
   catchUpStudio();
   const d = load();
-  if (d.services.length >= MAX_SERVICES) throw bad(`最多 ${MAX_SERVICES} 个服务`);
+  if (d.services.length >= maxServices) throw bad(`最多 ${maxServices} 个服务`);
   if (!KINDS.includes(b?.kind)) throw bad('协议仅支持 openai、anthropic、gemini');
   const baseUrl = normalizeUrl(b.baseUrl, '接口地址');
   const brand = providerOf(baseUrl);
@@ -1258,7 +1299,7 @@ export function createHubFromDetect(b) {
 }
 
 /** 改模型去向（契约 POST /assign）→ { service, warnings }。文本部分当场发布；媒体部分有变化才同步 Studio。 */
-export function assignHubModels(id, changes) {
+function assignHubModels(id, changes) {
   catchUpStudio();
   const s = findService(id);
   const cat = readCatalog(s.id);
@@ -1280,7 +1321,7 @@ export function assignHubModels(id, changes) {
  * 模型与去向走 assign；新前端的 update 不带 models / agents。老前端（离线 apk 的旧编辑器）带着的：翻译成对文本模型的 assign（legacyModels），
  * 媒体模型不碰；翻译不合法整次 400，连接部分也不改。
  */
-export function updateHubV2(id, patch) {
+function updateHubV2(id, patch) {
   catchUpStudio();
   const d = load();
   const i = d.services.findIndex((x) => x.id === id);
@@ -1309,13 +1350,13 @@ export function updateHubV2(id, patch) {
   return { service: serviceView(s), warnings };
 }
 /** 老接口：只回 ServiceView。 */
-export function updateHubService(id, patch) { return updateHubV2(id, patch).service; }
+function updateHubService(id, patch) { return updateHubV2(id, patch).service; }
 
 /**
  * 删服务（契约 POST /delete）→ { warnings }：Key、线路状态、目录、发布、Studio 的托管服务一起清。
  * Studio 不在 / 删失败时，托管服务记进 pendingStudioRemovals（落盘），Studio 回来后（启动对账、下一次写操作前）补删。
  */
-export function deleteHubV2(id) {
+function deleteHubV2(id) {
   catchUpStudio();
   const d = load();
   const s = d.services.find((x) => x.id === id);
@@ -1324,7 +1365,7 @@ export function deleteHubV2(id) {
   if (s.kind === CHATGPT) forgetAccounts(id);
   else setKeys(s.lines.map((l) => [id, l.id, '']));
   d.services = d.services.filter((x) => x.id !== id);
-  forgetService(id);
+  forgetService(linePool(id));
   removeCatalog(id);
   const r = removeStudio(s, key);
   if (!r.done && !d.pendingStudioRemovals.includes(id)) d.pendingStudioRemovals = [...d.pendingStudioRemovals, id].slice(-MAX_PENDING);
@@ -1333,7 +1374,7 @@ export function deleteHubV2(id) {
   return { warnings: r.warnings };
 }
 /** 老接口：删掉了回 true，没有这个服务回 false。 */
-export function deleteHubService(id) {
+function deleteHubService(id) {
   try { deleteHubV2(id); return true; }
   catch (e) { if (e?.status === 404) return false; throw e; }
 }
@@ -1345,13 +1386,13 @@ export function deleteHubService(id) {
  * 停用 / 备选的模型（parked）只进目录、不算已添加（Studio 那边原样留着，同步不动它们）。
  * 收编到一半失败：取消托管（Studio 服务原样留下）、这边建了一半的撤掉。
  */
-export function adoptStudioService(studioId, { into = '' } = {}) {
+function adoptStudioService(studioId, { into = '' } = {}) {
   catchUpStudio();
   const d = load();
   const pid = String(studioId || '');
   if (!STUDIO_ID_RE.test(pid)) throw Object.assign(new Error('Media Studio 中未找到该服务'), { status: 404 });
   if (into) return adoptStudioInto(pid, into);
-  if (d.services.length >= MAX_SERVICES) throw bad(`最多 ${MAX_SERVICES} 个服务`);
+  if (d.services.length >= maxServices) throw bad(`最多 ${maxServices} 个服务`);
   const hubRef = newServiceId();
   const a = adoptStudio(pid, hubRef);   // 抛 404 / 400（人话）
   let pushed = false;
@@ -1445,7 +1486,7 @@ const urlKey = (u) => { try { const x = new URL(u); return { host: x.host.toLowe
  * 成员能不能用、服务开没开）；有一条启用的线路 Key 和 key 完全一样（都不要 Key 的两边都没 Key 也算）。
  * kind 给了要协议一致；forMedia：要它还没托管媒体服务、媒体同步那条线路的 Key 就是这把（媒体只走那一条）。
  */
-export function findTwinService({ baseUrl, key = '', kind = '', members = false, enabled = true, samePath = false, forMedia = false } = {}) {
+function findTwinService({ baseUrl, key = '', kind = '', members = false, enabled = true, samePath = false, forMedia = false } = {}) {
   const want = urlKey(baseUrl);
   if (!want) return '';
   const sec = secrets();
@@ -1470,7 +1511,7 @@ export function findTwinService({ baseUrl, key = '', kind = '', members = false,
  * 已经在的型号补上两边能给的去向（id / 上下文不合 Claude 规则的只给 dimensio）；没有的新加，去向同上。
  * parked（原来停用着的）只进目录。超了文本模型上限等校验错误原样抛（调用方改为另建一个服务）。
  */
-export function absorbTextModels(id, models, { parked = [], defaultModel } = {}) {
+function absorbTextModels(id, models, { parked = [], defaultModel } = {}) {
   catchUpStudio();
   const s = findService(id);
   const cat = readCatalog(s.id);
@@ -1482,7 +1523,7 @@ export function absorbTextModels(id, models, { parked = [], defaultModel } = {})
     if (old && old.kind !== 'text') continue;
     const label = str(m0.label, 80);
     given.set(idm, { id: idm, ...(label && label !== idm ? { label } : {}), kind: 'text', ...caps(m0) });
-    const want = [...new Set([...(old?.agents || []), ...DEFAULT_TEXT_AGENTS])];
+    const want = [...new Set([...(old?.agents || []), ...seen(DEFAULT_TEXT_AGENTS)])];
     const agents = cleanAgents(idm, 'text', want, s.kind, { strict: false, ctx: old ? ctxOf(old) : caps(m0).contextWindow });
     if (agents.length) changes.push({ id: idm, agents });
   }
@@ -1514,10 +1555,10 @@ function withNativeModels(models, vendorId) {
  * 建一个 ChatGPT 订阅服务（chatgpt/service.mjs 在登录成功后调）→ { service, lineId, warnings }。
  * attach(服务 id, 线路 id) 在落盘、发布之前调：先把这个账号的凭据存好，发布出去的服务第一个请求就能用。
  */
-export function createHubChatgpt({ name, label, catalog, assign, defaultModel, attach }) {
+function createHubChatgpt({ name, label, catalog, assign, defaultModel, attach }) {
   catchUpStudio();
   const d = load();
-  if (d.services.length >= MAX_SERVICES) throw bad(`最多 ${MAX_SERVICES} 个服务`);
+  if (d.services.length >= maxServices) throw bad(`最多 ${maxServices} 个服务`);
   const s = normalizeService({ name: str(name, 40) || 'ChatGPT 订阅', kind: CHATGPT, lines: [{ label: str(label, 40) || '账号 1' }], models: [] }, null);
   const list = cleanCatalogList(catalog);
   const catMap = new Map(list.map((m) => [m.id, m]));
@@ -1531,7 +1572,7 @@ export function createHubChatgpt({ name, label, catalog, assign, defaultModel, a
   return { service: serviceView(s), lineId: s.lines[0].id, warnings: [] };
 }
 /** 给 ChatGPT 订阅服务再挂一个账号（新线路）→ { service, lineId }。attach 同上。 */
-export function addHubChatgptLine(id, { label, attach }) {
+function addHubChatgptLine(id, { label, attach }) {
   const d = load();
   const s = d.services.find((x) => x.id === id);
   if (!s) throw notFound();
@@ -1544,12 +1585,12 @@ export function addHubChatgptLine(id, { label, attach }) {
   return { service: serviceView(s), lineId };
 }
 /** 这个服务的类型（路由分流用；没有这个服务回 null）。 */
-export function hubServiceKind(id) { return load().services.find((x) => x.id === id)?.kind || null; }
+function hubServiceKind(id) { return load().services.find((x) => x.id === id)?.kind || null; }
 /** 服务记录的副本（测试连接时把请求直接交给订阅的上游处理器）。 */
-export function hubServiceRecord(id) { const s = load().services.find((x) => x.id === id); return s ? { ...s, lines: s.lines.map((l) => ({ ...l })) } : null; }
+function hubServiceRecord(id) { const s = load().services.find((x) => x.id === id); return s ? { ...s, lines: s.lines.map((l) => ({ ...l })) } : null; }
 /** 账号重新登录完：清掉这条线路的冷却、重新发布（状态视图跟着变）→ ServiceView。 */
-export function touchHubLine(id, lineId, models) {
-  clearCooldown(id, lineId);
+function touchHubLine(id, lineId, models) {
+  clearCooldown(linePool(id), lineId);
   const s = findService(id);
   // 多账号共用一个目录，备用线路重新登录不能替换主线路的默认档位。
   if (models?.length && s.lines.find((l) => l.enabled)?.id === lineId) applyPlanCatalog(s, models);
@@ -1557,14 +1598,14 @@ export function touchHubLine(id, lineId, models) {
   return getHubService(id);
 }
 
-export async function detectHub(b) {
+async function detectHub(b) {
   const body = b && typeof b === 'object' ? b : {};
   if (body.id) {
     const s = findService(String(body.id));
     if (s.kind === CHATGPT) return detectChatgpt(s);
-    const { key, baseUrl } = mediaLine(s, keyOf);
+    const { key, baseUrl } = mediaLine(s, liveKeyOf);
     // 已托管的服务按托管时 Studio 定下的方言问（收编来的「自定义地址 + 某方言」按地址认会认成 OpenAI 兼容，列出的媒体模型就不对了）
-    const r = await detectModels({ baseUrl, key, kind: s.kind, lockKind: true, authStyle: s.authStyle, headers: s.headers, useProxy: s.useProxy, mediaDialect: s.studio?.dialect || '' });
+    const r = await detectModels({ baseUrl, key, kind: s.kind, lockKind: true, authStyle: s.authStyle, headers: s.headers, useProxy: s.useProxy, mediaDialect: s.studio?.dialect || '', publicOnly: member, studio: studioLink(owner) });
     const cur = load().services.find((x) => x.id === s.id);
     if (!cur) throw Object.assign(new Error('此服务在识别期间已被删除'), { status: 404 });
     let cat = mergeCatalog(cur.id, withNativeModels(r.models, cur.native), { media: r.media || undefined });   // 没有 Studio 桥时 media 为空：留着以前识别到的
@@ -1580,10 +1621,10 @@ export async function detectHub(b) {
     baseUrl: dr.baseUrl, key: typeof dr.key === 'string' ? dr.key : '',
     kind: KINDS.includes(dr.kind) ? dr.kind : undefined,
     authStyle: AUTH_STYLES.includes(dr.authStyle) ? dr.authStyle : undefined,
-    headers: cleanHeaders(dr.headers), useProxy: dr.useProxy !== false,
+    headers: cleanHeaders(dr.headers), useProxy: dr.useProxy !== false, publicOnly: member, studio: studioLink(owner),
   });
   // native：这个地址是 dimensio 自带适配的哪一家（建服务时会记上；前端据此提示「加给 dimensio 的模型走专门适配」）
-  const native = nativeVendorOf(r?.conn?.baseUrl || dr.baseUrl);
+  const native = member ? '' : nativeVendorOf(r?.conn?.baseUrl || dr.baseUrl);
   return native ? { ...r, models: withNativeModels(Array.isArray(r.models) ? r.models : [], native), native } : r;
 }
 
@@ -1604,7 +1645,7 @@ function applyPlanCatalog(cur, models) {
 }
 
 /** 目录（契约 GET /catalog）→ { at, models }：已添加但目录里没有的补在后面（source 'manual'）。 */
-export function catalogView(id) {
+function catalogView(id) {
   const s = findService(id);
   const c = readCatalog(s.id);
   const have = new Set(c.models.map((m) => m.id));
@@ -1612,7 +1653,7 @@ export function catalogView(id) {
   return { at: c.at, models: [...c.models, ...extra] };
 }
 /** 手动加一个模型 ID 进目录（契约 POST /catalog/add 的前一半）→ { model }。只进目录，要用还得 assign。 */
-export function catalogAddModel(id, model) {
+function catalogAddModel(id, model) {
   const s = findService(id);
   const m = addCatalogModel(s.id, model, { protocol: protoOf(s) });
   notify();
@@ -1623,7 +1664,7 @@ export function catalogAddModel(id, model) {
  * 契约 POST /catalog/add：加进目录，型号表不认识的文本模型顺手探测一次能力（probeHubModel）→ { model, probe?, probeError? }。
  * 探测失败不影响添加，原因放在 probeError。
  */
-export async function catalogAddAndProbe(id, model) {
+async function catalogAddAndProbe(id, model) {
   const s = findService(id);
   const { model: m } = catalogAddModel(id, model);
   // 订阅服务的模型能力按型号表来（探测要真打几次、吃套餐额度）
@@ -1647,7 +1688,7 @@ function knownToTable(modelId, protocol) {
  * 用 lineId 那条线路（不给 = 第一条启用的）真打几次；输出上限 / 识图写进目录条目与已添加的模型（用户在高级设置里的覆盖照旧压在上面），
  * reasoning_effort 档位记在 probe 里，型号表没有它的思考写法时拿来拼（autoSpec）。上下文窗口探不出，不动。
  */
-export async function probeHubModel(id, modelId, lineId = '') {
+async function probeHubModel(id, modelId, lineId = '') {
   const mid = str(modelId, 200);
   const s0 = findService(id);
   const inCat = readCatalog(s0.id).models.some((m) => m.id === mid);
@@ -1676,7 +1717,7 @@ export async function probeHubModel(id, modelId, lineId = '') {
  * 删掉一个手动添加的模型（契约 POST /catalog/remove）→ { service }：只认目录里 source 为 manual 的（识别出来的下次识别还会回来，删了没意义），
  * 以及已添加却不在目录里的（老配置迁来的，视图里也标着手动）。已添加的先撤掉全部去向（媒体模型照常同步 Studio），再删目录项。
  */
-export function catalogRemoveModel(id, modelId) {
+function catalogRemoveModel(id, modelId) {
   const s = findService(id);
   const mid = str(modelId, 200);
   const c = readCatalog(s.id);
@@ -1691,26 +1732,25 @@ export function catalogRemoveModel(id, modelId) {
   return { service: serviceView(findService(id)), warnings };
 }
 
-export function resetHubLine(id, lineId) { clearCooldown(id, lineId); return getHubService(id); }
-export function updateVertex(patch) {
+function resetHubLine(id, lineId) { findService(id); clearCooldown(linePool(id), lineId); return getHubService(id); }
+function updateVertex(patch) {
   const d = load();
   d.vertex = normalizeVertex(patch && typeof patch === 'object' ? patch : {}, d.vertex);
   save(); changed();
   return vertexView();
 }
-/** Vertex 的项目 / 凭据在别处改了（设置页）：重新发布一遍。 */
-export function refreshHub() { changed(); }
+/** 重新发布一遍：Vertex 的项目 / 凭据在别处改了；成员这份放行或收回了。 */
+function refreshHub() { changed(); }
 
-export function _resetHubForTests(d) {
+function _resetHubForTests(d) {
   dirOverride = d || ''; data = null;
   for (const h of handles.values()) h.dispose();
   handles.clear();
-  _resetCatalogCacheForTests();
+  resetCatalog();
 }
-export { keyOf as _hubKeyForTests };
-export function hubDataDir() { return dir(); }
+function hubDataDir() { return dir(); }
 /** 仅服务端内部用（搜索资源复用模型中心凭据）：取某服务的线路与明文 Key，不下发给前端。 */
-export function hubServiceAuth(id) {
+function hubServiceAuth(id) {
   const s = load().services.find((x) => x.id === id);
   if (!s) return null;
   const sec = secrets();
@@ -1730,13 +1770,13 @@ export function hubServiceAuth(id) {
  * id + lineId = 已存的线路；draft = 编辑器里还没保存的（{ kind, baseUrl, authStyle, headers, useProxy, line: { id?, baseUrl, key } }，
  * 草稿线路没填 Key 而 id / line.id 对得上已存的，就用存着的 Key）。
  */
-export function lineContext({ id, lineId, draft } = {}) {
+function lineContext({ id, lineId, draft } = {}) {
   const saved = id ? load().services.find((x) => x.id === id) : null;
   if (saved?.kind === CHATGPT && draft) throw bad('ChatGPT 订阅服务没有地址和 Key 可填');
   if (!draft) {
     const line = saved?.lines.find((l) => l.id === lineId) || saved?.lines.find((l) => l.enabled);
     if (!saved || !line) throw Object.assign(new Error('未找到该线路'), { status: 404 });
-    return { service: saved, line, key: checkedKey(keyOf(saved.id, line.id)) };
+    return { service: wire(saved), line, key: checkedKey(liveKeyOf(saved.id, line.id)) };
   }
   const kind = saved?.kind || (KINDS.includes(draft.kind) ? draft.kind : null);
   if (!kind) throw bad('协议仅支持 openai、anthropic、gemini');
@@ -1749,10 +1789,47 @@ export function lineContext({ id, lineId, draft } = {}) {
   const lb = str(dl.baseUrl, 500);
   const line = { id: str(dl.id, 20) || 'draft', label: '', baseUrl: lb ? normalizeUrl(lb, '线路地址') : '', enabled: true };
   const typed = typeof dl.key === 'string' ? dl.key.trim() : '';
-  return { service, line, key: checkedKey(typed || (saved && dl.id ? keyOf(saved.id, dl.id) : '')) };
+  return { service: member ? { ...service, publicOnly: true, poolId: linePool(service.id) } : service, line, key: checkedKey(typed || (saved && dl.id ? liveKeyOf(saved.id, dl.id) : '')) };
 }
 // 带换行 / 空白 / 控制字符的 Key（新填的，或以前存下的）进了请求头必炸，undici 的报错原文里还带着整段 Key：发请求之前就挡
 function checkedKey(key) {
   if (key && BAD_KEY_RE.test(key)) throw bad(BAD_KEY_MSG);
   return key;
 }
+
+/** 成员没了：撤掉发布出去的，线路状态、Media Studio 里托管的、目录与登记一起删（Key 在凭据库里，由删号那条路整个删）。 */
+function destroy() {
+  for (const h of handles.values()) h.dispose();
+  handles.clear(); listeners.clear();
+  for (const s of load().services) forgetService(linePool(s.id));
+  data = null; resetCatalog();
+  if (member) rmSync(dir(), { recursive: true, force: true });
+}
+
+return {
+  owner, maxServices, dimensioHere, codexHere, serviceForGateway, destroy, _hubKeyForTests: keyOf, _catalogForTests: { readCatalog, writeCatalog, mergeCatalog, catalogMeta },
+  migratedOf, markMigrated, hubFlag, setHubFlag, hubPrefs, setHubPrefs, backupHubFile, onHubChange, reconcileStudio, refreshProSupport,
+  setHubModelCache, setHubModelLabel, setHubModelAdvanced, listHubServices, getHubService, vertexView, detectVertex, createHubService,
+  createHubFromDetect, assignHubModels, updateHubV2, updateHubService, deleteHubV2, deleteHubService, adoptStudioService, findTwinService,
+  absorbTextModels, createHubChatgpt, addHubChatgptLine, hubServiceKind, hubServiceRecord, touchHubLine, detectHub, catalogView, catalogAddModel,
+  catalogAddAndProbe, probeHubModel, catalogRemoveModel, resetHubLine, updateVertex, refreshHub, hubDataDir, hubServiceAuth, lineContext, initModelHub,
+  _resetHubForTests,
+};
+}
+
+let memberHubs = null;   // members.mjs 注入：owner → 他那一份，没有回 null
+export function setMemberHubs(fn) { memberHubs = fn; }
+/** 这个成员已经有的那一份（没存过服务回 null，不会因为问一句就建出来）。 */
+export const savedHubOf = (owner) => memberHubs?.(owner) || null;
+
+// 主机那一份：别处照旧按函数名引用
+export const hostHub = createHub();
+export const {
+  _hubKeyForTests, _catalogForTests,
+  migratedOf, markMigrated, hubFlag, setHubFlag, hubPrefs, setHubPrefs, backupHubFile, onHubChange, reconcileStudio, refreshProSupport,
+  setHubModelCache, setHubModelLabel, setHubModelAdvanced, listHubServices, getHubService, vertexView, detectVertex, createHubService,
+  createHubFromDetect, assignHubModels, updateHubV2, updateHubService, deleteHubV2, deleteHubService, adoptStudioService, findTwinService,
+  absorbTextModels, createHubChatgpt, addHubChatgptLine, hubServiceKind, hubServiceRecord, touchHubLine, detectHub, catalogView, catalogAddModel,
+  catalogAddAndProbe, probeHubModel, catalogRemoveModel, resetHubLine, updateVertex, refreshHub, hubDataDir, hubServiceAuth, lineContext, initModelHub,
+  _resetHubForTests,
+} = hostHub;

@@ -37,6 +37,8 @@
   import CollabPop from '../collab/inpage/CollabPop.svelte';
   import { spaceOf } from '../../lib/collab/pages.svelte.js';
   import { ui } from '../../lib/state.svelte.js';
+  import { noAccountView } from '../../lib/noAccount.js';
+  import { canOpenSettingsFromChat, openSettingsFromChat } from '../../lib/settingsNav.svelte.js';
   import {
     codex, current, send, sendVoice, stop, steer, enqueue, answerAsk, findModel, effortLabel, speedOf, powerOf, projectOf,
     newThread, forkThread, compactThread, errText, isAdmin, prewarm, openThread, refreshSessions,
@@ -117,6 +119,8 @@
   // 发送键：录着时是「发送」（松开就发）；空着、没在跑、型号收音频时是语音键
   const st = $derived(recOn ? 'ready' : baseSt === 'none' && micOk && mode === 'input' ? 'voice' : baseSt);
   const errLine = $derived(localErr || thread.error || '');
+  // 没有能用的账号（成员自己没登录、服主也没提供）：引导去登录。选中的是模型中心的模型时用不着账号，不出
+  const noAcct = $derived(codex.pool?.blocked && !findModel(codex.model)?.hub ? noAccountView('codex', codex.pool.blocked, canOpenSettingsFromChat ? openSettingsFromChat : null) : null);
   // 这条线程（首页上是选中的项目）所在的协作空间：不是协作空间、没开协作为 null——托盘上没有芯片，这里也不挂卡
   const collabSpace = $derived(proj ? spaceOf('codex', { id: proj.id, path: proj.path }) : null);
   const collabOpen = $derived(cxPop.id === 'collab');
@@ -703,6 +707,12 @@
           <button type="button" class="ibtn sm" title={t('知道了')} aria-label={t('知道了')} onclick={dismissErr}><Icon name="x" /></button>
         </div>
       {/if}
+      {#if noAcct}
+        <div class="st-line guide" role="status" in:riseIn={{ dy: 8 }} out:lineOut>
+          <span class="tx">{noAcct.title}{#if noAcct.message}<span class="sub">{noAcct.message}</span>{/if}</span>
+          {#each noAcct.acts as a (a.label)}<button type="button" class="tbtn" onclick={a.run}>{a.label}</button>{/each}
+        </div>
+      {/if}
       <QueueStack bind:this={queueStack} {busy} onrecall={restoreQueued} onerror={(m) => { localErr = m; }} />
     </div>
 
@@ -844,7 +854,11 @@
   /* 系统文件拖到输入栏上方：描边提亮一档（不加颜色） */
   .comp.drop { border-color: var(--fg3); }
   .st-line .tx { min-width: 0; overflow-wrap: anywhere; }
-  .st-line.err { height: auto; min-height: 28px; padding: 4px 4px 4px 12px; color: var(--fg); }
+  .st-line.err, .st-line.guide { height: auto; min-height: 28px; padding: 4px 4px 4px 12px; color: var(--fg); }
+  .st-line.guide { gap: 4px; border-radius: 17px; }
+  .st-line.guide .tx { margin-right: 4px; }
+  .st-line.guide .sub { display: block; color: var(--fg2); }
+  .st-line.guide .tbtn { flex: none; border-radius: 13px; background: var(--fill2); }
   .st-line.err > :global(svg) { flex: none; color: var(--warn); }
   .st-line .ibtn { flex: none; }
   /* 模型名太长时（自定义服务的长型号名）：整颗按钮可收窄、只让名字收——右缘渐隐 + 循环滚动播放

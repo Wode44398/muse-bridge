@@ -17,8 +17,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import { promises as fsp, readFileSync } from 'node:fs';
-import { execFile } from 'node:child_process';
-import { gitInvocation } from './member-boundary.mjs';
+import { runGit } from './member-box.mjs';
 import { projectsBase } from './paths.mjs';
 
 const fold = (p) => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
@@ -42,10 +41,7 @@ function expandDir(raw) {
 }
 
 function gitOut(cwd, args) {
-  const inv = gitInvocation(cwd, args, { ...process.env, GIT_OPTIONAL_LOCKS: '0' });
-  return new Promise((resolve) => {
-    execFile('git', inv.args, { cwd, env: inv.env, timeout: 8000, windowsHide: true }, (err, out) => resolve(err ? null : String(out || '').trim()));
-  });
+  return runGit(cwd, args, { env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, timeout: 8000, maxBuffer: 1024 * 1024 }).then((r) => (r.err ? null : r.stdout.trim()));
 }
 
 // 官方 findCanonicalGitRoot：worktree 也归到主仓库根（记忆是整个仓库共用的）

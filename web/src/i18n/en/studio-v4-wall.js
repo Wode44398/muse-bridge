@@ -13,4 +13,6 @@ export default {
   '第 {n} 版': 'Version {n}',
   '第 {n} 版 · 共 {m} 版': 'Version {n} of {m}',
   '第 {n} 版 · 显影中': 'Version {n} · developing',
+  '使用的素材': 'Source media',
+  '源视频': 'Source video',
 };

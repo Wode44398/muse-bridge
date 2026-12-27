@@ -24,6 +24,7 @@ export function assetDrag(node, opts) {
   // 拖影上的名字只取提示词开头一小段：整句提示词把拖影撑得比窗口还宽、盖住落点（复核 11-06）
   const ghost = () => ({ name: ghostName(o.asset), thumb: visual(o.asset?.kind) ? mediaSrc(o.asset, 'thumb') : '' });
   function down(e) {
+    if (files.dragging) return;              // 正拎着这一份时右键点到它自己：别把手里这场拖拽的记录换掉
     from = null;
     files.release();
     if (!o.asset || e.button !== 0 || e.target.closest?.('[data-nodrag]')) return;

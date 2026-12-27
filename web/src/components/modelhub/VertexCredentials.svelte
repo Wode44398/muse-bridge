@@ -12,7 +12,7 @@
   import { t, tr } from '../../lib/i18n.js';
   import { uiConfirm } from '../../lib/dialogs.js';   // 安卓 WebView 没接原生 confirm，统一走这里
 
-  let { onchange = () => {} } = $props();
+  let { onchange = () => {}, confirm = null, below = null } = $props();   // confirm、below：模型中心的浮层里换一种问法，问在哪一行下面
 
   let st = $state(null);          // 服务端现状
   let pending = $state(null);     // 选好待上传的凭据 { text, kind, account, projectHint, name }
@@ -112,7 +112,8 @@
     busy = '';
   }
   async function remove() {
-    if (busy || !(await uiConfirm(t('移除上传的凭据？移除后，Vertex AI 将改用服务器上的其他凭据（如有）。')))) return;
+    if (busy || !(await (confirm ? confirm(t('移除上传的凭据？'), { detail: t('移除后，Vertex AI 将改用服务器上的其他凭据（如有）。'), okLabel: t('移除'), danger: true })
+      : uiConfirm(t('移除上传的凭据？移除后，Vertex AI 将改用服务器上的其他凭据（如有）。'))))) return;
     busy = 'remove'; err = ''; test = null;
     try { adopt(await api.post('/api/vertex/credentials', { credentials: null })); onchange(); }
     catch (e) { err = tr(e?.body?.error || e?.message) || t('失败'); }
@@ -198,6 +199,7 @@
           <button type="button" class="vxc-btn ghost danger" onclick={remove} disabled={!!busy}>{t('移除凭据')}</button>
         {/if}
       </div>
+      {@render below?.()}
       {#if err}<p class="vxc-n err">{err}</p>{/if}
       {#if test}
         <div class="vxc-res">

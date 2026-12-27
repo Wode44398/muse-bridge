@@ -464,7 +464,7 @@ test('前端第二批 S2 × 预建新会话（spare.mjs）：派活开出来的�
     const pre = await prewarmAgyNewChat(ctx, { cwd: vaultDir });
     assert.equal(pre.ok, true, pre.reason);
     const spareId = pre.sessionId;
-    assert.equal(isAgySpareSession(spareId), true);
+    assert.equal(isAgySpareSession(ctx, spareId), true);
     assert.equal(await listed(spareId), null, '预建着、还没用上的不进列表');
     assert.equal(getSessionMeta(ctx.agyDir, spareId), null, '用上之前不写会话元数据');
     // 这时别的会话往同一个文件夹派活：挂载参数一致，新会话直接拿走预建的那个
@@ -477,7 +477,7 @@ test('前端第二批 S2 × 预建新会话（spare.mjs）：派活开出来的�
     });
     assert.equal(r.id, spareId, '拿走的就是预建的那个会话');
     await findGenBySession(genKey, r.id).settled;
-    assert.equal(isAgySpareSession(spareId), false, '被拿走之后不再算备用');
+    assert.equal(isAgySpareSession(ctx, spareId), false, '被拿走之后不再算备用');
     assert.equal(getSessionMeta(ctx.agyDir, spareId).familyTitle, TITLE);
     assert.equal(agyCollabDriver.title(ctx, spareId), TITLE);
     const row = await listed(spareId);

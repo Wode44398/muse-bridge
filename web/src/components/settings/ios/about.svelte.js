@@ -1,116 +1,19 @@
-// 设置 › 关于（iOS 外壳）：软件更新、版本、服务器地址与信息、下载 App；以及根页弹出的反馈表单页。
+// 设置 › 关于（iOS 外壳）：版本与服务器信息、服务器地址、下载 App。软件更新与反馈表单两个控制器在 settings/state/，这里只转出。
 import { untrack } from 'svelte';
 import { ui, me } from '../../../lib/state.svelte.js';
-import { t, tr } from '../../../lib/i18n.js';
+import { t } from '../../../lib/i18n.js';
 import { api, getToken } from '../../../lib/api.js';
 import { getServerBase, onServerBaseChange, apiUrl } from '../../../lib/server.js';
 import { canSwitchServers, activeProfile, listProfiles } from '../../../lib/serverProfiles.js';
-import { updateState, installPending, hasSilentUpdate, checkForUpdate, startUpdate,
-  nativeInfo, fetchLatest, cancelUpdate, autoUpdateEnabled, setAutoUpdateEnabled, waitingLine } from '../../../lib/appUpdate.js';
+import { hasSilentUpdate, nativeInfo, fetchLatest, autoUpdateEnabled, setAutoUpdateEnabled } from '../../../lib/appUpdate.js';
 import { updateInfo } from '../../../lib/updateStore.svelte.js';
 import { createServerUpdate } from '../../../lib/serverUpdate.svelte.js';
 import { refreshChangelogSeen } from '../../../lib/changelog/seen.svelte.js';
-import { stripBrand } from '../../../lib/distro.js';
-import { filesFromInput, removeAttachment, uploadAttachment } from '../../../lib/attachments.js';
-import { fmtUptime, compressImage } from '../../../lib/settings/common.js';
-import { createVersionLine, createServerInfo, createServerAddress, createFeedbackUpstream, createLines } from '../../../lib/settings/common.svelte.js';
+import { fmtUptime } from '../../../lib/settings/common.js';
+import { createServerInfo, createServerAddress, createLines } from '../../../lib/settings/common.svelte.js';
 
-export function createUpdate() {
-  // —— 软件更新（沿用原自动静默下载逻辑）——
-  let upState = $state('idle');
-  let progress = $state(0);
-  let upMsg = $state(t('检查更新'));
-  let pollTimer = null;
-  syncUpdateState();
-  function syncUpdateState() {
-    const st = updateState();
-    if (st.state === 'ready') { upState = 'installable'; upMsg = t('立即更新'); }
-    else if (st.state === 'downloading') { upState = 'downloading'; progress = (st.pct || 0) / 100; upMsg = t('正在下载…'); pollState(); }
-    // 桌面壳托管着本机服务端、正等对话跑完去装（S1-5；取消 / 立即安装在桌面设置「连接与更新」里）
-    else if (st.state === 'waiting-idle') { upState = 'checking'; upMsg = waitingLine(st); pollState(); }
-    else if (st.state === 'handing-off') { upState = 'checking'; upMsg = t('正在启动安装程序…'); pollState(); }
-  }
-  function pollState() {
-    clearInterval(pollTimer);
-    pollTimer = setInterval(() => {
-      const st = updateState();
-      if (st.state === 'ready') { progress = 1; upState = 'installable'; upMsg = t('立即更新'); clearInterval(pollTimer); }
-      else if (st.state === 'downloading') { progress = (st.pct || 0) / 100; }
-      else if (st.state === 'waiting-idle' || st.state === 'handing-off' || st.state === 'installing') { upState = 'checking'; upMsg = st.state === 'waiting-idle' ? waitingLine(st) : t('正在启动安装程序…'); }
-      else { upState = 'error'; upMsg = t('下载失败，点击重试'); clearInterval(pollTimer); }
-    }, 500);
-  }
-  function onUpClick() {
-    if (upState === 'downloading' || upState === 'checking') return;
-    if (upState === 'installable') {
-      upState = 'checking'; upMsg = t('正在启动安装程序…');
-      installPending().then((r) => {
-        if (!r) { upState = 'installable'; return; }   // 安卓壳：交给系统安装器，按钮照旧（文案停在「正在拉起安装…」）
-        // 桌面壳：用户取消 / 这次没装（壳回到「可以装」）时按钮还原；在等空闲 / 交接中就跟着壳的状态走
-        if (r.cancelled || r.ok === false) { upState = 'installable'; upMsg = t('立即更新'); }
-        else if (r.waiting) { upMsg = waitingLine(r); pollState(); }
-        else pollState();
-      });
-      return;
-    }
-    checkUpdate();
-  }
-  async function checkUpdate() {
-    upState = 'checking'; upMsg = t('正在检查…');
-    let checked;
-    try { checked = await checkForUpdate(); }
-    catch { upState = 'error'; upMsg = t('无法连接服务器'); return; }
-    if (!checked?.available) {
-      // 说清楚为什么没有可装的（S1-4：App 只认所连这台服务器发的包）
-      upState = 'latest';
-      upMsg = checked?.blocked ? (updateInfo.blockedReason === 'package' ? t('包名不同，无法覆盖安装') : t('签名不同，需卸载后重新安装'))
-        : checked?.noBuild ? t('服务器暂无可用版本')
-        : checked?.appNewer ? t('App 版本高于服务器')
-        : t('已是最新版本');
-      return;
-    }
-    startDownload(checked.latest || {});
-  }
-  async function startDownload(latest) {
-    const A = window.AndroidStore;
-    if (hasSilentUpdate()) {
-      upState = 'downloading'; progress = 0; upMsg = t('正在下载…');
-      try { await startUpdate(latest); } catch { upState = 'error'; upMsg = t('下载失败'); return; }
-      pollState();
-    } else if (A && A.startUpdate) {
-      upState = 'downloading'; progress = 0; upMsg = t('正在下载…');
-      try { await startUpdate(latest); } catch { upState = 'error'; upMsg = t('下载失败'); return; }
-      clearInterval(pollTimer);
-      pollTimer = setInterval(() => {
-        let p = -1;
-        try { p = A.updateProgress(); } catch {}
-        if (p >= 100) { progress = 1; upState = 'done'; upMsg = t('下载完成，正在安装…'); clearInterval(pollTimer); }
-        else if (p === -2) { upState = 'error'; upMsg = t('下载失败'); clearInterval(pollTimer); }
-        else if (p >= 0) { progress = p / 100; }
-      }, 500);
-    } else {
-      await startUpdate(latest);
-      upState = 'done'; upMsg = t('已转到浏览器下载');
-    }
-  }
-
-  // 版本：「The Bridge · v5.67（380）」——根页应用卡片与「关于」页显示。
-  const ver = createVersionLine();   // 两套外壳共用（lib/settings/common.svelte.js）
-  const verShort = $derived(stripBrand(ver.line));
-  // 放弃正在下载 / 已下好的更新包（「关于」页；新壳才有这个桥，旧壳 cancelUpdate 回 false 就不动状态）
-  function discardUpdate() {
-    if (!cancelUpdate()) return;
-    clearInterval(pollTimer);
-    upState = 'idle'; progress = 0; upMsg = t('检查更新');
-  }
-  // 行尾「更新」状态文字（idle 不显示）
-  const upDetail = $derived(upState === 'idle' ? '' : upMsg);
-  return {
-    get upState() { return upState; }, get progress() { return progress; }, get upDetail() { return upDetail; }, onUpClick, discardUpdate,
-    get verShort() { return verShort; },
-    stopPoll: () => clearInterval(pollTimer),
-  };
-}
+export { createUpdate } from '../../../settings/state/update-android.svelte.js';
+export { createFeedback } from '../../../settings/state/feedback.svelte.js';
 
 export function createAbout(S) {
   // —— 关于（2026-10-21 并进原单页设置「关于与更新」「连接」两页的内容）——
@@ -190,69 +93,5 @@ export function createAbout(S) {
     get connectOpen() { return connectOpen; }, set connectOpen(v) { connectOpen = v; },
     get deskDl() { return deskDl; }, withTok, mb, get srvUpd() { return srvUpd; }, get srvUpdView() { return srvUpdView; },
     watchOpen, watchBase, get srvSummary() { return srvSummary; }, get serverHost() { return serverHost; }, lines,
-  };
-}
-
-export function createFeedback() {
-  // —— 反馈（表单页）——
-  let fbOpen = $state(false), fbText = $state(''), fbBusy = $state(false), fbDone = $state(false), fbErr = $state('');
-  let fbAtts = $state([]), fbFileInput = $state();
-  // 反馈去向（/api/feedback/upstream）：默认只留在这台服务器上。管理员在这张表单里主动打开「把用户反馈同时发给 bridge 开发者」
-  // （默认关）之后，提交的人还要自己勾「这条也发给 bridge 开发者」（fbConsent，每次打开表单都是不勾）才发。
-  // 没配中继地址（reason=no-relay）、不是正式实例时不出开关；开发者自己那台（mode=inbox）是汇总端，不出提示也不出开关。
-  const up = createFeedbackUpstream();   // 去向开关、提示文案：两套外壳共用（lib/settings/common.svelte.js）
-  let fbSentUp = $state(''), fbConsent = $state(false);
-  function toggleFbUp() {
-    if (up.fbUpBusy || !up.fbUp) return;
-    return up.setFbUp(up.fbUp.mode !== 'push', (m) => { fbErr = m; });
-  }
-  function openFeedback() { fbText = ''; fbErr = ''; fbDone = false; fbAtts = []; fbSentUp = ''; fbConsent = false; fbOpen = true; up.loadFbUp(); }
-  async function uploadFb(file, att) {
-    return await api.uploadBlob(file.name, file, {
-      onProgress: (p) => { if (att) att.progress = p; },
-    });
-  }
-  async function onFbFiles(e) {
-    const files = filesFromInput(e);
-    for (const raw of files) {
-      const isImg = (raw.type || '').startsWith('image/'), isVid = (raw.type || '').startsWith('video/');
-      if (!isImg && !isVid) { fbErr = t('仅支持添加图片或视频'); continue; }
-      const f = isImg ? await compressImage(raw) : raw;
-      await uploadAttachment(fbAtts, f, {
-        draft: { name: f.name, kind: isImg ? 'image' : 'video', url: isImg ? URL.createObjectURL(f) : null, path: null, pending: true, progress: 0 },
-        upload: uploadFb,
-        applyResult: (att, result) => { att.path = result.path; att.pending = false; att.progress = 1; },
-        onError: () => { fbErr = t('{name} 上传失败，请检查网络后重试', { name: raw.name }); },
-      });
-    }
-  }
-  function removeFbAtt(a) { removeAttachment(fbAtts, a); }
-  async function submitFeedback() {
-    if (fbDone) { fbOpen = false; return; }
-    if (fbAtts.some((a) => a.pending)) { fbErr = t('附件仍在上传，请稍候'); return; }
-    const text = fbText.trim();
-    if (!text && !fbAtts.length) { fbErr = t('请输入内容或添加图片、视频'); return; }
-    fbBusy = true; fbErr = '';
-    try {
-      const attachments = fbAtts.filter((a) => a.path).map((a) => ({ path: a.path, name: a.name, kind: a.kind }));
-      // shareWithDeveloper：提交的人自己勾了「这条也发给 bridge 开发者」才带 true，服务端才推（没带的只落本机）
-      const r = await api.post('/api/feedback', { text, screen: ui.screen, attachments, shareWithDeveloper: up.fbUp?.mode === 'push' && fbConsent === true });
-      if (r && r.ok === false) throw new Error(r.error || 'fail');
-      fbSentUp = (r && r.upstream) || '';
-      fbDone = true; fbText = ''; fbAtts = [];
-    } catch (e) {
-      const msg = e && (e.body?.error || e.message);
-      fbErr = t('提交失败：{reason}', { reason: msg ? tr(msg) : t('无法连接服务器') });
-    }
-    finally { fbBusy = false; }
-  }
-  return {
-    get fbOpen() { return fbOpen; }, set fbOpen(v) { fbOpen = v; }, get fbText() { return fbText; }, set fbText(v) { fbText = v; },
-    get fbBusy() { return fbBusy; }, get fbDone() { return fbDone; }, get fbErr() { return fbErr; }, get fbAtts() { return fbAtts; },
-    get fbFileInput() { return fbFileInput; }, set fbFileInput(v) { fbFileInput = v; },
-    get fbUp() { return up.fbUp; }, get fbUpBusy() { return up.fbUpBusy; }, get fbDest() { return up.fbDest; },
-    get fbUpNote() { return up.fbUpNote; }, get fbUpAdminSub() { return up.fbUpAdminSub; }, get fbInboxLine() { return up.fbInboxLine; },
-    get fbSentUp() { return fbSentUp; }, get fbConsent() { return fbConsent; }, set fbConsent(v) { fbConsent = v; },
-    openFeedback, toggleFbUp, onFbFiles, removeFbAtt, submitFeedback,
   };
 }

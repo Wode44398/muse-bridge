@@ -3,6 +3,8 @@
   //   Step 1：分组一「复用已有模型中心服务」（一键加入，无需再填 Key）+ 分组二「专用搜索 API」预设网格；
   //   Step 2：填写选定专用源的 Key / 地址 / 语言 / 代理并保存。
   import BrandLogo from '../BrandLogo.svelte';
+  import { getContext } from 'svelte';
+  import Pick from '../../../look/Pick.svelte';
   import SToggle from '../../settings/SToggle.svelte';
   import Toggle from '../../ios27/Toggle.svelte';
   import { openHubSheet } from '../../../lib/modelHub.svelte.js';
@@ -11,7 +13,8 @@
   import { searchKindIcon } from './searchIcons.js';
   import { t, tr } from '../../../lib/i18n.js';
 
-  let { narrow = false, onClose, bindStep = null, bindSubmit = null } = $props();
+  let { narrow = false, onClose, bindStep = null, bindSubmit = null, bindDirty = null } = $props();
+  const look = getContext('hub-look');   // 新设置外壳里打开的：一排选项收成一格下拉
 
   let picked = $state(null);   // null = Step 1 选预设；preset 对象 = Step 2 填表
   let name = $state('');
@@ -22,6 +25,8 @@
   let useProxy = $state(false);
   let busy = $state(false);
   let err = $state('');
+  let was = '';   // 刚挑好预设时的样子：和它不同就是填过了
+  const sig = () => JSON.stringify([name, baseUrl, apiKey, lang, mode, useProxy]);
 
   const langOpts = $derived([
     { value: 'all', label: t('中英通用') },
@@ -40,6 +45,7 @@
     mode = preset.defaultMode || '';
     useProxy = preset.defaultProxy === true;
     err = '';
+    was = sig();
   }
 
   function stepBack() {
@@ -106,6 +112,7 @@
   $effect(() => {
     bindStep?.(!!picked, stepBack, picked ? picked.name : t('添加搜索源'));
     bindSubmit?.(picked ? submitDedicated : null, () => busy);
+    bindDirty?.(() => !!picked && sig() !== was);
   });
 </script>
 
@@ -167,7 +174,8 @@
         </div>
       {/if}
 
-      <div class="sa-row sa-col">
+      {#if look?.()}<div class="sa-row"><span class="sa-lbl">{t('语言偏好')}</span><Pick label={t('语言偏好')} options={langOpts} value={lang} onchange={(v) => (lang = v)} /></div>
+      {:else}<div class="sa-row sa-col">
         <span class="sa-fl">{t('语言偏好')}</span>
         <div class="sa-chips" role="radiogroup" aria-label={t('语言偏好')}>
           {#each langOpts as opt (opt.value)}
@@ -175,7 +183,7 @@
               onclick={() => (lang = opt.value)}>{opt.label}</button>
           {/each}
         </div>
-      </div>
+      </div>{/if}
 
       <div class="sa-row">
         <div class="sa-col-tx">

@@ -8,10 +8,10 @@
 // 失败记进内存黑名单不再反复重跑。鉴权与路径守卫与 /api/file/stream 相同（requireReadCtx → scopeCtx → safeJoin）。
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { statSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, readdirSync, createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream';
 import { requireReadCtx } from '../runtime/identity.mjs';
+import { toolSpawn, withToolOutput } from '../runtime/member-box.mjs';
 import { DATA_ROOT } from '../runtime/paths.mjs';
 import { safeJoin } from '../runtime/http-file.mjs';
 import { bad, scopeCtx } from './file-core.mjs';
@@ -53,11 +53,12 @@ function release() {
 }
 
 // 跑一个工具进程：收 stdout（Buffer 或逐块回调）、超时 kill、出口码非 0 视为失败。
-async function runTool(cmd, args, { timeout = 30000, onData = null, maxOut = 8 << 20 } = {}) {
+// file = 处理的是哪个文件（成员的在他的沙箱里跑），out = 沙箱里另外可写的输出目录
+async function runTool(cmd, args, { file, out = '', timeout = 30000, onData = null, maxOut = 8 << 20 }) {
   await acquire();
   try {
     return await new Promise((resolve, reject) => {
-      const child = spawn(cmd, args, { windowsHide: true });
+      const child = toolSpawn(file, cmd, args, { windowsHide: true }, { out });
       children.add(child);
       const chunks = [];
       let size = 0, err = '', settled = false;
@@ -122,7 +123,7 @@ async function probe(file, stat) {
       '-v', 'error', '-show_chapters',
       '-show_entries', 'format=duration:format_tags:stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,color_transfer:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation',
       '-of', 'json', ...FF_INPUT_GUARD, file,
-    ], { timeout: 15000 });
+    ], { file, timeout: 15000 });
     const j = JSON.parse(String(out));
     const streams = j.streams || [];
     const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
@@ -201,14 +202,14 @@ async function storyboard(file, stat) {
       if (!meta.hasVideo || !(meta.duration > 0)) { remember(failed, k); return null; }
       const L = sbLayout(meta);
       const tmp = img + '.tmp.jpg';
-      await runTool('ffmpeg', [
+      await withToolOutput(file, tmp, (to, dir) => runTool('ffmpeg', [
         '-hide_banner', '-loglevel', 'error',
         ...(meta.duration > SB_LONG ? ['-skip_frame', 'nokey'] : []),
         ...FF_INPUT_GUARD, '-i', file, '-map', '0:V:0', '-an', '-sn', '-dn',
         '-vf', withTonemap(`fps=1/${L.interval},scale=${L.w}:${L.h}:force_original_aspect_ratio=decrease`, meta.hdr)
           + `,pad=${L.w}:${L.h}:(ow-iw)/2:(oh-ih)/2:color=black,tile=${L.cols}x${L.rows}`,
-        '-frames:v', '1', '-q:v', '5', '-y', tmp,
-      ], { timeout: 45000 });
+        '-frames:v', '1', '-q:v', '5', '-y', to,
+      ], { file, out: dir, timeout: 45000 }));
       if (!existsSync(tmp)) throw new Error('no output');
       renameSync(tmp, img);
       const manifest = { ...L, v: Math.round(stat.mtimeMs) };
@@ -233,10 +234,10 @@ async function cover(file, stat) {
       const meta = await probe(file, stat);
       if (!meta.hasCover) { remember(failed, k); return null; }
       const tmp = out + '.tmp.jpg';
-      await runTool('ffmpeg', [
+      await withToolOutput(file, tmp, (to, dir) => runTool('ffmpeg', [
         '-hide_banner', '-loglevel', 'error', ...FF_INPUT_GUARD, '-i', file, '-map', '0:v:0', '-an', '-frames:v', '1',
-        '-vf', "scale='min(800,iw)':'min(800,ih)':force_original_aspect_ratio=decrease", '-q:v', '3', '-y', tmp,
-      ], { timeout: 15000 });
+        '-vf', "scale='min(800,iw)':'min(800,ih)':force_original_aspect_ratio=decrease", '-q:v', '3', '-y', to,
+      ], { file, out: dir, timeout: 15000 }));
       renameSync(tmp, out);
       return out;
     } catch (e) {
@@ -263,6 +264,7 @@ async function peaks(file, stat) {
         '-hide_banner', '-loglevel', 'error', ...FF_INPUT_GUARD, '-i', file, '-map', '0:a:0', '-vn', '-sn',
         '-ac', '1', '-ar', '4000', '-f', 's16le', 'pipe:1',
       ], {
+        file,
         timeout: 90000,
         onData: (buf) => {
           if (carry) { buf = Buffer.concat([carry, buf]); carry = null; }

@@ -668,7 +668,7 @@
 
   // —— 网址 ——
   // 这个终端属于哪个分页的工作区，网址就开进那个分页的浏览器卡（门禁同那张卡）
-  const canDockBrowser = () => { const h = hostOf(dockState); return !target && !!dockState.ws && !!h && toolAllowed(sharedTool('browser'), h, { snap: !!dockState.snap }); };
+  const canDockBrowser = () => { const h = hostOf(dockState); return !target && !!dockState.ws && !!h && toolAllowed(sharedTool('browser'), h); };
   async function openInDock(url) {
     const u = url.replace(/^(https?:\/\/)0\.0\.0\.0/i, '$1127.0.0.1');
     try {

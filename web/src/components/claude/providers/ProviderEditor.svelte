@@ -7,17 +7,22 @@
   //   调用参数：服务级默认（ParamsEditor）
   //   兼容：提示缓存 / beta 头 / 精简请求 / 历史思考 / 回传思考 / 输出上限字段名
   //   测试：真打一次（没保存的草稿也能测）+ 最近请求日志；保存后自动测一次默认模型
-  import { untrack } from 'svelte';
+  import { getContext, untrack } from 'svelte';
   import SToggle from '../../settings/SToggle.svelte';
   import SSegmented from '../../settings/SSegmented.svelte';
   import ParamsEditor from './ParamsEditor.svelte';
+  import HubHead from '../../modelhub/HubHead.svelte';
+  import { hubConfirm } from '../../modelhub/confirm.svelte.js';
+  import Pick from '../../../look/Pick.svelte';
   import ThinkingTiers, { tierProblem } from './ThinkingTiers.svelte';
   import { cp, createProvider, updateProvider, deleteProvider, fetchRemoteModels, guessModels, testProvider, detectProvider, probeModel, providerLog } from '../../../lib/claudeProviders.svelte.js';
   import { proxyToggleShown } from '../../../lib/deployFlags.js';
+  import { keyNote } from '../../../lib/ownKeys.js';
   import { t, tc, tr } from '../../../lib/i18n.js';   // tr：服务端下发的人话（报错、探测结论）按整句模式翻译
   import { protocolMismatch } from '../../../../../src/model-knowledge/knowledge.mjs';   // 与 dimensio 编辑器同一份规则
 
   let { source, onClose, onSaved, onDeleted, dirtyOut = $bindable(false) } = $props();
+  const look = getContext('hub-look');   // 从新设置外壳里打开的：下拉换成多孔桥那一种
 
   // 各协议默认的鉴权方式（同服务端 normalizeProvider）
   const DEFAULT_AUTH = { anthropic: 'x-api-key', openai: 'bearer', gemini: 'goog' };
@@ -302,7 +307,8 @@
     saving = false;
   }
   async function remove() {
-    if (!confirmDel) { confirmDel = true; return; }
+    if (look?.()) { if (!(await hubConfirm(t('删除「{name}」？', { name: draft.name || t('未命名服务') }), { detail: t('已添加到各处的模型将一并移除。'), danger: true, okLabel: t('删除') }))) return; }
+    else if (!confirmDel) { confirmDel = true; return; }
     try { await deleteProvider(draft.id); onDeleted?.(); }
     catch (e) { err = e.message || String(e); confirmDel = false; }
   }
@@ -338,7 +344,7 @@
   const footErr = $derived(!!(err || invalid) || !!(autoTest && !autoTest.ok && !savedFlash));
 </script>
 
-<div class="ed">
+<div class="ed" data-lk-scroll><HubHead />
   <nav class="side" aria-label={t('分区')}>
     {#each SECTIONS as s (s.k)}
       <button type="button" class="nav" class:on={section === s.k} onclick={() => go(s.k)}>
@@ -350,7 +356,7 @@
     {/each}
   </nav>
 
-  <div class="body" bind:this={scroller}>
+  <div class="body" data-lk-scroll bind:this={scroller}>
     {#if section === 'conn'}
       <section>
         <h3>{tc('名词', '连接')}</h3>
@@ -424,6 +430,7 @@
               </button></div>
               {#if draft.hasKey}<button type="button" class="btn sm ghost" onclick={() => { keyMode = 'keep'; keyInput = ''; }}>{t('撤销')}</button>{/if}
             </div>
+            {#if cp.member}<div class="ls own">{keyNote(cp.own)}</div>{/if}
           {/if}
         </div>
         <div class="fld"><span class="fl">{t('鉴权方式')}</span><SSegmented options={AUTH_OPTS.map((o) => ({ ...o, label: typeof o.label === 'function' ? o.label() : o.label }))} value={draft.authStyle} onchange={(v) => (draft.authStyle = v)} label={t('鉴权方式')} /></div>
@@ -568,7 +575,7 @@
           <div class="li"><div><div class="lt">{t('移除历史思考块')}</div><div class="ls">{t('其他模型的思考内容或签名不匹配时开启。')}</div></div><SToggle checked={draft.compat.stripThinkingHistory} onchange={(v) => (draft.compat.stripThinkingHistory = v)} label={t('移除历史思考块')} /></div>
           {#if draft.protocol === 'openai'}
             <div class="li"><div><div class="lt">{t('回传思考内容')}<code>reasoning_content</code></div><div class="ls">{t('Kimi、DeepSeek 等要求回传上一轮思考内容的服务需开启。标记为「始终思考」的模型将自动回传。')}</div></div><SToggle checked={draft.compat.replayReasoning} onchange={(v) => (draft.compat.replayReasoning = v)} label={t('回传思考内容')} /></div>
-            <div class="li"><div><div class="lt">{t('输出上限字段')}</div><div class="ls">{t('OpenAI 推理模型需使用 max_completion_tokens。')}</div></div>
+            <div class="li has-seg"><div><div class="lt">{t('输出上限字段')}</div><div class="ls">{t('OpenAI 推理模型需使用 max_completion_tokens。')}</div></div>
               <SSegmented options={[{ value: 'max_tokens', label: 'max_tokens' }, { value: 'max_completion_tokens', label: 'max_completion_tokens' }]} value={draft.compat.maxTokensField} onchange={(v) => (draft.compat.maxTokensField = v)} label={t('输出上限字段')} /></div>
           {/if}
         </div>
@@ -578,9 +585,9 @@
       <section>
         <h3>{t('测试与日志')}</h3>
         <div class="testbar">
-          <select class="in sel" bind:value={testModel}>
+          {#if look?.()}<Pick start label={t('测试模型')} options={testable.map((m) => ({ value: m.id, label: m.label || m.id }))} value={testModel} onchange={(v) => (testModel = v)} />{:else}<select class="in sel" bind:value={testModel}>
             {#each testable as m (m.id)}<option value={m.id}>{m.label || m.id}</option>{/each}
-          </select>
+          </select>{/if}
           <button type="button" class="btn primary" disabled={testing || !draft.models.length || !!invalid} onclick={runTest}>{#if testing}<span class="spin light"></span>{/if}{t('发送测试')}</button>
         </div>
         {#if dirty}<div class="fh">{t('将使用尚未保存的配置进行测试。')}</div>{/if}
@@ -674,6 +681,7 @@
   .li:first-child { border-top: 0; }
   .lt { font-size: 13.5px; color: var(--text); display: flex; align-items: center; }
   .ls { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--st-muted); }
+  .ls.own { margin-top: 8px; }
   .numf { display: flex; align-items: center; height: 34px; width: 150px; flex: none; border: 1px solid var(--st-line); border-radius: 9px; background: var(--st-field); overflow: hidden; }
   .fld .numf { width: 100%; }
   .numf:focus-within { border-color: color-mix(in srgb, var(--st-accent) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--st-accent) 18%, transparent); }

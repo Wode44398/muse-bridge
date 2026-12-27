@@ -1,7 +1,8 @@
 <script>
   // 侧栏：只放线程（杂项在窄栏）。头部是 Codex 字样、搜索（放大镜原地展开成搜索框，Esc 收起；Ctrl+K 归全站的命令面板）、收起侧栏；
   // 下面一行「新线程」；再往下按项目分组：项目行写名字和当前分支，悬停（触屏上常显）露出「在这个项目里开新线程」，
-  // 点这一行本身是展开 / 收起（记在本机）。选中的线程只换一块底色，换线程时这块底色滑过去。
+  // 点这一行本身是展开 / 收起（记在本机）。不属于任何项目的线程单列「对话」一组，排在项目上面（同 Claude 侧栏的临时对话区）：
+  // 点组名折叠，折着时在跑、待处理、未查看和当前打开的照样列着。选中的线程只换一块底色，换线程时这块底色滑过去。
   // 线程的项目认不出来（被删了、别的号建的）就按它自带的项目名归一组。手机上整块在抽屉里，打开线程时抽屉收起。
   // 项目行的操作（同 Claude / Antigravity 侧栏的项目行）：
   //   · 菜单（ProjectRowMenu：新线程、重命名、复制路径、设为协作空间、归档全部线程、移除项目）——鼠标右键、键盘菜单键、手指长按原地松手；
@@ -15,9 +16,9 @@
   import { t } from '../../lib/i18n.js';
   import { ui } from '../../lib/state.svelte.js';
   import { layout } from '../../lib/layout.svelte.js';
-  import { codex, newThread, openThread, refreshSessions, renameProject, reorderProjects, errText } from '../../lib/codex/store.svelte.js';
+  import { codex, leadOf, newThread, openThread, refreshSessions, renameProject, reorderProjects, errText } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop, openPop } from '../../lib/codex/ui.svelte.js';
-  import { groupSessions, sideFolders, arrangeSide, sidePage, nextSideLimit, matches, parseFolded, toggleFolded } from '../../lib/codex/chrome/logic.js';
+  import { groupSessions, sideFolders, arrangeSide, sidePage, nextSideLimit, chatsPage, nextChatsLimit, matches, parseFolded, toggleFolded } from '../../lib/codex/chrome/logic.js';
   import { usePages, planPage, arrangeRows, seedSource, groupOf } from '../../lib/collab/pages.svelte.js';
   import SideGroups from '../collab/inpage/SideGroups.svelte';
   import SpaceBadge from '../collab/inpage/SpaceBadge.svelte';
@@ -71,11 +72,17 @@
       const items = g.items.filter((it) => matches(it.row, g.projectless ? t('无项目') : g.name, q));
       return { ...g, items, count: items.length, rest: 0 };
     }
+    if (g.projectless) {
+      const keep = (it) => (it.kind === 'group' && (!it.row || it.gid === selectedGroup)) || (!!it.row && (it.row.id === selected || !!leadOf(it.row.id)));
+      return { ...g, count: g.sessions.length, ...chatsPage(g.items, { open: !folded.includes(g.key), shown: shown[g.key], keep }) };
+    }
     return { ...g, count: g.sessions.length, ...sidePage(g.items, shown[g.key], selected, selectedGroup) };
   }));
   const dark = $derived(ui.theme !== 'light');
   const anyHit = $derived(!q || groups.some((g) => g.count > 0));
-  const historyStart = $derived(groups.findIndex((g) => !g.known && !g.projectless && (!q || g.count)));
+  const chats = $derived(groups.find((g) => g.projectless) || null);
+  const projs = $derived(groups.filter((g) => !g.projectless));
+  const historyStart = $derived(projs.findIndex((g) => !g.known && (!q || g.count)));
 
   function saveFolded() {
     try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch {}
@@ -84,6 +91,11 @@
     folded = toggleFolded(folded, key);
     saveFolded();
     setTimeout(() => moveSel(false), 330);
+  }
+  // 折叠时翻页量一并复位：再展开从首屏那几条开始，不会一下把项目挤下去
+  function toggleChats() {
+    delete shown.chats;
+    toggle('chats');
   }
   function rowKey(e, key) {
     if (e.target !== e.currentTarget) return;
@@ -474,6 +486,28 @@
 </script>
 
 
+<!-- 一组里的线程与分页键：「对话」和各项目共用 -->
+{#snippet threadList(g, pager, next)}
+  {#each g.items as it (it.key)}
+    {#if it.kind === 'group'}
+      <div class="th-blk"><SideGroups agent="codex" gids={[it.gid]} {selected} {dark} onopen={openOwn} onmenu={menuOwn} dnd={dndOwn} /></div>
+    {:else}
+      {@const s = it.row}
+      <ThreadRow session={s} {q} active={selected === s.id} grow={grown && !q} />
+    {/if}
+  {/each}
+  {#if pager && (g.rest || g.canCollapse)}
+    <button class="th-pager" class:less={!g.rest} onclick={() => {
+      if (g.rest) shown[g.key] = next(shown[g.key]);
+      else delete shown[g.key];
+    }}>
+      <Icon name="chev" size={16} />
+      {g.rest ? t('显示更多') : t('收起')}
+      {#if g.rest}<span>{g.rest}</span>{/if}
+    </button>
+  {/if}
+{/snippet}
+
 <!-- 整个侧栏是项目排序的落点：鼠标走 HTML5 dragover / drop，手指走长按拎起（use:dropZone）；线程的拖拽这几个处理函数都不接 -->
 <aside class="cx-side" aria-label={t('线程')} use:dropZone={projListZone} ondragover={onListDragOver} ondragleave={onListDragLeave} ondrop={onListDrop}>
   <div class="sd-head" class:searching={codex.searching}>
@@ -497,10 +531,6 @@
   <div class="side-scroll" bind:this={scrollEl}>
     <div class="sel-bg" bind:this={selEl}></div>
     <div class="proj-list" bind:this={listEl}>
-      <div class="sec-head">
-        <span class="lbl">{t('项目')}</span>
-        <button class="ibtn sm" title={t('添加项目')} aria-label={t('添加项目')} onclick={() => { closePop(); onAddProject?.(); }}><Icon name="plus" /></button>
-      </div>
       {#if codex.listError}
         <div class="sd-err" role="alert">
           <Icon name="warn" />
@@ -508,7 +538,23 @@
           <button class="tbtn" disabled={retrying} onclick={retry}>{t('重试')}</button>
         </div>
       {/if}
-      {#each groups as g, gi (g.key)}
+      {#if chats}
+        {@const open = !!q || !folded.includes(chats.key)}
+        <!-- 折叠只减少列出的行，整组不收（留着的行还要看得见）；拖动项目时也不收，免得下面的项目跟着上移、落点跑掉 -->
+        <div class="proj chats" class:miss={!!q && !chats.count}>
+          <button class="sec-head chat-heading" aria-expanded={open} onclick={toggleChats}>
+            <span class="lbl">{t('对话')}</span>
+            {#if !open && chats.rest}<span class="chat-rest" aria-label={t('{n} 条线程', { n: chats.rest })}>{chats.rest}</span>{/if}
+            <Icon name="chev" size={14} />
+          </button>
+          <div class="threads"><div>{@render threadList(chats, open, nextChatsLimit)}</div></div>
+        </div>
+      {/if}
+      <div class="sec-head">
+        <span class="lbl">{t('项目')}</span>
+        <button class="ibtn sm" title={t('添加项目')} aria-label={t('添加项目')} onclick={() => { closePop(); onAddProject?.(); }}><Icon name="plus" /></button>
+      </div>
+      {#each projs as g, gi (g.key)}
         {@const open = q ? true : !projDragging && !folded.includes(g.key)}
         {@const name = g.name || t('其他')}
         {@const editing = renaming === g.key}
@@ -520,12 +566,6 @@
         <div class="proj" class:miss={!!q && g.count === 0} class:lifted={drags && liftedProj === g.id}
           class:ins={drags && insShown === gi} class:ins-end={drags && gi === knownCount - 1 && insShown === knownCount}
           data-open={open ? 'true' : 'false'} data-proj={g.known && g.id ? g.id : undefined}>
-          {#if g.projectless}
-            <button class="sec-head chat-heading" aria-expanded={open} onclick={() => toggle(g.key)}>
-              <span class="lbl">{t('对话')}</span>
-              <Icon name="chev" size={14} />
-            </button>
-          {:else}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="proj-row" class:space={!!g.space} class:menu-open={menuKey === g.key} class:editing role="button" tabindex="0" aria-expanded={open} aria-haspopup="menu"
             title={g.known ? g.path || undefined : t('历史线程') + ' · ' + name}
@@ -558,27 +598,7 @@
               <span class="past-count" aria-label={t('{n} 条线程', { n: g.count })}>{g.count}</span>
             {/if}
           </div>
-          {/if}
-          <div class="threads" inert={!open}><div>
-            {#each g.items as it (it.key)}
-              {#if it.kind === 'group'}
-                <div class="th-blk"><SideGroups agent="codex" gids={[it.gid]} {selected} {dark} onopen={openOwn} onmenu={menuOwn} dnd={dndOwn} /></div>
-              {:else}
-                {@const s = it.row}
-                <ThreadRow session={s} {q} active={selected === s.id} grow={grown && !q} />
-              {/if}
-            {/each}
-            {#if g.rest || g.canCollapse}
-              <button class="th-pager" class:less={!g.rest} onclick={() => {
-                if (g.rest) shown[g.key] = nextSideLimit(shown[g.key]);
-                else delete shown[g.key];
-              }}>
-                <Icon name="chev" size={16} />
-                {g.rest ? t('显示更多') : t('收起')}
-                {#if g.rest}<span>{g.rest}</span>{/if}
-              </button>
-            {/if}
-          </div></div>
+          <div class="threads" inert={!open}><div>{@render threadList(g, true, nextSideLimit)}</div></div>
         </div>
       {/each}
       {#if q && !anyHit}
@@ -591,7 +611,8 @@
 </aside>
 
 <style>
-  .chat-heading { width: 100%; text-align: left; cursor: pointer; padding-right: 9px; }
+  .chat-heading { width: 100%; gap: 6px; text-align: left; cursor: pointer; padding-right: 9px; }
+  .chat-rest { font-weight: 400; font-variant-numeric: tabular-nums; }
   .chat-heading:hover { color: var(--fg); }
   .chat-heading :global(svg) { transition: transform var(--d-2); }
   .chat-heading[aria-expanded="false"] :global(svg) { transform: rotate(-90deg); }

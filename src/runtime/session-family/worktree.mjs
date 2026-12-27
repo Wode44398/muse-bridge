@@ -1,23 +1,18 @@
 // 子会话自己的 git worktree：切出来、没开成时收掉（从 runtime/session-family.mjs 拆出，12-05，逻辑原样）。
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { readJson, writeJson } from '../../jsonfile.mjs';
 import * as claudeProjects from '../../claude-projects.mjs';
 import { createSessionWorktree, listWorktrees, storeFile as worktreeStoreFile } from '../../claude-worktrees.mjs';
 import { claudeSetting } from '../claude-settings.mjs';
-import { gitInvocation } from '../member-boundary.mjs';
+import { runGit } from '../member-box.mjs';
 
 const idc = claudeProjects.identityCtx;
 
 const GIT_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
-// 成员目录里的仓库配置不可信：经 member-boundary 的 gitInvocation 加覆盖、剔凭据环境（主机自己的目录原样）
+// 成员目录里的仓库配置不可信：runGit 加覆盖、剔凭据环境、开着成员沙箱时在他的沙箱里跑（主机自己的目录原样）
 export function git(cwd, args, timeout = 60_000) {
-  const inv = gitInvocation(cwd, args, GIT_ENV);
-  return new Promise((resolve) => {
-    execFile('git', inv.args, { cwd, env: inv.env, timeout, windowsHide: true }, (err, stdout, stderr) => {
-      resolve(err ? { ok: false, out: '', err: String(stderr || err.message || err).trim() } : { ok: true, out: String(stdout ?? ''), err: '' });
-    });
-  });
+  return runGit(cwd, args, { env: GIT_ENV, timeout, maxBuffer: 1024 * 1024 })
+    .then(({ err, stdout, stderr }) => (err ? { ok: false, out: '', err: String(stderr || err.message || err).trim() } : { ok: true, out: stdout, err: '' }));
 }
 export const foldPath = (p) => { const r = path.resolve(String(p || '')); return process.platform === 'win32' ? r.toLowerCase() : r; };
 

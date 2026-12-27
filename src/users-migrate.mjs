@@ -4,7 +4,7 @@
 //   服务端：  npm run -s users:import -- --from <目录> [--users a,b] [--overwrite]
 //   （两边都要带上各自的数据根：BRIDGE_DATA_ROOT=… 或在程序目录里跑）
 //
-// 搬什么：账号记录（密码哈希原样，朋友不用改密码；档位、能用的 agent、快照权限、服务账号、额度）、
+// 搬什么：账号记录（密码哈希原样，朋友不用改密码；档位、能用的 agent、服务账号、额度）、
 // 用量、每个人的整个目录（工作空间文件 + .bridge 里的 Claude 会话、项目表、快照桶、Vertex
 // 历史、上传、媒体）。不搬登录会话（换了服务器大家重新登录一次）。
 //
@@ -220,7 +220,7 @@ export function importUsers({ usersRoot, systemDir, from, only = null, overwrite
     if (only && !only.includes(name)) continue;
     if (!SAFE_ID.test(name)) { log(`跳过 ${name || '（没有名字）'}：登录名不合法`); continue; }
     const self = Object.hasOwn(users, name) ? name : null;   // --overwrite 时要覆盖的那条本机账号
-    if (self && !overwrite) { log(`跳过 ${name}：服务端已有同名账号（要覆盖加 --overwrite）`); continue; }
+    if (self && !overwrite) { log(`跳过 ${name}：服务器已有同名账号（要覆盖加 --overwrite）`); continue; }
     const id = String(u.id || u.record?.id || name);   // 老导出包没有 id = 用户名
     if (!SAFE_ID.test(id)) { log(`跳过 ${name}：账号 id「${id}」不合法`); continue; }
     // 不变 id 的前提：一个 id 只属于一个账号，登录名也不能撞上别人的 id（users.mjs 建号 / 改名时同样挡着）。
@@ -232,7 +232,7 @@ export function importUsers({ usersRoot, systemDir, from, only = null, overwrite
     if (id !== name && Object.hasOwn(users, id) && id !== self) { log(`跳过 ${name}：账号 id ${id} 与本机账号的登录名相同`); continue; }
     const nameHolder = owners.get(name);
     if (nameHolder && nameHolder !== self) { log(`跳过 ${name}：这个登录名是本机账号 ${nameHolder} 的 id`); continue; }
-    if (retired.has(id)) { log(`跳过 ${name}：账号 id ${id} 在这台服务端删过，不再复用`); continue; }
+    if (retired.has(id)) { log(`跳过 ${name}：账号 id ${id} 在这台服务器删过，不再复用`); continue; }
     const dst = path.join(usersRoot, id);
     // 账号数据目录配在用户根里面、名字正好是这个 id：导进去就是把成员文件铺进账号库
     if (within(systemDir, dst)) { log(`跳过 ${name}：账号 id ${id} 与账号数据目录 ${systemDir} 重名`); continue; }

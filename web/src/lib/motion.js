@@ -39,6 +39,18 @@ export const reduced = () => {
 };
 
 // —— 弹簧积分器 ——
+// 下面的 spring()、springCurve() 和多孔桥那套响应式弹簧（look/motion.svelte.js）共用这一份。
+// components/ 与 lib/ 里还有不少各自写的积分没合进来；新写的一律走这里。
+// s 是 { x, v }，就地往前走 dt 秒；固定 1/240 秒的小步，掉帧时轨迹不变、也不发散。
+export function springStep(s, to, { stiffness, damping, mass = 1 }, dt) {
+  const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+  for (let i = 0; i < n; i++) {
+    const a = (-stiffness * (s.x - to) - damping * s.v) / mass;
+    s.v += a * h; s.x += s.v * h;
+  }
+  return s;
+}
+
 // 松手后的运动交给它：初速度 = 手指松开瞬间的真实速度，所以观感上「动画」与「手势」
 // 是同一段连续运动，没有接缝。固定子步长积分（240Hz）保证掉帧时也不发散。
 export function spring({
@@ -47,7 +59,8 @@ export function spring({
   restDist = 0.3, restVel = 0.3,
   onUpdate, onDone,
 }) {
-  let x = from, v = velocity, raf = 0, last = 0, alive = true;
+  const s = { x: from, v: velocity }, how = { stiffness, damping, mass };
+  let raf = 0, last = 0, alive = true;
   const settle = () => { alive = false; onUpdate?.(to, 0); onDone?.(); };
   if (reduced()) { settle(); return { cancel() { alive = false; }, get alive() { return alive; } }; }
   const step = (now) => {
@@ -55,13 +68,9 @@ export function spring({
     if (!last) { last = now; raf = requestAnimationFrame(step); return; }
     const dt = Math.min(0.064, (now - last) / 1000);   // 掉帧封顶 64ms，防"跳一大格"
     last = now;
-    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
-    for (let i = 0; i < n; i++) {
-      const a = (-stiffness * (x - to) - damping * v) / mass;
-      v += a * h; x += v * h;
-    }
-    if (Math.abs(x - to) < restDist && Math.abs(v) < restVel) { settle(); return; }
-    onUpdate?.(x, v);
+    springStep(s, to, how, dt);
+    if (Math.abs(s.x - to) < restDist && Math.abs(s.v) < restVel) { settle(); return; }
+    onUpdate?.(s.x, s.v);
     raf = requestAnimationFrame(step);
   };
   raf = requestAnimationFrame(step);
@@ -95,15 +104,15 @@ export function springCurve({ stiffness = 300, damping = 30, mass = 1, velocity 
   if (_curveCache.has(key)) return _curveCache.get(key);
   // 0 → 1 的归一化位移；velocity 以「每秒走完全程几倍」计（松手速度 / 全程距离）
   const h = 1 / 1200;
-  let x = 0, v = velocity, t = 0;
+  const s = { x: 0, v: velocity }, how = { stiffness, damping, mass };
+  let t = 0;
   const pts = [0];
   let lastSample = 0;
   const SAMPLE = 1 / 120;           // 每 8.3ms 取一个点，linear() 在点间线性插值
   while (t < 3) {
-    const a = (-stiffness * (x - 1) - damping * v) / mass;
-    v += a * h; x += v * h; t += h;
-    if (t - lastSample >= SAMPLE) { pts.push(x); lastSample = t; }
-    if (Math.abs(x - 1) < 0.002 && Math.abs(v) < 0.02) break;
+    springStep(s, 1, how, h); t += h;
+    if (t - lastSample >= SAMPLE) { pts.push(s.x); lastSample = t; }
+    if (Math.abs(s.x - 1) < 0.002 && Math.abs(s.v) < 0.02) break;
   }
   pts.push(1);
   const duration = Math.round(t * 1000);

@@ -41,11 +41,15 @@ export class Tween {
   end() { this.p = 1; this.live = false; }
 }
 
-export function createDrive(render, { onStart, onStop } = {}) {
+/** keep()：没有弹簧在动也接着跑（手指还按着）；next：排下一帧（回取消函数），不给就是 requestAnimationFrame——
+ *  手机 WebView 不出帧的那段时间要有定时器顶上，见 components/collab/glass/frame.js */
+export function createDrive(render, { onStart, onStop, keep, next } = {}) {
   const springs = new Set(), tweens = new Set();
-  let raf = 0, last = 0, hold = 0;
-  function frame(t) {
-    raf = 0;
+  const ask = next || ((f) => { const id = requestAnimationFrame(f); return () => cancelAnimationFrame(id); });
+  let raf = null, last = 0, hold = 0;
+  function frame(at) {
+    raf = null;
+    const t = at ?? performance.now();
     let dt = (t - last) / 1000;
     if (!(dt > 0) || dt > 0.25) dt = 1 / 60;       // 起点离谱（标签页挂起过）时按一帧算
     dt = Math.min(dt, 0.064);
@@ -54,8 +58,8 @@ export function createDrive(render, { onStart, onStop } = {}) {
     for (const s of springs) { s.step(dt); if (!s.idle) alive = true; }
     for (const w of tweens) { w.at(t); if (w.live) alive = true; }
     render(t);
-    if (alive || hold > 0) { if (hold > 0) hold -= 1; raf = requestAnimationFrame(frame); }
-    else onStop?.();
+    if (alive || hold > 0 || keep?.()) { if (hold > 0) hold -= 1; raf ??= ask(frame); }
+    else if (!raf) onStop?.();
   }
   return {
     spring(x, k, zeta, eps) { const s = new Spring(x, k, zeta); if (eps) s.eps = eps; springs.add(s); return s; },
@@ -67,11 +71,11 @@ export function createDrive(render, { onStart, onStop } = {}) {
       if (raf) return;
       onStart?.();
       last = performance.now();
-      raf = requestAnimationFrame(frame);
+      raf = ask(frame);
     },
     /** 立刻按当前值画一遍（不推进时间）：复位、准备步骤用 */
     flush() { render(performance.now()); },
-    get busy() { return raf !== 0; },
-    stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; onStop?.(); } },
+    get busy() { return !!raf; },
+    stop() { if (raf) { raf(); raf = null; onStop?.(); } },
   };
 }

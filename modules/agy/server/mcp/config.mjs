@@ -5,6 +5,8 @@ import { CORE_REGISTER_URL } from '@bridge/core/modules/core-resolve.mjs';
 import { PORT } from '@bridge/core/config/index.mjs';
 import { ensureHostSecret } from '@bridge/core/runtime/host-secret.mjs';
 import { mintAgentDeviceToken } from '@bridge/core/runtime/agent-device-token.mjs';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
+import { allowCallback, callbackUrl } from '@bridge/core/runtime/member-box/callback.mjs';
 import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { DEFAULT_BRIDGE_TOOLS, buildEffectiveAgySystemPrompt } from '../settings.mjs';
 import { agyExtensionParams } from '@bridge/core/extensions.mjs';
@@ -15,6 +17,9 @@ import { collabBrief } from '@bridge/core/collab/instructions.mjs';
 import { agyMemoryMount } from '../collab-memory.mjs';
 import { directNpxServer } from './npx-direct.mjs';
 import { AGY_BRIDGE_SERVER } from './call-mcp-tool.mjs';
+
+// 成员在沙箱里跑的 agy：工具服务也在里面，往回调 bridge 只走得通门，门上只放行它用得到的这两类接口
+allowCallback('agy', /^\/(?:agent\/v1|api\/agy\/internal)\//);
 
 // 协作说明：不在协作空间（或没挂会话协作组）回 ''；出错也回 ''（说明拼不出来不能挡住一轮）
 function agyCollabBrief(ctx, hubGroups, cwd) {
@@ -61,7 +66,7 @@ export function buildAgyBridgeMcpServers({
   // 开了哪几类工具不再写进来，由子进程在 tools/list 时向服务端现取（/api/agy/internal/hub/tools）。
   // 会话归属同理不靠环境变量：agy 每次工具调用自带会话 id，服务端内部回调据此认领。
   const env = [
-    { name: 'BRIDGE_API_URL', value: `http://127.0.0.1:${PORT}` },
+    { name: 'BRIDGE_API_URL', value: boxed(ctx) ? callbackUrl(ctx.user) : `http://127.0.0.1:${PORT}` },
     { name: 'BRIDGE_HOST_SECRET', value: secret },
   ];
 

@@ -1,0 +1,6 @@
+{
+ "pages": ["device/flux"],
+ "store": {"bridge-wallpaper": {"light": "dolomites", "dark": "flux"}, "bridge-theme": "dark", "bridge-glass": "A", "bridge-prefs": {"followSys": false}},
+ "replies": {},
+ "writes": {}
+}

@@ -31,7 +31,7 @@ const metaMemo = (() => { const m = recall('dock.meta'); return m && typeof m ==
 function keepMeta(ws, m) {
   if (!ws || !m || m.gone) return;
   delete metaMemo[ws];
-  metaMemo[ws] = { rel: m.rel ?? null, git: !!m.git, branch: m.branch || null, worktree: !!m.worktree, shell: m.shell, wtNew: !!m.wtNew, ...(m.snap ? { snap: true } : {}) };
+  metaMemo[ws] = { rel: m.rel ?? null, git: !!m.git, branch: m.branch || null, worktree: !!m.worktree, shell: m.shell, wtNew: !!m.wtNew };
   const keys = Object.keys(metaMemo);
   for (const k of keys.slice(0, Math.max(0, keys.length - META_MAX))) delete metaMemo[k];
   remember('dock.meta', metaMemo);

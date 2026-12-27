@@ -56,7 +56,6 @@
     set browserLive(_v) {},
     get filesTarget() { const f = dk.filesTarget; return f ? { seq: f.seq, rel: f.rel, ws: '', open: f.open } : null; },
     get focus() { const f = dk.focus; return f ? { view: f.tool, seq: f.seq } : null; },
-    snap: false,
   };
   const host = registerDockHost(view, {
     id: 'dimensio', initialView: 'browser', filesRoot: 'ws', previewHost: 'hx-files', memoryAgent: 'dimensio',

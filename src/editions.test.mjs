@@ -1,4 +1,4 @@
-// 三端拆分（2026-09-28）的契约：agent 开关、按人授权、快照权限、登录令牌落盘存哈希、Linux 路径守卫。
+// 三端拆分（2026-09-28）的契约：agent 开关、按人授权、登录令牌落盘存哈希、Linux 路径守卫。
 // 数据根改道到临时目录：别让测试碰到仓库里（或正式服）的 config.json / 账号库。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,10 +14,11 @@ process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 
 // agent 能不能跑先看所属功能扩展加载了没（modules/registry.mjs），server.mjs 启动时同样先做这步。
 await (await import('./modules/registry.mjs')).loadModules();
-const { contextFor, agentsFor } = await import('./runtime/identity.mjs');
+const { contextFor, agentsFor, makeIdentify } = await import('./runtime/identity.mjs');
 const { enabledAgents, setAgentSwitch, agentSwitches, agentStatusList } = await import('./runtime/agent-status.mjs');
 const users = await import('./users.mjs');
 const { SYSTEM_DIR } = await import('./config/index.mjs');
+const { AGENT_IDS } = await import('./config/agents.mjs');
 const { withinDir, absPathViolation, sandboxViolation } = await import('./agents/claude.mjs');
 
 test('注册用户：没设过名单 = 默认 Claude + Media Studio；显式名单照名单；空名单什么都没有', () => {
@@ -55,23 +56,27 @@ test('全局开关关掉一个 agent：管理员和用户都立刻拿不到', ()
   assert.equal(enabledAgents().includes(id), true);
 });
 
-test('快照身份只有 Claude，只读分享什么都没有', () => {
+test('插件沙箱只有 Claude，只读分享什么都没有', () => {
   assert.deepEqual(agentsFor({ kind: 'share' }), []);
   assert.deepEqual(agentsFor({ kind: 'snap' }), enabledAgents().filter((id) => id === 'claude'));
 });
 
-test('铸快照权限：管理员有；老账号（没写）保留；显式关掉就没有', () => {
-  assert.equal(contextFor({ kind: 'admin' }).canSnapshot, true);
-  assert.equal(contextFor({ kind: 'user', user: 'a', tier: 'pro' }).canSnapshot, true);
-  assert.equal(contextFor({ kind: 'user', user: 'a', tier: 'pro', snapshot: false }).canSnapshot, false);
+test('?ct= 与 x-csnap-token 不算凭据：当没带，按登录态判；请求里解析不出插件沙箱身份', () => {
+  const by = (authed) => makeIdentify({ authOk: () => authed, getCookie: () => '' });
+  const req = { url: '/api/sessions?ct=plugin-demo-g1', headers: { 'x-csnap-token': 'plugin-demo-g1' } };
+  assert.equal(by(false)(req).kind, 'none');
+  assert.equal(by(true)(req).kind, 'admin');
 });
 
-test('新账号写显式默认：名单 = Claude + Media Studio、不能铸快照；管理员可改', async () => {
+test('新账号把默认名单写成显式值，按系统定：Linux 全部都给，别的系统一家都不给；服务账号不分系统，两家；管理员可改', async () => {
+  const made = async (name, opts) => { await users.createUser(name, 'password123', 'user', opts); return users.getUser(name).agents; };
+  for (const platform of ['win32', 'darwin']) assert.deepEqual([await made('m-' + platform, { platform }), await made('s-' + platform, { platform, service: true })], [[], ['claude', 'studio']], platform);
+  assert.deepEqual([await made('m-linux', { platform: 'linux' }), await made('s-linux', { platform: 'linux', service: true })], [[...AGENT_IDS], ['claude', 'studio']]);
+  assert.deepEqual([users.getUser('s-linux').service, users.getUser('m-linux').service], [true, undefined]);
   const r = await users.createUser('newbie', 'password123', 'user');
   assert.ok(r.ok);
   const g = users.userGrants(users.getUser('newbie'));
-  assert.deepEqual(g.agents, ['claude', 'studio']);
-  assert.equal(g.snapshot, false);
+  assert.deepEqual(g.agents, process.platform === 'linux' ? [...AGENT_IDS] : [], '不指定就按本机');
   assert.equal(g.service, false);
   users.setAgents('newbie', ['claude', 'bogus', 'claude']);
   assert.deepEqual(users.userGrants(users.getUser('newbie')).agents, ['claude']);

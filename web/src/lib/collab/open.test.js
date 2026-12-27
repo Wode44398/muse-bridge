@@ -21,7 +21,6 @@ export const ui = { screen: 'home', settingsOpen: true, routinesOpen: true, logi
 export const session = { id: 'old-claude' };
 export const off = new Set();
 export const screenOn = (s) => !off.has(s);`,
-  'csnap.js': `export const IS_CSNAP = false;`,
   'staleGuard.js': `export const ctl = { stale: false };
 export const recoverStaleChunk = () => ctl.stale;`,
   'toast.svelte.js': `import { log } from './state.svelte.js';
@@ -369,6 +368,33 @@ test('分块还在路上时：同一行连点被挡回；点了别的会话则�
   assert.equal(O2.openBusy(), false);
   assert.equal(O2.opening(), null);
   delete globalThis.__collabOpenGate;
+});
+
+test('等分块期间调用方叫停（signal 中止）：当场放掉「正在打开」，马上再点同一条照常打开；被叫停的那次不切会话、不跳、不提示', async () => {
+  let open = null;
+  globalThis.__collabOpenGate5 = new Promise((r) => { open = r; });
+  const d = build({ over: { 'codex/store.svelte.js': `await globalThis.__collabOpenGate5;\n` + STUBS['codex/store.svelte.js'] } });
+  const [O2, S2] = await Promise.all([at('collab/open.js', d), at('state.svelte.js', d)]);
+  const ctl = new AbortController();
+  const first = O2.openAgentSession({ agent: 'codex', sessionId: 'x-1', signal: ctl.signal });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(O2.openBusy(), true);
+  ctl.abort();                                                                  // 面板里等不及，按了返回
+  assert.equal(O2.openBusy(), false, '不用等旧的那次回来');
+  assert.equal(O2.opening(), null);
+  const again = O2.openAgentSession({ agent: 'codex', sessionId: 'x-1' });      // 马上又点了同一条（别的入口，没给 signal）
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(O2.openBusy(), true);
+  open();
+  assert.equal(await first, false);
+  assert.equal(await again, true);
+  assert.equal(S2.ui.screen, 'chatgpt');
+  assert.equal(S2.log.filter((x) => x[0] === 'goto').length, 1, '只跳一次');
+  assert.equal(O2.openBusy(), false);
+  S2.ui.screen = 'home';
+  assert.equal(await O2.openAgentSession({ agent: 'codex', sessionId: 'x-1', signal: ctl.signal }), false, '已经中止的不开');
+  assert.equal(await O2.openAgentSession({ agent: 'codex', sessionId: 'x-1', signal: new AbortController().signal }), true, '没中止的照走');
+  delete globalThis.__collabOpenGate5;
 });
 
 test('等分块期间用户自己去了别的页面：取到分块后放弃，不把人拽回去；顶替中的旧一次收尾不清掉新一次的「正在打开」', async () => {

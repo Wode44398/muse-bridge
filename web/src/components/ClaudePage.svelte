@@ -31,7 +31,6 @@
   import { dockOverlayFor } from '../lib/claudeSplit.js';
   import { agentDropZone, attachToAgent, dtHasWsFiles, wsDescriptorFrom, attachDescriptorToAgent, WS_FILE } from '../lib/fileDrag.js';
   import { chatRefOf, isProjRef, canQuoteRef, quoteRef, canRefFolder, refClaudeFolder } from '../lib/chatQuote.js';
-  import { IS_CSNAP } from '../lib/csnap.js';
   import { t, tc, tr } from '../lib/i18n.js';
   // 归档 / 已归档视图 / 搜索会话（2026-10-20，对齐官方 Claude Desktop）
   import { resetArchive } from '../lib/sessionArchive.svelte.js';
@@ -51,6 +50,7 @@
   import { createSidePull } from '../lib/claudePage/sidePull.svelte.js';
   import { sameDir } from '../lib/pluginUi/workspace.svelte.js';
   import { createFollower } from '../lib/claudePage/follow.js';
+  import { createLanding } from '../lib/claudePage/landing.js';
 
   // 页面上下文：外壳与各区段工厂、子组件经它互相取用（getter / setter 直通各自的局部状态，响应式不丢）。
   // 各区段工厂按原来在本文件里的位置依次调用——$effect 的创建顺序因此与拆分前一致。
@@ -96,11 +96,10 @@
   });
 
   // 从工作空间拎一份文件过来松手 = 挂进【当前这个会话】的输入栏（不移动文件本身）。
-  // 公开快照页不给：那儿的输入栏本来就不属于访客。
   // 同一块正文列也接【侧栏拖过来的会话】（手指长按拿起，见 sessHoldDown）＝引用那段对话（lib/chatQuote.js）。
   // 会话可以是任何一家的：工作组块里别家的行拿起来也是一条会话载荷（chatRefOf 认四家与各页旧的自家类型）。
   // 一个节点只挂得下一个落点，所以两种载荷在这里合成一个：按载荷类型分派 label/accept/drop。
-  const fileDrop = agentDropZone('claude', { label: tc('claude', '添加到此对话'), disabled: IS_CSNAP });
+  const fileDrop = agentDropZone('claude', { label: tc('claude', '添加到此对话') });
   const quoteLabel = () => (session.id ? tc('claude', '引用到此对话') : tc('claude', '引用到新对话'));
   const claudeDrop = {
     ...fileDrop,
@@ -124,14 +123,14 @@
   // 语义一致：落在正文列＝挂进当前会话的输入栏。
   let wsDragOver = $state(false);
   function onWsDragOver(e) {
-    if (IS_CSNAP || !dtHasWsFiles(e)) return;
+    if (!dtHasWsFiles(e)) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'copy'; } catch {}
     wsDragOver = true;
   }
   function onWsDragLeave(e) { if (!e.currentTarget.contains(e.relatedTarget)) wsDragOver = false; }
   function onWsDrop(e) {
-    if (IS_CSNAP || !dtHasWsFiles(e)) return;
+    if (!dtHasWsFiles(e)) return;
     e.preventDefault();
     wsDragOver = false;
     const desc = wsDescriptorFrom(e.dataTransfer);
@@ -143,7 +142,7 @@
   const sessionDrop = (s) => {
     const tt = titleFor(s.id, s.title);
     return {
-      ...agentDropZone('claude', { key: 'chat:claude:' + s.id, disabled: IS_CSNAP }),
+      ...agentDropZone('claude', { key: 'chat:claude:' + s.id }),
       label: (p) => (chatRefOf(p)
         ? (tt ? t('引用到「{title}」', { title: tr(tt) }) : tc('claude', '引用到此对话'))
         : (tt ? t('发送到「{title}」', { title: tr(tt) }) : tc('claude', '发送到此对话'))),
@@ -192,17 +191,25 @@
     const el = scrollEl, th = el?.querySelector('.thread');
     if (!el || !th) return;
     lastThreadH = -1;
-    const act = () => { threadActAt = performance.now(); };
+    const act = (e) => { threadActAt = performance.now(); if (e.pointerType === 'mouse') landing.stop(); };   // 鼠标按下可能是在拖滚动条
     el.addEventListener('pointerdown', act, true);
     el.addEventListener('keydown', act, true);
+    // 落底期里人真的动手了（拖、点、按键）就放手；只是手指碰到、还没挪的不算
+    const handOver = (e) => { if (e.type === 'touchmove') touching = true; landing.stop(); };
+    const HANDS = ['touchmove', 'click', 'keydown'];
+    for (const k of HANDS) el.addEventListener(k, handOver, { capture: true, passive: true });
+    // 焦点不在对话里时，翻页键照样滚得动它
+    const pageKey = (e) => { if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key) && !e.target?.closest?.('input, textarea, [contenteditable]')) landing.stop(); };
+    window.addEventListener('keydown', pageKey, true);
     const ro = new ResizeObserver(() => {
       const h = th.offsetHeight, grew = lastThreadH >= 0 && h > lastThreadH;
       lastThreadH = h;
+      if (landing.active) { landing.pin(); return; }
       follower.settle();   // 正在写的那一段之上变高变矮、底下变矮：绘制之前当场补回，看得见的内容不跳
       if (grew && performance.now() - threadActAt > 700) followBottom();   // 人不在底部 / 手指按着时它自己不动
     });
     ro.observe(th);
-    return () => { ro.disconnect(); el.removeEventListener('pointerdown', act, true); el.removeEventListener('keydown', act, true); };
+    return () => { ro.disconnect(); el.removeEventListener('pointerdown', act, true); el.removeEventListener('keydown', act, true); for (const k of HANDS) el.removeEventListener(k, handOver, true); window.removeEventListener('keydown', pageKey, true); };
   });
   $effect(() => {
     if (!composerWrapEl || !scrollEl) return;
@@ -381,7 +388,9 @@
   // 视口会停在半中间（「切进会话不落底」的老毛病）。
   let atBottom = $state(true);
   let lastCount = 0;
+  let lastMsg = null;
   let lastArrRef = chat.messages;
+  let lastSid = session.id;
   // keep-alive 的分页在 display:none 里恢复会话时，这一脚滚底是空打的——隐藏元素
   // scrollHeight/clientHeight 恒 0，等分页露出来又没人再滚一次，视口就停在会话【顶部】
   // （入场转场的菊花也因此吸附到屏幕外的那朵星标上）。量不出高度就记账，等露出来补上。
@@ -412,6 +421,20 @@
     reduced: calmScroll,
     actAt: () => threadActAt,
   });
+  // 换上一整段对话后先钉在最底，等占位轮次展开、排版安定，再交给上面的跟底（原因见 lib/claudePage/landing.js）。
+  const landing = createLanding({
+    el: () => scrollEl,
+    toBottom,
+    paused: () => touching,
+    growing: () => session.busy,
+    // 期间的高度变化没经过跟底：基准重取一遍，免得它把那些变化当成刚发生的补上去
+    onEnd: () => {
+      if (!scrollEl) return;
+      if (scrollEl.scrollHeight - scrollEl.clientHeight - scrollEl.scrollTop <= 2) atBottom = true;
+      follower.sync();
+    },
+  });
+  $effect(() => () => landing.stop());
   // 跟底期间关掉浏览器原生的滚动锚定：它拿视口顶上第一个元素当锚，和 follow.js 的补偿叠加会补两遍；
   // 不跟底（人在上面读）时交还给它。
   $effect(() => { const el = scrollEl; if (el) el.style.overflowAnchor = atBottom ? 'none' : ''; });
@@ -431,6 +454,7 @@
   // ③ 放手后只有【往下】滚回底部附近（或真到底）才重新粘底，往上的任何残余位移都不再重新吸住。
   function onWheel(e) {
     if (e.deltaY >= 0 || !scrollEl || scrollEl.scrollTop <= 0) return;
+    landing.stop();
     atBottom = false;
     stopFollow();
     follower.lastTop = scrollEl.scrollTop;
@@ -439,6 +463,7 @@
     if (!scrollEl) return;
     const top = scrollEl.scrollTop, gap = scrollEl.scrollHeight - scrollEl.clientHeight - top;
     const lastTop = follower.lastTop;
+    if (landing.active && !touching) { follower.lastTop = top; return; }   // 落底期里位置变小只会是排版夹的
     if (top < lastTop - 0.5 && gap > 2) {               // 用户往上滚：立刻放手
       atBottom = false;
       stopFollow();
@@ -452,9 +477,17 @@
     const m = arr[n - 1];
     let _ = 0;
     if (m && m.role === 'assistant') { _ = m.thinking.length + m.segments.length; const last = m.segments[m.segments.length - 1]; if (last && last.kind === 'text') _ = last.md.length; }
-    const swapped = arr !== lastArrRef; lastArrRef = arr;
-    if (swapped) atBottom = true;
-    const newMsg = n > lastCount || swapped; lastCount = n;
+    const sid = untrack(() => session.id);
+    // 同一个会话先摆缓存、网络回来再整组换一次：人已经往上翻了就不动他的位置
+    const refreshed = arr !== lastArrRef && !!sid && sid === lastSid && !untrack(() => atBottom);
+    const swapped = arr !== lastArrRef && !refreshed; lastArrRef = arr; lastSid = sid;
+    if (swapped) {
+      atBottom = true;
+      touching = false;     // 手指按着的那个节点随旧对话卸掉时 touchend 不会冒上来，别让它一直挡着
+      landing.start();
+    }
+    // 最后一条没换，条数却多了 = 直播时补上了前面缺的历史，不是来了新消息：别把正往上翻的人拽回底部
+    const newMsg = !refreshed && ((n > lastCount && m !== lastMsg) || swapped); lastCount = n; lastMsg = m;
     // 新消息落地那一帧布局还可能再动一下（Thread 给上一轮加 skip、图片/字体补量）；
     // 只滚一次会按半成品高度落底。补第二帧，与下面「露出后补两帧」同理。
     if (scrollEl && newMsg) { follower.sync(true); requestAnimationFrame(() => { toBottom(); requestAnimationFrame(toBottom); }); }
@@ -469,6 +502,12 @@
     // 露出后内容还会再长一点（输入卡的 ResizeObserver 补 --composer-h、图片/淡入），
     // 只滚一次会差出一张输入卡的高度；补两帧。转场层量星标排在第 3 帧，都在这之后。
     requestAnimationFrame(() => { toBottom(); requestAnimationFrame(toBottom); });
+  });
+
+  // 回到这一页（从主页、别的分页）：休眠期间屏幕外的轮次一直是占位高度，露出来才展开。走的时候在底部，回来就还在底部。
+  $effect(() => {
+    if (ui.screen !== 'claude') return;
+    untrack(() => { if (atBottom) landing.start(); });
   });
 
   // 侧栏开合的唯一入口（汉堡 / 侧栏开关 / 左缘把手都走它）：compact 是抽屉；expanded 切「收起侧栏」；
@@ -502,7 +541,7 @@
   });
   const pullDrawer = $derived(pull.live && layout.compact);   // 抽屉此刻由把手带着走
   const pullColumn = $derived(pull.live && !layout.compact);  // 常驻列此刻由把手带着走
-  const showPull = $derived(!pointer.fine && !IS_CSNAP);
+  const showPull = $derived(!pointer.fine);
   function openDrawer() {
     ui.drawerOpen = true;
     // 列表已有内容时：网络刷新错峰到滑入动画（260ms）之后——数据返回替换列表 DOM
@@ -670,7 +709,7 @@
   // 「归属」对它没有意义——换成「临时对话」芯片（claude/TempChatBand），说清它什么时候清理、能存为工作空间。
   // 解析不出项目时同样不摆。
   const showChips = $derived(!!chipProject && !chipProject.quick);
-  const curQuick = $derived(!!chipProject && !!chipProject.quick && !IS_CSNAP);
+  const curQuick = $derived(!!chipProject && !!chipProject.quick);
   // 天数只对「有东西的」临时对话有意义：有对话的，或只有文件的那种（orphanBlank）；全新的空白临时对话不倒计时
   const curQuickLive = $derived(curQuick && (!!session.id || pc.orphanBlank));
   const curQuickDays = $derived(curQuickLive ? daysLeft(pc.quickExp[chipProject.id]) : null);
@@ -751,7 +790,7 @@
      iframe），开关贴着这条缘在「侧栏标题行右端」与「正文左上角」之间滑。手机档仍是 TopBar 里的汉堡。 -->
 {#if sideMode}
   <!-- 把手按着时开关的形态跟着拉过半没有走，松手前就看得出这一下会落在哪边 -->
-  <SidebarToggle open={pull.held && pullColumn ? pull.x > sbW / 2 : pinned} onToggle={onMenuKey} onNew={IS_CSNAP ? null : newChat} />
+  <SidebarToggle open={pull.held && pullColumn ? pull.x > sbW / 2 : pinned} onToggle={onMenuKey} onNew={newChat} />
 {/if}
 <!-- 左缘把手（触屏）：同样挂在 .panes 上，侧列档里天然骑在侧栏右缘；手机档 .panes 不动，用 shift 带到抽屉右缘 -->
 {#if showPull}
@@ -768,14 +807,14 @@
      汉堡只在手机档出；侧列两档换成上面 .panes 里的 SidebarToggle（展开时并进侧栏标题行）。
      分屏时每一格各有一组（工具开关 · ⋮ · 关掉这一格）；贴窗口右缘的那一格才让系统窗控（--pane-wco-r）。 -->
 <!-- 手机顶栏的「新对话」：正开着临时对话时换成「新建临时对话」（图标同侧栏那行），留在临时对话里接着开新的 -->
-<TopBar onMenu={onMenuKey} onDock={toggleDock} onNew={IS_CSNAP ? null : (curQuick ? pc.newQuick : newChat)} newQuick={curQuick} hideMenu={sideMode} tools={sideMode} split={pc.splitOn} onClose={pc.splitOn ? pc.closeMain : null} />
+<TopBar onMenu={onMenuKey} onDock={toggleDock} onNew={curQuick ? pc.newQuick : newChat} newQuick={curQuick} hideMenu={sideMode} tools={sideMode} split={pc.splitOn} onClose={pc.splitOn ? pc.closeMain : null} />
 <div class="main-col" bind:this={pc.mainColEl} class:dnd-on={drag.overKey === 'chat:claude' || wsDragOver} role="presentation" use:dropZone={claudeDrop} use:watchRest
   style:flex={chatPin > 0 ? '0 0 auto' : null} style:width={chatPin > 0 ? chatPin + 'px' : null}
   ondragover={onWsDragOver} ondragleave={onWsDragLeave} ondrop={onWsDrop}>
 
 <ClaudeStage />
 </div>
-{#if !IS_CSNAP}<AgyPeek />{/if}
+<AgyPeek />
 
 <!-- 工作台归这一格：分屏且这一格不够宽时盖在正文上（不挤），够宽照旧挤开正文。
      多张卡同时开：不分屏的整页都给（折叠屏展开也是，卡片在一列里上下叠；与另外三家同一条规则），分屏两格都窄、一次一张。 -->
@@ -956,7 +995,7 @@
   .drawer.pulling, .drawer.open.pulling { transition: none; box-shadow: 0 0 40px rgba(0,0,0,.3); }
   .scrim.pulling, .scrim.open.pulling { transition: none; }
   /* 侧栏整块看不见（data-unseen，lib/unseenMark.js）时停掉会话行的脉冲点：看不见的动画进不了合成线程，
-     会逼整页每帧跑主线程。只停 .d-dot——SideDock 挂在列表滚动上的滚动驱动动画本来就不逐帧跑，别碰。
+     会逼整页每帧跑主线程。只停 .d-dot：侧栏里别的动画停下后都不逐帧跑。
      状态类兜住开合途中：抽屉 .open / .pulling、常驻列外层 .open / .drag 一挂上就照常播（观察器回调晚一帧到），
      只有关着、且观察器确认整块移出视口 / 被裁到零时才停；重新露面从停下的相位接着播。
      属性是运行时挂的，编译器在模板里看不到，所以包 :global，否则整条规则被当成没用到删掉。 */

@@ -16,11 +16,14 @@
 //   POST /api/collab/board  { group, goal?, plan?, decide?, suggest?, resolveSuggestion?, ifRev? }   用户写（by:'user'）
 //   POST /api/collab/group  { path, goal, agent?, model?, effort?, strict? }   「＋新目标」：建组、以这个用户的身份开规划者会话
 //   POST /api/collab/group/set       { group, goal?, strict?, archived? }
+//   POST /api/collab/group/pause     { group }                                 全组暂停
+//   POST /api/collab/group/resume    { group, text?, notes? }                  全组继续
+//   POST /api/collab/group/member    { group, session: '<agent>:<sid>', on, name? }   已有会话入组 / 退组
 //   POST /api/collab/group/handover  { group, to: '<agent>:<sid>' }
 //   GET  /api/collab/agents；POST /api/collab/agents { hints: { <agent>: string | null } }   擅长表
 //   （第 5 期 M1，共用记忆）/api/collab/memory、/memory/log、/memory/audit 在 routes/collab-memory.mjs，由本文件一并登记；
 //   POST /api/collab/space 多收 memoryDir（不给 = 不改；'' = 清空重新判定；绝对路径 = 钉住），返回的 space 是定完目录之后的样子
-// 快照访客一律 403（分享身份 requireCtx 已 401）。变化经总线推：collab.runs（在跑表；「看过」也经它重推）、collab.space（登记变了，前端重拉总览）、
+// 插件沙箱一律 403（分享身份 requireCtx 已 401）。变化经总线推：collab.runs（在跑表；「看过」也经它重推）、collab.space（登记变了，前端重拉总览）、
 // collab.call（调用台账变了，精简视图）。
 // 实现都在 src/collab/（service.mjs），给 agent 的操作 collab.* 走同一份。
 
@@ -29,6 +32,7 @@ import { readBody } from '../runtime/body.mjs';
 import {
   collabOverview, setCollabSpace, setCollabGlobalLimits, collabSpaces, collabCalls, collabFamily, markCollabSeen,
   collabGroups, collabBoard, collabBoardSet, collabGroupNew, collabGroupSet, collabHandover, collabAgents, collabAgentsSet,
+  collabGroupPause, collabGroupResume, collabGroupMember,
 } from '../collab/service.mjs';
 import { registerCollabMemoryRoutes } from './collab-memory.mjs';
 
@@ -37,7 +41,7 @@ const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'applic
 function collabCtx(identify, req, res) {
   const ctx = requireCtx(identify, req, res);
   if (!ctx) return null;
-  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '快照访客无法使用协作' }); return null; }
+  if (ctx.snap || ctx.kind === 'snap') { json(res, 403, { error: '此身份无法使用协作' }); return null; }
   return ctx;
 }
 
@@ -157,6 +161,19 @@ export function registerCollabRoutes(router, { identify }) {
     try { json(res, 200, collabGroupSet(ctx, body)); }
     catch (e) { fail(res, e); }
   });
+
+  // 全组暂停 / 继续、已有会话入组 / 退组：界面上是用户本人
+  const groupAct = (fn) => async (req, res) => {
+    const ctx = collabCtx(identify, req, res);
+    if (!ctx) return;
+    const body = await bodyOf(req, res);
+    if (!body) return;
+    try { json(res, 200, await fn(ctx, body, envOf(req))); }
+    catch (e) { fail(res, e); }
+  };
+  router.on('POST', '/api/collab/group/pause', groupAct((ctx, body) => collabGroupPause(ctx, body, 'user')));
+  router.on('POST', '/api/collab/group/resume', groupAct((ctx, body, env) => collabGroupResume(ctx, body, 'user', env)));
+  router.on('POST', '/api/collab/group/member', groupAct((ctx, body) => collabGroupMember(ctx, body, 'user')));
 
   router.on('POST', '/api/collab/group/handover', async (req, res) => {
     const ctx = collabCtx(identify, req, res);

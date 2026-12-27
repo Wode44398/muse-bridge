@@ -1,0 +1,147 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ },
+ "完全信任成员的网页": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ },
+ "管理员的手机": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "标签 connector | who:admin",
+   "标签 plugin | who:admin",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill",
+   "[connector] 在标签 connector",
+   "skills.connectors：panel Skills",
+   "skills.connectors › skills.connector",
+   "[plugin] 在标签 plugin",
+   "skills.plugins：panel Skills",
+   "skills.plugins › skills.plugin"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "标签 connector | who:admin",
+   "标签 plugin | who:admin",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill",
+   "[connector] 在标签 connector",
+   "skills.connectors：panel Skills",
+   "skills.connectors › skills.connector",
+   "[plugin] 在标签 plugin",
+   "skills.plugins：panel Skills",
+   "skills.plugins › skills.plugin"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "标签 connector | who:admin",
+   "标签 plugin | who:admin",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill",
+   "[connector] 在标签 connector",
+   "skills.connectors：panel Skills",
+   "skills.connectors › skills.connector",
+   "[plugin] 在标签 plugin",
+   "skills.plugins：panel Skills",
+   "skills.plugins › skills.plugin"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "标签 connector | who:admin",
+   "标签 plugin | who:admin",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill",
+   "[connector] 在标签 connector",
+   "skills.connectors：panel Skills",
+   "skills.connectors › skills.connector",
+   "[plugin] 在标签 plugin",
+   "skills.plugins：panel Skills",
+   "skills.plugins › skills.plugin"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "标签 connector | who:admin",
+   "标签 plugin | who:admin",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill",
+   "[connector] 在标签 connector",
+   "skills.connectors：panel Skills",
+   "skills.connectors › skills.connector",
+   "[plugin] 在标签 plugin",
+   "skills.plugins：panel Skills",
+   "skills.plugins › skills.plugin"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ },
+ "只开一个分页的管理员": {
+  "shared/skills | 非（who:guest） 且 probe:extensions": [
+   "标签 skill",
+   "标签 connector | who:admin",
+   "标签 plugin | who:admin",
+   "[skill] 在标签 skill",
+   "skills.skills：panel Skills",
+   "skills.skills › skills.skill",
+   "[connector] 在标签 connector",
+   "skills.connectors：panel Skills",
+   "skills.connectors › skills.connector",
+   "[plugin] 在标签 plugin",
+   "skills.plugins：panel Skills",
+   "skills.plugins › skills.plugin"
+  ],
+  "shared/skill | 非（who:guest） 且 probe:extensions": [
+   "[item]",
+   "skills.item：panel SkillItem"
+  ]
+ }
+}

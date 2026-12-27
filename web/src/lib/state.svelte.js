@@ -6,7 +6,6 @@ import { t } from './i18n.js';
 import { presets } from './liquidGlass.js';
 import { lastPrefs } from './chatPrefs.js';
 import { normTier } from './speedTier.js';
-import { IS_CSNAP } from './csnap.js';
 import { serverHosted } from './deployFlags.js';
 import { AGENT_IDS, screenAgents } from '../../../src/config/agents.mjs';
 import { pickRootScreen } from './rootScreen.js';
@@ -22,8 +21,8 @@ export const session = $state({
 
 // Per-conversation model / effort selection (null → server default).
 // 冷启动用「最近一次的选择」当默认（chatPrefs 本地镜像）——杀后台重进不再回默认档；
-// 打开具体会话时 chat.svelte.js 再按该会话的记忆覆盖。快照页不吃主 app 的偏好。
-const _lp = IS_CSNAP ? null : lastPrefs();
+// 打开具体会话时 chat.svelte.js 再按该会话的记忆覆盖。
+const _lp = lastPrefs();
 export const settings = $state({
   model: (_lp && _lp.model) || null,
   effort: (_lp && _lp.effort) || null,
@@ -100,7 +99,7 @@ export function sendToStudio(item) {
 // Capability catalog from /api/capabilities (models, efforts, media options).
 export const caps = $state({ loaded: false, data: null });
 
-// Who am I (/api/auth)：{ kind:'admin'|'user'|'none', user, tier, hosting, agents, features, canSnapshot, service, allow* }。
+// Who am I (/api/auth)：{ kind:'admin'|'user'|'none', user, tier, hosting, agents, features, service, allow* }。
 // 客户端不分版本，显示哪些分页全看 agents（统一 id：claude/studio/codex/dimensio，服务端已把全局开关与
 // 按人授权取过交集；没登录时是服务器全局开着的名单）。hosting = 'host' | 'server'（部署形态：自己的电脑 / 服务器，
 // 「电脑 / 服务器」措辞据此挑，见 hostIsServer；旧后端不给 = 'host'）；features = { multiUser,
@@ -126,7 +125,7 @@ function normMe(m) {
     tokenHashed: !!m?.tokenHashed,
     hosting: m?.hosting === 'server' ? 'server' : 'host',
     features: m?.features && typeof m.features === 'object' ? { ...m.features } : null,
-    canSnapshot: !!m?.canSnapshot, service: !!m?.service,
+    service: !!m?.service,
     // 关着的内置功能（插件，/api/auth 的 plugins.off；本地快照里存成 pluginsOff）
     pluginsOff: Array.isArray(m?.plugins?.off) ? m.plugins.off.filter((x) => typeof x === 'string') : Array.isArray(m?.pluginsOff) ? m.pluginsOff : [],
     // 插件市场里有更新的个数（只有主机拿得到；只提示不自动装）：设置 › 扩展 与「功能扩展」标签上的角标
@@ -156,6 +155,8 @@ export function pluginOn(id) { return !me.pluginsOff.includes(id); }
 
 // 这个 agent 对当前身份开着吗（agents 未知 = 旧后端没登录 → 当作开着，界面同旧版）。
 export function agentOn(id) { return !Array.isArray(me.agents) || me.agents.includes(id); }
+/** 成员登录了，但一个分页都没有（Windows 服务器上新建的成员默认如此）：主页底栏写明原因，不留一条空栏。 */
+export const noPages = () => me.kind === 'user' && Array.isArray(me.agents) && !me.agents.length;
 // 某个顶层页面该不该出现：由撑着它的任一 agent 决定（studio 页 = Media Studio）。主页 / 工作空间恒在。
 export function screenOn(screen) {
   const ids = screenAgents(screen);
@@ -229,7 +230,10 @@ export function pickTheme(theme) {
   setTheme(theme);
 }
 // 手动选了明暗：关掉两种「自动」（跟随系统明暗、壁纸的跟着时间变化），否则下一次它们又把明暗换回去
+// 明暗没变也算选过一次（themePick 记次数）：主页上按住桥拱定住的天色据此作废（lib/archSky.svelte.js）
+export const themePick = $state({ n: 0 });
 export function manualTheme() {
+  themePick.n++;
   if (!prefs.followSys && !prefs.wpClock) return;
   prefs.followSys = false; clockOff();
   savePrefs();
@@ -326,7 +330,7 @@ if (typeof window !== 'undefined') {
 // ui.themeTransition 仍是「换场进行中」的标记：{ dir:'AtoB'|'BtoA', phase:'reveal' } | null。
 
 // —— 旧版 SVG 液态玻璃的固定参数（10-07 起不再可调：设置页的画质预设与三滑块已删）——
-// 新版 Figma 玻璃（FigmaGlass / Dock 同款）不读这些参数，只吃 ramp；这里只剩没有 WebGPU 时
+// 主页的果冻玻璃（collab/glass/jelly）不读这些参数，只吃 ramp；这里只剩没有 WebGPU 时
 // 的 SVG 退路、登录胶囊在用。数值＝原「平衡」档（09-23 维护者手机调定）。
 // quality.ramp：折射/色散的瞬时倍率（0→1 鼓包动画用，Home 驱动）。
 // 放在模块级 quality 上而非组件 $state——action 参数对 quality 的响应已被滑块路径验证可达。

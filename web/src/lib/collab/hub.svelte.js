@@ -27,7 +27,7 @@
 import { tick, untrack } from 'svelte';
 import { busOn, busHello } from '../bus.js';
 import { ui, me } from '../state.svelte.js';
-import { t, tr } from '../i18n.js';
+import { t, tc, tr } from '../i18n.js';
 import { recall, remember, forget } from '../lastKnown.js';
 import { watching, onSessionSeen } from '../notices.svelte.js';
 import { getOverview, postSeen, isGone } from './api.js';
@@ -95,6 +95,9 @@ const WORDS = {
   bgReports: (n) => t('后台运行中 · 待回报 {n} 项', { n }),
   stalledReports: (n) => t('后台停滞 · 待回报 {n} 项', { n }),
   reports: (n) => t('等待 {n} 项回报', { n }),
+  more: (n) => tc('collab', '等 {n} 项', { n }),
+  paused: () => t('已暂停'),
+  offline: () => t('等待网络恢复'),
   temp: () => t('临时对话'),
   relayed: () => t('来自其他会话的消息'),
   tr: (s) => tr(s),
@@ -188,6 +191,20 @@ export function onCollabDerive(fn) {
 function tellDerive(input, silent) {
   lastInput = input;
   for (const fn of [...deriveFns]) { try { fn(input, { silent, allRev: groupsAllRev }); } catch (e) { console.error('[collab] derive hook', e); } }
+}
+// 本机刚对一个组做了整组操作、接口回了它此刻的样子：不等推送先换上，点过的那一处马上就是新状态。
+// 活动的组在这里换；不活动的在页内数据层的完整列表里，经登记的回调换
+const groupFns = new Set();
+export function onGroupNoted(fn) { groupFns.add(fn); return () => groupFns.delete(fn); }
+/** g = 接口回的组视图。ws 用手上那份的：推送里的 ws 归到了最具体的工作空间，接口回的没有。 */
+export function noteGroup(g) {
+  if (!g || !g.id) return;
+  if (raw.groups.some((x) => x && x.id === g.id)) {
+    raw.groups = raw.groups.map((x) => (x && x.id === g.id ? { ...g, ws: x.ws } : x));
+    hub.groups = raw.groups;
+    derive({ silent: true });
+  }
+  for (const fn of [...groupFns]) { try { fn(g); } catch (e) { console.error('[collab] group hook', e); } }
 }
 /** 调试口冻结着（真事件与重拉都不进来，只认注入的）。页内的数据层据此不听真的总线、不取真的接口。 */
 export function collabFrozen() { return frozen; }

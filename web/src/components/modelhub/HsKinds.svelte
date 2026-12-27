@@ -2,8 +2,9 @@
   // 种类分栏：文本 / 图像 / 视频 / 配音 / 音乐。宽屏一条分段控件（滑块按实测段位滑动），窄屏一行横滑胶囊（两端渐隐）。
   // 数量为 0 的段置灰不可点——除非这一类能手动添加模型 ID（open 里有它）：识别漏了某一类（比如一个视频模型都没列出来），
   // 得能点进那一栏去手动加。有已添加的显示「已添加 / 总数」，没有就只给总数。
-  import { tick } from 'svelte';
+  import { getContext, tick } from 'svelte';
   import HsSeg from './HsSeg.svelte';
+  import Seg from '../../look/Seg.svelte';
   import { KIND_ICON } from './kindIcons.js';
   import { edgeFade } from './HsKit.js';
   import { KINDS, KIND_NAME } from '../../lib/modelHub.svelte.js';
@@ -19,6 +20,9 @@
     return { value: k, disabled, title: disabled ? whyOf[k] || '' : '' };
   }));
   const nameOf = (k) => tr(KIND_NAME[k]);
+  // 新设置外壳里打开的：多孔桥的分段，数字跟在名字后面，一个都没有的不写 0
+  const look = getContext('hub-look');
+  const segs = $derived(KINDS.map((k, i) => { const c = counts[k] || { all: 0, added: 0 }; return { value: k, label: [nameOf(k), c.added ? `${c.added}/${c.all}` : c.all || ''].filter(Boolean).join(' '), off: opts[i].disabled ? opts[i].title || nameOf(k) : '' }; }));
 
   let pills = $state();
   // 窄屏胶囊的方向键：跳过置灰的，焦点跟着选中走；选中的那枚滚进视野
@@ -63,7 +67,9 @@
   </span>
 {/snippet}
 
-{#if narrow}
+{#if look?.()}
+  <div class="lkk"><Seg tabs label={t('模型种类')} options={segs} value={kind} onchange={(k) => onpick?.(k)} /></div>
+{:else if narrow}
   <div class="pills" role="tablist" aria-label={t('模型种类')} bind:this={pills} use:edgeFade>
     {#each KINDS as k, i (k)}
       {@const on = k === kind}
@@ -80,6 +86,7 @@
 {/if}
 
 <style>
+  .lkk { min-width: 0; overflow-x: auto; scrollbar-width: none; }
   /* 不叫 .ic：app.css 有全局 .ic（图标字体） */
   .kic { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: none; }
   .kic :global(svg) { width: 16px; height: 16px; }

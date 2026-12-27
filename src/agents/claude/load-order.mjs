@@ -39,7 +39,6 @@ import '../../runtime/mcp-oauth.mjs';
 import '../../runtime/claude-queue.mjs';
 import '../../runtime/limit-resume.mjs';
 import '../../modules/registry.mjs';
-import '../../mcp/snapshot.mjs';
 import '../../mcp/phone-tools.mjs';
 import '../../mcp/phone-control-tools.mjs';
 import '../../mcp/browser-tools.mjs';

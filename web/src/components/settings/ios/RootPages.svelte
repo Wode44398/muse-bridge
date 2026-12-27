@@ -1,5 +1,5 @@
 <script>
-  // 设置的根页（账户卡 → 待办 → 分页卡片 → 插件 → 模型与接入 → 这台设备 → 服务器 → 反馈与关于；宽屏时摊成左列导航）、
+  // 设置的根页（账户卡 → 我的设备 → 待办 → 分页卡片 → 插件 → 模型与接入 → 此设备 → 服务器 → 反馈与关于；宽屏时摊成左列导航）、
   // 宽屏的「总览」右栏，及从根页直达的账户、关于（iOS 外壳）。
   // 状态都在外壳创建的控制器里（./ctx.js 的 useSettings），这里只画页面；样式是同一套 kit.css。
   import { useSettings, svgOf, hasCjk } from './ctx.js';
@@ -22,6 +22,7 @@
   import { clSeen } from '../../../lib/changelog/seen.svelte.js';
   import { badgeOut } from '../../../lib/changelog/badgeOut.js';
   import { grow, swap } from '../../../lib/arrive.js';
+  import { chooseShell, host as shellHost } from '../../../settings/index.js';
   import { hubSummaryText } from '../../../lib/modelHub.svelte.js';
   import { sa } from '../../../lib/serverAdmin.svelte.js';
   import { getContext, untrack } from 'svelte';
@@ -29,6 +30,7 @@
   import AccountPage from './AccountPage.svelte';
   import Avatar from '../../account/Avatar.svelte';
   import Num from './Num.svelte';
+  import { splitMiddle } from './midText.js';
   import { collabOn, collabSpaceCount } from '../collab/store.svelte.js';
 
   let { pid } = $props();
@@ -69,6 +71,8 @@
 <!-- 行首图标：中性底方格里一枚线稿（不上色块）；agent 行放各自的真品牌标 -->
 {#snippet ico(name)}<span class="ri" aria-hidden="true">{@html svgOf(name)}</span>{/snippet}
 {#snippet agMark(id)}<span class="ri brand" aria-hidden="true">{#if ag.markSrc(id)}<img src={ag.markSrc(id)} alt="" draggable="false" />{:else}{@html svgOf('orb')}{/if}</span>{/snippet}
+<!-- 地址：从中间省略。两段紧挨着写，中间不能有空白 -->
+{#snippet mid(text)}{@const p = splitMiddle(text)}<span class="mid"><span class="mid-h">{p[0]}</span>{#if p[1]}<span class="mid-t">{p[1]}</span>{/if}</span>{/snippet}
 {#snippet gfoot(text)}<p class="gfoot">{text}</p>{/snippet}
 <!-- 这台设备上保存着登录的账号：点一下切换；当前这个打勾；别的号右边 × 从这台设备移除（顺手在服务端退出那张会话） -->
 {#snippet acctRows()}
@@ -167,12 +171,26 @@
         {#if me.kind === 'none'}
           <span class="r-tx"><span class="acct-title">{t('登录')}</span></span>
         {:else}
-          <span class="r-tx"><span class="acct-title">{acc.shownName}</span><span class="r-sub">{acc.roleLabel}{ov.left != null ? ' · ' + t('今日剩余 {n} 轮', { n: ov.left }) : ''}</span></span>
+          <span class="r-tx"><span class="acct-title">{acc.shownName}</span><span class="r-sub">{acc.roleLabel}{ov.quotaText ? ' · ' + ov.quotaText : ''}</span></span>
         {/if}
         {@render chev()}
       </span>
     </button>
   </div>
+{/snippet}
+
+<!-- 我的设备：账号名下的所有电脑，跟着账号走，所以紧挨账户卡、不放进「此设备」 -->
+{#snippet myDevices()}
+  {#if dev.devRow}
+    <div class="grp" transition:grow>
+    <div class="ig">
+      <button class="r" class:on={nav.cur === 'devices'} type="button" data-k="devices" onclick={dev.openDevices}>
+        {@render ico('localpc')}
+        <span class="r-main"><span class="r-tx">{t('我的设备')}</span>{#key dev.dvOnline}<span class="r-d" in:swap>{dev.dvOnline ? t('{n} 台在线', { n: dev.dvOnline }) : ''}</span>{/key}{@render chev()}</span>
+      </button>
+    </div>
+    </div>
+  {/if}
 {/snippet}
 
 <!-- 待办（只给管理员）：开着、装好了、还没登录 / 没接服务的分页；「继续设置」直接进第一个 -->
@@ -293,12 +311,6 @@
         <span class="r-main"><span class="r-tx">{t('手机操控')}</span><span class="r-d">{phone.phoneCtrlOn ? tc('开关', '开启') : tc('开关', '关闭')}</span>{@render chev()}</span>
       </button>
     {/if}
-    {#if dev.devRow}
-      <button class="r" class:on={nav.cur === 'devices'} type="button" onclick={dev.openDevices}>
-        {@render ico('localpc')}
-        <span class="r-main"><span class="r-tx">{t('设备')}</span>{#key dev.dvOnline}<span class="r-d" in:swap>{dev.dvOnline ? t('{n} 台在线', { n: dev.dvOnline }) : ''}</span>{/key}{@render chev()}</span>
-      </button>
-    {/if}
   </div>
 
   <!-- 服务器（只给管理员）：原来盖在设置上的服务端控制台并进来；控制台里还没拆出来的细页从这几行直达 -->
@@ -307,9 +319,9 @@
     {@render ghead(t('服务器'), true)}
     <div class="ig">
       {#if S.srvAdmin.ok}
-        <button class="r" type="button" onclick={() => S.srv.open('overview')}>
+        <button class="r" type="button" onclick={() => S.srv.open('')}>
           {@render ico('server')}
-          <span class="r-main"><span class="r-tx">{t('服务状态')}</span>{#if S.srv.uptime}<span class="r-d">{t('运行中 · {t}', { t: S.srv.uptime })}</span>{/if}{@render chev()}</span>
+          <span class="r-main"><span class="r-tx">{t('服务器管理')}</span>{#if S.srv.uptime}<span class="r-d">{t('运行中 · {t}', { t: S.srv.uptime })}</span>{/if}{@render chev()}</span>
         </button>
       {/if}
       {#if S.srv.membersShown}
@@ -331,7 +343,7 @@
         </button>
       {/if}
       {#if S.srvAdmin.ok}
-        <button class="r" type="button" onclick={() => S.srv.open('control')}>
+        <button class="r" type="button" onclick={() => S.srv.open('control', 'public')}>
           {@render ico('connect')}
           <span class="r-main"><span class="r-tx">{t('公网访问')}</span>{#if S.srv.pubLine}<span class="r-d">{S.srv.pubLine}</span>{/if}{@render chev()}</span>
         </button>
@@ -377,6 +389,7 @@
     {#if S.search.active}{@render results()}
     {:else}
       {@render acctCard()}
+      {@render myDevices()}
       {@render rootTodo()}
       {#if ov.tiles.length}{@render tiles()}{/if}
       {@render groups()}
@@ -384,11 +397,12 @@
   {/if}
 {/snippet}
 
-<!-- 宽屏左列：根页的结构摊成导航——账户、搜索、总览，下面是分页和各组；选中底是一块跟着滑过去的底色 -->
+<!-- 宽屏左列：根页的结构摊成导航——账户、我的设备、搜索、总览，下面是分页和各组；选中底是一块跟着滑过去的底色 -->
 {#snippet pSide()}
   <div class="nv-list" bind:this={sideEl}>
     <span class="nv-hl" class:on={!!hl} class:snap={hlSnap} style:transform={hl ? `translateY(${hl.y}px)` : null} style:height={hl ? hl.h + 'px' : null} aria-hidden="true"></span>
     {@render acctCard()}
+    {@render myDevices()}
     {@render searchBox()}
     {#if S.search.q.trim()}{@render results()}
     {:else}
@@ -423,7 +437,7 @@
     {@render ghead(t('服务器'))}
     <div class="dash">
       <div class="dash-c"><div class="k">{t('活跃 agent')}</div><div class="v"><Num value={S.srv.liveN} /></div><div class="s">{S.srv.liveN ? t('{n} 个会话运行中', { n: S.srv.liveN }) : t('暂无运行中的会话')}</div></div>
-      <div class="dash-c"><div class="k">{t('成员')}</div><div class="v"><Num value={sa.users.length || 1} /></div><div class="s">&nbsp;</div></div>
+      <div class="dash-c"><div class="k">{t('成员')}</div><div class="v">{#if sa.usersAt}<Num value={sa.users.length || 1} />{:else}—{/if}</div><div class="s">&nbsp;</div></div>
       <div class="dash-c"><div class="k">{t('设备在线')}</div><div class="v"><Num value={dev.dvOnline} /></div><div class="s">&nbsp;</div></div>
       <div class="dash-c"><div class="k">{t('运行时长')}</div><div class="v">{S.srv.uptime || '—'}</div><div class="s">{S.srv.info?.server?.node ? 'Node ' + S.srv.info.server.node.replace(/^v/, '') : ''}</div></div>
     </div>
@@ -438,7 +452,7 @@
   </div>
   <div class="ig">
     <button class="r" type="button" onclick={about.openAddr}>
-      <span class="r-main"><span class="r-tx">{t('服务器地址')}</span><span class="r-d addr">{about.serverHost}</span>{@render chev()}</span>
+      <span class="r-main"><span class="r-tx lbl">{t('服务器地址')}</span><span class="r-d val">{@render mid(about.serverHost)}</span>{@render chev()}</span>
     </button>
     {#if canSwitchServers()}
       <!-- 多服务器档案：在存过的几台服务器之间切换、添加新的（lib/serverProfiles.js） -->
@@ -448,27 +462,32 @@
     {/if}
     {#if isOffline()}
       <div class="r">
-        <span class="r-main"><span class="r-tx">{t('当前线路')}</span><span class="r-d"><span class="conn-dot {ui.connMode}"></span>{ui.connMode === 'lan' ? t('局域网直连') : about.lines.multi ? about.lines.currentHost : t('Cloudflare 隧道')}</span></span>
+        <span class="r-main"><span class="r-tx lbl">{t('当前线路')}</span><span class="r-d val"><span class="conn-dot {ui.connMode}"></span>{@render mid(ui.connMode === 'lan' ? t('局域网直连') : about.lines.multi ? about.lines.currentHost : t('Cloudflare 隧道'))}</span></span>
       </div>
     {/if}
     {#if about.lines.multi}
       <!-- 多条公网线路（服务器配了备用线路）：每条的实测耗时；手机 App 自己选快的、断了自动换，这里只显示 -->
       {#each about.lines.list as l (l.origin)}
         <div class="r">
-          <span class="r-main"><span class="r-tx">{l.host}</span><span class="r-d"><span class="conn-dot" class:lan={l.tone === 'ok'} class:bad={l.tone === 'bad'}></span>{l.text}</span></span>
+          <span class="r-main"><span class="r-tx">{@render mid(l.host)}</span><span class="r-d keep"><span class="conn-dot" class:lan={l.tone === 'ok'} class:bad={l.tone === 'bad'}></span>{l.text}</span></span>
         </div>
       {/each}
     {/if}
+    {#if me.kind === 'admin' && S.srvAdmin.ok}
+      <button class="r" type="button" onclick={() => S.srv.open('control', 'lines')}>
+        <span class="r-main"><span class="r-tx">{t('线路管理')}</span>{@render chev()}</span>
+      </button>
+    {/if}
     {#if isOffline()}
-      <!-- 扫码连接（S1-2）：扫电脑上的配对二维码，换到那台服务器、并以出码的身份登录 -->
+      <!-- 扫另一台设备上的配对二维码：换到那台服务器、并以出码的身份登录。名称写明会切换，免得和「添加设备」「扫码登录网页版」混淆 -->
       <button class="r" type="button" onclick={() => { ui.pairScan = { mode: 'connect' }; }}>
-        <span class="r-main"><span class="r-tx">{t('扫码连接服务器')}</span>{@render chev()}</span>
+        <span class="r-main"><span class="r-tx">{t('扫码切换服务器')}</span>{@render chev()}</span>
       </button>
     {/if}
     {#if me.kind !== 'none'}
       <!-- 出示配对码（S1-2）：让另一台手机 / 平板扫码连上这台服务器，并以你现在的身份登录。点开才出码 -->
       <button class="r" type="button" onclick={() => { about.connectOpen = !about.connectOpen; }}>
-        <span class="r-main"><span class="r-tx">{t('供其他设备扫码连接')}</span><span class="r-d accent">{about.connectOpen ? t('收起') : t('显示二维码')}</span></span>
+        <span class="r-main"><span class="r-tx">{t('添加设备')}</span><span class="r-d accent">{about.connectOpen ? t('收起') : t('显示二维码')}</span></span>
       </button>
     {/if}
   </div>
@@ -483,7 +502,7 @@
     <div class="ig">
       {#if about.srvInfo.publicOrigin}
         <button class="r" type="button" onclick={about.copyPublic}>
-          <span class="r-main"><span class="r-tx">{t('公网地址')}</span><span class="r-d addr sel">{about.srvInfo.publicOrigin.replace(/^https?:\/\//, '')}</span><span class="r-d accent">{about.pubCopied ? t('已复制') : t('复制')}</span></span>
+          <span class="r-main"><span class="r-tx lbl">{t('公网地址')}</span><span class="r-d val">{@render mid(about.srvInfo.publicOrigin.replace(/^https?:\/\//, ''))}</span><span class="r-d accent">{about.pubCopied ? t('已复制') : t('复制')}</span></span>
         </button>
         {#if about.srvInfo.address?.kind}
           <div class="r">
@@ -492,19 +511,19 @@
         {/if}
       {/if}
       <div class="r">
-        <span class="r-main"><span class="r-tx">{t('后端')}{#if about.srvInfo.server?.node}<span class="r-sub">Node {about.srvInfo.server.node.replace(/^v/, '')}</span>{/if}</span><span class="r-d num">{t('已运行 {t}', { t: about.fmtUptime(about.srvInfo.server?.uptimeSec) })}</span></span>
+        <span class="r-main"><span class="r-tx">{t('运行时长')}{#if about.srvInfo.server?.node}<span class="r-sub">Node {about.srvInfo.server.node.replace(/^v/, '')}</span>{/if}</span><span class="r-d num">{about.fmtUptime(about.srvInfo.server?.uptimeSec)}</span></span>
       </div>
     </div>
   {/if}
 
-  <!-- 服务端更新（管理员）：查 GitHub 发布仓库上的版本，按部署形态一键更新服务端（lib/serverUpdate.svelte.js）。
+  <!-- 服务器更新（管理员）：查 GitHub 发布仓库上的版本，按部署形态一键更新服务端（lib/serverUpdate.svelte.js）。
        整行就是动作：「一键更新」「检查更新」「检查并更新」；没有能做的动作时行不可点，脚注说怎么更新 -->
   {#if about.srvUpd.st && about.srvUpdView}
-    {@render ghead(t('服务端更新'))}
+    {@render ghead(t('服务器更新'))}
     <div class="ig">
       {#snippet srvUpdMain()}
         <span class="r-main">
-          <span class="r-tx">{t('服务端版本')}<span class="r-sub" class:warn={about.srvUpdView.tone === 'warn'}>{about.srvUpdView.sub}</span></span>
+          <span class="r-tx">{t('服务器版本')}<span class="r-sub" class:warn={about.srvUpdView.tone === 'warn'}>{about.srvUpdView.sub}</span></span>
           {#if about.srvUpd.busy || about.srvUpd.loading}<span class="spin" aria-hidden="true"></span>
           {:else if about.srvUpdView.action}<span class="r-d accent">{#if about.srvUpdView.action === 'update'}<span class="new-dot" aria-hidden="true"></span>{/if}{about.srvUpdView.label}</span>{/if}
         </span>
@@ -601,6 +620,10 @@
       {#if about.appInfo.lastUpdate && about.appInfo.lastUpdate !== about.appInfo.firstInstall}<div class="r"><span class="r-main"><span class="r-tx">{t('最近更新')}</span><span class="r-d num">{about.fmtDay(about.appInfo.lastUpdate)}</span></span></div>{/if}
     </div>
   {/if}
+  <!-- 新旧两套设置并存期的入口 -->
+  {#if me.kind !== 'none'}
+    <div class="ig"><button class="r" type="button" disabled={shellHost.fetching} onclick={() => chooseShell('new')}><span class="r-main"><span class="r-tx">{t('使用新版设置')}</span>{#if shellHost.fetching}<span class="r-d">{t('正在加载…')}</span>{:else}{@render chev()}{/if}</span></button></div>
+  {/if}
 {/snippet}
 
 {#snippet pAccount()}
@@ -611,7 +634,7 @@
     <div class="hero">
       {@render avatar(true)}
       <div class="hero-name" class:cjk={hasCjk(lgTitle)}>{lgTitle}</div>
-      {#if acc.lgMode === 'qr'}<div class="hero-sub">{t('在手机上打开 The Bridge，然后在「设置 › 账户」中点击「扫一扫」。')}</div>{/if}
+      {#if acc.lgMode === 'qr'}<div class="hero-sub">{t('在手机上打开 The Bridge，然后在账户卡片或账户菜单中点击「扫码登录网页版」。')}</div>{/if}
     </div>
 
     {#if acc.lgMode === 'qr'}
@@ -689,4 +712,11 @@
 
 <style>
   @import './kit.css';
+  /* 地址行：标签与状态不缩，只有地址让位（.r-d 自己是 flex，省略号要落在里面的文字上才出得来） */
+  .r-tx.lbl { flex: 1 0 auto; }
+  .r-d.val { flex: 0 1 auto; min-width: 0; max-width: none; }
+  .r-d.keep { max-width: none; }
+  .mid { display: flex; min-width: 0; max-width: 100%; white-space: nowrap; }
+  .mid-h { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mid-t { flex: none; }
 </style>

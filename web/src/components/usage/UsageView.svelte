@@ -3,16 +3,17 @@
   // 从上到下：成员的额度 → 时间范围 → 年历带（每天用了多少，点一格选一天、横着拖选一段）→ 合计与六个指标 →
   // 按 Agent / 按模型 的占比条与图例（点名字只看它）→ 随时间的堆叠柱 → 明细表（点一行展开另一个维度）→
   // 流向（哪个 Agent 用了哪些模型）→ 一周各小时 → 几条记录 → 生成量。全部数字只跟着一个范围走。
-  // 两套设置外壳共用：variant 'desk'（桌面设置）/ 'ios'（手机设置），只差字号和卡片圆角；宽度窄于 600 时换成竖排。
+  // 三套设置外壳共用：variant 'desk'（桌面设置）/ 'ios'（手机设置）只差字号和卡片圆角；'look'（新外壳）没有卡片，用多孔桥的线与字，
+  // 额度由外面画（settings/panels/Usage.svelte）。宽度窄于 600 时换成竖排。
   // 图是手写 SVG（lib/usage/charts.js），提示卡挂在 body 上（外壳带 transform，fixed 浮层在里面会被圈住）。
   import { onMount, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { t } from '../../lib/i18n.js';
+  import { t, tc } from '../../lib/i18n.js';
   import { me } from '../../lib/state.svelte.js';
   import { isOffline } from '../../lib/server.js';
   import { agentMark } from '../../lib/settingsIcons.js';
   import { fetchMyUsage, quotaMeters } from '../../lib/me.js';
-  import { usage, usageData, loadUsage, SPAN } from '../../lib/usage/store.svelte.js';
+  import { usage, usageData, loadUsage, usagePeople, loadPeople, onlySide, sumHours, SPAN } from '../../lib/usage/store.svelte.js';
   import { query } from '../../lib/usage/query.js';
   import { compact, full, pct, monthDay, weekday, weekRowLabels, hh } from '../../lib/usage/format.js';
   import { timeline, alluvial, heat, calendar } from '../../lib/usage/charts.js';
@@ -29,7 +30,13 @@
   const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   const inkOn = (h) => ((lum(h) + 0.05) / (lum('#151412') + 0.05) > 1.05 / (lum(h) + 0.05) ? '#151412' : '#ffffff');
 
-  const ds = $derived(usageData());
+  // 成员的用量分「服务器账号 / 自己的账号 / 来源未记录」：有两种以上才出筛选，下面所有数字跟着它走
+  const book = $derived(usageData());
+  const sides = $derived(book?.sides?.length > 1 ? book.sides : []);
+  let side = $state('all');
+  const sideName = (k) => ({ all: t('全部'), s: tc('用量来源', '服务器账号'), o: tc('用量来源', '自己的账号'), '': tc('用量来源', '来源未记录') })[k];
+  const refresh = () => { loadUsage({ force: true }); loadPeople(); };
+  const ds = $derived(book && sides.includes(side) ? onlySide(book, side) : book);
   const T = $derived(ds?.today ?? SPAN - 1);
   let preset = $state('30d');
   let custom = $state(null);               // 年历带上拖出来的范围（和哪个预设都对不上时）
@@ -42,7 +49,7 @@
   const mid = $derived(width >= 600 && width < 820);
 
   const range = $derived.by(() => {
-    if (custom) return custom.map(t => Math.max(0, T + t));
+    if (custom) return custom.map((off) => Math.max(0, T + off));
     const n = PRESETS.find((p) => p[0] === preset)?.[1] ?? 30;
     if (n) return [T - n + 1, T];
     return [ds && ds.first >= 0 ? ds.first : T - 29, T];
@@ -64,13 +71,14 @@
   // —— 数据 ——
   let quota = $state([]);
   onMount(() => {
-    loadUsage();
-    if (me.kind === 'user') fetchMyUsage().then((r) => { quota = quotaMeters(r); }).catch(() => {});
+    loadUsage(); loadPeople();
+    if (me.kind === 'user' && variant !== 'look') fetchMyUsage().then((r) => { quota = quotaMeters(r); }).catch(() => {});
   });
 
   // —— 交互 ——
   let why = 'grow';   // 下一次重画时间柱的方式：grow 换范围时柱子长出来；fade 换维度时新旧交叉淡化；none 原样
   function pickPreset(k) { why = 'grow'; custom = null; preset = k; }
+  function pickSide(k) { why = 'grow'; side = k; focus = null; open.clear(); }
   function pickDim(k) { if (k === dim) return; why = 'fade'; dim = k; focus = null; open.clear(); }
   function pickFocus(k) { why = 'none'; focus = focus === k ? null : k; }
   function onRange(a, b) {
@@ -242,6 +250,14 @@
     r.push([t('每次请求平均输出'), compact(q.tot.out / Math.max(1, q.tot.req)), '']);
     return r;
   });
+  // 管理员：本人与各成员。成员只有用服务器账号的那部分；分不清来源的单独写在旁边。本人一次没用过也要看得到
+  const shares = $derived((usagePeople() || []).filter((u) => u.shared?.length || u.unknown?.length));
+  const people = $derived.by(() => {
+    if (!shares.length || !ds) return [];
+    const of = (x) => sumHours(x, ds, preset === 'all' ? 0 : range[0], range[1]);
+    return [{ id: '', name: t('本人'), v: q?.tot.all || 0, more: 0 }, ...shares.map((u) => ({ id: u.id, name: u.name, v: of(u.shared), more: of(u.unknown) })).sort((x, y) => y.v - x.v)];
+  });
+  const peopleSum = $derived(people.reduce((n, u) => n + u.v, 0));
   const gen = $derived(q?.media || { img: 0, vid: 0, tts: 0, mus: 0 });
   const genAny = $derived(gen.img + gen.vid + gen.tts + gen.mus > 0);
 
@@ -269,7 +285,7 @@
     const blob = new Blob(['﻿' + rows.map((r) => r.join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     const iso = (d) => { const x = ds.dateOf(d); return x.getFullYear() + String(x.getMonth() + 1).padStart(2, '0') + String(x.getDate()).padStart(2, '0'); };
-    a.href = URL.createObjectURL(blob); a.download = `usage-${iso(q.d0)}-${iso(q.d1)}.csv`;
+    a.href = URL.createObjectURL(blob); a.download = `usage-${sides.includes(side) ? { s: 'server-', o: 'own-', '': 'unrecorded-' }[side] : ''}${iso(q.d0)}-${iso(q.d1)}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
@@ -284,6 +300,18 @@
       <button type="button" role="radio" aria-checked={k === value} class:u-on={k === value} onclick={() => onpick(k)}>{l}</button>
     {/each}
   </div>
+{/snippet}
+{#snippet users()}
+  {#if people.length}
+    <section class="u-blk">
+      <div class="u-lab"><span>{t('使用者')}</span><span class="u-aside">{t('成员仅计使用服务器账号的部分')}</span></div>
+      <div class="u-card">
+        {#each people as u (u.id)}
+          <div class="u-row"><span class="u-t">{u.name}</span><span class="u-v">{compact(u.v)}<small>{pct(u.v / Math.max(1, peopleSum))}</small>{#if u.more}<small>{t('来源未记录 {n}', { n: compact(u.more) })}</small>{/if}</span></div>
+        {/each}
+      </div>
+    </section>
+  {/if}
 {/snippet}
 {#snippet mark(id)}<img class="u-mk" src={agentMark(id, dark)} alt="" draggable="false" />{/snippet}
 
@@ -313,18 +341,20 @@
       {/if}
     </div>
   {:else}
-    {#if ds.first >= 0}
-      <div class="u-fbar">
+    {#if ds.first >= 0 || people.length}
+      <div class="u-fbar" class:u-wrap={sides.length}>
         {@render seg(PRESETS.map(([k]) => [k, presetLabel(k)]), preset, pickPreset, t('时间范围'))}
-        <button class="u-ib" class:u-busy={usage.loading} type="button" title={t('刷新')} aria-label={t('刷新')} onclick={() => loadUsage({ force: true })}>
+        <button class="u-ib" class:u-busy={usage.loading} type="button" title={t('刷新')} aria-label={t('刷新')} onclick={refresh}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.75M13.2 2.6v2.9h-2.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+        {#if sides.length}{@render seg(['all', ...sides].map((k) => [k, sideName(k)]), side, pickSide, t('来源'))}{/if}
       </div>
     {/if}
     <div class="u-calw" bind:this={calHost}></div>
 
     {#if ds.first < 0}
-      <div class="u-empty"><b>{t('暂无用量记录')}</b><span>{t('发送第一条消息后开始统计。')}</span></div>
+      {#if people.length}{@render users()}
+      {:else}<div class="u-empty"><b>{t('暂无用量记录')}</b><span>{t('发送第一条消息后开始统计。')}</span></div>{/if}
     {:else if q}
       <div class="u-sum">
         <div class="u-hero">
@@ -336,6 +366,9 @@
               <span>{pct(Math.abs(delta))}</span><i>{q.days === 1 ? t('较前一天') : t('较前 {n} 天', { n: q.days })}</i>
             {/if}
           </div>
+          {#if sides.length && !sides.includes(side)}
+            <div class="u-from">{#each sides as k (k)}<span>{sideName(k)} <b>{compact(q.s[k] || 0)}</b></span>{/each}</div>
+          {/if}
         </div>
         <div class="u-kpis">
           {#each kpis as [v, s, l] (l)}
@@ -418,6 +451,8 @@
           </div>
         </div>
       </section>
+
+      {@render users()}
 
       {#if q.tot.all > 0}
         <section class="u-blk">
@@ -508,6 +543,7 @@
   .u-ios .u-seg { height: 32px; border-radius: 10px; } .u-ios .u-seg .u-thumb { border-radius: 8px; } .u-ios .u-seg button { font-size: 13px; }
 
   .u-fbar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .u-fbar.u-wrap { flex-wrap: wrap; } .u-fbar.u-wrap .u-seg + .u-ib { order: 1; }
   .u-ib { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-3); margin-left: auto; transition: background .11s ease, color .11s ease; }
   .u-ib:hover { background: var(--hover); color: var(--ink); }
   .u-ib svg { width: 15px; height: 15px; } .u-ib.u-busy svg { animation: u-rot .9s linear infinite; }
@@ -530,6 +566,8 @@
   .u-fig span { font-size: 14px; color: var(--ink-3); }
   .u-delta { display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 12px; color: var(--ink-2); white-space: nowrap; min-height: 17px; }
   .u-delta svg { width: 8px; height: 8px; } .u-delta i { font-style: normal; color: var(--ink-3); }
+  .u-from { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; font-size: 12px; color: var(--ink-3); } .u-from b { font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .u-lab .u-aside { font-weight: 400; }
   .u-kpis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(70px, auto); padding-bottom: 5px; }
   .u-kpi { padding: 0 14px; border-left: 1px solid var(--line); }
   .u-kpi:first-child { border-left: 0; padding-left: 0; } .u-kpi:last-child { padding-right: 0; }
@@ -629,6 +667,7 @@
   .u-mid .u-kpis { grid-auto-columns: 1fr; }
   /* —— 窄（手机设置、桌面窄窗）—— */
   .u-narrow .u-fbar .u-seg { flex: 1; height: 34px; border-radius: 10px; } .u-narrow .u-fbar .u-seg button { font-size: 13px; padding: 0 4px; } .u-narrow .u-fbar .u-seg .u-thumb { border-radius: 8px; }
+  .u-narrow .u-fbar.u-wrap .u-seg + .u-ib { order: 0; } .u-narrow .u-fbar.u-wrap .u-ib + .u-seg { flex: 1 0 100%; }
   .u-narrow .u-sum { flex-direction: column; align-items: stretch; gap: 16px; margin-top: 22px; }
   .u-narrow .u-fig strong { font-size: 48px; line-height: 54px; }
   .u-narrow .u-kpis { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); gap: 14px 0; padding: 0; }
@@ -651,6 +690,39 @@
   .u-narrow .u-tr.u-sub { grid-template-columns: 1fr auto; padding: 0 16px; min-height: 38px; font-size: 14px; }
   .u-narrow .u-tr.u-sub > .u-n { display: none; } .u-narrow .u-tr.u-sub > .u-n.u-all { display: block; } .u-narrow .u-tr.u-sub .u-nm { padding-left: 20px; } .u-narrow .u-tr.u-sub::before { left: 36px; }
   .u-narrow .u-empty { padding: 40px 0 20px; }
+
+  /* —— look：放进新设置外壳（多孔桥，令牌见 look/tokens.css）。没有卡片，行与行之间一道线，节名是宋体 —— */
+  .u-uv.u-look {
+    --panel: transparent; --raised: var(--lk-seg); --ink: var(--lk-ink); --ink-2: var(--lk-ink2); --ink-3: var(--lk-ink3); --line: var(--lk-line); --line-2: var(--lk-line);
+    --hover: var(--lk-fill); --sel: var(--lk-press); --ctl: var(--lk-fill); --crit: var(--lk-red); --accent: var(--lk-ink); --r-card: 0; --card-ring: none; font-family: var(--lk-sans);
+  }
+  .u-look .u-blk { margin-top: 28px; }
+  .u-look .u-lab { height: 44px; margin: 0; font: 600 17px/24px var(--lk-serif); color: var(--ink); }
+  .u-look .u-scale, .u-look .u-lab .u-aside { font: 400 12px/16px var(--lk-sans); color: var(--ink-3); }
+  .u-look .u-studio { gap: 10px; } .u-look .u-studio .u-mk { width: 18px; height: 18px; }
+  .u-look .u-card { overflow: visible; border-top: 1px solid var(--line); }
+  .u-look .u-btn.u-ghost { height: 24px; padding: 0; border-radius: 0; font: 400 13px/18px var(--lk-sans); color: var(--ink); box-shadow: inset 0 -1px 0 0 color-mix(in srgb, var(--lk-ink) 30%, transparent); }
+  .u-look .u-btn.u-ghost:hover { background: none; box-shadow: inset 0 -1px 0 0 var(--lk-ink); } .u-look .u-btn.u-ghost svg { display: none; }
+  .u-look .u-btn.u-sec { height: var(--lk-act); padding: 0 16px; border-radius: 99px; background: var(--lk-fill); box-shadow: none; }
+  .u-look .u-seg { height: 30px; border-radius: 19px; } .u-look .u-seg .u-thumb { border-radius: 16px; box-shadow: var(--lk-segsh); }
+  .u-look .u-seg button { font-size: 13px; font-weight: 400; } .u-look .u-seg button.u-on { font-weight: 500; }
+  .u-look .u-ib { border-radius: 50%; color: var(--ink-2); }
+  .u-look .u-fig strong { font: 300 52px/58px var(--lk-num); letter-spacing: -.02em; }
+  .u-look .u-kpis { gap: 0 28px; } .u-look .u-kpi { padding: 0; border-left: 0; } .u-look .u-kpi b { font-size: 15px; line-height: 22px; font-weight: 500; letter-spacing: 0; } .u-look .u-kpi span { font-size: 12px; }
+  .u-look .u-lg button { border-radius: 99px; } .u-look .u-mix { border-radius: 0; }
+  .u-look .u-tr { width: calc(100% + 24px); margin: 0 -12px; padding: 0 12px; border-radius: 10px; }
+  .u-look .u-tr.u-hd { font-size: 12px; } .u-look .u-tr.u-sub { background: none; }
+  .u-look .u-tr.u-rw::before, .u-look .u-tr.u-ft::before { left: 12px; right: 12px; } .u-look .u-tr.u-sub::before { left: 51px; right: 12px; }
+  .u-look .u-hd + .u-rw::before { display: none; } .u-look .u-hd { border-radius: 0; }
+  .u-look .u-tr.u-hd::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 1px; background: var(--line); }
+  .u-look .u-row { padding: 8px 0; } .u-look .u-row + .u-row::before { left: 0; right: 0; }
+  .u-look .u-gen > div { border-left: 0; padding: 14px 0 0; } .u-look .u-gen b { font-size: 15px; line-height: 22px; font-weight: 500; letter-spacing: 0; }
+  .u-look .u-empty b { font: 600 20px/28px var(--lk-serif); }
+  .u-look.u-narrow .u-fbar .u-seg { height: 38px; border-radius: 19px; } .u-look.u-narrow .u-fbar .u-seg .u-thumb { border-radius: 16px; } .u-look.u-narrow .u-fbar .u-seg button { font-size: 14px; }
+  .u-look.u-narrow .u-split .u-seg { height: 38px; } .u-look.u-narrow .u-split .u-seg button { font-size: 14px; } .u-look.u-narrow .u-ib { width: 38px; height: 38px; }
+  .u-look.u-narrow .u-kpis { gap: 14px 16px; } .u-look.u-narrow .u-kpi { padding: 0; } .u-look.u-narrow .u-kpi b { font-size: 16px; }
+  .u-look.u-narrow .u-tr.u-rw, .u-look.u-narrow .u-tr.u-sub { padding: 0 12px; } .u-look.u-narrow .u-cells { padding: 4px 0 14px 32px; } .u-look.u-narrow .u-tr.u-rw::before { left: 12px; right: 12px; } .u-look.u-narrow .u-hd + .u-rw::before { display: none; }
+  .u-look.u-narrow .u-row { padding: 9px 0; } .u-look.u-narrow .u-gen { gap: 0 16px; } .u-look.u-narrow .u-gen > div { padding: 14px 0; } .u-look.u-narrow .u-gen > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
 
   /* 提示卡挂在 body 上：颜色自带一套 */
   :global(.u-tip) {

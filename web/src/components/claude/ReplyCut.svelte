@@ -4,12 +4,11 @@
   // 「继续」只给最新一条回答、这一轮已结束的时候：发一句继续，让 Claude 从断处接着写。
   import { chat, send } from '../../lib/chat.svelte.js';
   import { session } from '../../lib/state.svelte.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { t } from '../../lib/i18n.js';
 
   let { m } = $props();
 
-  const canGo = $derived(!IS_CSNAP && !!session.id && !session.busy && m.status !== 'streaming' && chat.messages.at(-1) === m);
+  const canGo = $derived(!!session.id && !session.busy && m.status !== 'streaming' && chat.messages.at(-1) === m);
   function go() { if (canGo) send(t('继续'), []); }
 </script>
 

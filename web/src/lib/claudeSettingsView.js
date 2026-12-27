@@ -96,6 +96,6 @@ export function errText(err = cs.err) {
   const s = String(err);
   if (/^(admin only|not available|forbidden)/i.test(s) || /HTTP 403/.test(s)) return t('你无权修改此设置');
   if (/Failed to fetch|NetworkError|HTTP 50\d/i.test(s)) return t('设置保存失败，请检查网络连接后重试');
-  if (/^(unknown setting|expected |not an allowed|bad |mode not available)/i.test(s)) return t('当前服务端版本不支持此设置，请先更新服务端');
+  if (/^(unknown setting|expected |not an allowed|bad |mode not available)/i.test(s)) return t('当前服务器版本不支持此设置，请先更新服务器');
   return tr(s) || t('设置保存失败，请重试');
 }

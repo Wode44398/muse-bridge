@@ -496,7 +496,7 @@ scenario('悬停：用户在任务面板把后台任务停空 → 没有续轮�
 // =============================================================================================
 // 十五、并发上限与额度
 // =============================================================================================
-scenario('并发上限：成员每人同时在跑的轮数、全服注册用户合计、快照通道、同一会话抢着开', async (h) => {
+scenario('并发上限：成员每人同时在跑的轮数、全服注册用户合计、同一会话抢着开', async (h) => {
   const hold = (f) => async function* (io) {
     await io.user();
     yield f.init(io);
@@ -527,17 +527,6 @@ scenario('并发上限：成员每人同时在跑的轮数、全服注册用户�
   const c1 = h.chat(chatArgs(carol, '全服已满'));
   await h.done(c1);
   await end(a1); await end(a2); await end(b1);
-  // 快照通道
-  const dir1 = path.join(h.dirs.data, 'chat-snapshots', 'snap-busy-1');
-  const dir2 = path.join(h.dirs.data, 'chat-snapshots', 'snap-busy-2');
-  mkdirSync(dir1, { recursive: true }); mkdirSync(dir2, { recursive: true });
-  const s1ctx = h.ctx({ kind: 'snap', token: 'snap-busy-1', dir: dir1 });
-  const s2ctx = h.ctx({ kind: 'snap', token: 'snap-busy-2', dir: dir2 });
-  const snapArgs = { origin: null, limitReplay: null, chatPrefs: null, globalMax: 1 };
-  const s1 = await start(s1ctx, 's1', snapArgs);
-  const s2 = h.chat(chatArgs(s2ctx, '通道已满', snapArgs));
-  await h.done(s2);
-  await end(s1);
   // 派生的子会话 id 事先定好：两条都要开同一个 id，后到的回「会话正在启动」
   const admin = h.ctx();
   const child = h.sid('child');
@@ -932,5 +921,73 @@ scenario('插话自己开了下一轮之后，再插一句还没送出的：照�
   await h.at(cli, 'user#3');
   await h.releaseWarm(ctx.key, sid);
   await h.done(call);
+  h.snapshot();
+});
+
+// —— 断在网络上：带正文的报错 result 照回答渲染，前面多一行说明，并排上自动继续（runtime/net-resume.mjs）——
+const NET_403 = "API Error: Request blocked before it reached Anthropic's API (HTTP 403) · the network this request came from isn't allowed";
+const netDown = (f, extra = {}) => f.result({ is_error: true, result: NET_403, ...extra });
+
+scenario('断网：403 出口拦截 → 提示行、排上自动继续；用户再发一条就作废', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield netDown(f);
+    const u2 = await io.user();
+    yield f.init(io);
+    yield* closing(io, f, '接着做完了。', { result: { user_message_uuids: [u2.uuid] } });
+    await io.user();
+  }, CONTROL);
+  const call1 = h.chat(chatArgs(ctx, '干活'));
+  await h.at(cli, 'user#2');
+  h.snapshot('断网之后');
+  const call2 = h.chat(chatArgs(ctx, '继续', { sessionId: sid }));
+  await h.done(call2);
+  await h.at(cli, 'user#3');
+  await h.releaseWarm(ctx.key, sid);
+  await h.done(call1);
+  h.snapshot();
+});
+
+scenario('断网：挂着后台任务的一段断了 → 先排上；后台跑完 CLI 自己接着跑通了就撤掉', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield f.bgChanged([BG_SHELL]);
+    yield netDown(f);
+    await io.pause('held');
+    yield f.bgChanged([]);
+    yield f.init(io);
+    yield* closing(io, f, '后台跑完了，网络也好了。', { result: { origin: { kind: 'task-notification' } } });
+    await io.user();
+  }, CONTROL);
+  const call = h.chat(chatArgs(ctx, '后台构建一下'));
+  await h.at(cli, 'held');
+  h.snapshot('挂起中');
+  h.resume(cli, 'held');
+  await h.at(cli, 'user#2');
+  await h.releaseWarm(ctx.key, sid);
+  await h.done(call);
+  h.snapshot();
+});
+
+scenario('断网：普通的 403 权限错误不排自动继续', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield f.result({ is_error: true, api_error_status: 403, result: 'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"Your account does not have access."}}' });
+  }, CONTROL);
+  const call = h.chat(chatArgs(ctx, '没权限'));
+  await h.done(call);
+  await h.releaseWarm(ctx.key, sid);
   h.snapshot();
 });

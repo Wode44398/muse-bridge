@@ -162,7 +162,7 @@
             <input class="ob-fld mono" class:err={errAt === 'tok'} bind:value={tok} placeholder={t('访问令牌')}
               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" onkeydown={(e) => onEnter(e, doToken)} />
           {:else}
-            <p class="note">{t('在手机上打开 The Bridge，点击账户卡片中的「扫码登录网页版」。')}</p>
+            <p class="note">{t('在手机上打开 The Bridge，然后在账户卡片或账户菜单中点击「扫码登录网页版」。')}</p>
             <div class="qrwrap">
               <div class="qrbox" class:dim={pair.status !== 'pending'}>{#if pair.svg}{@html pair.svg}{/if}</div>
               {#if pair.status === 'scanned'}
@@ -193,7 +193,7 @@
 
     <div class="alt">
       {#if mode === 'login'}
-        {#if canScan}<button class="ob-lnk" type="button" onclick={scanConnect}>{t('扫码连接')}</button>
+        {#if canScan}<button class="ob-lnk" type="button" onclick={scanConnect}>{t('扫码登录')}</button>
         {:else}<button class="ob-lnk" type="button" onclick={() => setMode('qr')}>{t('扫码登录')}</button>{/if}
         <span class="dot" aria-hidden="true">·</span>
         <button class="ob-lnk" type="button" onclick={() => setMode('token')}>{t('使用访问令牌登录')}</button>
@@ -207,7 +207,7 @@
         <button class="ob-lnk" type="button" onclick={() => setMode('login')}>{t('使用账号密码登录')}</button>
         {#if mode === 'token' && canScan}
           <span class="dot" aria-hidden="true">·</span>
-          <button class="ob-lnk" type="button" onclick={scanConnect}>{t('扫码连接')}</button>
+          <button class="ob-lnk" type="button" onclick={scanConnect}>{t('扫码登录')}</button>
         {/if}
       {/if}
       {#if srv && mode !== 'qr'}

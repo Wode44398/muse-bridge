@@ -1,0 +1,88 @@
+// 多孔桥控件的唯一出口：设置页和平台前端都从这里引。只依赖几份不带主应用状态的共用文件，边界由 boundary.test.js 看着。
+// 用法见 README.md。放进 <Look> 里才有样式。
+export { default as Look } from './Look.svelte';
+export { default as Page } from './Page.svelte';
+export { default as Head } from './Head.svelte';
+export { default as Shore } from './Shore.svelte';
+export { default as Section } from './Section.svelte';
+export { default as Fold } from './Fold.svelte';
+
+export { default as Row } from './Row.svelte';
+export { default as Said } from './Said.svelte';
+export { default as ToggleRow } from './ToggleRow.svelte';
+export { default as ChoiceRow } from './ChoiceRow.svelte';
+export { default as NumberRow } from './NumberRow.svelte';
+export { default as TextRow } from './TextRow.svelte';
+export { default as ActionRow } from './ActionRow.svelte';
+export { default as NavRow } from './NavRow.svelte';
+export { default as TableRow } from './TableRow.svelte';
+export { default as UsageRow } from './UsageRow.svelte';
+export { default as Name } from './Name.svelte';
+export { default as Amount } from './Amount.svelte';
+export { default as MeterCell } from './MeterCell.svelte';
+
+export { default as Act } from './Act.svelte';
+export { default as Btn } from './Btn.svelte';
+export { default as Fab } from './Fab.svelte';
+export { default as FabPair } from './FabPair.svelte';
+export { default as Float } from './Float.svelte';
+export { default as Back } from './Back.svelte';
+export { default as Brand } from './Brand.svelte';
+export { default as Pill } from './Pill.svelte';
+export { default as Search } from './Search.svelte';
+export { default as Switch } from './Switch.svelte';
+export { default as Seg } from './Seg.svelte';
+export { default as Stepper } from './Stepper.svelte';
+export { default as Slider } from './Slider.svelte';
+export { default as Menu } from './Menu.svelte';
+export { default as PickList } from './PickList.svelte';
+export { default as Pick } from './Pick.svelte';
+export { default as Options } from './Options.svelte';
+export { default as Cards } from './Cards.svelte';
+export { default as Agents } from './Agents.svelte';
+export { default as Order } from './Order.svelte';
+export { default as Check } from './Check.svelte';
+export { default as Toc } from './Toc.svelte';
+
+export { default as Pop } from './Pop.svelte';
+export { default as Ask } from './Ask.svelte';
+export { default as AskBody } from './AskBody.svelte';
+export { default as Field } from './Field.svelte';
+export { default as Foot } from './Foot.svelte';
+export { default as LineForm } from './LineForm.svelte';
+export { default as LinkCard } from './LinkCard.svelte';
+export { default as SaveBar } from './SaveBar.svelte';
+export { default as Notice } from './Notice.svelte';
+export { default as Alert } from './Alert.svelte';
+export { default as Empty } from './Empty.svelte';
+export { default as Todo } from './Todo.svelte';
+
+export { default as Arch } from './Arch.svelte';
+export { default as Glyph } from './Glyph.svelte';
+export { default as Key } from './Key.svelte';
+export { default as Mark, NAMES, FOOT, FIT } from './Mark.svelte';
+export { default as Ic } from './Ic.svelte';
+export { default as Bridge } from './Bridge.svelte';
+export { default as Fan } from './Fan.svelte';
+export { default as Quota } from './Quota.svelte';
+export { leftPct, win } from './leaf.js';
+export { default as Tide } from './Tide.svelte';
+export { default as Lines } from './Lines.svelte';
+export { default as Rings } from './Rings.svelte';
+export { default as Strip } from './Strip.svelte';
+export { default as Meter } from './Meter.svelte';
+export { default as Scales } from './Scales.svelte';
+export { default as Roll } from './Roll.svelte';
+export { default as Layer } from './Layer.svelte';
+
+export { fadeOverflow } from '../lib/fadeOverflow.js';
+export { useLook, usePage } from './context.svelte.js';
+export { edgeBack, hover } from './gesture.js';
+export { layered, openLayer } from './layers.js';
+export { textWidth } from './measure.js';
+export { fitsSegment, radios } from './options.js';
+export { STATE, WRITES, conflictAsk, drawn, outcome, stateText, toneOf } from './states.js';
+export * from './geom.js';
+export * from './bridge.js';
+export * from './tide.js';
+export * from './motion.svelte.js';

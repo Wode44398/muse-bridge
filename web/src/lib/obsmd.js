@@ -467,6 +467,18 @@ function transformDoc(root) {
   }
 }
 
+// 间距要看「后面是什么」的两种块，在这里挂好类（mdrender.css 按类给间距，不用 :has()）：
+// .nb-prev = 紧跟着 .nb 的那一块；li.pre-end = 以代码块收尾的列表项。
+// 放在 transformDoc 之后：callout 换过元素，类要挂在最终的那个上。
+function tagTight(root) {
+  for (const el of root.querySelectorAll('.nb')) el.previousElementSibling?.classList.add('nb-prev');
+  for (const pre of root.querySelectorAll('pre:last-child')) {
+    let p = pre.parentElement;
+    if (p?.classList.contains('task-body') && !p.nextElementSibling) p = p.parentElement;
+    if (p?.tagName === 'LI') p.classList.add('pre-end');
+  }
+}
+
 // ============================== 主渲染 ==============================
 const PURIFY = { ADD_TAGS: ['semantics', 'annotation'], ADD_ATTR: ['encoding'] };
 function finish(html) {
@@ -474,6 +486,7 @@ function finish(html) {
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
   try { transformDoc(tpl.content); } catch {}
+  tagTight(tpl.content);
   return tpl.innerHTML;
 }
 

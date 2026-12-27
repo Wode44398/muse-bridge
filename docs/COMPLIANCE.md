@@ -21,13 +21,13 @@
 
 要把反馈同时发给开发者，必须**三道门同时打开**：
 
-1. **这台服务器配了中继地址**：环境变量 `BRIDGE_FEEDBACK_RELAY` > `config.json` 的 `feedbackRelay` > 官方安装包打包时写入的渠道地址（维护者的 `stage.ps1` 默认写官方中继，`-NoFeedbackRelay` 不写，写进程序根的 `bridge-build.json`）。源码里没有默认值，自己编译或 fork 的版本没配就整条通道不存在，设置页连开关都不显示。
+1. **这台服务器配了中继地址**：环境变量 `BRIDGE_FEEDBACK_RELAY` > `config.json` 的 `feedbackRelay` > 安装时写进程序根 `bridge-build.json` 的渠道地址。官方的三种装法默认都写官方中继：Windows 安装包（打包时 `stage.ps1 -NoFeedbackRelay` 不写）、Linux 安装与更新脚本（`install.sh --no-feedback-relay` 不写）、Docker 镜像（构建参数 `WITH_FEEDBACK_RELAY=0` 不写）。Linux 脚本遇到从别的仓库克隆的代码不写；Docker 构建和没有 `.git` 的源码包认不出来源，改过源码再分发的请用上面的选项关掉。已经填了别的中继地址的不改。直接 `node src/server.mjs` 跑源码、或用 `install-windows.ps1` 装的源码部署没有默认值。没有地址就整条通道不存在，设置页连开关都不显示。
 2. **开服管理员主动打开**「把用户反馈同时发给开发者」（`config.json` 的 `feedbackUpstream: true`，默认关）。
 3. **提交人同意**：在提交表单上勾选发给开发者；或者在对话里让 Claude 代报时，Claude 先说明报告内容和去向，提交人同意后才调 `feedback.report`（管理员本人同意时 Claude 也可以顺手打开第 2 道门）。
 
 测试实例（`BRIDGE_NO_AUTH=1`、`BRIDGE_NO_ROUTINES=1`）一律不推不拉；`BRIDGE_FEEDBACK_UPSTREAM=0` 强制关闭。
 
-**发到哪里**：官方安装包（打包时写了官方中继）会在程序根的 `bridge-build.json` 里同时写入去向声明 `feedbackDest`——**The Bridge 的公开 GitHub Issue**（Wode44398/bridge；2026-11-24 前是 Wode44398/claude-bridge-releases）。提交页、Claude 代报时都会明说「会公开发布、别写隐私；图片不公开，只留在这台服务器」。中继把正文再脱敏一遍后开 Issue，图片只记个数。另配了中继（`config.json` 的 `feedbackRelay` 或环境变量）、或在 `config.json` 的 `distro.feedback` 里声明了别的去向，就以那个为准。没声明公开去向的服务器（老版本、自己配中继的部署）推上来的反馈不会被公开，只进开发者的私有收件箱——汇总端（开发者那台）要同时配 `feedbackInbox.token` 与 `feedbackRelay` 才收得到。
+**发到哪里**：写了官方中继的 `bridge-build.json` 里同时有去向声明 `feedbackDest`——**The Bridge 的公开 GitHub Issue**（Wode44398/bridge；2026-11-24 前是 Wode44398/claude-bridge-releases）。提交页、Claude 代报时都会明说「会公开发布、别写隐私；图片不公开，只留在这台服务器」。中继把正文再脱敏一遍后开 Issue，图片只记个数。另配了中继（`config.json` 的 `feedbackRelay` 或环境变量）、或在 `config.json` 的 `distro.feedback` 里声明了别的去向，就以那个为准。没声明公开去向的服务器（老版本、自己配中继的部署）推上来的反馈不会被公开，只进开发者的私有收件箱——汇总端（开发者那台）要同时配 `feedbackInbox.token` 与 `feedbackRelay` 才收得到。
 
 ## 服务端会主动连接的地方
 
@@ -43,7 +43,7 @@
 
 ## Claude 认证与额度
 
-服务端用你提供的凭据运行 Claude Code：订阅令牌（`claude setup-token` 生成）或 Anthropic API Key，可以在「设置 › Claude › 订阅号池」里放多个账号并切换。界面上的额度信息来自 Claude Code 真实请求带回的数据；闲置的号显示的是它上次使用时的额度。本项目不另外拼请求去探测额度。
+服务端用你提供的凭据运行 Claude Code：订阅令牌（`claude setup-token` 生成）或 Anthropic API Key，可以在「设置 › Claude › 订阅账号池」里放多个账号并切换。界面上的额度信息来自 Claude Code 真实请求带回的数据；闲置的号显示的是它上次使用时的额度。本项目不另外拼请求去探测额度。
 
 ---
 
@@ -52,5 +52,5 @@
 - Independent open-source project, not affiliated with or endorsed by Anthropic, OpenAI or Google. Claude and Claude Code are trademarks of Anthropic, PBC. Code is Apache-2.0; third-party assets are listed in `THIRD_PARTY_NOTICES.md`. The Claude Agent SDK and Claude Code are proprietary to Anthropic and are not included.
 - **You are responsible for complying with the terms of every service you use through this project.**
 - All data stays on your server. There is no telemetry and no automatic error reporting.
-- Feedback is stored locally (`feedback/reports` under the data root, or `feedbackDir`). It is sent to the developers only when all three are true: a relay is configured (`BRIDGE_FEEDBACK_RELAY`, `feedbackRelay`, or the build-time channel from `stage.ps1 -FeedbackRelay`), the admin turned on `feedbackUpstream`, and the person submitting ticks the box. Official installers also declare the destination (`feedbackDest` in `bridge-build.json`): The Bridge's public GitHub issues (Wode44398/bridge; before 2026-11-24, Wode44398/claude-bridge-releases). The form and Claude both say it will be public; the relay scrubs the text again and opens an issue, and images are not published (only counted). Servers that don't declare a public destination (older versions, self-configured relays) are never published: their reports go to the developer's private inbox.
+- Feedback is stored locally (`feedback/reports` under the data root, or `feedbackDir`). It is sent to the developers only when all three are true: a relay is configured (`BRIDGE_FEEDBACK_RELAY`, `feedbackRelay`, or the channel address written at install time), the admin turned on `feedbackUpstream`, and the person submitting ticks the box. The Windows installer, the Linux install and update scripts and the Docker image write the official relay by default; forwarding itself stays off. Opt out with `stage.ps1 -NoFeedbackRelay`, `install.sh --no-feedback-relay` or `WITH_FEEDBACK_RELAY=0`. The Linux scripts skip clones of other repositories; Docker builds and source archives without `.git` cannot tell, so opt out if you redistribute a modified version. They also declare the destination (`feedbackDest` in `bridge-build.json`): The Bridge's public GitHub issues (Wode44398/bridge; before 2026-11-24, Wode44398/claude-bridge-releases). The form and Claude both say it will be public; the relay scrubs the text again and opens an issue, and images are not published (only counted). Servers that don't declare a public destination (older versions, self-configured relays) are never published: their reports go to the developer's private inbox.
 - Outbound connections besides the AI services you use: the Claude Code runtime download from npm on first start (`BRIDGE_CLAUDE_CLI_DOWNLOAD=0` / `claudeCliDownload: false` to disable), cloudflared from GitHub when public access is turned on, Cloudflare when a tunnel is active, and the release manifest for app updates (`clientUpdateFeed: false`, `apkFeed: false`).

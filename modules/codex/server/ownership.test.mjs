@@ -18,6 +18,7 @@ const TID = '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0777';
 function setup(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'codex-own-'));
   accounts._setRegistryFileForTest(path.join(dir, 'pool', 'accounts.json'));
+  process.env.CODEX_HOME = path.join(dir, 'local');   // 本机账号的目录也用临时的：判断登录方式要看里面的登录文件
   _resetOwnershipForTest();
   const admin = { kind: 'admin', key: 'admin', codexHist: path.join(dir, 'admin-hist'), cwd: dir };
   const alice = { kind: 'user', key: 'u:alice', codexHist: path.join(dir, 'alice', '.bridge', 'codex-history'), cwd: path.join(dir, 'alice') };
@@ -57,6 +58,7 @@ test('成员够不着没共享 / 停用的号——本机账号也一样', (t) =
   codexHist.ensureConversation(id, alice.codexHist, { titleHint: 'a' });
   claimThread(alice, id, 'local');
   assert.throws(() => threadOf(alice, id), (e) => e.code === 'account-gone', '本机账号没共享');
+  accounts.noteAccountInfo('local', { authMode: 'apiKey' });   // ChatGPT 登录的号另有一个总开关（pool/lend.mjs）
   accounts.updateAccount('local', { shared: true });
   assert.equal(threadOf(alice, id).accountId, 'local');
   accounts.updateAccount('local', { disabled: true });

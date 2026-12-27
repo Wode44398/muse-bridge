@@ -66,10 +66,10 @@
   const MAX_FILE_WRITE = 50 * 1024 * 1024;
   const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
   // 转发给接口的请求头只留无害的几个（凭据由宿主自己加）。x-* 里 bridge 自己认的不转：x-bridge-*（bridge 的登录 / 设备 /
-  // 客户端头的名字空间，以后「只有 bridge 自己界面才带」的标记头也放这里，插件页面伪造不出来）、x-csnap-token / x-share-token
+  // 客户端头的名字空间，以后「只有 bridge 自己界面才带」的标记头也放这里，插件页面伪造不出来）、x-share-token
   // （能力令牌，带上会把这次请求换成别的身份）、x-forwarded-* / x-real-ip（反代头，服务端据此判协议与来源地址）
   const PASS_HEADERS = /^(content-type|accept|x-[a-z0-9-]+)$/i;
-  const HELD_HEADERS = /^x-(bridge-|csnap-|share-|forwarded-|real-ip$)/i;
+  const HELD_HEADERS = /^x-(bridge-|share-|forwarded-|real-ip$)/i;
   // 插件 id 形状（同服务端）：拼代发地址前再核一次，props 里万一混进别的串也拼不出别的路由
   const PLUGIN_ID_RE = /^[a-z][a-z0-9-]{0,47}$/;
 

@@ -14,6 +14,11 @@
   import { hubSearch } from '../../../lib/modelHubSearch.svelte.js';
   import { pushBackLayer } from '../../../lib/nav.js';
   import { activeRequest } from '../../../lib/dialogState.svelte.js';
+  import { layered } from '../../../look/layers.js';
+  import { hubConfirm } from '../confirm.svelte.js';
+  import { provideHead } from '../head.js';
+  import HubBar from '../HubBar.svelte';
+  import HubHead from '../HubHead.svelte';
   import { t } from '../../../lib/i18n.js';
 
   const SEARCH_TYPES = new Set(['search-edit', 'search-add', 'search-agent', 'search-budget', 'search-sim']);
@@ -42,11 +47,30 @@
     submitFn = fn;
     submitBusy = isBusy;
   }
+  // 填过、改过还没保存的，新外壳里退出前问一句，和别的浮层一样
+  let isDirty = () => false, asking = false;
+  function bindDirty(fn) { isDirty = fn; }
+  async function canLeave() {
+    if (!hubUi.look || !isDirty()) return true;
+    if (asking) return false;
+    asking = true;
+    try { return await hubConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') }); } finally { asking = false; }
+  }
+  async function close() { if (await canLeave()) closeHubSheet(); }
+  let scrollEl = $state();
   function bindStep(canBack, backFn, titleText) {
+    if (hubUi.look && !!canBack !== untrack(() => addHasBack) && scrollEl) scrollEl.scrollTop = y = 0;   // 换了一步，从头看起
     addHasBack = !!canBack;
     addBackFn = backFn || null;
     addTitle = titleText || '';
   }
+
+  // 新外壳、手机：和别的浮层一样是推入的一页，页名在正文里、返回钮浮在左上
+  const page = $derived(narrow && hubUi.look);
+  let y = $state(0);
+  provideHead({ get on() { return page; }, get title() { return title; } });
+  /** 退一步：添加的第二步回到选择，其余关掉 */
+  async function back() { if (!(await canLeave())) return; if (sheet?.type === 'search-add' && addHasBack && addBackFn) addBackFn(); else closeHubSheet(); }
 
   let prevSheetKey = '';
   const sheetKey = $derived(sheet ? `${sheet.type}:${sheet.id || sheet.agent || ''}` : '');
@@ -54,11 +78,13 @@
     const k = sheetKey;
     if (k === prevSheetKey) return;
     prevSheetKey = k;
+    y = 0;
     submitFn = null;
     submitBusy = () => false;
     addHasBack = false;
     addBackFn = null;
     addTitle = '';
+    isDirty = () => false;
   });
 
   const AGENT_TITLE = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', dimensio: 'dimensio' };
@@ -77,19 +103,15 @@
 
   $effect(() => {
     if (!sheet) return;
-    return pushBackLayer(() => {
-      if (sheet.type === 'search-add' && addHasBack && addBackFn) addBackFn();
-      else closeHubSheet();
-    });
+    return pushBackLayer(back);
   });
 
   $effect(() => {
     if (!sheet) return;
     const onKey = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || activeRequest()) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || activeRequest() || layered()) return;
       e.preventDefault();
-      if (sheet.type === 'search-add' && addHasBack && addBackFn) addBackFn();
-      else closeHubSheet();
+      back();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -100,17 +122,17 @@
   function scrimClick(e) {
     const hit = downOnScrim && e.target === e.currentTarget;
     downOnScrim = false;
-    if (hit) closeHubSheet();
+    if (hit) close();
   }
 </script>
 
 {#snippet inner(isNarrow)}
   {#if sheet?.type === 'search-edit'}
-    <HsSearchEdit sourceId={sheet.id} narrow={isNarrow} onClose={closeHubSheet} {bindSubmit} />
+    <HsSearchEdit sourceId={sheet.id} narrow={isNarrow} onClose={closeHubSheet} {bindSubmit} {bindDirty} />
   {:else if sheet?.type === 'search-add'}
-    <HsSearchAdd narrow={isNarrow} onClose={closeHubSheet} {bindStep} {bindSubmit} />
+    <HsSearchAdd narrow={isNarrow} onClose={closeHubSheet} {bindStep} {bindSubmit} {bindDirty} />
   {:else if sheet?.type === 'search-agent'}
-    <HsSearchAgent agent={sheet.agent} narrow={isNarrow} onClose={closeHubSheet} {bindSubmit} />
+    <HsSearchAgent agent={sheet.agent} narrow={isNarrow} onClose={closeHubSheet} {bindSubmit} {bindDirty} />
   {:else if sheet?.type === 'search-budget'}
     <HsSearchBudget narrow={isNarrow} onClose={closeHubSheet} {bindSubmit} />
   {:else if sheet?.type === 'search-sim'}
@@ -119,7 +141,7 @@
 {/snippet}
 
 {#if sheet}
-  {#if narrow}
+  {#if narrow && !hubUi.look}
     <div class="so-ios" class:dark>
       <Sheet
         {title}
@@ -136,20 +158,20 @@
     </div>
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-    <div class="so-ov ov-scrim" role="presentation" onpointerdown={scrimDown} onclick={scrimClick}>
-      <div class="so-panel ov-panel" class:compact={sheet.type === 'search-budget'} role="dialog" aria-modal="true" aria-label={title}>
-        <header class="so-top">
+    <div class="so-ov ov-scrim" class:hbl={hubUi.look} class:look={hubUi.look} class:phone={hubUi.look && narrow} role="presentation" onpointerdown={scrimDown} onclick={scrimClick}>
+      <div class="so-panel ov-panel" class:compact={sheet.type === 'search-budget'} role="dialog" aria-modal="true" aria-label={title} style:--lk-m={page ? Math.min(1, y / 40) : null}>
+        {#if page}<HubBar {title} {y} onback={back} />{:else}<header class="so-top">
           {#if sheet.type === 'search-add' && addHasBack}
-            <button type="button" class="so-hbtn" aria-label={t('返回')} onclick={addBackFn}>
+            <button type="button" class="so-hbtn" aria-label={t('返回')} onclick={back}>
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 4.5 7 10l5.5 5.5" /></svg>
             </button>
           {/if}
           <h2 class="so-t1">{title}</h2>
-          <button type="button" class="so-hbtn" aria-label={t('关闭')} onclick={closeHubSheet}>
+          <button type="button" class="so-hbtn" aria-label={t('关闭')} onclick={close}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15" /></svg>
           </button>
-        </header>
-        <div class="so-scroll">
+        </header>{/if}
+        <div class="so-scroll" data-lk-scroll bind:this={scrollEl} onscroll={(e) => { y = e.currentTarget.scrollTop; }}><HubHead />
           {@render inner(false)}
         </div>
       </div>

@@ -6,7 +6,7 @@
   //  · peer：官方 Claude Desktop / 终端里的 Claude 会话经 CLI 跨会话通道发来的（<cross-session-message>）→ 转来（in）带来源，不可点
   //  · 「转自原会话」（relation="source"，转成项目时那张）不是往来，照原来的画
   // 段 → 条目在 lib/sessionFamily/relayItems.js（口径同 lib/collab/relayCore.js）。正文走本页的 Markdown（md.js 内部 DOMPurify 清洗）。
-  // 本页的会话点了在本页打开，别家的由共用组件跳去那一家的分页；快照访客只看不跳。
+  // 本页的会话点了在本页打开，别家的由共用组件跳去那一家的分页。
   //
   // 另一种用法（成员这一侧的「已回报」）：turns = 对话的消息表、at = 一条助手消息的下标。它是一轮由转来消息开头的回答的末尾、
   // 这一轮的结果已经交回去了（调用台账，relayCore.reportsForTurns）时，回答之后出一行「已回报 · 交给了谁」；否则什么都不画。
@@ -17,7 +17,6 @@
   import RelayCard from '../collab/inpage/RelayCard.svelte';
   import { pageSource } from '../collab/inpage/wiring.js';
   import { session, ui } from '../../lib/state.svelte.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { renderMarkdown } from '../../lib/md.js';   // 会话间的话基本是 Claude 写的，常带 markdown；md.js 内部 DOMPurify 清洗
   import { t } from '../../lib/i18n.js';
 
@@ -25,7 +24,7 @@
 
   const dark = $derived(ui.theme !== 'light');
   const sid = $derived(session.id || '');
-  const openOwn = (id) => { if (id && !IS_CSNAP) openSession(id); };
+  const openOwn = (id) => { if (id) openSession(id); };
 
   // —— 往来卡 ——
   const item = $derived(part ? itemOfPart(part, { titleOf: sessionTitle }) : null);
@@ -54,7 +53,7 @@
     <div class="smc-head">
       <span class="smc-ic">{@render linkIc()}</span>
       <span class="smc-kind">{t('转自原会话')}</span>
-      <button class="smc-from" disabled={IS_CSNAP || !part.from} title={t('打开此会话')} onclick={() => openOwn(part.from)}>{fromTitle}</button>
+      <button class="smc-from" disabled={!part.from} title={t('打开此会话')} onclick={() => openOwn(part.from)}>{fromTitle}</button>
     </div>
     <div class="smc-body sel-text" class:clamp={long && !open}>
       {#if sections}

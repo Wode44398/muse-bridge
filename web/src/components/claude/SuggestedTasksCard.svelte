@@ -7,7 +7,6 @@
   import { session } from '../../lib/state.svelte.js';
   import { collab, loadProposals, startProposals, dismissProposal } from '../../lib/sessionFamily.svelte.js';
   import { isFolded, toggleFold } from '../../lib/sessionRail.svelte.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { t, tr } from '../../lib/i18n.js';
 
   const sid = $derived(session.id || '');
@@ -28,7 +27,7 @@
   const hint = (p) => (p.status === 'start_failed' && p.reason ? tr(p.reason) : String(p.tldr || p.prompt || p.title || '').slice(0, 300));
 </script>
 
-{#if rows.length && sid && !IS_CSNAP}
+{#if rows.length && sid}
   <section class="rc">
     <div class="rc-head">
       <button class="rc-title" onclick={(e) => toggleFold('suggested', e.altKey)}>

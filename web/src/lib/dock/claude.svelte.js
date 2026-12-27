@@ -1,4 +1,4 @@
-// Claude 分页的工作区宿主：共用工具 + 「任务」+ 插件的工作台标签；聊天快照页（/c/<token>）也用这一份。
+// Claude 分页的工作区宿主：共用工具 + 「任务」+ 插件的工作台标签。
 import { session } from '../state.svelte.js';
 import { api } from '../api.js';
 import { t, tc } from '../i18n.js';
@@ -11,8 +11,6 @@ import { buildTools, toolAllowed } from './tools.js';
 const COL_A = ['term', 'review', 'tasks'];
 const BUILTIN = [...COL_A, 'browser', 'files', 'memory'];
 
-// snap = 聊天快照页：工作区只摆 审阅 / 文件 / 只读浏览器。快照的 ws 是服务端锁死的桶目录，前端并不知道
-//   （也不该知道）真实路径——放一个占位串让 ws 相关的守卫照常工作，后端对快照身份一律忽略客户端传来的 ws。
 // tasksFocus = 「任务」卡要定位的工具行 { tool, seq }；tasksAgent = 压在任务列表之上的子 agent 转录 { tool, wf }
 export const claudeHost = createDockHost({
   id: 'claude',
@@ -20,14 +18,13 @@ export const claudeHost = createDockHost({
   keys: () => [...BUILTIN, ...workbenchKeys('claude')],
   sortable: () => BUILTIN,
   colOf: (k) => (COL_A.includes(k) ? 'a' : 'b'),
-  // 浏览器一个对话一份；快照页和还没发出第一条消息的新对话不带，退回整个工作空间共用那份
-  session: () => (state.snap ? '' : session.id || ''),
-  extra: { snap: false, tasksFocus: null, tasksAgent: null },
+  // 浏览器一个对话一份；还没发出第一条消息的新对话不带，退回整个工作空间共用那份
+  session: () => session.id || '',
+  extra: { tasksFocus: null, tasksAgent: null },
   caps: { filesRoot: 'identity', previewHost: 'dock', memoryAgent: 'claude' },
 });
 const state = claudeHost.state;
 
-export const snapMode = () => state.snap || state.meta?.snap === true;
 // 插件工作台页面拿到的当前上下文（SDK 的 bridge.context()）
 export function dockContext() {
   return { sessionId: session.id || null, cwd: state.ws || null, agent: 'claude' };
@@ -43,16 +40,16 @@ export function claudeTools() {
       memory: { label: tc('claude', '记忆'), closeLabel: tc('claude', '关闭记忆') },
     },
     own: [
-      // 任务 = 官方 Tasks 侧栏（只读数据，快照访客也给）
+      // 任务 = 官方 Tasks 侧栏（只读数据）
       { key: 'tasks', label: tc('claude', '任务'), closeLabel: tc('claude', '关闭任务'), icon: dockIcon('tasks'), col: 'a' },
     ],
-    // 插件的工作台标签（ctx.ui.workbench）：buildTools 按宿主摆进来，内容由 SharedPanel 画；快照访客不给
+    // 插件的工作台标签（ctx.ui.workbench）：buildTools 按宿主摆进来，内容由 SharedPanel 画
     host: 'claude',
   });
 }
 export const claudeToolOk = (key) => {
   const x = claudeTools().find((y) => y.key === key);
-  return !!x && toolAllowed(x, claudeHost, { snap: snapMode() });
+  return !!x && toolAllowed(x, claudeHost);
 };
 
 // —— 「任务」卡（官方 Tasks 侧栏）——
@@ -72,12 +69,6 @@ export function closeTaskDetail() { state.tasksFocus = null; state.tasksAgent = 
 export function forgetTaskTool(tool) {
   if (state.tasksFocus && state.tasksFocus.tool === tool) state.tasksFocus = null;
   if (state.tasksAgent && state.tasksAgent.tool === tool) state.tasksAgent = null;
-}
-
-// 快照页挂载时调一次：标记快照模式 + 给 ws 一个占位（真实桶路径在服务端）
-export function useSnapDock() {
-  state.snap = true;
-  claudeHost.setWs('snap');
 }
 
 // —— 浏览器挂载状态灯：这个对话的浏览器里有没有标签（工具开关上的绿灯只看它）——
@@ -105,7 +96,6 @@ export async function refreshBrowserMount() {
 $effect.root(() => {
   $effect(() => {
     void session.id; void state.ws;
-    if (state.snap) return;
     refreshBrowserMount();   // 没有浏览器权限的身份服务端回 403，静默忽略
   });
 });

@@ -13,8 +13,7 @@ export default {
     'The admin can send messages, answer questions, and handle approvals in your space. Messages sent this way start with a tag marking them as sent by the admin. Continuing your own sessions also requires “Allow admin to read your chats”.',
   '允许查看你的电脑': 'Allow admin to see your computer',
   '管理员可对你登记的电脑截屏、读取系统信息或执行操作。': 'The admin can take screenshots of your registered computer, read its system info, or run actions on it.',
-  '默认情况下，服务器管理员仅能查看你的会话标题、时间与用量。以上三项由你决定，管理员的每次查看或代为操作都会记录在下方。管理员仍可在技术上读取服务器中的文件，此处设置仅约束控制台的默认行为。':
-    'By default, the server admin can only see your session titles, times, and usage. You control the three settings above, and every time the admin views or acts for you, it’s logged below. The admin can still technically read files on the server. These settings only control the admin console’s default behavior.',
+  '默认情况下，服务器管理员仅能查看你的会话标题、时间与用量。以上三项由你决定，管理员的每次查看或代为操作都会记录在下方。管理员仍可在技术上读取服务器中的文件，此处设置仅约束「服务器管理」的默认行为。': 'By default, the server admin can only see your session titles, times, and usage. You control the three settings above, and every time the admin views or acts for you, it’s logged below. The admin can still technically read files on the server. These settings only control Server admin’s default behavior.',
   '查看了你的一段 Claude 对话': 'Viewed one of your Claude chats',
   '已查看你的 Claude 对话': 'Viewed one of your Claude chats',
   '查看了你生成的媒体': 'Viewed media you generated',
@@ -65,7 +64,15 @@ export default {
   '代 {user} 发送消息…（Enter 发送，消息将标注「管理员代发」）': 'Message on behalf of {user}… (Enter to send; tagged as sent by the admin)',
   '该成员未允许查看对话内容，仅可继续由你代发创建的会话，或点击「新会话」新建': 'This member hasn’t allowed you to read their chats. You can only continue sessions you started for them, or select “New session”.',
 
+  '发送对象': 'Sending to',
+  '管理员本人': 'You (admin)',
+  '其他成员 · 管理员代发': 'Another member · Sent by the admin',
+  '代发': 'Send for them',
+  '未找到该成员': 'Member not found',
+
   // —— 额度与注册（SaPolicy.svelte）——
+  '有未保存的更改': 'Unsaved changes',
+  '表单中未保存的更改将保留，不会自动提交。': 'Unsaved changes in the form are kept but not submitted.',
   '单日图片、语音与音乐生成上限': 'Daily image, speech, and music limit',
   '次': 'times',
   '条': 'items',
@@ -76,10 +83,8 @@ export default {
   '默认额度、全局与单人并发上限、单人定时任务上限及成员高消耗功能将改为推荐值。已单独为用户设置的额度不受影响。':
     'Default quotas, global and per-user concurrency limits, per-user routine limits, and member high-cost features will be set to the recommended values. Quotas set for individual users aren’t affected.',
   '已应用推荐值': 'Recommended values applied',
-  '以下账号已创建聊天快照，但尚未设为服务账号：{names}。应用推荐值后，这些账号及其快照将受成员额度限制。供程序使用的账号请先在「用户」页面设为服务账号。':
-    'These accounts have chat snapshots but aren’t service accounts: {names}. After the recommended values are applied, they and their snapshots will be subject to member quotas. Mark accounts used by programs as service accounts on the Users page first.',
-  '供程序使用的账号（例如 QQ 机器人）请先在「用户」页面设为服务账号，否则这些账号及其创建的聊天快照将受成员额度限制。':
-    'Mark accounts used by programs (for example, a QQ bot) as service accounts on the Users page first. Otherwise, they and their chat snapshots will be subject to member quotas.',
+  '供程序使用的账号（例如 QQ 机器人）请先在「用户」页面设为服务账号，否则将受成员额度限制。':
+    'Mark accounts used by programs (for example, a QQ bot) as service accounts on the Users page first. Otherwise, they’ll be subject to member quotas.',
   '费用按 API 价格估算；共用订阅账号池时仅反映用量，不代表实际支出。': 'Cost is estimated at API prices. With a shared subscription pool, it reflects usage, not actual spending.',
   '成员可用的高消耗功能': 'High-cost features for members',
   '快速模式': 'Fast mode',

@@ -8,7 +8,7 @@
   // 那个 agent 的转录（磁盘 jsonl 轮询）。
   //
   // 数据源就是 chat.messages 里带 task 的工具行（单写者规则：只读，不改）——没有第二份任务表。
-  // 快照页（/c/<token>）同样能用：只读数据 + 历史转录接口对访客 401 时面板显示 No activity。
+
   import { tick } from 'svelte';
   import { chat, bgHoldNow, releaseBgHold, send, queueSend } from '../../lib/chat.svelte.js';
   import { session, prefs } from '../../lib/state.svelte.js';

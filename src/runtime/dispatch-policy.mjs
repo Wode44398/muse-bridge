@@ -12,7 +12,7 @@
 //                    note        口述备注，原样进系统提示，优先级最高
 //   rev              每次写 +1（同账号其它设备据此重新取）
 //
-// 权限：管理员或有命令行（shell）的身份才能写，其余写操作抛 403；没权限的、快照访客、没有 dataDir 的读到一份 enabled:false 的只读默认。
+// 权限：管理员或有命令行（shell）的身份才能写，其余写操作抛 403；没权限的、插件沙箱、没有 dataDir 的读到一份 enabled:false 的只读默认。
 // 迁移：文件不存在时现造一份默认（一套「默认」，备注取这个身份旧设置 subagentDispatch 的值——直接读盘上的 claude-settings.json，
 // 那个键已从设置注册表里删掉，下一次写设置就没了）。旧备注非空时第一次读就落盘，免得被设置写回冲掉；为空的只在内存里造，第一次写才落盘。
 // resolveAuto（model-ratings.mjs）只拿得到 owner 键（customOwner(ctx)），所以 claude.mjs 每轮用 notePolicyOwner 登记 owner → 身份。
@@ -167,7 +167,7 @@ function persist(file, policy) {
   writeJson(file, policy, 2);
   const back = readJson(file, null);
   if (!back || back.rev !== policy.rev || !Array.isArray(back.strategies) || back.strategies.length !== policy.strategies.length) {
-    throw fail('子 agent 调用策略没能写进磁盘（看服务端日志里的 [jsonfile] 那行）', 500);
+    throw fail('子 agent 调用策略没能写进磁盘（看服务器日志里的 [jsonfile] 那行）', 500);
   }
   cache.set(file, { mtime: mtimeOf(file), policy });
 }
@@ -192,7 +192,7 @@ function load(ctx, scope = 'claude') {
 }
 
 /**
- * 规范化后的策略文件（含迁移）；没权限的 / 快照访客 / 没有 dataDir → 只读默认（Claude 那份 enabled:false，dimensio 那份见 readOnlyPolicy）。
+ * 规范化后的策略文件（含迁移）；没权限的 / 插件沙箱 / 没有 dataDir → 只读默认（Claude 那份 enabled:false，dimensio 那份见 readOnlyPolicy）。
  * 回副本，随便改。scope 缺省 = claude。
  */
 export function policyFor(ctx, { scope = 'claude' } = {}) {

@@ -41,14 +41,14 @@ const CODE_DESC = `The SVG or HTML to render. SVG: one <svg> root with a viewBox
 
 const RENDERED = 'Rendered and shown to the user inline. Do not repeat its content in text — it is already visible; refer to it instead.';
 
-/** 设置「对话内交互图表」开没开。快照访客 getClaudeSettings 回默认值（开）。 */
+/** 设置「对话内交互图表」开没开。插件沙箱 getClaudeSettings 回默认值（开）。 */
 export function vizEnabled(ctx) {
   try { return claudeSetting(ctx, 'inlineVisualizations') !== false; } catch { return true; }
 }
 
 /**
  * 这一轮挂不挂 visualize（claude.mjs 一行调用；结果进 warmSig）。除了设置关掉，下面几种也不挂：
- *  · 快照访客（ctx.snap）：对齐官方「分享时不显示交互图表」，前端 IS_CSNAP 下图表段也只给占位 + 查看代码；
+ *  · 插件沙箱（ctx.snap）：没有人开着界面看；
  *  · 悬浮胶囊发起的轮（source:'capsule'）：原生 ClaudeStream 只渲染 text/thinking/tool，widget_* 帧全被丢掉，
  *    模型又被要求「图里有的别在正文重复」——用户什么也看不到。这类轮让模型照旧用文字 / 表格回答；
  *  · 只认文本的通道（plain：管理台代聊的 SSE）。

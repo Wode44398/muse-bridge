@@ -1,5 +1,5 @@
 // GET /api/tool-image?sid=<会话>&t=<tool_use_id>&n=<序号>[&v=thumb]
-// 状态行缩略图条的取图端点（见 runtime/tool-images.mjs）。鉴权与 /api/session 同（含聊天快照访客）：
+// 状态行缩略图条的取图端点（见 runtime/tool-images.mjs）。鉴权与 /api/session 同：
 // 先确认该身份能定位到这个会话的 transcript，再按身份自己的 media 目录取缓存；缓存没有就从 transcript 现取。
 
 import { requireCtx } from '../runtime/identity.mjs';

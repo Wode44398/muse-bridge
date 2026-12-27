@@ -499,7 +499,6 @@ test('网络上来的 /api/chat 带 pluginOrigin 一律忽略：冒充不了插�
   const o = { pluginOrigin: { plugin: PID, app: 'main', label: '  对话\n应用 ' + 'x'.repeat(80) } };
   assert.equal(pluginOriginFor({ headers: {} }, o, {}), null, '外部请求');
   assert.equal(pluginOriginFor({ headers: {}, [INTERNAL_IDENTITY]: ident }, o, { sessionId: 'sess-1' }), null, '续聊');
-  assert.equal(pluginOriginFor({ headers: {}, [INTERNAL_IDENTITY]: ident }, o, { isSnap: true }), null, '快照对话');
   const ok = pluginOriginFor({ headers: {}, [INTERNAL_IDENTITY]: ident }, o, {});
   assert.equal(ok.plugin, PID);
   assert.equal(ok.app, 'main');

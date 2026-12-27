@@ -4,26 +4,27 @@
 // 同名的人重新注册就整个接手——文件、对话、定时任务，甚至旧人的电脑（设备 owner 相同）。现在：
 //   · 账号有不可变 id（users.mjs「账号 id」），同名重新注册拿到全新的 id 和目录，什么都继承不到；
 //   · 删号（deleteAccount）：先让它登不上（账号行与全部登录会话），再停掉在跑的轮与停放着的 CLI、断开并删掉它的设备
-//     （留墓碑）、删端口转发、关它铸的聊天快照、清掉它用过的邀请记录、用量账本与管理员可见性记录，
+//     （留墓碑）、删端口转发、清掉它用过的邀请记录、用量账本与管理员可见性记录，
 //     等他在线的页面断开总线（waitBusDrained，见那里的说明），最后按选择处理数据：
-//       purge   连目录一起删（默认，控制台删除对话框默认勾选；异步删，不卡事件循环）；
-//       archive 整个目录挪进 <usersRoot>/_archive/<id>-<时间>/（附 account.json：名字、删除时间、用量），管理员能找回；
+//       purge   连目录一起删，找不回来（异步删，不卡事件循环）。不传 mode 就是它，直接调接口时务必写明；
+//       archive 整个目录挪进 <usersRoot>/_archive/<id>-<时间>/（附 account.json：名字、删除时间、用量），管理员能找回。管理台的删除对话框默认选它；
 //     还有页面没断开（半死的连接）就先不动目录，记成 'pending'，后台等断开再处理（finishPendingData）；
 //     id 记进 _system/retired-accounts.json，永不复用；
 //   · 停用（setAccountDisabled）：登录立即失效（getSession 本就不认停用账号）、设备挂起（令牌留着，启用后照常）、
-//     在跑的轮与停放的 CLI 中止、他铸的聊天快照关停（快照是一次性的，不随启用恢复）；启用即恢复其余各项；
+//     在跑的轮与停放的 CLI 中止；启用即恢复其余各项；
 //   · 降为普通（setAccountTier）：收回命令行当场生效——在跑的轮、侧栏终端、无头浏览器、停放的 CLI 一并收掉；
 //   · 设备凭据跟着登记它的那次登录走（deviceLoginState）：那次登录退出 / 过期 / 被踢 / 账号停用或删除，令牌就不认；
 //     在线的设备由会话结束事件与每分钟一次的巡检当场断开。
 //
 // 别的模块要在账号结束时收自己的东西（dimensio 租户进程、终端 / 浏览器池、分享链接……）：订阅
-// accountEvents 的 'ended'（{ id, key, name, reason: 'deleted' | 'disabled' }，删号时另带 data: 'purge' | 'archive'——他的数据是删还是归档）；降为普通另发 'downgraded'（{ id, key, name }）。
+// accountEvents 的 'ended'（{ id, key, name, reason: 'deleted' | 'disabled' }，删号时另带 data: 'purge' | 'archive'——他的数据是删还是归档）；降为普通另发 'downgraded'（{ id, key, name }）；
+// 收掉他的某几个分页发 'narrowed'（{ id, key, name, agents: 收掉的 }）。
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, renameSync, writeFileSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { readdir, stat, rm } from 'node:fs/promises';
 import path from 'node:path';
 import * as users from '../users.mjs';
-import { NATIVE_ROOT, ROOT, SYSTEM_DIR_MEMBER_NAME, userRoot } from '../config/index.mjs';
+import { NATIVE_ROOT, SYSTEM_DIR_MEMBER_NAME, userRoot } from '../config/index.mjs';
 import { ownerKey, parseOwnerKey } from './principal.mjs';
 import { listDevices, deviceById, revokeDevice, deleteDevice, setDevicesSuspended } from './device-registry.mjs';
 import { abortDevice, onlineDeviceIds } from './device-control.mjs';
@@ -181,8 +182,7 @@ export function setAccountDisabled(ref, disabled) {
     cutDevices(listDevices({ owner: key }).map((d) => d.id), '账号已停用');
     runs = stopRuns(key);
     releaseParkedClis(key, id).catch(() => {});
-    // 他铸的聊天快照是还在跑的对话（访客用的是号池、记他的账）：一并关掉；文件分享是静态拷贝，停用时留着，删号才收
-    closeSnapshotsOf(key, '铸它的账号已停用').catch(() => {});
+    // 文件分享是静态拷贝，停用时留着，删号才收
     emitEnded({ id, key, name: rec.name, reason: 'disabled' });
   }
   busPublish(key, { type: 'me.changed' });   // 他在线的页面重新问一次 /api/auth：停用了就退回登录页
@@ -208,6 +208,20 @@ export async function setAccountTier(ref, tier, opts = {}) {
   try { accountEvents.emit('downgraded', { id, key, name: rec.name }); } catch (e) { console.error('[account] downgraded 监听出错：', e?.message || e); }
   console.log(`[account] ${rec.name}（${id}）降为普通：中止 ${runs} 轮，收掉终端与浏览器`);
   return { ...r, runs };
+}
+
+// ── 按人改能用哪几个分页 ───────────────────────────────────────────────────
+// 收掉的当场生效：他在那一家正跑着的轮停下、进程收掉（各家自己接 'narrowed'），不等他的下一次请求。
+export function setAccountAgents(ref, list) {
+  const rec = users.getUser(ref);
+  if (!rec) return { error: '用户不存在' };
+  const had = users.userGrants(rec).agents, r = users.setAgents(ref, list);
+  const gone = r.error ? [] : had.filter((id) => !r.agents.includes(id));
+  if (!gone.length) return r;
+  const id = users.accountId(rec), key = userKeyOf(id);
+  if (gone.includes('claude')) { stopRuns(key); releaseParkedClis(key, id).catch(() => {}); }
+  try { accountEvents.emit('narrowed', { id, key, name: rec.name, agents: gone }); } catch (e) { console.error('[account] narrowed 监听出错：', e?.message || e); }
+  return r;
 }
 
 // ── 删号 ───────────────────────────────────────────────────────────────────
@@ -296,24 +310,6 @@ export function finishPendingData({ force = false } = {}) {
 const bootPending = setTimeout(() => { finishPendingData().then((n) => { if (n === 0 && users.listRetired().some((r) => r.data === 'pending')) schedulePending(); }).catch(() => {}); }, 15_000);
 bootPending.unref?.();
 
-// 它铸的聊天快照（公开 /c/ 链接）立即关停、访客那边在跑的轮一并中止（快照轮挂在 'c:<令牌>' 上，
-// 与 routes/chat-snapshot.mjs 的 snapKey 同一口径），桶随后由快照扫描器删除。
-async function closeSnapshotsOf(key, why = '铸它的账号已删除') {
-  let tokens = [];
-  try {
-    const store = JSON.parse(readFileSync(path.join(ROOT, 'chat-snapshots.json'), 'utf8') || '{}');
-    tokens = Object.entries(store || {}).filter(([, r]) => r && r.owner === key && !r.closed).map(([t]) => t);
-  } catch { return 0; }
-  if (!tokens.length) return 0;
-  let n = 0;
-  try {
-    const { closeSnapshot } = await import('../routes/chat-snapshot.mjs');
-    for (const t of tokens) if (closeSnapshot(t, why)) n++;
-  } catch {}
-  for (const t of tokens) stopRuns(ownerKey('snap', t));
-  return n;
-}
-
 // 成员侧的「管理员可见性」记录（_system/admin-access.json：consents / log 都按账号 id 分键）：
 // id 永不复用，留着无害，只是残留——删号时一并摘掉，经 runtime/admin-access.mjs 的 dropAccessOf，不在这里碰文件格式。
 function dropAdminAccess(id) {
@@ -323,7 +319,7 @@ function dropAdminAccess(id) {
 
 /**
  * 删号。ref = 登录名或 id；mode = 'purge'（默认）| 'archive'；drainMs = 等他的页面断开总线最多多久（默认 5 秒）。
- * 返回 { ok, id, name, data, archive, dataError, devices, forwards, runs, parked, snapshots, invites }；data 是数据的实际去向
+ * 返回 { ok, id, name, data, archive, dataError, devices, forwards, runs, parked, invites }；data 是数据的实际去向
  * （'purged' / 'archived' / 'partial' 没删干净 / 'kept' 没动 / 'pending' 还有页面连着、断开后自动处理），
  * dataError 说明为什么没按要求处理。
  */
@@ -340,7 +336,7 @@ export async function deleteAccount(ref, { mode = 'purge', drainMs = 5000 } = {}
   if (del.error) return del;
   // 他在线的页面马上重新问一次 /api/auth：未登录 → 自己断开总线（下面 ④ 等它断干净再动目录）
   busPublish(key, { type: 'me.changed' });
-  // ② 停掉它在跑的东西：在跑的轮、停放的 CLI（与下面的清理并行，④ 之前等它退干净）、设备、端口转发、快照、终端 / 浏览器池
+  // ② 停掉它在跑的东西：在跑的轮、停放的 CLI（与下面的清理并行，④ 之前等它退干净）、设备、端口转发、终端 / 浏览器池
   const runs = stopRuns(key);
   const parkedP = releaseParkedClis(key, id).catch(() => 0);
   const devs = listDevices({ owner: key, includeRevoked: true });
@@ -351,7 +347,6 @@ export async function deleteAccount(ref, { mode = 'purge', drainMs = 5000 } = {}
     dropForwardsOfDevice(d.id);
   }
   const forwards = dropForwardsOfOwner(key);
-  const snapshots = await closeSnapshotsOf(key);
   await callEach(POOLS, key);
   await callEach(SHARES, key);
   emitEnded({ id, key, name, reason: 'deleted', data: want });
@@ -386,5 +381,5 @@ export async function deleteAccount(ref, { mode = 'purge', drainMs = 5000 } = {}
   deviceAudit({ ev: 'account_delete', owner: key, devices: devs.length, data: data.mode });
   console.log(`[account] 删除 ${name}（${id}）：数据 ${data.mode}${data.error ? '（' + data.error + '）' : ''}，设备 ${devs.length}，转发 ${forwards}，中止 ${runs} 轮，停放会话 ${parked}`);
   // 账号已经删了，数据没处理完不算失败（不放进 error，免得接口回 400、审计漏记）：dataError 交给控制台提示
-  return { ok: true, id, name, data: data.mode, want, archive: data.archive || null, dataError: data.error || null, devices: devs.length, forwards, runs, parked, snapshots, invites };
+  return { ok: true, id, name, data: data.mode, want, archive: data.archive || null, dataError: data.error || null, devices: devs.length, forwards, runs, parked, invites };
 }

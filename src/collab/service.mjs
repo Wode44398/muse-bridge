@@ -19,7 +19,7 @@
 import './claude-driver.mjs';
 import './groups.mjs';
 import {
-  overviewGroups, listGroups, markActive, boardOf, setBoard, createGroup, updateGroup, handover, rememberGroupsCtx, noteGroupsChanged, GROUP_RE,
+  overviewGroups, listGroups, markActive, boardOf, setBoard, createGroup, updateGroup, handover, pauseGroup, resumeGroup, joinGroup, leaveGroup, groupOfSession, rememberGroupsCtx, noteGroupsChanged, GROUP_RE,
 } from './groups.mjs';
 import { groupsAllRev } from './groups/push.mjs';
 import { agentHints, setHints } from './strengths.mjs';
@@ -36,6 +36,7 @@ import { refreshWorkspaces } from './workspaces.mjs';
 import { currentRuns, rememberCtx, noteSpaceChanged, markDirty, snapshot } from './presence.mjs';
 import { callById, callsOf, callView, CALL_RE } from './calls.mjs';
 import { markSeen, REF_RE } from './seen.mjs';
+import { readQuick } from '../claude-quick-unread.mjs';
 import { onSpaceChanged, memorySummary } from './memory/index.mjs';
 import { familySnapshot, rootOfFamily, agentOf } from '../runtime/session-family.mjs';
 
@@ -197,6 +198,8 @@ export function markCollabSeen(ctx, body = {}) {
   for (const it of items) if (!REF_RE.test(String(it.ref || ''))) throw fail(400, `ref 不对：「${String(it.ref || '').slice(0, 80)}」——形如 <agent>:<会话 id>`);
   const r = markSeen(ctx, items);
   if (r.changed) { rememberCtx(ctx); markDirty(ctx.key); }
+  // 在主页通览里看过 / 标过已读的，Claude 侧栏的临时对话也跟着算看过
+  readQuick(ctx, Object.entries(r.seen).filter(([ref]) => ref.startsWith('claude:')).map(([ref, at]) => ({ id: ref.slice(7), at })));
   return { ok: true, changed: r.changed, seen: r.seen };
 }
 
@@ -298,6 +301,35 @@ export function collabGroupSet(ctx, body = {}) {
   const group = updateGroup(ctx, String(body.group || ''), patch);
   noteGroupsChanged(ctx);
   return { ok: true, group };
+}
+
+// 整组操作的公共部分：组 id 不给时取调用方自己所在的组。by = 'user' 或 { agent, sid }
+function groupIdOf(ctx, body, by) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, '请求体必须是 JSON 对象');
+  rememberGroupsCtx(ctx);
+  if (body.group) return String(body.group);
+  const g = by && by !== 'user' ? groupOfSession(ctx, by.agent, by.sid, { sync: true }) : null;
+  if (!g) throw fail(400, '要给 group（形如 grp_xxxxxxxx）');
+  return g.id;
+}
+/** 全组暂停：{ group? }。 */
+export async function collabGroupPause(ctx, body = {}, by = 'user') {
+  try { return await pauseGroup(ctx, groupIdOf(ctx, body, by), { by }); } finally { noteGroupsChanged(ctx); }
+}
+/** 全组继续：{ group?, text?, notes? }。env 同 collabGroupNew（规划者也被停下时，以用户身份告诉它）。 */
+export async function collabGroupResume(ctx, body = {}, by = 'user', env = null) {
+  const id = groupIdOf(ctx, body, by);
+  const tellPlanner = async (p, message) => {
+    const { callOp } = await import('../agent-api/registry.mjs');
+    return callOp(ctx, 'chat.send', { agent: p.agent, sessionId: p.sid, message }, await kernelEnv(ctx, by === 'user' ? env : null));
+  };
+  try { return await resumeGroup(ctx, id, { by, text: body.text, notes: body.notes }, { tellPlanner }); } finally { noteGroupsChanged(ctx); }
+}
+/** 已有会话入组 / 退组：{ group?, session: '<agent>:<sid>', on, name? }。 */
+export async function collabGroupMember(ctx, body = {}, by = 'user') {
+  const id = groupIdOf(ctx, body, by);
+  if (typeof body.on !== 'boolean') throw fail(400, 'on 要是 true / false');
+  try { return body.on ? await joinGroup(ctx, id, body.session, { by, name: String(body.name || '') }) : leaveGroup(ctx, id, String(body.session || ''), { by }); } finally { noteGroupsChanged(ctx); }
 }
 
 /** 接任：{ group, to: '<agent>:<sid>' } → { ok, group, moved, notified }。env 同 collabGroupNew（告诉接任者的那条消息以用户身份发）。 */

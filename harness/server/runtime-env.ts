@@ -154,6 +154,7 @@ export const ENV_REGISTRY: readonly EnvVar[] = [
   { name: "DIMENSIO_DISABLED_TOOLS", area: "沙箱与子进程", description: "关掉的工具名（逗号分隔），主会话与子 agent 都没有" },
   { name: "DIMENSIO_DISABLE_PROVIDERS", area: "沙箱与子进程", description: "关掉的 provider（逗号分隔）；租户默认关 local（本机模型）" },
   { name: "DIMENSIO_PROVIDER_SHARING", area: "bridge 集成", description: "1 = 管理员实例：自定义服务编辑器里出「共享给成员」开关（多用户 bridge 拉起管理员实例时给）" },
+  { name: "DIMENSIO_OWN_KEYS", area: "沙箱与子进程", description: "0 = 服主停用了成员自己的 API Key：已填的留着不用（起进程时的初值，之后由 bridge 推）", default: "1" },
   { name: "DIMENSIO_TENANT_PRIVATE_ENDPOINTS", area: "沙箱与子进程", description: "1 = 成员自建的自定义服务也可以连本机 / 内网地址（默认拒：防成员借服务端打内网）" },
   { name: "HEADLESS_BROWSER", area: "沙箱与子进程", description: "无头浏览器可执行文件（Browser / 截图工具用）", default: "自动找 Edge / Chrome" },
   { name: "DIMENSIO_BROWSER", area: "沙箱与子进程", description: "这台机器有没有浏览器：off = 当作没有（不提供 Browser / ReadPage / Eval / Network，提示词跟着降级），on = 一律当作有", default: "自动（本机 Chromium 系浏览器、桌面壳的浏览器宿主、经扩展连着的用户浏览器，有一个就算有）" },

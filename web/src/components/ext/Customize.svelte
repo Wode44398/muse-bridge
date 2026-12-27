@@ -9,23 +9,31 @@
   // 已装数据 = /api/extensions*（admin 门，与以前同一套接口）。样式全在 ./cz.css（.cz 前缀），令牌按明暗就地定义。
   // 两个范围（标题旁的分段）：「我自用」= 只进管理员自己的会话；「全服统一」= 给服务器上所有成员加装（成员的 Claude
   // 会话与定时任务都加载，管理员自己也用得上）。列表、上传、市场「已添加」、包级批量都按当前范围走（?scope= / body.scope）。
+  // 新设置外壳（skin='look'）：标题、类型标签归外壳；列表和每个详情各是一页（at 指着看哪一个），往里走、返回都交给 nav；
+  // 几页共用一份数据（store），确认框、提示条用外壳那一套；控件换成 kit 里的，别的靠 ./look.css 换样子。
   import './cz.css';
   import { untrack } from 'svelte';
   import { ui, me, agentOn } from '../../lib/state.svelte.js';
   import { extensionsNav } from '../../lib/extensionsNav.svelte.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { api, authHeaders } from '../../lib/api.js';
+  import { ExtStore, agentAllowed as allowed } from '../../lib/extStore.svelte.js';
   import { apiUrl } from '../../lib/server.js';
   import { renderMarkdown } from '../../lib/md.js';
   import { fileDrop } from '../../lib/dropPaste.js';
   import { t, tc, tr, locale, isEn } from '../../lib/i18n.js';
   import { ic, HERO_ART } from './icons.js';
+  import CzModal from './CzModal.svelte';
   import PluginsPanel from './PluginsPanel.svelte';   // 功能扩展 = bridge 的插件（内含「分页扩展」一节）
   import ConnDetail from './ConnDetail.svelte';       // 连接器详情 = 官方同款控制面板（连接 / 断开 / 工具权限）
   import { mcpAuth, authFlow, connSid, reserveAuthWindow, startConnectorAuth, submitAuthUrl, confirmAuth, cancelAuth, openAuthPage } from '../../lib/mcpAuth.svelte.js';
 
   // title：自己画大标题（桌面 / 单 agent 设置）；手机设置页自带 iOS 大标题，传 false
-  let { title = true } = $props();
+  // skin='look' 时另收：type 哪一类；at 这一页看的是哪一个（{ k: 'item', id } | { k: 'pkg', pkg } | { k: 'mk', kind, key }，不给是列表）；
+  // nav { open(at), tab(type), toast(话, 出错), confirm(问) }；live 这一页是不是看得见的那一页；
+  // ops 开关、生效 agent、工具权限走设置唯一的写入口（settings/panels/ops.js），没写成、还没有结果的写在那一项上
+  let { title = true, skin = '', type = '', at = null, store = null, kit: K = null, nav = null, live = true, ops = null } = $props();
+  const look = untrack(() => skin) === 'look';
   const dark = $derived(ui.theme !== 'light');
   let rootEl = $state();
 
@@ -33,84 +41,50 @@
   // Claude 与 dimensio，不摆范围切换、不管市场源；管理员加装给全服的技能在「我的」下面只读列出。
   const member = me.kind === 'user';
   const B = member ? '/api/my-extensions' : '/api/extensions';
+  const D = untrack(() => store) || new ExtStore(member);
 
   const errMsg = (e) => tr((e?.body && typeof e.body === 'object' ? e.body.error : typeof e?.body === 'string' ? e.body : '') || e?.message || String(e));
 
   // ═══ 范围 ═══
-  const SCOPE_KEY = 'bridge-ext-scope';
-  let scope = $state((typeof localStorage !== 'undefined' && localStorage.getItem(SCOPE_KEY)) === 'shared' ? 'shared' : 'admin');
-  let counts = $state({ admin: 0, shared: 0 });
-  let multiUser = $state(false);
-  const shared = $derived(scope === 'shared');
+  const shared = $derived(D.scope === 'shared');
   // 没开多用户时「全服」只有管理员自己用得上，不摆这个切换（已经装过全服扩展的照样摆，免得找不着）
-  const showScope = $derived(!member && (multiUser || counts.shared > 0 || shared));
+  const showScope = $derived(!member && (D.multiUser || D.counts.shared > 0 || shared));
   function setScope(v) {
-    if (v === scope) return;
-    scope = v; stack = []; items = []; loaded = false;
-    try { localStorage.setItem(SCOPE_KEY, v); } catch {}
-    load();
-    if (mk) loadMarket();
+    if (!D.switchScope(v)) return;
+    stack = [];
+    D.load();
+    if (D.mk) D.loadMarket();
   }
 
-  // ═══ 已装 ═══
-  let items = $state([]);
-  let sharedSkills = $state([]);   // 成员：管理员加装给全服的技能（只读）
-  let support = $state({});
-  let diagnostics = $state([]);
-  let loaded = $state(false);
-  let loadErr = $state('');
-  async function load() {
-    const want = scope;
-    try {
-      const r = await api.get(B + '?scope=' + want);
-      if (want !== scope) return;   // 加载途中切了范围：丢掉旧范围的结果
-      items = r.items || [];
-      sharedSkills = Array.isArray(r.shared) ? r.shared : [];
-      support = r.support || {};
-      diagnostics = Array.isArray(r.diagnostics) ? r.diagnostics : [];
-      if (r.counts) counts = r.counts;
-      multiUser = !!r.multiUser;
-      loaded = true; loadErr = '';
-    } catch (e) { loadErr = errMsg(e); loaded = true; }
-  }
-  load();
-
-  // ═══ 市场 ═══
-  let mk = $state(null);
-  let mkErr = $state('');
-  let mkTimer;
-  async function loadMarket(refresh = false) {
-    clearTimeout(mkTimer);
-    try {
-      const r = await api.get(B + '/market?scope=' + scope + (refresh ? '&refresh=1' : ''));
-      mk = r; mkErr = '';
-      if (r.building) mkTimer = setTimeout(() => loadMarket(), 2500);
-    } catch (e) { mkErr = errMsg(e); }
-  }
-  $effect(() => () => clearTimeout(mkTimer));
+  // ═══ 数据 ═══（lib/extStore；新外壳里由适配层在进页时取）
+  const load = () => D.load(), loadMarket = (refresh = false) => D.loadMarket(refresh);
+  if (!look) { load(); $effect(() => () => D.stop()); }
 
   // ═══ 类型 / 视图 ═══
   const TYPES = [
     { key: 'skill', label: t('技能'), glyph: 'skill' },
     { key: 'connector', label: t('连接器'), glyph: 'connector' },
-    { key: 'plugin', label: t('插件'), glyph: 'plugin' },
+    { key: 'plugin', label: look ? t('Claude 插件') : t('插件'), glyph: 'plugin' },
     { key: 'module', label: t('功能扩展'), glyph: 'box' },
-  ].filter((x) => !member || x.key === 'skill');
+  ].filter((x) => (!member || x.key === 'skill') && (!look || x.key !== 'module'));
   const glyphOf = (type) => TYPES.find((x) => x.key === type)?.glyph || 'box';
-  let curType = $state(member ? 'skill' : extensionsNav.type || 'skill');
-  extensionsNav.type = null;
+  let typeIn = $state(member ? 'skill' : extensionsNav.type || 'skill');
+  const curType = $derived(look ? type || typeIn : typeIn);
+  if (!look) extensionsNav.type = null;
+  /** 换到某一类的「我的」：新外壳里类型是页上的标签 */
+  function goMine(k) { view = 'mine'; if (look) nav?.tab(k); else typeIn = k; }
   const VIEW_KEY = 'bridge-ext-view';
   let view = $state((typeof localStorage !== 'undefined' && localStorage.getItem(VIEW_KEY)) || 'discover');
   $effect(() => { try { localStorage.setItem(VIEW_KEY, view); } catch {} });
   const isDiscover = $derived(view === 'discover' && curType !== 'module');
-  $effect(() => { if (isDiscover && !mk) loadMarket(); });
+  $effect(() => { if ((look ? (at ? at.k === 'mk' : isDiscover) : isDiscover) && !D.mk) untrack(() => loadMarket()); });
 
   let query = $state('');
   let fMarket = $state('');      // 发现：来源市场
   let fCat = $state('');         // 发现：分类
   let fState = $state('');       // 我的：'' | on | off
   let sortBy = $state('rec');    // 发现：rec | name；我的：rec(=名称) | updated
-  function setType(k) { curType = k; stack = []; fCat = ''; shown = PAGE; }
+  function setType(k) { typeIn = k; stack = []; fCat = ''; shown = PAGE; }
 
   // ═══ 文案 ═══
   const MARKET_LABEL = {
@@ -142,19 +116,19 @@
   };
   const heroEntry = $derived.by(() => {
     const h = HERO[curType];
-    if (!h || !mk) return null;
-    const list = h.kind === 'connector' ? mk.connectors : mk.plugins;
+    if (!h || !D.mk) return null;
+    const list = h.kind === 'connector' ? D.mk.connectors : D.mk.plugins;
     return list?.find((x) => x.key === h.key) || null;
   });
 
   // ═══ 发现：数据整形 ═══
   const marketList = $derived.by(() => {
-    if (!mk) return [];
-    if (curType === 'skill') return mk.skills || [];
-    if (curType === 'connector') return mk.connectors || [];
+    if (!D.mk) return [];
+    if (curType === 'skill') return D.mk.skills || [];
+    if (curType === 'connector') return D.mk.connectors || [];
     if (curType === 'plugin') {
       const seen = new Set();
-      return (mk.plugins || []).filter((p) => (seen.has(p.name) ? false : (seen.add(p.name), true)));
+      return (D.mk.plugins || []).filter((p) => (seen.has(p.name) ? false : (seen.add(p.name), true)));
     }
     return [];
   });
@@ -186,14 +160,14 @@
   }
 
   // 已添加判定：服务端按来源给的 key + 同类型同名兜底
-  const instSet = $derived(new Set(mk?.installed || []));
+  const instSet = $derived(new Set(D.mk?.installed || []));
   function isInstalled(kind, e) {
     if (!e) return false;
     if (kind === 'skillpack') {
-      const m = (mk?.skills || []).filter((s) => s.market === e.market && s.plugin === e.name);
+      const m = (D.mk?.skills || []).filter((s) => s.market === e.market && s.plugin === e.name);
       return m.length > 0 && m.every((s) => isInstalled('skill', s));
     }
-    return instSet.has(`${kind}:${e.key}`) || items.some((x) => x.type === kind && x.name === e.name);
+    return instSet.has(`${kind}:${e.key}`) || D.items.some((x) => x.type === kind && x.name === e.name);
   }
   const srcKey = (it) => {
     const s = it?.source;
@@ -204,60 +178,55 @@
     return '';
   };
 
-  let busy = $state({});   // key → true
   async function install(kind, e) {
-    if (!e || busy[e.key] || isInstalled(kind, e)) return;
+    if (!e || D.busy[e.key] || isInstalled(kind, e)) return;
     // 远程连接器（不用填凭据的）：添加完直接去它的登录授权页——授权地址要等服务端几秒，先在这一下点击里占个标签
     const authNow = !member && kind === 'connector' && e.transport && e.transport !== 'stdio' && !needsCreds(e);
     let win = authNow ? reserveAuthWindow() : null;
-    busy = { ...busy, [e.key]: true };
+    D.busy = { ...D.busy, [e.key]: true };
     try {
-      const r = await api.post(B + '/market/install', { kind, key: e.key, scope });
+      const r = await api.post(B + '/market/install', { kind, key: e.key, scope: D.scope });
       const got = r.items || [];
-      if (mk) mk = { ...mk, installed: [...(mk.installed || []), ...got.map(srcKey).filter(Boolean)] };
+      if (D.mk) D.mk = { ...D.mk, installed: [...(D.mk.installed || []), ...got.map(srcKey).filter(Boolean)] };
       await load();
       if (r.skipped?.length) showToast(t('已添加 {n} 项，跳过 {m} 项', { n: got.length, m: r.skipped.length }));
       else showToast(got.length > 1 ? t('已添加 {n} 项', { n: got.length }) : t('已添加「{name}」', { name: got[0]?.name || e.name }));
       // 连接器带 ${占位} 的凭据：直接打开编辑表单让人填
       const c = got.find((x) => x.type === 'connector');
-      if (c && kind === 'connector' && needsCreds(e)) { const cur = items.find((x) => x.id === c.id); if (cur) openConnForm(cur); }
+      if (c && kind === 'connector' && needsCreds(e)) { const cur = D.items.find((x) => x.id === c.id); if (cur) openConnForm(cur); }
       else if (c && authNow) {
         // 落到它的控制面板（「我的」里），同时开始授权：不需要登录的服务端会直接回「已连接」并收掉占位标签
-        curType = 'connector'; view = 'mine'; stack = [{ k: 'item', id: c.id }];
-        queueMicrotask(toTop);
+        showConn(c.id);
         startConnectorAuth(c.id, c.connector?.key, win);
         win = null;
       }
     } catch (err) { showToast(errMsg(err), true); }
     finally {
       if (win) { try { win.close(); } catch {} }
-      const b = { ...busy }; delete b[e.key]; busy = b;
+      const b = { ...D.busy }; delete b[e.key]; D.busy = b;
     }
   }
 
   // ═══ 连接器：状态 / 授权 / 工具权限 ═══
   // 状态与工具清单：服务端起短命 CLI 探（按身份缓存 1 分钟），只探远程连接器；授权完成的那一条直接用流程结局里的新状态
-  let connSt = $state({});          // 连接器 id → { status, tools[], oauth, error? }
-  let connStBusy = $state(false);
-  let connStAt = 0;
-  const hasRemoteConn = $derived(items.some((x) => x.type === 'connector' && x.connector?.transport !== 'stdio'));
+  const hasRemoteConn = $derived(D.items.some((x) => x.type === 'connector' && x.connector?.transport !== 'stdio'));
   async function loadConnSt(refresh = false) {
-    if (member || connStBusy) return;
-    connStBusy = true; connStAt = Date.now();
-    try { const r = await api.get('/api/mcp-oauth/connectors' + (refresh ? '?refresh=1' : '')); connSt = { ...connSt, ...(r.statuses || {}) }; }
+    if (member || D.connStBusy) return;
+    D.connStBusy = true; D.connStAt = Date.now();
+    try { const r = await api.get('/api/mcp-oauth/connectors' + (refresh ? '?refresh=1' : '')); D.connSt = { ...D.connSt, ...(r.statuses || {}) }; }
     catch (e) { if (refresh) showToast(errMsg(e), true); }
-    finally { connStBusy = false; }
+    finally { D.connStBusy = false; }
   }
   // 看到连接器（「我的」列表或某个连接器的面板）时取一次；30 秒内不重复取
   $effect(() => {
-    if (member || !loaded || !hasRemoteConn || curType !== 'connector') return;
+    if (member || !live || !D.loaded || !hasRemoteConn || curType !== 'connector') return;
     if (view !== 'mine' && selItem?.type !== 'connector') return;
-    if (Date.now() - connStAt > 30_000) untrack(() => loadConnSt());
+    if (Date.now() - D.connStAt > 30_000) untrack(() => loadConnSt());
   });
   // 有连接失败的（多半是本机服务没开）：页面开着就每 15 秒复查一次，服务一起来状态自己变回已连接
-  const anyConnFailed = $derived(Object.values(connSt).some((s) => s && s.status === 'failed'));
+  const anyConnFailed = $derived(Object.values(D.connSt).some((s) => s && s.status === 'failed'));
   $effect(() => {
-    if (member || !loaded || !anyConnFailed || curType !== 'connector') return;
+    if (member || !live || !D.loaded || !anyConnFailed || curType !== 'connector') return;
     if (view !== 'mine' && selItem?.type !== 'connector') return;
     const tm = setInterval(() => { if (document.visibilityState === 'visible') loadConnSt(); }, 15_000);
     return () => clearInterval(tm);
@@ -269,8 +238,8 @@
       if (!k.startsWith('ext:') || !['done', 'error', 'expired'].includes(f.status) || seenFlows.has(f.id + f.status)) continue;
       seenFlows.add(f.id + f.status);
       const id = k.slice(4, k.indexOf('|'));
-      if (f.connector) connSt = { ...untrack(() => connSt), [id]: { ...(untrack(() => connSt[id]) || {}), ...f.connector } };
-      if (f.status === 'done') { connStAt = 0; setTimeout(() => loadConnSt(), 300); }
+      if (f.connector) D.connSt = { ...untrack(() => D.connSt), [id]: { ...(untrack(() => D.connSt[id]) || {}), ...f.connector } };
+      if (f.status === 'done') { D.connStAt = 0; setTimeout(() => loadConnSt(), 300); }
     }
   });
   const connFlow = (it) => authFlow(connSid(it.id), it.connector?.key);
@@ -284,14 +253,15 @@
   async function disconnect(it) {
     try {
       const r = await api.post('/api/mcp-oauth/disconnect', { connector: it.id });
-      connSt = { ...connSt, [it.id]: r.status || { status: 'needs-auth' } };
+      D.connSt = { ...D.connSt, [it.id]: r.status || { status: 'needs-auth' } };
       showToast(r.cleared ? t('已断开「{name}」', { name: it.name }) : t('未找到已保存的登录信息'), !r.cleared);
     } catch (e) { showToast(errMsg(e), true); }
   }
   async function setToolPolicy(it, map) {
-    const prev = it.connector?.tools || {};
+    const prev = (look ? ops.at('policy', it.id).value : it.connector?.tools) || {};   // 前一次还没有结果时，在它上面接着改
     const next = { ...prev };
     for (const [k, v] of Object.entries(map)) { if (v === 'always_ask') delete next[k]; else next[k] = v; }
+    if (look) { ops.set('policy', it.id, next); return; }
     patchItem({ ...it, connector: { ...it.connector, tools: next } });
     try { const r = await api.post(B + '/update', { id: it.id, toolPolicy: map }); patchItem(r.item); }
     catch (e) { patchItem({ ...it, connector: { ...it.connector, tools: prev } }); showToast(errMsg(e), true); }
@@ -303,9 +273,9 @@
     const f = connFlow(it);
     if (f && ['starting', 'waiting'].includes(f.status)) return { k: 'busy', text: t('等待授权') };
     if (f && f.status === 'error' && !f.needsApp) return { k: 'fail', text: t('授权失败'), tip: tr(f.error || '') };
-    const s = connSt[it.id];
+    const s = D.connSt[it.id];
     if (s && s.status !== 'connected' && ((s.oauthApp && !s.oauthApp.configured) || f?.needsApp)) return { k: 'app', text: t('需要配置') };
-    if (!s) return connStBusy ? { k: 'busy', text: '' } : { k: 'local', text: '—' };
+    if (!s) return D.connStBusy ? { k: 'busy', text: '' } : { k: 'local', text: '—' };
     if (s.status === 'connected') return { k: 'ok', text: '' };
     if (s.status === 'needs-auth') return { k: 'auth', text: t('需要登录') };
     if (s.status === 'failed' && s.offline) return { k: 'local', text: t('未运行') };
@@ -318,7 +288,7 @@
   const needsCreds = (e) => Object.values({ ...(e.spec?.env || {}), ...(e.spec?.headers || {}) }).some((v) => /\$\{/.test(String(v)));
 
   // ═══ 我的：数据整形 ═══
-  const mineAll = $derived(items.filter((x) => x.type === curType));
+  const mineAll = $derived(D.items.filter((x) => x.type === curType));
   const mineCards = $derived.by(() => {
     const groups = new Map();
     const loose = [];
@@ -338,21 +308,23 @@
     const cmp = sortBy === 'updated' ? (a, b) => b.updated - a.updated : (a, b) => a.name.localeCompare(b.name);
     return [...pk.sort(cmp), ...loose.sort(cmp)];
   });
-  const countOf = (k) => items.filter((x) => x.type === k).length;
+  const countOf = (k) => D.items.filter((x) => x.type === k).length;
 
-  async function toggleEnabled(item) {
-    const v = !item.enabled;
-    items = items.map((x) => (x.id === item.id ? { ...x, enabled: v } : x));
+  async function toggleEnabled(item, want) {
+    const v = typeof want === 'boolean' ? want : !item.enabled;
+    if (look) { ops.set('enabled', item.id, v); return; }
+    D.items = D.items.map((x) => (x.id === item.id ? { ...x, enabled: v } : x));
     try { const r = await api.post(B + '/update', { id: item.id, enabled: v }); patchItem(r.item); }
     catch (e) { patchItem({ ...item, enabled: !v }); showToast(errMsg(e), true); }
   }
-  function patchItem(item) { items = items.map((x) => (x.id === item.id ? item : x)); }
-  const pkgMembers = (pkg) => items.filter((x) => x.pkg === pkg);
+  function patchItem(item) { D.items = D.items.map((x) => (x.id === item.id ? item : x)); }
+  const pkgMembers = (pkg) => D.items.filter((x) => x.pkg === pkg);
   async function togglePkg(pkg) {
     const ms = pkgMembers(pkg);
     const v = !ms.every((x) => x.enabled);
-    items = items.map((x) => (x.pkg === pkg ? { ...x, enabled: v } : x));
-    try { await api.post(B + '/bulk', { pkg, scope, action: v ? 'enable' : 'disable' }); }
+    if (look) { ops.set('pkg', pkg, v); return; }
+    D.items = D.items.map((x) => (x.pkg === pkg ? { ...x, enabled: v } : x));
+    try { await api.post(B + '/bulk', { pkg, scope: D.scope, action: v ? 'enable' : 'disable' }); }
     catch (e) { showToast(errMsg(e), true); }
     finally { await load(); }
   }
@@ -365,12 +337,7 @@
     { key: 'codex', label: 'Codex' },
     { key: 'agy', label: 'Antigravity' },
   ].filter((a) => (a.key === 'claude' || agentOn(a.key)) && (!member || (a.key !== 'codex' && a.key !== 'agy'))));
-  function agentAllowed(item, key) {
-    const s = support[item.type]?.[key];
-    if (!s) return false;
-    if (s === 'stdio' && item.type === 'connector' && item.connector?.transport !== 'stdio') return false;
-    return true;
-  }
+  const agentAllowed = (item, key) => allowed(D.support, item, key);
   function agentDeniedWhy(item, key) {
     if (item.type === 'plugin') return t('仅 Claude Code 支持插件');
     if (item.type === 'connector' && key === 'codex') return t('Codex 仅支持 stdio 连接器');
@@ -392,35 +359,46 @@
   async function togglePkgAgent(pkg, key) {
     const st = pkgAgentState(pkgMembers(pkg), key);
     if (st === 'na') { showToast(t('包内无支持 {agent} 的扩展', { agent: AGENTS.find((a) => a.key === key)?.label ?? key }), true); return; }
-    try { await api.post(B + '/bulk', { pkg, scope, action: 'agents', agents: { [key]: st === 'off' } }); await load(); }
+    try { await api.post(B + '/bulk', { pkg, scope: D.scope, action: 'agents', agents: { [key]: st === 'off' } }); await load(); }
     catch (e) { showToast(errMsg(e), true); }
   }
+  /** 新外壳：一项的状态摊给整行的开关 */
+  const flat = (op) => ({ on: op.on, state: op.state, error: op.error, onretry: op.onretry, onrecheck: op.onrecheck, stale: op.stale });
   const agentTags = (it) => AGENTS.filter((a) => it.agents?.[a.key] && agentAllowed(it, a.key)).map((a) => a.label);
 
   // ═══ 详情栈（本页内推入）═══
-  let stack = $state([]);   // { k: 'item', id } | { k: 'pkg', pkg } | { k: 'mk', kind, key }
+  let stack = $state(untrack(() => (at ? [at] : [])));   // { k: 'item', id } | { k: 'pkg', pkg } | { k: 'mk', kind, key }
   const top = $derived(stack[stack.length - 1] || null);
-  const selItem = $derived(top?.k === 'item' ? items.find((x) => x.id === top.id) || null : null);
+  const selItem = $derived(top?.k === 'item' ? D.items.find((x) => x.id === top.id) || null : null);
   const selPkg = $derived(top?.k === 'pkg' ? top.pkg : null);
   const selPkgMembers = $derived(selPkg ? pkgMembers(selPkg) : []);
   const selMk = $derived.by(() => {
-    if (top?.k !== 'mk' || !mk) return null;
-    const list = top.kind === 'skill' ? mk.skills : top.kind === 'connector' ? mk.connectors : mk.plugins;
+    if (top?.k !== 'mk' || !D.mk) return null;
+    const list = top.kind === 'skill' ? D.mk.skills : top.kind === 'connector' ? D.mk.connectors : D.mk.plugins;
     return list?.find((x) => x.key === top.key) || null;
   });
   function toTop() {
     const sc = rootEl?.closest('.scroll, .pg-scroll, .main-scroll, .pg-body');
     if (sc) sc.scrollTop = 0;
   }
-  function push(v) { stack = [...stack, v]; queueMicrotask(toTop); }
+  function push(v) { if (look) { nav?.open(v); return; } stack = [...stack, v]; queueMicrotask(toTop); }
+  /** 刚添加的连接器：打开它的控制面板 */
+  function showConn(id) {
+    if (look) { view = 'mine'; nav?.open({ k: 'item', id }); return; }
+    typeIn = 'connector'; view = 'mine'; stack = [{ k: 'item', id }];
+    queueMicrotask(toTop);
+  }
   function pop() { stack = stack.slice(0, -1); }
-  function openItem(it) { push({ k: 'item', id: it.id }); loadFiles(it); }
+  function openItem(it) { push({ k: 'item', id: it.id }); if (!look) loadFiles(it); }
+  // 新外壳里详情单独一页：读到了是哪一个再取它的文件
+  let filesOf = '';
+  $effect(() => { const it = look ? selItem : null; if (it && it.id !== filesOf) untrack(() => { filesOf = it.id; loadFiles(it); }); });
   function openCard(c) { if (c.k === 'pkg') push({ k: 'pkg', pkg: c.name }); else openItem(c.item); }
   function openMk(kind, e) { push({ k: 'mk', kind, key: e.key }); }
   // 包被整包卸载 / 单项被卸载：栈里指向它的层自动退掉
   $effect(() => {
-    if (!loaded) return;
-    const ok = (v) => v.k === 'item' ? items.some((x) => x.id === v.id) : v.k === 'pkg' ? items.some((x) => x.pkg === v.pkg) : true;
+    if (!D.loaded || look) return;   // 新外壳里由适配层答「没有了」，外壳退回列表
+    const ok = (v) => v.k === 'item' ? D.items.some((x) => x.id === v.id) : v.k === 'pkg' ? D.items.some((x) => x.pkg === v.pkg) : true;
     if (stack.some((v) => !ok(v))) stack = stack.filter(ok);
   });
 
@@ -466,13 +444,13 @@
     if (!ok) { upErr = upType === 'plugin' ? t('插件仅支持 .zip 文件') : t('技能仅支持 .md、.zip 或 .skill 文件'); return; }
     upBusy = true; upErr = '';
     try {
-      const q = `${B}/upload?type=${upType}&name=${encodeURIComponent(f.name)}` + (upReplace ? `&replace=${encodeURIComponent(upReplace.id)}` : '') + (!upReplace && upPkg.trim() ? `&pkg=${encodeURIComponent(upPkg.trim())}` : '') + (!upReplace ? `&scope=${scope}` : '');
+      const q = `${B}/upload?type=${upType}&name=${encodeURIComponent(f.name)}` + (upReplace ? `&replace=${encodeURIComponent(upReplace.id)}` : '') + (!upReplace && upPkg.trim() ? `&pkg=${encodeURIComponent(upPkg.trim())}` : '') + (!upReplace ? `&scope=${D.scope}` : '');
       const r = await api.post(q, f);
       upOpen = false;
       showToast(upReplace ? t('已替换「{name}」', { name: r.item.name }) : t('已添加「{name}」', { name: r.item.name }));
       await load();
       if (selItem && selItem.id === r.item.id) loadFiles(r.item);
-      if (!upReplace) { curType = upType; view = 'mine'; }
+      if (!upReplace) goMine(upType);
     } catch (e) { upErr = errMsg(e); }
     finally { upBusy = false; if (!upOpen) upReplace = null; }
   }
@@ -505,7 +483,7 @@
     connBusy = true; connErr = '';
     try {
       const body = {
-        ...(conn.id ? { id: conn.id } : { scope }),
+        ...(conn.id ? { id: conn.id } : { scope: D.scope }),
         name: conn.name, description: conn.description, transport: conn.transport, command: conn.command,
         args: conn.argsText.split('\n').map((s) => s.trim()).filter(Boolean),
         env: kvParse(conn.envText), url: conn.url, headers: kvParse(conn.headersText),
@@ -514,19 +492,18 @@
       connOpen = false;
       showToast(conn.id ? t('已保存') : t('已添加「{name}」', { name: r.item.name }));
       await load();
-      if (!conn.id) { curType = 'connector'; view = 'mine'; }
+      if (!conn.id) goMine('connector');
     } catch (e) { connErr = errMsg(e); }
     finally { connBusy = false; }
   }
   // 一键添加内置的本地连接器（现在只有 Figma 只读，用个人访问令牌；Muse 上令牌由平台保管，不用填）
   async function addPreset(preset) {
     try {
-      const r = await api.post(B + '/connector-preset', { preset, scope });
+      const r = await api.post(B + '/connector-preset', { preset, scope: D.scope });
       await load();
-      curType = 'connector'; view = 'mine'; stack = [{ k: 'item', id: r.item.id }];
-      queueMicrotask(toTop);
+      showConn(r.item.id);
       if (r.needsKey) {
-        const cur = items.find((x) => x.id === r.item.id);
+        const cur = D.items.find((x) => x.id === r.item.id);
         if (cur) { openConnForm(cur); conn.envText = 'FIGMA_API_KEY='; }
       } else showToast(r.existed ? t('「{name}」已安装', { name: r.item.name }) : t('已添加「{name}」', { name: r.item.name }));
     } catch (e) { showToast(errMsg(e), true); }
@@ -546,6 +523,7 @@
     finally { srcBusy = false; }
   }
   async function removeSource(repo) {
+    if (look && !(await askConfirm({ title: t('移除市场「{name}」？', { name: mLabel(repo) }), desc: t('已添加的内容不受影响。'), yes: t('移除') }))) return;
     try { await api.post(B + '/market/sources', { action: 'remove', repo }); if (fMarket === repo) fMarket = ''; await loadMarket(true); }
     catch (e) { srcErr = errMsg(e); }
   }
@@ -564,13 +542,13 @@
   }
   async function uninstall(item) {
     if (!(await askConfirm({ title: t('卸载「{name}」？', { name: item.name }), desc: shared ? t('将删除其全部文件，所有成员的会话将不再加载该扩展。此操作无法撤销。') : t('将删除其全部文件，并从所有 agent 中移除。此操作无法撤销。'), yes: t('卸载'), danger: true }))) return;
-    try { await api.post(B + '/delete', { id: item.id }); showToast(t('已卸载')); await load(); if (mk) loadMarket(); }
+    try { await api.post(B + '/delete', { id: item.id }); showToast(t('已卸载')); await load(); if (D.mk) loadMarket(); }
     catch (e) { showToast(errMsg(e), true); }
   }
   async function pkgUninstall(pkg) {
     const n = pkgMembers(pkg).length;
     if (!(await askConfirm({ title: t('卸载整包「{name}」？', { name: pkg }), desc: shared ? t('将删除包内 {n} 个扩展的全部文件，所有成员的会话将不再加载这些扩展。此操作无法撤销。', { n }) : t('将删除包内 {n} 个扩展的全部文件，并从所有 agent 中移除。此操作无法撤销。', { n }), yes: t('卸载整包'), danger: true }))) return;
-    try { await api.post(B + '/bulk', { pkg, scope, action: 'delete' }); showToast(t('已卸载整包')); await load(); if (mk) loadMarket(); }
+    try { await api.post(B + '/bulk', { pkg, scope: D.scope, action: 'delete' }); showToast(t('已卸载整包')); await load(); if (D.mk) loadMarket(); }
     catch (e) { showToast(errMsg(e), true); }
   }
 
@@ -578,21 +556,25 @@
   let toast = $state({ on: false, msg: '', err: false });
   let toastTimer;
   function showToast(msg, err = false) {
+    if (look) { nav?.toast(msg, err); return; }
     toast = { on: true, msg, err };
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { toast = { ...toast, on: false }; }, 2800);
   }
   let confirmState = $state(null);
-  const askConfirm = (opts) => new Promise((resolve) => { confirmState = { ...opts, resolve }; });
+  const askConfirm = (opts) => (look ? nav.confirm(opts) : new Promise((resolve) => { confirmState = { ...opts, resolve }; }));
   function settleConfirm(v) { const r = confirmState?.resolve; confirmState = null; r && r(v); }
 
   // ═══ 弹出菜单（添加 / 筛选 / 排序）═══
-  let pop_ = $state('');   // '' | add | filter | sort
+  let pop_ = $state('');   // '' | add | filter | sort；新外壳里只有 add，是一个弹层
+  let addEl = $state();
   function togglePop(k) { pop_ = pop_ === k ? '' : k; }
-  function onWinDown(e) { if (pop_ && !e.target.closest?.('.cz-pop, .cz-popbtn')) pop_ = ''; }
+  function onWinDown(e) { if (pop_ && !look && !e.target.closest?.('.cz-pop, .cz-popbtn')) pop_ = ''; }
 
   // ═══ 返回：确认 → 弹窗 → 菜单 → 详情栈（设置页自己的返回在最后）═══
-  const layerOpen = $derived(!!confirmState || upOpen || connOpen || srcOpen || !!pop_ || stack.length > 0);
+  // 新外壳里弹窗、菜单自己登记返回层，详情是单独的页
+  const layerOpen = $derived(look ? false : !!confirmState || upOpen || connOpen || srcOpen || !!pop_ || stack.length > 0);
+  const closeUp = () => { if (!upBusy) { upOpen = false; upReplace = null; } }, closeConn = () => { if (!connBusy) connOpen = false; }, closeSrc = () => { srcOpen = false; };
   function backOne() {
     if (confirmState) { settleConfirm(false); return; }
     if (upOpen) { if (!upBusy) { upOpen = false; upReplace = null; } return; }
@@ -626,9 +608,13 @@
 <svelte:window onkeydowncapture={onKey} onpointerdown={onWinDown} />
 
 <!-- ─────────── 片段 ─────────── -->
-{#snippet sw(on, onclick, label)}
-  <button class="cz-sw" class:on role="switch" aria-checked={on} aria-label={label} onclick={(e) => { e.stopPropagation(); onclick(); }}><span></span></button>
+<!-- key、item：新外壳里它是适配层的哪一项（settings/adapters/skills） -->
+{#snippet sw(on, onclick, label, key = '', item = '')}
+  {#if K}{@const op = ops.at(key, item)}<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions --><span class="cz-stop" onclick={(e) => e.stopPropagation()}><K.Switch on={op.on} state={op.state} disabled={op.disabled} {label} onchange={(v) => ops.set(key, item, v)} /></span>{:else}<button class="cz-sw" class:on role="switch" aria-checked={on} aria-label={label} onclick={(e) => { e.stopPropagation(); onclick(); }}><span></span></button>{/if}
 {/snippet}
+
+<!-- 新外壳：详情顶上的总开关是一行；市场条目是一颗「添加」 -->
+{#snippet topSwitch(key, item)}{@const op = ops.at(key, item)}<div class="cz-list cz-top"><K.ToggleRow label={t('启用')} {...flat(op)} onchange={(v) => ops.set(key, item, v)} /></div>{/snippet}
 
 {#snippet mkCard(kind, e)}
   {@const inst = isInstalled(kind, e)}
@@ -639,10 +625,10 @@
       <p class="cz-desc">{e.description || (kind === 'connector' ? t('{plugin} 附带的 MCP 服务', { plugin: e.pluginTitle }) : '')}</p>
       <span class="cz-foot">{mkFoot(kind, e)}</span>
     </div>
-    <button class="cz-add" class:done={inst} class:busy={busy[e.key]} disabled={inst || busy[e.key]}
+    <button class="cz-add" class:done={inst} class:busy={D.busy[e.key]} disabled={inst || D.busy[e.key]}
       title={inst ? t('已添加') : t('添加')} aria-label={inst ? t('已添加') : t('添加 {name}', { name: e.title || e.name })}
       onclick={(ev) => { ev.stopPropagation(); install(kind, e); }}>
-      {#if busy[e.key]}<span class="cz-spin"></span>{:else}{@html ic(inst ? 'check' : 'plus', 1.8)}{/if}
+      {#if D.busy[e.key]}<span class="cz-spin"></span>{:else}{@html ic(inst ? 'check' : 'plus', 1.8)}{/if}
     </button>
   </div>
 {/snippet}
@@ -655,48 +641,51 @@
     <div class="cz-body">
       <b class="cz-name">{c.name}</b>
       <p class="cz-desc">{c.k === 'pkg' ? count(curType, c.members.length) + (c.members.length ? ' · ' + c.members.slice(0, 4).map((m) => m.name).join(t('、')) + (c.members.length > 4 ? ' …' : '') : '') : (c.item.description || t('暂无描述'))}</p>
-      <span class="cz-foot">{on ? (tags.length ? tags.join(' · ') : t('未对任何 agent 生效')) : t('已停用')}</span>
+      {#snippet foot()}<span class="cz-foot">{on ? (tags.length ? tags.join(' · ') : t('未对任何 agent 生效')) : t('已停用')}</span>{/snippet}
+      {#if K}{@const op = c.k === 'pkg' ? ops.at('pkg', c.name) : ops.at('enabled', c.item.id)}<K.Said state={op.state} error={op.error} onretry={op.onretry} onrecheck={op.onrecheck} children={foot} />{:else}{@render foot()}{/if}
     </div>
-    {@render sw(on, () => (c.k === 'pkg' ? togglePkg(c.name) : toggleEnabled(c.item)), c.k === 'pkg' ? t('启用整包 {name}', { name: c.name }) : t('启用 {name}', { name: c.name }))}
+    {@render sw(on, () => (c.k === 'pkg' ? togglePkg(c.name) : toggleEnabled(c.item)), c.k === 'pkg' ? t('启用整包 {name}', { name: c.name }) : t('启用 {name}', { name: c.name }), c.k === 'pkg' ? 'pkg' : 'enabled', c.k === 'pkg' ? c.name : c.item.id)}
   </div>
 {/snippet}
 
-{#snippet agentRows(rows)}
+{#snippet agentRows(rows, key, of)}
   <div class="cz-list">
+    {#if K}{#each rows as r (r.key)}{@const one = of + '\n' + r.key}{@const op = ops.at(key, one)}<K.ToggleRow mark={r.key} label={r.label} sub={r.sub} {...flat(op)} disabled={r.na || op.disabled} onchange={(v) => ops.set(key, one, v)} />{/each}{:else}
     {#each rows as r (r.key)}
       <button class="cz-li" class:dis={r.na} onclick={r.onclick}>
         <span class="cz-ck" class:on={r.state === 'on'} class:mixed={r.state === 'mixed'}>{#if r.state === 'on'}{@html ic('check', 2.4)}{:else if r.state === 'mixed'}<i></i>{/if}</span>
         <span class="cz-li-tx"><span>{r.label}</span>{#if r.sub}<small>{r.sub}</small>{/if}</span>
       </button>
-    {/each}
+    {/each}{/if}
   </div>
 {/snippet}
 
 <!-- ─────────── 主体 ─────────── -->
-<div class="cz" class:light={!dark} bind:this={rootEl}>
+<div class="cz" class:light={!dark} class:czl={look} bind:this={rootEl}>
   {#if top}
     <!-- ═══ 详情 ═══ -->
-    <div class="cz-crumb">
+    {#if !look}<div class="cz-crumb">
       <button class="cz-back" onclick={pop}>{@html ic('back', 2)}<span>{stack.length > 1 ? t('返回') : typeLabel(curType)}</span></button>
-    </div>
+    </div>{/if}
 
     {#if selMk}
       {@const kind = top.kind}
       {@const inst = isInstalled(kind, selMk)}
-      <div class="cz-dh">
+      {#if !look}<div class="cz-dh">
         <span class="cz-tile lg">{@html ic(glyphOf(kind))}</span>
         <div class="cz-dh-tx">
           <h2>{selMk.title || selMk.name}</h2>
           <p>{mLabel(selMk.market)}{selMk.pluginTitle && kind !== 'plugin' ? ' · ' + selMk.pluginTitle : ''}</p>
         </div>
-        <button class="cz-btn pri" disabled={inst || busy[selMk.key]} onclick={() => install(kind, selMk)}>
-          {#if busy[selMk.key]}<span class="cz-spin"></span>{t('正在添加…')}{:else if inst}{@html ic('check', 2)}{t('已添加')}{:else}{t('添加')}{/if}
+        <button class="cz-btn pri" disabled={inst || D.busy[selMk.key]} onclick={() => install(kind, selMk)}>
+          {#if D.busy[selMk.key]}<span class="cz-spin"></span>{t('正在添加…')}{:else if inst}{@html ic('check', 2)}{t('已添加')}{:else}{t('添加')}{/if}
         </button>
-      </div>
+      </div>{/if}
       {#if selMk.description}<p class="cz-lead sel-text">{selMk.description}</p>{/if}
+      {#if K}<div class="cz-go"><K.Btn kind={inst ? 'plain' : 'main'} busy={!!D.busy[selMk.key]} busyText={t('正在添加…')} disabled={inst} onclick={() => install(kind, selMk)}>{inst ? t('已添加') : t('添加')}</K.Btn></div>{/if}
       <div class="cz-sec">{t('详情')}</div>
       <div class="cz-list">
-        <div class="cz-kv"><span>{t('类型')}</span><b>{typeLabel(kind)}</b></div>
+        <div class="cz-kv"><span>{t('类型')}</span><b>{typeLabel(kind) || t('技能')}</b></div>
         <div class="cz-kv"><span>{t('来源')}</span><b>{mLabel(selMk.market)}</b></div>
         {#if kind !== 'plugin' && selMk.pluginTitle}<div class="cz-kv"><span>{t('所属插件')}</span><b>{selMk.pluginTitle}</b></div>{/if}
         {#if selMk.category}<div class="cz-kv"><span>{t('分类')}</span><b>{catLabel(selMk.category)}</b></div>{/if}
@@ -712,8 +701,8 @@
         {/if}
         {#if selMk.homepage}<a class="cz-kv link" href={selMk.homepage} target="_blank" rel="noopener noreferrer"><span>{t('主页')}</span><b>{selMk.homepage.replace(/^https?:\/\//, '')}</b>{@html ic('link')}</a>{/if}
       </div>
-      {#if kind === 'plugin' && mk}
-        {@const inner = (mk.skills || []).filter((s) => s.market === selMk.market && s.plugin === selMk.name)}
+      {#if (kind === 'plugin' || kind === 'skillpack') && D.mk}
+        {@const inner = (D.mk.skills || []).filter((s) => s.market === selMk.market && s.plugin === selMk.name)}
         {#if inner.length}
           <div class="cz-sec">{t('插件中的技能')}<span class="cz-n">{inner.length}</span></div>
           <div class="cz-chips">{#each inner as s (s.key)}<button class="cz-chip" onclick={() => openMk('skill', s)}>{s.name}</button>{/each}</div>
@@ -724,24 +713,24 @@
     {:else if selPkg}
       {@const ms = selPkgMembers}
       {@const allOn = ms.every((x) => x.enabled)}
-      <div class="cz-dh">
+      {#if K}{@render topSwitch('pkg', selPkg)}{:else}<div class="cz-dh">
         <span class="cz-tile lg">{@html ic('box')}</span>
         <div class="cz-dh-tx">
           <h2>{selPkg}</h2>
           <p>{count(curType, ms.length)}{ms.reduce((s, x) => s + (x.size || 0), 0) ? ' · ' + fmtSize(ms.reduce((s, x) => s + (x.size || 0), 0)) : ''}</p>
         </div>
         {@render sw(allOn, () => togglePkg(selPkg), t('启用整包'))}
-      </div>
+      </div>{/if}
       <div class="cz-sec">{t('生效 agent')}</div>
       {@render agentRows(AGENTS.map((a) => { const st = pkgAgentState(ms, a.key); return { key: a.key, label: a.label, state: st, na: st === 'na',
-        sub: st === 'na' ? t('包内无支持此 agent 的扩展') : st === 'mixed' ? t('部分扩展已启用') : '', onclick: () => togglePkgAgent(selPkg, a.key) }; }))}
+        sub: st === 'na' ? t('包内无支持此 agent 的扩展') : st === 'mixed' ? t('部分扩展已启用') : '', onclick: () => togglePkgAgent(selPkg, a.key) }; }), 'pkgAgent', selPkg)}
       <div class="cz-sec">{t('包内扩展')}<span class="cz-n">{ms.length}</span></div>
       <div class="cz-list">
         {#each ms as it (it.id)}
           <div class="cz-li row" role="button" tabindex="0" onclick={() => openItem(it)} onkeydown={(ev) => { if (ev.key === 'Enter') openItem(it); }}>
             <span class="cz-tile sm">{@html ic(glyphOf(it.type))}</span>
             <span class="cz-li-tx" class:dim={!it.enabled}><span>{it.name}</span><small>{it.description || t('暂无描述')}</small></span>
-            {@render sw(it.enabled, () => toggleEnabled(it), t('启用 {name}', { name: it.name }))}
+            {@render sw(it.enabled, () => toggleEnabled(it), t('启用 {name}', { name: it.name }), 'enabled', it.id)}
             <span class="cz-chev">{@html ic('chevRight')}</span>
           </div>
         {/each}
@@ -752,17 +741,17 @@
     {:else if selItem && selItem.type === 'connector'}
       {@const it = selItem}
       {@const fl = connFlow(it)}
-      <ConnDetail {it} st={connSt[it.id] || null} loading={connStBusy} flow={fl}
+      <ConnDetail {it} kit={K} op={look ? ops.at('enabled', it.id) : null} policy={look ? ops.at('policy', it.id) : null} st={D.connSt[it.id] || null} loading={D.connStBusy} flow={fl}
         onConnect={() => connect(it)} onDisconnect={() => disconnect(it)}
         onCancelAuth={() => cancelAuth(connSid(it.id), it.connector?.key)} onReopen={() => openAuthPage(fl?.authUrl)}
         onSubmitUrl={(u) => submitAuthUrl(connSid(it.id), it.connector?.key, u)} onConfirmWeb={() => confirmAuth(connSid(it.id), it.connector?.key)}
         onRefresh={() => loadConnSt(true)} onPolicy={(m) => setToolPolicy(it, m)}
-        onEdit={() => openConnForm(it)} onToggle={() => toggleEnabled(it)} onUninstall={() => uninstall(it)}
+        onEdit={() => openConnForm(it)} onToggle={(v) => toggleEnabled(it, v)} onUninstall={() => uninstall(it)}
         app={{ onSaved: () => { cancelAuth(connSid(it.id), it.connector?.key); loadConnSt(true); }, onToast: showToast, onConfirm: askConfirm }}>
         <div class="cz-sec">{t('生效 agent')}</div>
         {@render agentRows(AGENTS.map((a) => { const ok = agentAllowed(it, a.key); return { key: a.key, label: a.label, state: ok && it.agents?.[a.key] ? 'on' : 'off', na: !ok,
-          sub: ok ? '' : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }))}
-        {#if !it.enabled}<p class="cz-note">{t('此连接器当前已停用，对所有 agent 均不生效。')}</p>{/if}
+          sub: ok ? '' : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }), 'agent', it.id)}
+        {#if !it.enabled && !look}<p class="cz-note">{t('此连接器当前已停用，对所有 agent 均不生效。')}</p>{/if}
         <div class="cz-sec">{t('连接配置')}<span class="cz-sp"></span><button class="cz-btn sm" onclick={() => openConnForm(it)}>{t('编辑')}</button></div>
         <div class="cz-list">
           <div class="cz-kv"><span>{tc('admin', '传输')}</span><b>{transLabel[it.connector?.transport] || it.connector?.transport}</b></div>
@@ -775,11 +764,13 @@
           {/if}
           {#if it.pkg}<div class="cz-kv"><span>{t('所属插件')}</span><b>{it.pkg}</b></div>{/if}
         </div>
+        {#if look}<div class="cz-list pp-gap"><button class="cz-li act danger" onclick={() => uninstall(it)}><span class="cz-li-tx"><span>{t('卸载')}</span></span></button></div>{/if}
       </ConnDetail>
 
     {:else if selItem}
       {@const it = selItem}
-      <div class="cz-dh">
+      {#if K && it.description}<p class="cz-lead sel-text">{it.description}</p>{/if}
+      {#if K}{@render topSwitch('enabled', it.id)}{:else}<div class="cz-dh">
         <span class="cz-tile lg">{@html ic(glyphOf(it.type))}</span>
         <div class="cz-dh-tx">
           <h2>{it.name}</h2>
@@ -789,12 +780,13 @@
           </p>
         </div>
         {@render sw(it.enabled, () => toggleEnabled(it), t('启用'))}
-      </div>
-      {#if it.description}<p class="cz-lead sel-text">{it.description}</p>{/if}
+      </div>{/if}
+      {#if it.description && !look}<p class="cz-lead sel-text">{it.description}</p>{/if}
       <div class="cz-sec">{t('生效 agent')}</div>
       {@render agentRows(AGENTS.map((a) => { const ok = agentAllowed(it, a.key); return { key: a.key, label: a.label, state: ok && it.agents?.[a.key] ? 'on' : 'off', na: !ok,
-        sub: ok ? '' : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }))}
-      {#if !it.enabled}<p class="cz-note">{t('此扩展当前已停用，对所有 agent 均不生效。')}</p>{/if}
+        sub: ok ? '' : agentDeniedWhy(it, a.key), onclick: () => toggleAgent(it, a.key) }; }), 'agent', it.id)}
+      {#if !it.enabled && !look}<p class="cz-note">{t('此扩展当前已停用，对所有 agent 均不生效。')}</p>{/if}
+      {#if K && it.pkg}<div class="cz-list pp-gap"><K.Row label={t('所属包')} value={it.pkg} chev="go" onclick={() => push({ k: 'pkg', pkg: it.pkg })} /></div>{/if}
 
       {#if files.length}
         <div class="cz-sec">{tc('admin', '文件')}<span class="cz-n">{files.length}</span></div>
@@ -817,28 +809,33 @@
         <button class="cz-li act" onclick={() => download(it)}><span class="cz-li-tx"><span>{t('下载')}</span></span></button>
         <button class="cz-li act danger" onclick={() => uninstall(it)}><span class="cz-li-tx"><span>{t('卸载')}</span></span></button>
       </div>
-    {:else}
+    {:else if !look}
       <div class="cz-empty">{t('正在加载…')}</div>
+    {:else if !(at?.k === 'mk' ? D.mkErr : D.loadErr)}{#each { length: 4 } as _, i (i)}<K.Row loading />{/each}
     {/if}
 
   {:else}
     <!-- ═══ 列表页 ═══ -->
-    {#if title || showScope}
+    {#if !look && (title || showScope)}
       <div class="cz-head" class:notitle={!title}>
         {#if title}<h1 class="cz-title">{t('扩展')}</h1>{/if}
         {#if showScope}
           <div class="cz-seg cz-scope" role="tablist" aria-label={t('生效范围')}>
-            <button role="tab" class:on={!shared} aria-selected={!shared} onclick={() => setScope('admin')}>{t('个人')}{#if counts.admin}<i>{counts.admin}</i>{/if}</button>
-            <button role="tab" class:on={shared} aria-selected={shared} onclick={() => setScope('shared')}>{t('全局')}{#if counts.shared}<i>{counts.shared}</i>{/if}</button>
+            <button role="tab" class:on={!shared} aria-selected={!shared} onclick={() => setScope('admin')}>{t('个人')}{#if D.counts.admin}<i>{D.counts.admin}</i>{/if}</button>
+            <button role="tab" class:on={shared} aria-selected={shared} onclick={() => setScope('shared')}>{t('全局')}{#if D.counts.shared}<i>{D.counts.shared}</i>{/if}</button>
           </div>
         {/if}
       </div>
     {/if}
-    {#if shared && curType !== 'module' && !multiUser}
+    {#if shared && curType !== 'module' && !D.multiUser}
       <p class="cz-scope-note">{@html ic('users', 1.6)}<span>{t('此服务器未启用多用户，全局扩展目前仅供你使用；启用多用户后，将加载到所有成员的 Claude 会话中。')}</span></p>
     {/if}
 
     <div class="cz-bar">
+      {#if K}
+        {#if showScope}<K.Seg options={[{ value: 'admin', label: t('个人') }, { value: 'shared', label: t('全局') }]} value={D.scope} label={t('生效范围')} onchange={setScope} />{/if}
+        <K.Seg options={[{ value: 'mine', label: t('我的') }, { value: 'discover', label: t('发现') }]} value={view} tabs label={typeLabel(curType)} onchange={(v) => { view = v; sortBy = 'rec'; }} />
+      {:else}
       <div class="cz-tabs" role="tablist">
         {#each TYPES as ty (ty.key)}
           <button role="tab" class="cz-tab" class:on={curType === ty.key} aria-selected={curType === ty.key} onclick={() => setType(ty.key)}>
@@ -846,29 +843,41 @@
           </button>
         {/each}
       </div>
+      {/if}
       {#if curType !== 'module'}
-        <span class="cz-vsep" aria-hidden="true"></span>
+        {#if !look}<span class="cz-vsep" aria-hidden="true"></span>
         <div class="cz-seg" role="tablist">
           <button role="tab" class:on={view === 'mine'} aria-selected={view === 'mine'} onclick={() => { view = 'mine'; sortBy = 'rec'; }}>{t('我的')}</button>
           <button role="tab" class:on={view === 'discover'} aria-selected={view === 'discover'} onclick={() => { view = 'discover'; sortBy = 'rec'; }}>{t('发现')}</button>
-        </div>
+        </div>{/if}
         <span class="cz-grow"></span>
-        <div class="cz-tools">
+        {#if K}<span class="cz-addb" bind:this={addEl}><K.Btn kind="main" icon="plus" aria-haspopup="dialog" aria-expanded={pop_ === 'add'} onclick={() => togglePop('add')}>{t('添加')}</K.Btn></span>{/if}
+        <div class="cz-tools" data-row={look ? 'skills.' + curType : null}>
           <label class="cz-search">
             {@html ic('search')}
             <input placeholder={t('搜索')} bind:value={query} spellcheck="false" autocomplete="off" />
             {#if query}<button class="cz-clr" aria-label={t('清除')} onclick={() => { query = ''; }}>{@html ic('x', 2)}</button>{/if}
           </label>
-          <button class="cz-ibtn cz-popbtn" class:on={pop_ === 'filter' || (isDiscover ? fMarket || fCat : fState)} title={t('筛选')} aria-label={t('筛选')} onclick={() => togglePop('filter')}>{@html ic('filter')}</button>
+          {#if K}
+            <!-- 新外壳：筛什么、怎么排直接写在外面，点开是多孔桥的下拉 -->
+            <span class="cz-picks">
+              {#if isDiscover}
+                <K.Pick start label={t('来源')} options={[{ value: '', label: t('全部市场') }, ...(D.mk?.markets || []).filter((m) => m.ok).map((m) => ({ value: m.repo, label: mLabel(m.repo) }))]} value={fMarket} onchange={(v) => { fMarket = v; }} />
+                {#if cats.length}<K.Pick start label={t('分类')} options={[{ value: '', label: t('全部分类') }, ...cats.map((c) => ({ value: c, label: catLabel(c) }))]} value={fCat} onchange={(v) => { fCat = v; }} />{/if}
+              {:else}<K.Pick start label={t('状态')} options={[{ value: '', label: t('全部状态') }, { value: 'on', label: t('已启用') }, { value: 'off', label: t('已停用') }]} value={fState} onchange={(v) => { fState = v; }} />{/if}
+              <K.Pick label={t('排序')} options={isDiscover ? [{ value: 'rec', label: t('推荐') }, { value: 'name', label: t('名称') }] : [{ value: 'rec', label: t('名称') }, { value: 'updated', label: t('最近更新') }]} value={sortBy} onchange={(v) => { sortBy = v; }} />
+            </span>
+          {:else}<button class="cz-ibtn cz-popbtn" class:on={pop_ === 'filter' || (isDiscover ? fMarket || fCat : fState)} title={t('筛选')} aria-label={t('筛选')} onclick={() => togglePop('filter')}>{@html ic('filter')}</button>
           <button class="cz-ibtn cz-popbtn" class:on={pop_ === 'sort' || sortBy !== 'rec'} title={t('排序')} aria-label={t('排序')} onclick={() => togglePop('sort')}>{@html ic('sort')}</button>
-          <button class="cz-btn pri cz-popbtn" onclick={() => togglePop('add')}>{@html ic('plus', 2)}<span>{t('添加')}</span>{@html ic('chevDown', 2)}</button>
+          <button class="cz-btn pri cz-popbtn" onclick={() => togglePop('add')}>{@html ic('plus', 2)}<span>{t('添加')}</span>{@html ic('chevDown', 2)}</button>{/if}
 
-          {#if pop_ === 'filter'}
+          {#if look}
+          {:else if pop_ === 'filter'}
             <div class="cz-pop">
               {#if isDiscover}
                 <div class="cz-pop-h">{t('来源')}</div>
                 <button class="cz-mi" class:on={!fMarket} onclick={() => { fMarket = ''; }}>{t('全部市场')}{#if !fMarket}<span class="ck">{@html ic('check', 2)}</span>{/if}</button>
-                {#each (mk?.markets || []).filter((m) => m.ok) as m (m.repo)}
+                {#each (D.mk?.markets || []).filter((m) => m.ok) as m (m.repo)}
                   <button class="cz-mi" class:on={fMarket === m.repo} onclick={() => { fMarket = m.repo; }}>{mLabel(m.repo)}{#if fMarket === m.repo}<span class="ck">{@html ic('check', 2)}</span>{/if}</button>
                 {/each}
                 {#if cats.length}
@@ -899,7 +908,7 @@
               <button class="cz-mi" onclick={() => { pop_ = ''; addPreset('figma-pat'); }}>{@html ic('connector')}{t('添加 Figma（个人访问令牌）')}</button>
               <button class="cz-mi" onclick={() => { pop_ = ''; openUpload('plugin'); }}>{@html ic('plugin')}{t('上传插件')}</button>
               <div class="cz-pop-sep"></div>
-              <button class="cz-mi" onclick={() => { pop_ = ''; srcErr = ''; srcOpen = true; if (!mk) loadMarket(); }}>{@html ic('store')}{t('管理市场…')}</button>
+              <button class="cz-mi" onclick={() => { pop_ = ''; srcErr = ''; srcOpen = true; if (!D.mk) loadMarket(); }}>{@html ic('store')}{t('管理市场…')}</button>
               <button class="cz-mi" onclick={() => { pop_ = ''; view = 'discover'; loadMarket(true); }}>{@html ic('refresh')}{t('刷新市场')}</button>
               {/if}
             </div>
@@ -913,16 +922,20 @@
 
     {:else if isDiscover}
       <!-- ═══ 发现 ═══ -->
-      {#if !mk && mkErr}
-        <div class="cz-empty">{mkErr}<br /><button class="cz-btn sm" onclick={() => loadMarket()}>{t('重试')}</button></div>
-      {:else if !mk || (mk.building && !marketList.length)}
+      {#if !D.mk && D.mkErr}
+        <div class="cz-empty">{D.mkErr}<br /><button class="cz-btn sm" onclick={() => loadMarket()}>{t('重试')}</button></div>
+      {:else if !D.mk || (D.mk.building && !marketList.length)}
+        {#if K}{#each { length: 6 } as _, i (i)}<K.Row loading />{/each}{:else}
         <div class="cz-loading"><span class="cz-spin"></span>{t('正在从 GitHub 获取官方市场…')}</div>
-        <div class="cz-grid">{#each Array(6) as _, i (i)}<div class="cz-card skel"><span class="cz-tile"></span><div class="cz-body"><i></i><i></i><i></i></div></div>{/each}</div>
+        <div class="cz-grid">{#each Array(6) as _, i (i)}<div class="cz-card skel"><span class="cz-tile"></span><div class="cz-body"><i></i><i></i><i></i></div></div>{/each}</div>{/if}
       {:else}
-        {#if mk.error && !marketList.length}<div class="cz-diag">{tr(mk.error)}</div>{/if}
-        {#each (mk.markets || []).filter((m) => !m.ok) as m (m.repo)}<div class="cz-diag">{t('「{name}」获取失败：{reason}', { name: mLabel(m.repo), reason: tr(m.error || '') })}</div>{/each}
+        {#if D.mk.error && !marketList.length}<div class="cz-diag">{tr(D.mk.error)}</div>{/if}
+        {#each (D.mk.markets || []).filter((m) => !m.ok) as m (m.repo)}<div class="cz-diag">{t('「{name}」获取失败：{reason}', { name: mLabel(m.repo), reason: tr(m.error || '') })}</div>{/each}
 
-        {#if plainDiscover && heroEntry}
+        {#if look && plainDiscover && heroEntry && HERO[curType].kind === 'skillpack'}
+          <h3 class="cz-h">{t('技能包')}</h3>
+          <div class="cz-grid">{@render mkCard('skillpack', heroEntry)}</div>
+        {:else if !look && plainDiscover && heroEntry}
           {@const h = HERO[curType]}
           {@const inst = isInstalled(h.kind, heroEntry)}
           <div class="cz-hero tone-{h.tone}">
@@ -930,8 +943,8 @@
               <span class="cz-eyebrow">{h.eyebrow}</span>
               <h2>{h.title}</h2>
               <p>{h.desc}</p>
-              <button class="cz-hero-btn" disabled={inst || busy[heroEntry.key]} onclick={() => install(h.kind, heroEntry)}>
-                {#if busy[heroEntry.key]}<span class="cz-spin"></span>{t('正在添加…')}{:else if inst}{t('已添加')}{:else}{t('添加')}{/if}
+              <button class="cz-hero-btn" disabled={inst || D.busy[heroEntry.key]} onclick={() => install(h.kind, heroEntry)}>
+                {#if D.busy[heroEntry.key]}<span class="cz-spin"></span>{t('正在添加…')}{:else if inst}{t('已添加')}{:else}{t('添加')}{/if}
               </button>
             </div>
             <div class="cz-hero-art">{@html HERO_ART[h.art]}</div>
@@ -942,6 +955,7 @@
           <h3 class="cz-h">{t('为你推荐')}</h3>
           <div class="cz-grid">{#each recList as e (e.key)}{@render mkCard(curType, e)}{/each}</div>
         {/if}
+        {#if !look || restList.length || !recList.length}
         <h3 class="cz-h">{plainDiscover ? (curType === 'skill' ? t('全部技能') : curType === 'connector' ? t('全部连接器') : t('全部插件')) : t('{n} 个结果', { n: restList.length })}{#if plainDiscover}<span class="cz-n">{restList.length}</span>{/if}</h3>
         {#if restList.length}
           <div class="cz-grid">{#each restList.slice(0, shown) as e (e.key)}{@render mkCard(curType, e)}{/each}</div>
@@ -949,18 +963,19 @@
         {:else}
           <div class="cz-empty">{t('无匹配结果')}</div>
         {/if}
-        {#if mk.building}<p class="cz-note">{t('正在更新…')}</p>{/if}
+        {/if}
+        {#if D.mk.building}<p class="cz-note">{t('正在更新…')}</p>{/if}
       {/if}
 
     {:else}
       <!-- ═══ 我的 ═══ -->
-      {#each diagnostics.filter((d) => !d.id || items.find((x) => x.id === d.id)?.type === curType) as d, i (i)}
+      {#each D.diagnostics.filter((d) => !d.id || D.items.find((x) => x.id === d.id)?.type === curType) as d, i (i)}
         <div class="cz-diag" class:err={d.level === 'error'}>{tr(d.msg)}</div>
       {/each}
-      {#if !loaded}
-        <div class="cz-empty">{t('正在加载…')}</div>
-      {:else if loadErr}
-        <div class="cz-empty">{loadErr}</div>
+      {#if !D.loaded}
+        {#if K}{#each { length: 4 } as _, i (i)}<K.Row loading />{/each}{:else}<div class="cz-empty">{t('正在加载…')}</div>{/if}
+      {:else if D.loadErr && !(look && D.items.length)}
+        {#if !look}<div class="cz-empty">{D.loadErr}</div>{/if}
       {:else if !mineAll.length}
         <div class="cz-blank">
           <span class="cz-tile lg">{@html ic(glyphOf(curType))}</span>
@@ -998,9 +1013,9 @@
       {:else}
         <div class="cz-grid">{#each mineCards as c (c.id)}{@render mineCard(c)}{/each}</div>
       {/if}
-      {#if member && loaded && sharedSkills.length}
-        {@const list = sharedSkills.filter((x) => hit(`${x.name} ${x.description}`))}
-        <h3 class="cz-h">{t('服务器统一提供')}<span class="cz-n">{sharedSkills.length}</span></h3>
+      {#if member && D.loaded && D.sharedSkills.length}
+        {@const list = D.sharedSkills.filter((x) => hit(`${x.name} ${x.description}`))}
+        <h3 class="cz-h">{t('服务器统一提供')}<span class="cz-n">{D.sharedSkills.length}</span></h3>
         {#if list.length}
           <div class="cz-grid">
             {#each list as x (x.name)}
@@ -1021,10 +1036,21 @@
   {/if}
 
   <!-- ═══ 弹窗 ═══ -->
-  {#if upOpen}
-    <div class="cz-modal-wrap">
-      <button class="cz-mask" aria-label={t('取消')} onclick={() => { if (!upBusy) { upOpen = false; upReplace = null; } }}></button>
-      <div class="cz-modal" role="dialog" aria-modal="true">
+  {#if look}
+    {#snippet add(icon, label, run)}<button type="button" class="lk-mrow" onclick={() => { pop_ = ''; run(); }}><span class="cz-mico">{@html ic(icon)}</span>{label}</button>{/snippet}
+    <CzModal open={pop_ === 'add'} onclose={() => { pop_ = ''; }} Pop={K.Pop} width={320} from={addEl} label={t('添加')}>
+      <h3>{t('添加')}</h3>
+      {@render add('skill', t('上传技能'), () => openUpload('skill'))}
+      {#if !member}
+        {@render add('connector', t('添加连接器'), () => openConnForm())}
+        {@render add('connector', t('添加 Figma（个人访问令牌）'), () => addPreset('figma-pat'))}
+        {@render add('plugin', t('上传插件'), () => openUpload('plugin'))}
+        {@render add('store', t('管理 Claude 插件市场'), () => { srcErr = ''; srcOpen = true; if (!D.mk) loadMarket(); })}
+        {@render add('refresh', t('刷新市场'), () => { view = 'discover'; loadMarket(true); })}
+      {/if}
+    </CzModal>
+  {/if}
+  <CzModal open={upOpen} onclose={closeUp} Pop={K?.Pop} close={t('取消')} label={upReplace ? t('替换「{name}」', { name: upReplace.name }) : addLabel}>
         <h3>{upReplace ? t('替换「{name}」', { name: upReplace.name }) : upType === 'plugin' ? t('上传插件') : t('上传技能')}{#if shared && !upReplace}<span class="cz-h3tag">{t('全局')}</span>{/if}</h3>
         <button class="cz-drop" class:drag={upDrag} class:busy={upBusy}
           use:fileDrop={{ onEnter: () => { upDrag = true; }, onLeave: () => { upDrag = false; }, onDrop: doUpload }}
@@ -1040,14 +1066,9 @@
         <p class="cz-req">{upType === 'plugin' ? t('文件要求：.zip 包内需含 .claude-plugin/plugin.json') : t('文件要求：.md 文件需含 YAML frontmatter 的 name 与 description；.zip / .skill 包内需含 SKILL.md')}</p>
         {#if upErr}<div class="cz-err">{upErr}</div>{/if}
         <div class="cz-acts"><button class="cz-btn" disabled={upBusy} onclick={() => { upOpen = false; upReplace = null; }}>{t('取消')}</button></div>
-      </div>
-    </div>
-  {/if}
+  </CzModal>
 
-  {#if connOpen}
-    <div class="cz-modal-wrap">
-      <button class="cz-mask" aria-label={t('取消')} onclick={() => { if (!connBusy) connOpen = false; }}></button>
-      <div class="cz-modal tall" role="dialog" aria-modal="true">
+  <CzModal open={connOpen} onclose={closeConn} Pop={K?.Pop} cls="tall" close={t('取消')} label={conn.id ? t('编辑连接器') : t('添加连接器')}>
         <h3>{conn.id ? t('编辑连接器') : t('添加连接器')}{#if shared && !conn.id}<span class="cz-h3tag">{t('全局')}</span>{/if}</h3>
         <label class="cz-lab" for="cz-cn">{t('名称')}</label>
         <input id="cz-cn" class="cz-in" placeholder={t('例如：github-mcp')} bind:value={conn.name} />
@@ -1055,7 +1076,7 @@
         <input id="cz-cd" class="cz-in" placeholder={t('简要说明提供的工具')} bind:value={conn.description} />
         <span class="cz-lab">{tc('admin', '传输')}</span>
         <div class="cz-chips">
-          {#each ['stdio', 'http', 'sse'] as tp (tp)}<button class="cz-chip" class:on={conn.transport === tp} onclick={() => { conn.transport = tp; }}>{transLabel[tp]}</button>{/each}
+          {#if K}<K.Seg label={tc('admin', '传输')} options={['stdio', 'http', 'sse'].map((tp) => ({ value: tp, label: transLabel[tp] }))} value={conn.transport} onchange={(v) => { conn.transport = v; }} />{:else}{#each ['stdio', 'http', 'sse'] as tp (tp)}<button class="cz-chip" class:on={conn.transport === tp} onclick={() => { conn.transport = tp; }}>{transLabel[tp]}</button>{/each}{/if}
         </div>
         {#if conn.transport === 'stdio'}
           <label class="cz-lab" for="cz-cc">{t('启动命令')}</label>
@@ -1064,32 +1085,27 @@
           <textarea id="cz-ca" class="cz-in ta mono" rows="3" placeholder={'-y\n@modelcontextprotocol/server-github'} bind:value={conn.argsText}></textarea>
           <label class="cz-lab" for="cz-ce">{t('环境变量（每行 KEY=VALUE，可选）')}</label>
           <textarea id="cz-ce" class="cz-in ta mono" rows="2" placeholder="GITHUB_TOKEN=ghp_xxx" bind:value={conn.envText}></textarea>
-          {#if conn.id && conn.envText}<p class="cz-req">{t('值已加密保存在服务端，此处显示为 ••••••••。保持不变则保留原值，修改该行即替换，删除该行即移除。')}</p>{/if}
+          {#if conn.id && conn.envText}<p class="cz-req">{t('值已加密保存在服务器，此处显示为 ••••••••。保持不变则保留原值，修改该行即替换，删除该行即移除。')}</p>{/if}
         {:else}
           <label class="cz-lab" for="cz-cu">{t('服务地址')}</label>
           <input id="cz-cu" class="cz-in mono" placeholder="https://mcp.example.com/v1" bind:value={conn.url} />
           <label class="cz-lab" for="cz-ch">{t('请求头（每行 KEY=VALUE，可选）')}</label>
           <textarea id="cz-ch" class="cz-in ta mono" rows="2" placeholder="Authorization=Bearer xxx" bind:value={conn.headersText}></textarea>
-          {#if conn.id && conn.headersText}<p class="cz-req">{t('值已加密保存在服务端，此处显示为 ••••••••。保持不变则保留原值，修改该行即替换，删除该行即移除。')}</p>{/if}
+          {#if conn.id && conn.headersText}<p class="cz-req">{t('值已加密保存在服务器，此处显示为 ••••••••。保持不变则保留原值，修改该行即替换，删除该行即移除。')}</p>{/if}
         {/if}
-        {#if shared}<p class="cz-req">{t('全局连接器：所有成员调用时均使用此处填写的凭据；凭据加密保存在服务端，成员不可见。')}</p>{/if}
+        {#if shared}<p class="cz-req">{t('全局连接器：所有成员调用时均使用此处填写的凭据；凭据加密保存在服务器，成员不可见。')}</p>{/if}
         {#if connErr}<div class="cz-err">{connErr}</div>{/if}
         <div class="cz-acts">
           <button class="cz-btn" disabled={connBusy} onclick={() => { connOpen = false; }}>{t('取消')}</button>
           <button class="cz-btn pri" disabled={connBusy} onclick={saveConn}>{connBusy ? t('保存中…') : t('保存')}</button>
         </div>
-      </div>
-    </div>
-  {/if}
+  </CzModal>
 
-  {#if srcOpen}
-    <div class="cz-modal-wrap">
-      <button class="cz-mask" aria-label={t('关闭')} onclick={() => { srcOpen = false; }}></button>
-      <div class="cz-modal" role="dialog" aria-modal="true">
-        <h3>{t('市场')}</h3>
+  <CzModal open={srcOpen} onclose={closeSrc} Pop={K?.Pop} close={t('关闭')} label={look ? t('Claude 插件市场') : t('市场')}>
+        <h3>{look ? t('Claude 插件市场') : t('市场')}</h3>
         <div class="cz-list">
-          {#each mk?.sources || [] as s (s.repo)}
-            {@const st = (mk?.markets || []).find((m) => m.repo === s.repo)}
+          {#each D.mk?.sources || [] as s (s.repo)}
+            {@const st = (D.mk?.markets || []).find((m) => m.repo === s.repo)}
             <div class="cz-li row">
               <span class="cz-tile sm">{@html ic('store')}</span>
               <span class="cz-li-tx"><span>{mLabel(s.repo)}</span><small class="mono">{s.repo}{st?.ok ? ' · ' + t('插件 {a} · 技能 {b} · 连接器 {c}', { a: st.counts?.plugins || 0, b: st.counts?.skills || 0, c: st.counts?.connectors || 0 }) : st && !st.ok ? ' · ' + t('获取失败') : ''}</small></span>
@@ -1105,9 +1121,7 @@
         <p class="cz-req">{t('仓库根目录需包含 .claude-plugin/marketplace.json（Claude Code 插件市场格式）。')}</p>
         {#if srcErr}<div class="cz-err">{srcErr}</div>{/if}
         <div class="cz-acts"><button class="cz-btn" onclick={() => { srcOpen = false; }}>{t('完成')}</button></div>
-      </div>
-    </div>
-  {/if}
+  </CzModal>
 
   {#if confirmState}
     <div class="cz-modal-wrap">

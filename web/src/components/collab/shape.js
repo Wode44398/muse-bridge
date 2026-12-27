@@ -4,14 +4,16 @@
 import { byUrgency, groupProgress, spaceStats } from '../../lib/collab/viewCore.js';
 
 // —— 一行 ——
-const GLYPHS = new Set(['shell', 'edit', 'read', 'search', 'view', 'plan', 'wait']);
+const GLYPHS = new Set(['shell', 'edit', 'read', 'search', 'view', 'plan', 'wait', 'pause', 'offline']);
 
 /**
  * 第二行画什么：{ tag, k, text, mono, named }；没有可画的回 null。
  *   tag    '' | 'permission'（待批准）| 'question'（待回复）| 'vacant'（待接任）| 'done'（已完成）| 'err'（失败）——Row 换成词条，颜色与环一致；
  *          另有 'pending'（待处理）：只知道它在等用户、不知道等的是哪一种（对话里的派出卡在数据层没连上时，靠页面自己的提示画的那一行）
- *   k      活动图形（shell / edit / read / search / view / plan / wait）；'' = 不带图形，只有文字
+ *          'ask'（待规划者确认）：组员的答复在请规划者决定，还没得到回应。它不等用户，所以不用琥珀色
+ *   k      活动图形（shell / edit / read / search / view / plan / wait），或 pause（已暂停）、offline（等待网络恢复）；'' = 不带图形，只有文字
  *   text   对象 / 题面 / 结果（数据层给的成品文字）；mono = 用等宽字体
+ *   tail   接在 text 后面、不参与截断的一小段（「等 4 项」）
  *   named  有图形、对象却是空的（规划者写看板、Codex「更新计划」、单纯在等）：图形后面改写这一类活动的中性名称
  *          （运行命令 / 编辑 / 读取 / 检索 / 查看媒体 / 规划 / 等待，Row 按 k 出词条、普通字体），免得第二行只剩一个小图形
  * 已回报（seen）与没有动静（idle）的行没有第二行：状态由环与右侧的对勾说，结果摘要不在这里重复。
@@ -24,29 +26,31 @@ export function lineOf(s) {
     return { tag: kind === 'question' ? 'question' : kind === 'pending' ? 'pending' : 'permission', k: '', text: (s.need && s.need.text) || '', mono: !!(s.need && s.need.mono), named: false };
   }
   if (s.st === 'err' || s.st === 'done') return { tag: s.st, k: '', text: s.result || '', mono: false, named: false };
+  if (s.todo === 'ask' && s.st !== 'run' && !(s.step && s.step.bgPhase === 'stalled')) return { tag: 'ask', k: '', text: s.answer || '', mono: false, named: false };
   const p = s.step;
   if (!p) return null;
   const k = GLYPHS.has(p.k) ? p.k : '';
   const text = p.t || '';
   if (!k && !text) return null;
   if (!text) return { tag: '', k, text: '', mono: false, named: true };
-  return { tag: '', k, text, mono: !!p.mono, named: false };
+  return { tag: '', k, text, mono: !!p.mono, named: false, ...(p.tail ? { tail: p.tail } : {}) };
 }
 
 /**
  * 一行排成什么样：
  *   'full'     两行：任务 + 第二行（在跑的行哪怕这会儿还没有活动也留着第二行——活动随时会来，行高不跟着一秒一变）
- *   'compact'  成员的单行：已回报 / 没有动静，小一号、减淡
+ *   'compact'  成员的单行：已回报 / 没有动静 / 已暂停，小一号、减淡（有答复请规划者决定的仍是两行）
  *   'single'   工作组头行的单行：已读或没有动静、第二行又没有可画的——标志与标题照旧，只是不留那一行空白
  */
 export function rowForm(s, lead = false) {
-  if (!s || (s.st !== 'seen' && s.st !== 'idle')) return 'full';
-  if (!lead) return 'compact';
+  if (!s || (s.st !== 'seen' && s.st !== 'idle' && s.st !== 'paused')) return 'full';
+  if (!lead) return s.todo === 'ask' ? 'full' : 'compact';
   return lineOf(s) ? 'full' : 'single';
 }
 
 /**
- * 一行的右侧一栏出什么：'' 空着 | 'time' 进入当前状态至今 | 'prog'「已回报 / 派出」| 'check' 对勾。
+ * 一行的右侧一栏出什么：'' 空着 | 'time' 进入当前状态至今 | 'prog'「已回报 / 派出」| 'check' 对勾 | 'pause' 暂停的图形
+ *   | 'back' 交回的图形：有答复、规划者还没回应（回应之后才变成对勾）。
  *   主页通览（缺省）：已回报 / 已读的是对勾，规划者有进度时写进度，没有动静的空着，其余是时长。
  *   页内（page：四个分页的侧栏、对话里的派出卡、协作芯片的卡）：头行只要有进度就一直写进度，已读了也是——
  *   工作组在侧栏里要留好几天，「3/3」比一个对勾有用；别的同主页。
@@ -54,6 +58,8 @@ export function rowForm(s, lead = false) {
 export function metaKindOf(s, { lead = false, progress = '', page = false } = {}) {
   if (!s) return '';
   if (page && lead && progress) return 'prog';
+  if (!lead && s.st === 'paused') return 'pause';
+  if (!lead && s.todo && (s.st === 'seen' || s.st === 'idle')) return 'back';
   if (s.st === 'seen') return 'check';
   if (lead && progress) return 'prog';
   return s.st === 'idle' || !s.t0 ? '' : 'time';
@@ -127,7 +133,7 @@ export function treeItems(view, G, unfolded = false) {
 }
 
 // —— 主页上的一叠叠（2026-12 起：一个项目组一块，同一个工作空间的几块叠成一叠）——
-const G_RANK = { need: 0, err: 1, run: 2, bg: 3, done: 4, seen: 5, idle: 6 };
+const G_RANK = { need: 0, err: 1, run: 2, bg: 3, done: 4, paused: 4.5, seen: 5, idle: 6 };
 /** 一个项目组有多急：组里最急的那一行的档（待处理 0 … 没有动静 6） */
 export function groupRank(view, G) {
   let r = 9;

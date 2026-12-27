@@ -65,9 +65,11 @@ const NEVER = [
   /^status\.json$/, /^inflight-runs\.json$/, /^local-pc-broker\.json$/, /^desktop-host\.json$/, /^remote-control\.state\.json$/,
   // agy 已下线
   /^agy-/, /^agy-session\.json$/, /^agy-response\.md$/,
+  // 公开聊天快照已移除，旧数据根里可能还留着
+  /^chat-snapshots$/, /^chat-snapshots\.json$/,
 ];
 // 体积大的用户内容：--media 才带
-const MEDIA = [/^uploads$/, /^media$/, /^genmedia$/, /^vertex-history$/, /^share-spaces$/, /^chat-snapshots$/, /^harness\/workspace(\/|$)/];
+const MEDIA = [/^uploads$/, /^media$/, /^genmedia$/, /^vertex-history$/, /^share-spaces$/, /^harness\/workspace(\/|$)/];
 
 const never = (rel) => NEVER.some((re) => re.test(rel));
 const isMedia = (rel) => MEDIA.some((re) => re.test(rel));

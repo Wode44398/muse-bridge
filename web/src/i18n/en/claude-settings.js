@@ -6,6 +6,8 @@ export default {
   // —— 分组（注册表 CLAUDE_SETTING_GROUPS + 外壳组头）——
   '撞上限额时': 'When a usage limit is reached',
   '达到用量上限时': 'When a usage limit is reached',
+  '服务器意外重启时': 'If the server restarts unexpectedly',
+  '网络中断时': 'If the network connection is lost',
   '服务意外重启时': 'If the service restarts unexpectedly',
   '新会话默认': 'New session defaults',
   '会话协作': 'Session collaboration',
@@ -15,6 +17,7 @@ export default {
   '调试': 'Debug',
   '调试模式': 'Debug mode',
   '让 Claude 批判性地使用 harness：工具报错先查是不是工具的锅，遇到冗余设计、缺的功能、不得不绕的路都记成反馈，存进服务端根目录的 harness-feedback 文件夹。用来改进 harness，开着时任务本身排第二': 'When on, Claude uses the harness critically and records tool defects, redundant design, and missing features as feedback in the harness-feedback folder at the server root. While on, the task itself takes lower priority.',
+  '开启后，Claude 将批判性地使用 harness，把工具缺陷、冗余设计与缺失功能记录为反馈，保存到 Bridge 服务器目录下的 harness-feedback 文件夹。开启期间，任务本身的优先级降低。': 'When on, Claude uses the harness critically and records tool defects, redundant design, and missing features as feedback in the harness-feedback folder inside the Bridge server’s folder. While on, the task itself takes lower priority.',
   '开启后，Claude 将批判性地使用 harness，把工具缺陷、冗余设计与缺失功能记录为反馈，保存到服务端根目录的 harness-feedback 文件夹。开启期间，任务本身的优先级降低。': 'When on, Claude uses the harness critically and records tool defects, redundant design, and missing features as feedback in the harness-feedback folder at the server root. While on, the task itself takes lower priority.',
 
   // —— 注册表：标签 / 说明 / 选项（claudeSettingsView 运行时 t()，静态检查查不到，别删）——
@@ -22,7 +25,10 @@ export default {
   '达到 5 小时用量上限后，在额度恢复时自动继续本轮。': 'After you reach the 5-hour usage limit, Claude continues the turn when the limit resets.',
   '自动继续被中断的对话': 'Resume interrupted conversations',
   '自动恢复中断的对话': 'Resume interrupted conversations',
+  '网络恢复后自动继续': 'Continue when the network is back',
+  '网络中断导致对话停止时，在网络恢复后自动从中断处继续。': 'If a lost network connection stops a conversation, Claude continues from where it stopped once the network is back.',
   'bridge 服务中途崩溃、被结束或电脑重启，打断了正在跑的对话时，服务恢复后自动让 Claude 从中断的地方接着做': 'If a crash, a stopped service, or a computer restart interrupts a conversation, Claude resumes from where it stopped once the service is back.',
+  'Bridge 服务器崩溃、被终止或电脑重启导致对话中断时，在服务器恢复后自动从中断处继续。': 'If a crash, a stopped server, or a computer restart interrupts a conversation, Claude resumes from where it stopped once the server is back.',
   'Bridge 服务崩溃、被终止或电脑重启导致对话中断时，在服务恢复后自动从中断处继续。': 'If a crash, a stopped service, or a computer restart interrupts a conversation, Claude resumes from where it stopped once the service is back.',
   '权限模式': 'Permission mode',
   'Claude 改文件、跑命令前要不要先问你。对新会话生效；在某个文件夹的新会话里手动选过模式的，那个文件夹沿用你上次选的。每个会话可以在输入框里另选': 'Whether Claude asks before editing files or running commands. Applies to new sessions only.',
@@ -212,12 +218,13 @@ export default {
   '分支前缀保存失败，请重试': 'Couldn’t save the branch prefix. Try again.',
   '你无权修改此设置': 'You can’t change this setting',
   '设置保存失败，请检查网络连接后重试': 'Couldn’t save the setting. Check your connection and try again.',
-  '当前服务端版本不支持此设置，请先更新服务端': 'This server version doesn’t support this setting. Update the server first.',
+  '当前服务器版本不支持此设置，请先更新服务器': 'This server version doesn’t support this setting. Update the server first.',
   '设置保存失败，请重试': 'Couldn’t save the setting. Try again.',
 
   // —— 搜索关键词（中英各搜各的，英文带官方原词）——
   '限额 续跑 auto-continue usage limit': 'limit resume auto-continue usage limit',
   '重启 崩溃 中断 续跑 自动继续 自动恢复 restart crash resume interrupted': 'restart crash resume interrupted auto-continue',
+  '断网 网络 中断 续跑 自动继续 自动恢复 network offline resume': 'network offline connection lost resume auto-continue',
   '手动 接受编辑 计划 自动 permission mode': 'manual accept edits plan auto permission mode',
   '简洁 讲解 学习 主动 output style concise': 'concise explanatory learning proactive output style',
   '图表 示意图 inline visualizations': 'chart diagram inline visualizations',

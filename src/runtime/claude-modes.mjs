@@ -82,7 +82,7 @@ export function modeEntry(shape) {
   return entries().find(({ item, owner }) => owner === m[1] && item.id === m[2]) || null;
 }
 
-/** 这个身份在档位菜单里能看到的运行模式：[{ shape, label, description, labelEn?, descriptionEn?, icon, plugin }]。快照访客 / 分享页一律没有。 */
+/** 这个身份在档位菜单里能看到的运行模式：[{ shape, label, description, labelEn?, descriptionEn?, icon, plugin }]。插件沙箱 / 分享页一律没有。 */
 export function runModesFor(ctx) {
   if (!ctx || ctx.snap) return [];
   const out = [];

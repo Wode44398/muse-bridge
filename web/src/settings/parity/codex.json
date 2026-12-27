@@ -1,0 +1,15 @@
+{
+  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"what":"Codex 的头部与运行组件","taken":{"agents/codex":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"Codex 的头部与运行组件"}}},
+  "web/src/components/settings/ios/codex/CodexAccountSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/account":{"blob":"85093556e78b3dc9c5d200540d4fe3737e74e356"}}},
+  "web/src/components/settings/ios/codex/CodexDesktop.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/sessions":{"blob":"e90f787d4e69f1a0c68ebd293907d9cbf6c27167"}}},
+  "web/src/components/settings/ios/codex/CodexLoginSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/account-new":{"blob":"3dd4cc72e5fad78bd7d387881eb40d3e49df1b55"}}},
+  "web/src/components/settings/ios/codex/CodexMemory.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/memory":{"blob":"3ecd5295a19935d35b80a78dee2c15fde549210d"}}},
+  "web/src/components/settings/ios/codex/CodexPoolSection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/accounts":{"blob":"017d94b2a3758f8a63c07bbc40238452ba886c4a"}}},
+  "web/src/components/settings/ios/codex/CodexSettingsPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex":{"blob":"257087033c827f8581313a6efa05fc4ad9186a6d"}}},
+  "web/src/components/settings/ios/codex/CodexSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/new":{"blob":"fa9b185a1d44339779bb682614f5fdf7e5a8fd8c"}}},
+  "web/src/components/settings/ios/codex/codex-pets.svelte.js": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/device":{"blob":"85c38f8b891df4aa9b75f54661fb78040a26abdf","what":"实现挪到 lib/codex/pets.svelte.js"}}},
+  "web/src/desktop/settings/CodexDesktop.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/sessions":{"blob":"349ecacecc4c9c306dda0e768106930fb028a14b"}}},
+  "web/src/desktop/settings/CodexMemory.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/memory":{"blob":"6d0a3ff1511645fb69a9fb4b28bded0552530d44"}}},
+  "web/src/desktop/settings/CodexPoolSection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/accounts":{"blob":"d73f6afb0e26f02813a816d01ab886457d3cee64"}}},
+  "web/src/desktop/settings/CodexSection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex":{"blob":"589bcec24bddf7c7e5973495809ea25548a7b34d"}}}
+}

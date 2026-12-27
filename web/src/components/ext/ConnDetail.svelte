@@ -15,6 +15,8 @@
     it, st = null, loading = false, flow = null,
     onConnect, onDisconnect, onCancelAuth, onReopen, onSubmitUrl, onConfirmWeb,
     onRefresh, onPolicy, onEdit, onToggle, onUninstall, children,
+    kit: K = null,   // 新设置外壳的控件：名字归页头，状态、启用、重新检测各是一行，不出 ⋯ 菜单
+    op = null, policy = null,   // 新设置外壳：启用、工具权限这两项现在的样子（settings/panels/ops.js）
     app = null,   // OAuthAppSetup 的回调：{ onSaved, onToast, onConfirm }
   } = $props();
 
@@ -41,7 +43,7 @@
     { v: 'always_ask', label: t('需要批准'), icon: 'hand' },
     { v: 'always_deny', label: t('禁止'), icon: 'deny' },
   ];
-  const pol = (name) => it.connector?.tools?.[name] || 'always_ask';
+  const pol = (name) => (policy ? policy.value : it.connector?.tools)?.[name] || 'always_ask';
   const groupPol = (list) => { const s = new Set(list.map((x) => pol(x.name))); return s.size === 1 ? [...s][0] : 'mixed'; };
   const lvl = (v) => LEVELS.find((l) => l.v === v);
 
@@ -70,6 +72,20 @@
 
 <svelte:window onpointerdown={onWinDown} />
 
+{#if K}
+{#if it.description}<p class="cz-lead sel-text">{it.description}</p>{/if}
+<div class="cz-list cz-top">
+  <K.ToggleRow label={t('启用')} on={op.on} state={op.state} error={op.error} onretry={op.onretry} onrecheck={op.onrecheck} stale={op.stale} onchange={onToggle} />
+  <K.Row label={t('状态')} sub={statusLine.text}>
+    {#snippet trail()}{#if remote && it.enabled}
+      {#if appMissing && status !== 'connected'}<K.Act onclick={toApp}>{t('配置')}</K.Act>
+      {:else if status === 'connected' && st?.oauth}<K.Act onclick={onDisconnect}>{t('断开连接')}</K.Act>
+      {:else if !authing && status && status !== 'connected' && status !== 'pending'}<K.Act onclick={onConnect}>{status === 'failed' ? t('重试') : t('连接')}</K.Act>{/if}
+      {#if !authing}<K.Act busy={loading} busyText={t('正在检测…')} onclick={onRefresh}>{t('重新检测')}</K.Act>{/if}
+    {/if}{/snippet}
+  </K.Row>
+</div>
+{:else}
 <div class="cz-dh">
   <span class="cz-tile lg">{@html ic('connector')}</span>
   <div class="cz-dh-tx">
@@ -101,6 +117,7 @@
   </div>
 </div>
 {#if it.description}<p class="cz-lead sel-text">{it.description}</p>{/if}
+{/if}
 
 {#if flow?.status === 'waiting'}
   <div class="cd-auth">
@@ -137,6 +154,7 @@
 
 {#if remote}
   <div class="cz-sec">{t('工具权限')}</div>
+  {#if K && policy.state}<p class="cd-said"><K.Said state={policy.state} error={policy.error} onretry={policy.onretry} onrecheck={policy.onrecheck} /></p>{/if}
   {#if status === 'connected' && groups.length}
     <div class="cz-list cd-tools">
       {#each groups as g (g.k)}
@@ -148,10 +166,11 @@
           </button>
           <span class="cz-grow"></span>
           <div class="cd-gsel">
-            <button class="cz-btn sm cd-popbtn" onclick={() => { menu = menu === 'g:' + g.k ? '' : 'g:' + g.k; }}>
+            {#if K}<K.Pick label={g.label} options={LEVELS.map((l) => ({ value: l.v, label: l.label }))} value={gp} text={gp === 'mixed' ? t('自定义') : undefined} state={policy.state} disabled={policy.disabled} onchange={(v) => setGroup(g.list, v)} />
+            {:else}<button class="cz-btn sm cd-popbtn" onclick={() => { menu = menu === 'g:' + g.k ? '' : 'g:' + g.k; }}>
               {#if gp !== 'mixed'}{@html ic(lvl(gp).icon)}{lvl(gp).label}{:else}{t('自定义')}{/if}{@html ic('chevDown', 2)}
             </button>
-            {#if menu === 'g:' + g.k}
+            {/if}{#if menu === 'g:' + g.k}
               <div class="cz-pop cd-pop narrow">
                 {#each LEVELS as l (l.v)}<button class="cz-mi" onclick={() => setGroup(g.list, l.v)}>{@html ic(l.icon)}{l.label}{#if gp === l.v}<span class="ck">{@html ic('check', 2)}</span>{/if}</button>{/each}
               </div>
@@ -165,7 +184,7 @@
               <span class="cd-tool-tx"><span class="mono">{x.name}</span>{#if x.description}<small title={x.description}>{x.description}</small>{/if}</span>
               <span class="cd-tri" role="radiogroup" aria-label={x.name}>
                 {#each LEVELS as l (l.v)}
-                  <button role="radio" aria-checked={p === l.v} class:on={p === l.v} class="lv-{l.v}" title={l.label} aria-label={l.label}
+                  <button role="radio" aria-checked={p === l.v} class:on={p === l.v} class="lv-{l.v}" title={l.label} aria-label={l.label} disabled={!!policy?.disabled}
                     onclick={() => { if (p !== l.v) onPolicy({ [x.name]: l.v }); }}>{@html ic(l.icon)}</button>
                 {/each}
               </span>

@@ -22,6 +22,7 @@ import { t, tr } from './i18n.js';
 import { isNativeDesktop } from './nativeDesktop.js';
 import { WINDOW_PAGE, isPageWindow, hasDesktopPageWindows, routeToPageWindow } from './windowPage.svelte.js';
 import { screenOf } from './collab/agents.js';
+import { stackNotice } from './noticeStack.js';
 
 const LS = 'bridge-msg-notify';
 const DEF = { preview: true, sound: true, tone: 'system', toneUri: '', toneName: '', vibrate: true, vibe: 'double', inApp: true, keepAlive: false };
@@ -223,12 +224,10 @@ function onNotice(n) {
 let bannerSeq = 0;
 function pushBanner(n) {
   const v = noticeView(n);
-  // 同一会话的旧横幅让位给新的（像微信：同一个人连发只留最新一条）
-  const rest = banners.list.filter((b) => !n.sessionId || b.sessionId !== n.sessionId);
-  banners.list = [{ key: ++bannerSeq, id: n.id, sessionId: n.sessionId || null, agent: n.agent || '', kind: n.kind, sub: n.sub || '', at: Date.now(), ...v }, ...rest].slice(0, 3);
+  // 同一会话只留最新一条（像微信：同一个人连发），横幅那边原地换字
+  banners.list = stackNotice(banners.list, { id: n.id, sessionId: n.sessionId || null, agent: n.agent || '', kind: n.kind, sub: n.sub || '', ...v }, ++bannerSeq);
 }
 export function dismissBanner(key) { banners.list = banners.list.filter((b) => b.key !== key); }
-export function clearBanners() { banners.list = []; }
 export async function openBanner(b) {
   dismissBanner(b.key);
   await openNoticeTarget(b.sessionId, b.sub, b.agent);

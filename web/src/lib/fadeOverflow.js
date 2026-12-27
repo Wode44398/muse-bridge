@@ -70,10 +70,12 @@ export function fadeOverflow(node, param = true) {
     setup();
     live.add(node);
     node.dataset.fo = '';
-    observer()?.observe(node);
+    const ob = observer();
+    ob?.observe(node);
     mo = new MutationObserver(() => check(node));
     mo.observe(node, { childList: true, characterData: true, subtree: true });
-    check(node);
+    // 挂上的第一次不在这里量：观察者在这一帧布局之后、绘制之前自己会报一次。一页几十个标题一挂一量，每个都逼浏览器当场重排，推入一页要多卡一倍
+    if (!ob) check(node);
   };
   const stop = () => {
     if (!mo) return;

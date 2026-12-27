@@ -16,6 +16,7 @@ import { groupById, groupOfSession, groupRaw, kernelOf, invalidateGroups } from 
 import { boardBlock } from './board.mjs';
 import { isProjectPlanner } from './project.mjs';
 import { pendingSame, openPending, awaitClaim, dropPending } from './pending.mjs';
+import { haltInbox } from '../../runtime/session-family/wake.mjs';
 import { neutralizeExternal } from '../../runtime/session-family/envelopes.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -165,12 +166,16 @@ export function updateGroup(ctx, id, patch = {}) {
     if (p.strict === true && G.planner.agent !== 'claude') throw fail(409, `${labelOf(G.planner.agent)} 的严格模式还没做（本期只有 Claude 规划者能开）`);
   }
   const create = recordById(ctx, id) ? null : { space: G.space, planner: G.planner, roots: G.roots };
+  let halted = [];
   const next = upsertRecord(ctx, id, (r) => {
     if (has('goal') && p.goal.trim() !== r.goal) { pushHistory(r, 'user', 'goal', r.goal); r.goal = p.goal.trim(); r.goalBy = r.goal ? 'user' : ''; }
     if (has('strict') && p.strict !== r.strict) { pushHistory(r, 'user', 'strict', String(r.strict)); r.strict = p.strict; }
     if (has('archived') && p.archived !== r.archived) { pushHistory(r, 'user', 'archived', String(r.archived)); r.archived = p.archived; r.archivedAt = p.archived ? Date.now() : 0; }
+    // 归档后界面上没有「继续」了，暂停随之解除；扣着的消息仍扣着，等有人再对那个会话说话
+    if (has('archived') && p.archived && r.paused) { halted = r.paused.members; r.paused = null; }
   }, create);
   if (!next) throw fail(500, '工作组保存失败');
+  for (const m of halted) haltInbox(ctx, m.sid);
   return groupById(ctx, id);
 }
 
@@ -262,7 +267,7 @@ export async function handover(ctx, id, to, deps = {}) {
   const fromSid = G.planner ? G.planner.sid : (cur && cur.formerPlanners.length ? cur.formerPlanners[cur.formerPlanners.length - 1].sid : '');
   if (!fromSid) throw fail(409, '这个组没有记下原规划者，没法把组员重新挂过去');
   // 内核要的孤儿形状是 { id, agent, title, name, call }（记录里存的是 sid）
-  const orphans = G.planner ? undefined : (cur ? cur.orphans : []).map((o) => ({ id: o.sid, agent: o.agent, title: o.title, name: o.name, ...(o.call ? { call: o.call } : {}) }));
+  const orphans = G.planner ? undefined : (cur ? cur.orphans : []).map((o) => ({ id: o.sid, agent: o.agent, title: o.title, name: o.name, ...(o.call ? { call: o.call } : {}), ...(o.joined ? { joined: true } : {}), ...(o.report ? { report: o.report } : {}) }));
   let prevLink = null;   // 接任者自己原来的父链接（改挂会摘掉它；写记录失败时要挂回去）
   // 原规划者名下组员的链接上记的父会话标题（写记录失败、挂回去时照原样填回）
   let prevParentTitle = '';
@@ -324,7 +329,7 @@ export function sessionGone(ctx, sid, agent, children = []) {
     const G = groupRaw(ctx, me.id, { sync: true });
     if (!G) return;
     const kids = (Array.isArray(children) ? children : []).filter((c) => c && c.id).map((c) => ({
-      agent: c.agent || 'claude', sid: String(c.id), title: String(c.title || ''), name: String(c.name || ''), call: c.call || '',
+      agent: c.agent || 'claude', sid: String(c.id), title: String(c.title || ''), name: String(c.name || ''), call: c.call || '', ...(c.joined ? { joined: true } : {}), ...(c.report ? { report: c.report } : {}),
     }));
     const K = kernelOf();
     const create = { space: G.space, planner: G.planner, roots: G.roots };

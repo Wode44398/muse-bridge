@@ -83,6 +83,7 @@ export function agySessionStore(sessionId) {
   return hasConversation(agyDesktopDataDir(), id) ? 'desktop' : 'cli';
 }
 
+// 只认凭据本身。「引导走完了」（post_onboarding）不算：退出登录以后它还在，拿它当登录会把没登录的写成已登录
 export function agyCredentialsPresent() {
   if (process.env.GEMINI_API_KEY || process.env.GOOGLE_APPLICATION_CREDENTIALS) return true;
   const dir = agyDataDir();
@@ -90,12 +91,14 @@ export function agyCredentialsPresent() {
   for (const name of ['antigravity-oauth-token', 'acp_auth_state.json', 'oauth_creds.json', 'google_accounts.json', 'auth.json']) {
     if (existsSync(path.join(dir, name))) return true;
   }
-  try {
-    const pbtxt = readFileSync(path.join(dir, 'jetski_state.pbtxt'), 'utf8');
-    if (/\b(oauth|refresh_token|access_token|user_email|account|post_onboarding)\b/i.test(pbtxt)) return true;
-  } catch {}
-  return false;
+  return /\b(oauth|refresh_token|access_token|user_email|account)\b/i.test(stateText(dir));
 }
+
+function stateText(dir) {
+  try { return readFileSync(path.join(dir, 'jetski_state.pbtxt'), 'utf8'); } catch { return ''; }
+}
+/** 走完过首次引导：多半登录过，此刻登没登录说明不了。只在系统钥匙串还没看过时拿来估一下（pool/host-login.mjs 的 hostSignedIn） */
+export const agyOnboarded = () => /\bpost_onboarding\b/i.test(stateText(agyDataDir()));
 
 function winQuote(value) {
   const s = String(value);

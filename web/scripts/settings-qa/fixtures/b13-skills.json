@@ -1,0 +1,608 @@
+{
+ "pages": [
+  "shared/skills",
+  "shared/skill"
+ ],
+ "replies": {
+  "GET /api/extensions": {
+   "shape": {
+    "ok": "boolean",
+    "scope": "string",
+    "items": [
+     {
+      "id": "string",
+      "type": "string",
+      "name": "string",
+      "description": "string",
+      "enabled": "boolean",
+      "agents": {
+       "claude": "boolean",
+       "dimensio": "boolean",
+       "codex": "boolean",
+       "agy": "boolean"
+      },
+      "dir?": "string",
+      "entry?": "string",
+      "files?": "number",
+      "size?": "number",
+      "created": "number",
+      "updated": "number",
+      "pkg?": "string",
+      "connector?": {
+       "transport": "string",
+       "command?": "string",
+       "args?": [
+        "string"
+       ],
+       "key": "string",
+       "env?": {
+        "*": "string"
+       },
+       "url?": "string",
+       "headers?": {
+        "*": "string"
+       }
+      }
+     }
+    ],
+    "support": {
+     "skill": {
+      "claude": "boolean",
+      "dimensio": "boolean",
+      "codex": "boolean",
+      "agy": "boolean"
+     },
+     "connector": {
+      "claude": "boolean",
+      "dimensio": "boolean",
+      "codex": "string",
+      "agy": "boolean"
+     },
+     "plugin": {
+      "claude": "boolean",
+      "dimensio": "boolean",
+      "codex": "boolean",
+      "agy": "boolean"
+     }
+    },
+    "counts": {
+     "admin": "number",
+     "shared": "number"
+    },
+    "multiUser": "boolean",
+    "diagnostics": []
+   },
+   "body": {
+    "ok": true,
+    "scope": "admin",
+    "items": [
+     {
+      "id": "x1",
+      "type": "skill",
+      "name": "weekly-report",
+      "description": "按固定栏目汇总一周进展，并列出下周安排",
+      "enabled": true,
+      "agents": {
+       "claude": true,
+       "dimensio": true,
+       "codex": true,
+       "agy": false
+      },
+      "dir": "skills/weekly-report",
+      "entry": "SKILL.md",
+      "files": 3,
+      "size": 8200,
+      "created": 1797739200000,
+      "updated": 1797739200000
+     },
+     {
+      "id": "x2",
+      "type": "skill",
+      "name": "meeting-notes",
+      "description": "把会议记录整理成结论、待办与负责人",
+      "enabled": false,
+      "agents": {
+       "claude": true,
+       "dimensio": true,
+       "codex": true,
+       "agy": false
+      },
+      "dir": "skills/meeting-notes",
+      "entry": "SKILL.md",
+      "files": 3,
+      "size": 8200,
+      "created": 1797739200000,
+      "updated": 1797739200000
+     },
+     {
+      "id": "x3",
+      "type": "skill",
+      "name": "csv-clean",
+      "description": "整理表格：统一日期与数字格式、合并重复行、标出空缺",
+      "enabled": true,
+      "agents": {
+       "claude": true,
+       "dimensio": true,
+       "codex": true,
+       "agy": false
+      },
+      "dir": "skills/csv-clean",
+      "entry": "SKILL.md",
+      "files": 3,
+      "size": 8200,
+      "created": 1797739200000,
+      "updated": 1797739200000,
+      "pkg": "data-tools"
+     },
+     {
+      "id": "x4",
+      "type": "skill",
+      "name": "chart-brief",
+      "description": "根据表格选择合适的图表，并写一段说明",
+      "enabled": true,
+      "agents": {
+       "claude": true,
+       "dimensio": true,
+       "codex": true,
+       "agy": false
+      },
+      "dir": "skills/chart-brief",
+      "entry": "SKILL.md",
+      "files": 3,
+      "size": 8200,
+      "created": 1797739200000,
+      "updated": 1797739200000,
+      "pkg": "data-tools"
+     },
+     {
+      "id": "x5",
+      "type": "connector",
+      "name": "issue-tracker",
+      "description": "读取与更新工单",
+      "enabled": true,
+      "agents": {
+       "claude": true,
+       "dimensio": true,
+       "codex": false,
+       "agy": false
+      },
+      "connector": {
+       "transport": "http",
+       "url": "https://mcp.example.com/v1",
+       "key": "issue-tracker",
+       "headers": {}
+      },
+      "created": 1797739200000,
+      "updated": 1797739200000
+     },
+     {
+      "id": "x6",
+      "type": "connector",
+      "name": "calendar",
+      "description": "查看与安排日程",
+      "enabled": true,
+      "agents": {
+       "claude": true,
+       "dimensio": false,
+       "codex": false,
+       "agy": false
+      },
+      "connector": {
+       "transport": "http",
+       "url": "https://calendar.example.com/mcp",
+       "key": "calendar",
+       "headers": {}
+      },
+      "created": 1797739200000,
+      "updated": 1797739200000
+     },
+     {
+      "id": "x7",
+      "type": "connector",
+      "name": "notes-search",
+      "description": "搜索笔记库",
+      "enabled": true,
+      "agents": {
+       "claude": true,
+       "dimensio": true,
+       "codex": true,
+       "agy": true
+      },
+      "connector": {
+       "transport": "stdio",
+       "command": "node",
+       "args": [
+        "server.mjs"
+       ],
+       "key": "notes-search",
+       "env": {
+        "NOTES_DIR": "••••••••"
+       }
+      },
+      "created": 1797739200000,
+      "updated": 1797739200000
+     },
+     {
+      "id": "x8",
+      "type": "plugin",
+      "name": "review-kit",
+      "description": "代码审查用的一组命令",
+      "enabled": true,
+      "agents": {
+       "claude": true,
+       "dimensio": false,
+       "codex": false,
+       "agy": false
+      },
+      "dir": "plugins/review-kit",
+      "entry": "plugin.json",
+      "files": 6,
+      "size": 15400,
+      "created": 1797739200000,
+      "updated": 1797739200000
+     }
+    ],
+    "support": {
+     "skill": {
+      "claude": true,
+      "dimensio": true,
+      "codex": true,
+      "agy": true
+     },
+     "connector": {
+      "claude": true,
+      "dimensio": true,
+      "codex": "stdio",
+      "agy": true
+     },
+     "plugin": {
+      "claude": true,
+      "dimensio": false,
+      "codex": false,
+      "agy": false
+     }
+    },
+    "counts": {
+     "admin": 8,
+     "shared": 2
+    },
+    "multiUser": true,
+    "diagnostics": []
+   }
+  },
+  "GET /api/extensions/market": {
+   "shape": {
+    "ok": "boolean",
+    "building": "boolean",
+    "error": "string",
+    "sources": [
+     {
+      "repo": "string",
+      "label": "string",
+      "builtin": "boolean"
+     }
+    ],
+    "builtAt": "number",
+    "markets": [
+     {
+      "repo": "string",
+      "ref": "string",
+      "label": "string",
+      "owner": "string",
+      "description": "string",
+      "ok": "boolean",
+      "counts": {
+       "plugins": "number",
+       "skills": "number",
+       "connectors": "number"
+      }
+     }
+    ],
+    "plugins": [
+     {
+      "key": "string",
+      "market": "string",
+      "name": "string",
+      "title": "string",
+      "description": "string",
+      "category": "string",
+      "author": "string",
+      "homepage": "string",
+      "srcKind": "string",
+      "nSkills": "number",
+      "nConns": "number"
+     }
+    ],
+    "skills": [
+     {
+      "key": "string",
+      "market": "string",
+      "path": "string",
+      "name": "string",
+      "description": "string",
+      "plugin": "string",
+      "pluginTitle": "string",
+      "category": "string"
+     }
+    ],
+    "connectors": [
+     {
+      "key": "string",
+      "market": "string",
+      "plugin": "string",
+      "pluginTitle": "string",
+      "plugins": [
+       "string"
+      ],
+      "name": "string",
+      "transport": "string",
+      "host": "string",
+      "description": "string",
+      "category": "string",
+      "spec": {
+       "server": "string",
+       "transport": "string",
+       "url?": "string",
+       "headers?": {
+        "Authorization?": "string"
+       },
+       "command?": "string",
+       "args?": [
+        "string"
+       ],
+       "env?": {}
+      }
+     }
+    ],
+    "installed": []
+   },
+   "body": {
+    "ok": true,
+    "building": false,
+    "error": "",
+    "sources": [
+     {
+      "repo": "anthropics/claude-plugins-official",
+      "label": "Anthropic 官方目录",
+      "builtin": true
+     },
+     {
+      "repo": "anthropics/knowledge-work-plugins",
+      "label": "Anthropic 知识工作",
+      "builtin": true
+     },
+     {
+      "repo": "anthropics/skills",
+      "label": "Anthropic Agent Skills",
+      "builtin": true
+     },
+     {
+      "repo": "example/team-market",
+      "label": "example/team-market",
+      "builtin": false
+     }
+    ],
+    "builtAt": 1797739200000,
+    "markets": [
+     {
+      "repo": "anthropics/claude-plugins-official",
+      "ref": "main",
+      "label": "Anthropic 官方目录",
+      "owner": "Example",
+      "description": "",
+      "ok": true,
+      "counts": {
+       "plugins": 2,
+       "skills": 3,
+       "connectors": 2
+      }
+     },
+     {
+      "repo": "anthropics/knowledge-work-plugins",
+      "ref": "main",
+      "label": "Anthropic 知识工作",
+      "owner": "Example",
+      "description": "",
+      "ok": true,
+      "counts": {
+       "plugins": 2,
+       "skills": 3,
+       "connectors": 2
+      }
+     },
+     {
+      "repo": "anthropics/skills",
+      "ref": "main",
+      "label": "Anthropic Agent Skills",
+      "owner": "Example",
+      "description": "",
+      "ok": true,
+      "counts": {
+       "plugins": 2,
+       "skills": 3,
+       "connectors": 2
+      }
+     }
+    ],
+    "plugins": [
+     {
+      "market": "anthropics/knowledge-work-plugins",
+      "category": "development",
+      "author": "Example",
+      "homepage": "https://example.com/plugin",
+      "srcKind": "dir",
+      "nConns": 0,
+      "key": "anthropics/knowledge-work-plugins::productivity",
+      "name": "productivity",
+      "title": "Productivity",
+      "description": "管理任务与计划",
+      "nSkills": 4
+     },
+     {
+      "market": "anthropics/claude-plugins-official",
+      "category": "development",
+      "author": "Example",
+      "homepage": "https://example.com/plugin",
+      "srcKind": "dir",
+      "nConns": 0,
+      "key": "anthropics/claude-plugins-official::code-review",
+      "name": "code-review",
+      "title": "code-review",
+      "description": "审查改动并给出建议",
+      "nSkills": 1
+     }
+    ],
+    "skills": [
+     {
+      "key": "anthropics/skills::docx",
+      "market": "anthropics/skills",
+      "path": "skills/docx",
+      "name": "docx",
+      "description": "创建与编辑文档",
+      "plugin": "document-skills",
+      "pluginTitle": "document-skills",
+      "category": "productivity"
+     },
+     {
+      "key": "anthropics/skills::xlsx",
+      "market": "anthropics/skills",
+      "path": "skills/xlsx",
+      "name": "xlsx",
+      "description": "读取与整理表格",
+      "plugin": "document-skills",
+      "pluginTitle": "document-skills",
+      "category": "productivity"
+     },
+     {
+      "key": "anthropics/skills::pdf",
+      "market": "anthropics/skills",
+      "path": "skills/pdf",
+      "name": "pdf",
+      "description": "提取与合并 PDF",
+      "plugin": "document-skills",
+      "pluginTitle": "document-skills",
+      "category": "productivity"
+     }
+    ],
+    "connectors": [
+     {
+      "key": "anthropics/claude-plugins-official::context7::context7",
+      "market": "anthropics/claude-plugins-official",
+      "plugin": "context7",
+      "pluginTitle": "context7",
+      "plugins": [
+       "context7"
+      ],
+      "name": "context7",
+      "transport": "http",
+      "host": "mcp.example.com",
+      "description": "查询类库文档",
+      "category": "development",
+      "spec": {
+       "server": "context7",
+       "transport": "http",
+       "url": "https://mcp.example.com/context7"
+      }
+     },
+     {
+      "key": "anthropics/claude-plugins-official::tracker::tracker",
+      "market": "anthropics/claude-plugins-official",
+      "plugin": "tracker",
+      "pluginTitle": "tracker",
+      "plugins": [
+       "tracker"
+      ],
+      "name": "tracker",
+      "transport": "http",
+      "host": "mcp.example.com",
+      "description": "工单与看板",
+      "category": "development",
+      "spec": {
+       "server": "tracker",
+       "transport": "http",
+       "url": "https://mcp.example.com/tracker"
+      }
+     }
+    ],
+    "installed": [
+     "skill:anthropics/skills::skills/pdf"
+    ]
+   }
+  },
+  "GET /api/mcp-oauth/connectors": {
+   "shape": {
+    "statuses": {
+     "*": {
+      "status": "string",
+      "error?": "string",
+      "tools": [],
+      "offline?": "boolean",
+      "oauth": "boolean"
+     }
+    }
+   },
+   "body": {
+    "statuses": {
+     "x5": {
+      "status": "connected",
+      "oauth": true,
+      "tools": [
+       {
+        "name": "list_issues",
+        "description": "列出工单",
+        "readOnly": true,
+        "ui": false
+       },
+       {
+        "name": "get_issue",
+        "description": "读取一条工单",
+        "readOnly": true,
+        "ui": false
+       },
+       {
+        "name": "create_issue",
+        "description": "新建工单",
+        "readOnly": false,
+        "ui": false
+       },
+       {
+        "name": "close_issue",
+        "description": "关闭工单",
+        "readOnly": false,
+        "ui": false
+       }
+      ]
+     },
+     "x6": {
+      "status": "needs-auth",
+      "oauth": true,
+      "tools": []
+     }
+    }
+   },
+   "amended": "连上的没有 error 与 offline，工具的字段见 src/runtime/mcp-probe.mjs"
+  },
+  "GET /api/extensions/files": {
+   "unrecorded": "要先有真技能；对着 src/extensions.mjs 的 listFiles 核对：{ files: [{ path, size }] }",
+   "body": {
+    "files": [
+     {
+      "path": "SKILL.md",
+      "size": 420
+     },
+     {
+      "path": "template.md",
+      "size": 300
+     }
+    ]
+   }
+  },
+  "GET /api/extensions/file": {
+   "unrecorded": "对着 src/routes/extensions.mjs 的 /file 核对：{ text }",
+   "body": {
+    "text": "---\nname: weekly-report\ndescription: 按固定栏目汇总一周进展\n---\n\n# 周报\n\n先收集本周的记录，再按栏目整理。\n"
+   }
+  }
+ },
+ "writes": {}
+}

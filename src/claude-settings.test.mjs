@@ -67,7 +67,7 @@ test('权限模式裁剪', () => {
   S.setClaudeSettings(admin, { allowAutoMode: true });
 });
 
-test('注册用户的自动模式：主机开关默认关；打开后注册用户多出自动（绕过照旧没有），快照访客不跟着开', () => {
+test('注册用户的自动模式：主机开关默认关；打开后注册用户多出自动（绕过照旧没有），插件沙箱不跟着开', () => {
   assert.equal(S.getClaudeSettings(admin).allowMemberAutoMode, false);
   assert.ok(!S.permissionModesFor(user).includes('auto'));
   assert.throws(() => S.setClaudeSettings(user, { permissionMode: 'auto' }), (e) => e.status === 400);
@@ -98,7 +98,7 @@ test('分支前缀校验', () => {
   assert.equal(S.getClaudeSettings(admin).branchPrefix, 'wode');
 });
 
-test('快照访客只读默认', () => {
+test('插件沙箱只读默认', () => {
   const snap = { ...admin, snap: true };
   assert.throws(() => S.setClaudeSettings(snap, { outputStyle: 'Concise' }), (e) => e.status === 403);
   assert.equal(S.getClaudeSettings(snap).outputStyle, 'default');

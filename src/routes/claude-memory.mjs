@@ -3,7 +3,7 @@
 //   GET /api/claude/memory?dir=<记忆目录>      — 直接看某个记忆目录（切换列表里点进来的）
 //   GET /api/claude/memory/roots               — 这个身份能看的全部记忆目录（切换列表）
 // 读写单篇不在这里：前端把记忆目录当 ws 根，走现成的 /api/file、/api/file/save（同一套授权与冲突校验）。
-// 目录一律经 authorizeProjectPath 圈定（admin 任意本地目录、Pro 限自己空间）；快照访客不开放。
+// 目录一律经 authorizeProjectPath 圈定（admin 任意本地目录、Pro 限自己空间）；插件沙箱不开放。
 // 第 5 期 M1：?ws= 落在协作空间里、这个空间的共用记忆目录已定下时，回协作目录的图（source:'collab'，多带 collab: { path } 与
 // graph.files[rel].edit = 谁最后改的）；协作空间外、记忆目录还没定下 / 冲突时逐字照旧。?dir= 与 /roots 不变。
 
@@ -18,7 +18,7 @@ const fail = (res, e) => json(res, e?.status || 500, { error: e?.message || Stri
 function memCtx(identify, req, res) {
   const ctx = requireCtx(identify, req, res);
   if (!ctx) return null;
-  if (ctx.kind === 'snap') { json(res, 403, { error: '快照访客无法查看记忆' }); return null; }
+  if (ctx.kind === 'snap') { json(res, 403, { error: '此身份无法查看记忆' }); return null; }
   return ctx;
 }
 

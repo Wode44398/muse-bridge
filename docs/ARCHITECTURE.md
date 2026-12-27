@@ -15,7 +15,7 @@ bridge 现在的多用户模型是「一个主人 + 若干互不往来的房客�
 | `admin` | 主令牌、管理员会话、本机免鉴权调试台 | `admin` | 工作区（`vaultPath`），不设路径边界 |
 | `user` | 账号：邀请码注册的、管理员新建的、服务账号 | `u:<账号 id>` | `<用户根>/<账号目录>/` |
 | `share` | 公开只读分享链接的访客 | `s:<分享令牌>` | 分享桶，只读 |
-| `snap` | 公开聊天快照的访客 | `c:<快照令牌>` | 快照桶，没有命令行 |
+| `snap` | 插件沙箱（`ctx.sandbox`）：只在进程内由插件造，网络请求解析不出它 | `c:plugin-<插件>-<沙箱名>` | 插件数据目录下的沙箱，没有命令行 |
 | 组（预留） | 将来的团队 / 小组 | `g:<组 id>` | `<用户根>/_groups/<组 id>/` |
 
 owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（`principal.mjs`，`identity.mjs` 同名转出）。不要手拼 `'u:' + 名字`，也不要 `key.slice(2)`。
@@ -32,7 +32,7 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
 
 读这几个字段用 `actorOf(ctx)`、`scopeOf(ctx)`、`groupsOf(ctx)`。它们对没有新字段的老 `ctx` 会回落到 `key`。
 
-记谁的账不看 `scope`，以 `billingUser(ctx)`（`src/runtime/quota.mjs`）为准：账号的轮记给本人（管理员代他发的也算他的），快照访客的轮记给铸这个快照的账号（这一轮的 `scope` 是 `c:<快照令牌>`），管理员自己的轮不记。
+记谁的账不看 `scope`，以 `billingUser(ctx)`（`src/runtime/quota.mjs`）为准：账号的轮记给本人（管理员代他发的也算他的），管理员自己与插件沙箱的轮不记（插件沙箱的用量记在插件自己的账本里）。
 
 ### 角色与能力
 
@@ -40,7 +40,7 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
 
 | 能力 | 含义 | 今天谁有 |
 |---|---|---|
-| `server.manage` | 服务控制、公网访问、扩展与模块 | 主机身份 |
+| `server.manage` | 运行与网络、公网访问、扩展与模块 | 主机身份 |
 | `users.manage` | 账号、邀请、档位、额度 | 主机身份 |
 | `pool.manage` | 号池与换号 | 主机身份 |
 | `data.viewOthers` | 查看别人的会话与数据（要写审计） | 主机身份 |
@@ -49,14 +49,16 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
 | `fs.anyPath` | 选任意本地目录做项目 | 主机身份 |
 | `workspace.shell` | 有命令行 | 主机身份、完全信任档（存储值仍是 `pro`） |
 
-角色是预留的：`owner`（服主，今天就是主机身份）、`admin`（将来的管理员账号）、`member`（成员）、`guest`（分享与快照访客）。`users.json` 的 `role` 字段也是预留的，今天不读不写。`can()` 今天也不看角色，所以手改 `users.json` 不会提权。
+角色是预留的：`owner`（服主，今天就是主机身份）、`admin`（将来的管理员账号）、`member`（成员）、`guest`（分享访客、插件沙箱）。`users.json` 的 `role` 字段也是预留的，今天不读不写。`can()` 今天也不看角色，所以手改 `users.json` 不会提权。
 
 ## 2. 数据布局（v1）
 
 ```
 <数据根>/                          BRIDGE_DATA_ROOT；没设就是程序目录
   config.json                      主令牌、端口、功能开关、号池（claudeAccounts）……服务进程独占
+  member-accounts.key              成员自己账号的主密钥（下面 member-accounts/ 的密文靠它解开）；导出与备份不带
   devices.json                     设备登记（令牌只存哈希）；见下面「账号与设备的附加字段」
+  model-hub/users/<账号 id>/       成员自己那份模型中心的服务与目录（不含 Key，Key 在下面他的凭据库里）
   uploads/  media/  …              主机身份自己的数据
   users/                           用户根（config.json 的 usersRoot / BRIDGE_USERS_ROOT）
     _system/                       服务进程独占，不在任何人的工作空间里（可用 config.json 的 systemDir / BRIDGE_SYSTEM_DIR 放到别处）
@@ -64,6 +66,7 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
       users.json  invites.json  sessions.json  usage.json
       retired-accounts.json        删过的账号 id（永不复用）与数据去向
       admin-access.json            成员给管理员的「可见性」授权与访问记录（按账号 id 分键）
+      member-accounts/<账号 id>/   成员的凭据库：自己登录的订阅账号（accounts.json 是名字、顺序、偏好，不含凭据；<id>.enc 是密文）、自己模型中心的 Key（model-hub.enc）、salt
       session-visibility.json      预留：放宽过可见性的会话（今天没有入口写，不会出现）
       audit/audit-YYYY-MM-DD.jsonl          审计
       usage-events/usage-YYYY-MM-DD.jsonl   用量事件
@@ -71,6 +74,7 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
     _archive/                      删号时选「归档」的账号数据
     <账号目录>/                    账号的工作空间（Claude 的 cwd）；老账号的目录名就是用户名
       .bridge/                     属主自己的数据：claude/（CLAUDE_CONFIG_DIR）、uploads/、media/、会话库……
+        usage-sources.jsonl        每个会话从何时起花的是服务器账号还是自己的（用量页据此拆成两份）
 ```
 
 规则：
@@ -134,6 +138,39 @@ owner 键只经 `ownerKey(kind, id)` 生成、经 `parseOwnerKey(key)` 解析（
     路由用 `ctx.router` / `ctx.route` 挂（停用时自动摘），后台任务放 `ctx.when('ready', …)` 并返回撤销函数；
     给 Claude 的工具走 `ctx.claude.tool`，不再往 `agents/claude.mjs` 里直接加 MCP。核心代码里判断某功能开没开只用
     `pluginOn(id)`（插件系统没启动时恒真 = 老行为），不另加配置开关。包着「import 即有副作用 / 起子进程、撤不干净」老代码的插件标 `restart: true`。
+
+16. **成员的进程都进他的沙箱。** 开着成员沙箱（`src/runtime/member-box.mjs`，`boxed(ctx)` 回成员 id、不进沙箱回空串）时，替成员起的任何进程都经它起：
+    一般的用 `memberSpawn` / `memberExecFile`，转码、解压这类工具用 `toolSpawn`，git 用 `runGit`，官方 Claude 程序用 `boxedClaudeOptions`；要上网的先 `await readyBox(ctx)`。
+    第 7 条的 `spawnFor` 不进沙箱，成员的进程不能用它。自检不过就不起，不退回到外面跑。服务进程在外面读写成员目录由 `fence.mjs` 在 `fs` 上统一核对真实落点，新代码照常用 `fs` 就行，但不要绕开它（自己打开描述符再拼 `/proc/self/fd`、用原生模块读写）。
+    新接入一家 agent 时，把它的进程接进沙箱、把它的共享凭据改成经「门」（`door.mjs`）代签；没接好之前，开着沙箱的服务器不给成员用。
+    接好了就写进 `BOXED_AGENTS`（`src/config/agents.mjs`）。其中 Codex 与 Antigravity 另有整台服务器的开关（`memberBox.agents`）：新启用沙箱时一并放开，早就开着的不自己放开。
+    新建成员的名单按系统定（`newAccountAgents`）：Linux 全部都给，别的系统一家都不给；建号时写成显式值，改默认不影响已有的人。以前建的成员，沙箱里放开了的 Codex 与 Antigravity（`BOX_DEFAULT_AGENTS`）成员默认就有，不写进他的名单：谁有什么一律问 `userGrants(rec)`，改名单一律经 `setAccountAgents`（管理员关掉过的记在 `agentsOff`，正在跑的当场收）。新建成员的表单按 `agentStatusList()` 的 `given` 预先勾选，没改过就不要把整份名单发回来，那等于把没勾的都关掉。
+    某一家能不能给某一档成员，只问 `openToTier(id, tier)`（`identity.mjs`）：开着沙箱时看它进没进沙箱，普通档也行；没开时标了 `fullTrust` 的只给完全信任档。
+17. **成员这一轮用谁的账号，只问那一家的选号函数。** Claude 是 `pickClaude(ctx)`，Codex 是 `pickCodex(ctx)`（`modules/codex/server/member/pick.mjs`），Antigravity 是 `pickAgy(ctx)`（`modules/agy/server/member/pick.mjs`）；换边的规矩只有一份，在 `member-accounts/side.mjs`。它按成员的选择定「自己的 / 服务器的」，换边只在成员打开了对应开关时发生，每次换都要在对话里说。凭据按（成员, 账号 id）取，不写「全局按 id 找账号」的函数；别人的 id 一律当不存在。
+    停放着的进程按启动环境比对，环境里就是令牌与地址，换了账号或换了边就重起；没重起而接着用的，也要拿新的选号再核一遍、该说的照样说。用量在记的时候就记来源（`noteSource`），服务器额度只算服务器账号的那部分。
+    自己的账号能不能用，问 `ownGate(ctx, grant)`（`member-accounts/gate.mjs`）；哪种账号归哪个开关管，只写在 `registry.mjs` 的 `grantOf(agent, kind)`：Claude 登录归 `ownAccounts`，ChatGPT 登录归 `ownChatgpt`，Google 登录归 `ownGoogle`，API Key 归 `ownKeys`；都默认开，前三项没开沙箱时不起作用，开没开沙箱由 `ownGate` 判，界面和各家不要自己再判一遍。新接一家时用 `registerOwnAdapter` 登记怎么加、怎么删、收回时怎么停，设置页的接口（`routes/own-accounts.mjs`）和「停用、删除、关沙箱」的收尾就都有了。
+    服务器的订阅给不给成员用，看 `lendsSubscription(ctx)`（`policy.member.hostSubscription`：新部署默认关，已有成员的部署照旧开）；关着时成员用服务器的 API Key，没配就停下说明。
+    一个能用的账号都没有时，选号函数回 `side: 'none'`，带说明和 `go`（他自己能做什么，`side.mjs` 的 `wayOut`）；对话页在输入框上方据此直接引导他去登录，不等发出去才报错。
+    进沙箱的成员手里是占位凭据（`placeholder.mjs`），门只把凭据换成真的，不增删别的请求头：官方程序按占位凭据的种类自己带该带的头。服务器那份的种类变了、不再提供了，门拒掉这个请求并记下原因（`noteDoor`），那一轮收尾时由 `claudeRefused` 换个进程接着跑或说清楚。
+    官方程序跑在成员的沙箱里，它报的限额与登录失效只拿来给他自己看；服务器的号记不记冷却、换不换、读数是多少，以门上看到的上游回应为准。请求也是他能随便拼的，少带一个头上游就回 401，所以登录失效只认上游明说凭据吊销、过期、无效的那几句。
+18. **成员自己填的 API Key，取之前问 `own-keys.mjs`。** 由 `policy.member.ownKeys` 管（默认开），和第 17 条的订阅账号是两个互不相干的开关。Claude 的自定义服务、Media Studio、dimensio 用 `ownKeysGate(owner)`；成员的模型中心另要沙箱可用，用 `ownHubGate(owner)`。
+    两条都现查，不记结论：服主一停用，下一次取 Key 就取不出来，已填的留着、只能看和删；要当场收手的挂 `onOwnKeysChange`。写接口用 `assertOwnKeys` 回 403 和原因，删除不拦。
+    只有本人用得了：按 `customOwner(ctx)`（Claude）、`lookupOwner(ctx)`（Media Studio）找服务，管理员代发的那一轮（`ranByAdmin(ctx)`）拿到的是带 `#lent` 的 owner 键，只看得到服务器共享的。把 ctx 还原成身份、记重放时「代发」这一点都跟着走（`identityOfCtx`、`replayHeadersOf`）。
+    按人记一份东西、之后替他再用的地方（重放身份、排队、收件箱、停放的进程、定时任务），代发的和他本人的分两格：键用 `laneKey(ctx)`，记下的条目标 `lent`，用的时候 `inLane(ctx, lent)` 换回去（能用哪几家 agent 跟着重算）。只按 `ctx.key` 记，两边就会互相串：代发的花到他自己的 Key，他本人的续跑变成代发。
+    跑在成员自己实例里的 agent（dimensio、Codex、Antigravity）分不出一轮是谁发起的：成员有自己的 Key 或账号可花时，`agentsFor` 不把它们给代发的那一轮。新接一家时，能认出代发的才加进 `LENT_AGENTS`。
+    成员填的地址由服务端去连：存之前 `assertPublicUrl`，真发请求走 `publicDispatcher()`（连接时再查一次）；借用服务器共享服务的走 `lentDispatcher()`。
+19. **Codex 按「座位」起进程。** 座位（`modules/codex/server/member/seats.mjs`）= 哪个成员、用哪个账号，每个座位一个在他沙箱里跑的 App Server，家目录在成员目录的 `.bridge/codex/homes/<账号>`。凡是要拿进程、记读数、记模型目录的地方都用座位的 `key`，不用账号 id：服务器共享的同一个账号，几个成员各有各的进程。
+    服务器共享的账号：座位里只有占位登录，请求经门 `codex` 换凭据，只放行对话要用的几条路；ChatGPT 登录快到期时由主机的官方程序续，Bridge 不拿它自己发请求。成员自己的账号：真凭据只写进内存盘，由官方程序自己登录、自己续，续过的存回加密库。
+    **沙箱里的进程报什么都不全信。** 它自称「新会话是某某号」，要过 `brandNew`（完整的线程号，台账和服务器目录里都没有同号的）；按编号找记录一律全等比较，不用「文件名里包含」；它自己开的轮，只有登记的主人就在这个座位上才认领；服务器账号的额度读数、登录失效，只认门上看到的上游回应，401 还要上游明说是哪一种失效。新加一处用到进程回包的地方，先想一遍它谎报会怎样。
+    花谁的由 `paysSelfAt(ctx, 会话, 型号)` 算，和编排同一套规矩；开跑前已经过了额度闸的带着 `billed`，没过的（Codex 自己续跑的、中途换到服务器账号的）由 `lane.take` 补过。
+    会话钉在账号上，换账号就是把会话记录迁过去：下一条消息开跑前由 `placeTurn` 搬好（他换了选择、原账号没了、从别的服务器迁来），跑到一半不行了由 `lane.mjs` 换。界面拿到的换号事件带着原因和换到谁的。
+    服务器的 ChatGPT 订阅给不给成员用，看 `lendsChatgpt(ctx)`（`policy.member.hostChatgpt`，缺省规则同 `hostSubscription`）；共享的 API Key 账号不归它管。
+20. **模型中心每人一份。** `createHub(owner)`（`src/runtime/model-hub/registry.mjs`）造一份，主机的是 `hostHub`，成员的用 `memberHub(owner)`（`members.mjs`）取。成员那份的登记在 `<数据根>/model-hub/users/<账号 id>/`，Key 在他的凭据库里；发布出去的服务单放（`ownModelServices(owner, agent)`），`modelServices()` 一概不带它们。
+    成员的 Codex 走模型中心时另起一个只接模型中心的座位（`hubSeat`），经门 `codex-hub` 进来，只看得到共享给成员的和他自己的服务。
+21. **Antigravity 也按座位起进程，但沙箱里没有「服务器的账号」这一边。** 把服务器的 Google 账号给别人用，要由 Bridge 改签官方程序的每个请求（`pool/upstream.mjs`），条款不许，所以进沙箱的成员只用自己的账号，请求由官方程序直连，Bridge 不拿他的凭据发任何请求（读用量也是在他的沙箱里让官方程序答 `/usage`）。
+    登录是一个文件：起进程时写进内存盘，最上面那一层目录是内存盘，会话与产物从硬盘逐个挂进去；官方程序续过期的存回加密库。起进程的参数只在 `launch.mjs` 的 `seatPlan` 里拼。
+    会话库在成员自己的目录里，几个账号共用；一个会话同一时刻只在一个进程上开着（`tenants.mjs` 的 `takeOver`、几个座位共用的锁表），所以换账号、换模型、看历史都先经 `seatFor`，不要自己挑一个活着的进程去问。
+    官方程序在账号用不了时不报错，只说一句「⚠ …」，而且不写进会话记录：哪一句算用尽、登录失效、要验证、被停用，只在 `member/lane.mjs` 的 `reasonOf` 里认；没跑成的那一句由 `appendOwnTurn` 补进侧车，重开对话才看得到。额度分 Gemini 与 Claude / GPT 两组，记冷却、清冷却都要带组。
 
 ## 4. 现在已经预留了什么
 

@@ -1,0 +1,255 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ]
+ },
+ "完全信任成员的网页": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ]
+ },
+ "管理员的手机": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ],
+  "plugins/manage | who:admin 且 probe:extensions": [
+   "[updates] ? pluginAdmin.updates",
+   "plugins.updates：panel PluginList",
+   "[installed]",
+   "plugins.installed：panel PluginList",
+   "[add]",
+   "plugins.zip：action pluginAdmin.upload",
+   "plugins.folder：link → 弹层 PluginFrom",
+   "plugins.github：link → 弹层 PluginFrom",
+   "plugins.newApp：action pluginAdmin.newApp",
+   "[pages]",
+   "[pages] › upload：pluginAdmin.uploadModule",
+   "plugins.pages：panel PluginModules",
+   "[market]",
+   "[market] › check：pluginAdmin.check",
+   "plugins.market：panel PluginList",
+   "[builtin]",
+   "plugins.builtin：panel PluginList",
+   "plugins.builtin › plugins.builtins",
+   "[more]",
+   "plugins.grants：link → me/grants ? pluginAdmin.pagePerms"
+  ],
+  "plugins/detail | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.item：panel PluginItem"
+  ],
+  "plugins/entry | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.entry：panel PluginEntry"
+  ],
+  "plugins/publish | who:admin 且 probe:extensions": [
+   "[form]",
+   "plugins.publish：panel PluginPublish"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ],
+  "plugins/manage | who:admin 且 probe:extensions": [
+   "[updates] ? pluginAdmin.updates",
+   "plugins.updates：panel PluginList",
+   "[installed]",
+   "plugins.installed：panel PluginList",
+   "[add]",
+   "plugins.zip：action pluginAdmin.upload",
+   "plugins.folder：link → 弹层 PluginFrom",
+   "plugins.github：link → 弹层 PluginFrom",
+   "plugins.newApp：action pluginAdmin.newApp",
+   "[pages]",
+   "[pages] › upload：pluginAdmin.uploadModule",
+   "plugins.pages：panel PluginModules",
+   "[market]",
+   "[market] › check：pluginAdmin.check",
+   "plugins.market：panel PluginList",
+   "[builtin]",
+   "plugins.builtin：panel PluginList",
+   "plugins.builtin › plugins.builtins",
+   "[more]",
+   "plugins.grants：link → me/grants ? pluginAdmin.pagePerms"
+  ],
+  "plugins/detail | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.item：panel PluginItem"
+  ],
+  "plugins/entry | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.entry：panel PluginEntry"
+  ],
+  "plugins/publish | who:admin 且 probe:extensions": [
+   "[form]",
+   "plugins.publish：panel PluginPublish"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ],
+  "plugins/manage | who:admin 且 probe:extensions": [
+   "[updates] ? pluginAdmin.updates",
+   "plugins.updates：panel PluginList",
+   "[installed]",
+   "plugins.installed：panel PluginList",
+   "[add]",
+   "plugins.zip：action pluginAdmin.upload",
+   "plugins.folder：link → 弹层 PluginFrom",
+   "plugins.github：link → 弹层 PluginFrom",
+   "plugins.newApp：action pluginAdmin.newApp",
+   "[pages]",
+   "[pages] › upload：pluginAdmin.uploadModule",
+   "plugins.pages：panel PluginModules",
+   "[market]",
+   "[market] › check：pluginAdmin.check",
+   "plugins.market：panel PluginList",
+   "[builtin]",
+   "plugins.builtin：panel PluginList",
+   "plugins.builtin › plugins.builtins",
+   "[more]",
+   "plugins.grants：link → me/grants ? pluginAdmin.pagePerms"
+  ],
+  "plugins/detail | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.item：panel PluginItem"
+  ],
+  "plugins/entry | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.entry：panel PluginEntry"
+  ],
+  "plugins/publish | who:admin 且 probe:extensions": [
+   "[form]",
+   "plugins.publish：panel PluginPublish"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ],
+  "plugins/manage | who:admin 且 probe:extensions": [
+   "[updates] ? pluginAdmin.updates",
+   "plugins.updates：panel PluginList",
+   "[installed]",
+   "plugins.installed：panel PluginList",
+   "[add]",
+   "plugins.zip：action pluginAdmin.upload",
+   "plugins.folder：link → 弹层 PluginFrom",
+   "plugins.github：link → 弹层 PluginFrom",
+   "plugins.newApp：action pluginAdmin.newApp",
+   "[pages]",
+   "[pages] › upload：pluginAdmin.uploadModule",
+   "plugins.pages：panel PluginModules",
+   "[market]",
+   "[market] › check：pluginAdmin.check",
+   "plugins.market：panel PluginList",
+   "[builtin]",
+   "plugins.builtin：panel PluginList",
+   "plugins.builtin › plugins.builtins",
+   "[more]",
+   "plugins.grants：link → me/grants ? pluginAdmin.pagePerms"
+  ],
+  "plugins/detail | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.item：panel PluginItem"
+  ],
+  "plugins/entry | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.entry：panel PluginEntry"
+  ],
+  "plugins/publish | who:admin 且 probe:extensions": [
+   "[form]",
+   "plugins.publish：panel PluginPublish"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ],
+  "plugins/manage | who:admin 且 probe:extensions": [
+   "[updates] ? pluginAdmin.updates",
+   "plugins.updates：panel PluginList",
+   "[installed]",
+   "plugins.installed：panel PluginList",
+   "[add]",
+   "plugins.zip：action pluginAdmin.upload",
+   "plugins.folder：link → 弹层 PluginFrom",
+   "plugins.github：link → 弹层 PluginFrom",
+   "plugins.newApp：action pluginAdmin.newApp",
+   "[pages]",
+   "[pages] › upload：pluginAdmin.uploadModule",
+   "plugins.pages：panel PluginModules",
+   "[market]",
+   "[market] › check：pluginAdmin.check",
+   "plugins.market：panel PluginList",
+   "[builtin]",
+   "plugins.builtin：panel PluginList",
+   "plugins.builtin › plugins.builtins",
+   "[more]",
+   "plugins.grants：link → me/grants ? pluginAdmin.pagePerms"
+  ],
+  "plugins/detail | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.item：panel PluginItem"
+  ],
+  "plugins/entry | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.entry：panel PluginEntry"
+  ],
+  "plugins/publish | who:admin 且 probe:extensions": [
+   "[form]",
+   "plugins.publish：panel PluginPublish"
+  ]
+ },
+ "只开一个分页的管理员": {
+  "plugins/panel | 非（who:guest）": [
+   "[page]",
+   "plugins.page：panel PluginPage"
+  ],
+  "plugins/manage | who:admin 且 probe:extensions": [
+   "[updates] ? pluginAdmin.updates",
+   "plugins.updates：panel PluginList",
+   "[installed]",
+   "plugins.installed：panel PluginList",
+   "[add]",
+   "plugins.zip：action pluginAdmin.upload",
+   "plugins.folder：link → 弹层 PluginFrom",
+   "plugins.github：link → 弹层 PluginFrom",
+   "plugins.newApp：action pluginAdmin.newApp",
+   "[pages]",
+   "[pages] › upload：pluginAdmin.uploadModule",
+   "plugins.pages：panel PluginModules",
+   "[market]",
+   "[market] › check：pluginAdmin.check",
+   "plugins.market：panel PluginList",
+   "[builtin]",
+   "plugins.builtin：panel PluginList",
+   "plugins.builtin › plugins.builtins",
+   "[more]",
+   "plugins.grants：link → me/grants ? pluginAdmin.pagePerms"
+  ],
+  "plugins/detail | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.item：panel PluginItem"
+  ],
+  "plugins/entry | who:admin 且 probe:extensions": [
+   "[item]",
+   "plugins.entry：panel PluginEntry"
+  ],
+  "plugins/publish | who:admin 且 probe:extensions": [
+   "[form]",
+   "plugins.publish：panel PluginPublish"
+  ]
+ }
+}

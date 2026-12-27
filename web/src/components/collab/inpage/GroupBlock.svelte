@@ -28,6 +28,7 @@
   // collapsible：头行带不带展开 / 收起的箭头；
   // open：null = 照约定来（用户手动展开 / 收起过就以用户的为准；没动过时，活动的展开、含本页当前会话的也展开，其余收成头行一行——
   //       lib/collab/pagesCore.js 的 groupShown），true / false = 不管这些、强制展开 / 收起（协作芯片的卡用）。
+  // inCard：画在芯片的卡里——卡头已经有暂停 / 继续，头行不再出一枚。
   // onopen(会话 id, { agent, el })：点了本页这一家的会话；
   // onmenu({ agent, sessionId, mine, st, title }, { x, y, el, via })：长按 / 右键本页这一家的会话（mine 恒为真；形状同 RelayCard 的 onmenu）。
   //   两个都不给：本页的行不可点、没有菜单。别家的行由数据来源负责跳、没有菜单，这里都不交给页面。
@@ -40,7 +41,7 @@
   //     lifted（拎起来了，行变淡）, over（有东西拖到这一行上） }。
   //   给了时行上按住不再直接出菜单（Row 的 hold 关掉、右键照旧）——手指长按 = 拿起，原地松手由页面的拖法补回菜单。
   let { view, G, now = 0, dark = false, agent = '', selected = '', collapsible = true, open = null,
-        onopen = null, onmenu = null, dnd = null, source = pageSource } = $props();
+        onopen = null, onmenu = null, dnd = null, inCard = false, source = pageSource } = $props();
 
   const P = $derived(view && G ? view.sess[G.planner] : null);
   const head = $derived(view && G ? groupHead(view, G) : { rows: 0, toggle: false, progress: '', finished: false });
@@ -92,6 +93,7 @@
     set(list);
     return { update: set, destroy: () => { hs.forEach((x) => x.h?.destroy?.()); hs = []; } };
   }
+  const ctl = $derived(G && typeof source.ctlOf === 'function' ? source.ctlOf(G) : null);
   const PA = $derived(P ? dndOf(P) : null);
   // 行内的附属按钮（头行的展开 / 收起，带 data-lp-ignore）上按住不拿起
   const attrsOf = (A) => {
@@ -133,7 +135,7 @@
 {#snippet leadRow(A)}
   <Row s={P} lead dense {now} {dark} progress={head.progress} fin={head.finished} segs={segsOf(view, G)} open={shown}
     ontoggle={collapsible && head.toggle ? () => source.toggleGroup?.(G.id, shown) : null}
-    selected={isSel(P)} readonly={!canOpen(P)} pending={isOpening(P, source)} onopen={openRow} onmenu={menuOf(P)} hold={!A} />
+    selected={isSel(P)} readonly={!canOpen(P)} pending={isOpening(P, source)} onopen={openRow} onmenu={menuOf(P)} hold={!A} resume={inCard || ctl?.act !== 'resume' ? null : ctl} />
 {/snippet}
 {#snippet kidRow(s, A)}
   <Row {s} dense {now} {dark} cut={cuts.get(s.id)} loc={farOf(s)?.name || ''} selected={isSel(s)} readonly={!canOpen(s)} pending={isOpening(s, source)} onopen={openRow} onmenu={menuOf(s)} hold={!A} />

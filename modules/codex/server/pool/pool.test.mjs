@@ -27,7 +27,8 @@ function freshRegistry(t) {
   return dir;
 }
 
-// 号池里的号要「登录完成」才可选：home 里放一个 auth.json（内容不读）
+// 号池里的号要「登录完成」才可选：home 里放一个 auth.json（内容不读）。给成员借的用 API Key 的号：ChatGPT 登录的另有一个总开关，
+// 默认关（lend.mjs，用例在 ../member/member.test.mjs）
 function addLoggedIn(id, extra = {}) {
   const home = createHome(id);
   writeFileSync(path.join(home, 'auth.json'), '{}');
@@ -85,7 +86,7 @@ test('选号关：管理员用当前号；成员只能用共享号，没有就�
   freshRegistry(t);
   assert.deepEqual(pickAccount(ADMIN), { accountId: 'local', reason: 'active' });
   assert.equal(pickAccount(MEMBER).reason, 'none-shared');
-  addLoggedIn('cx-a', { shared: true });
+  addLoggedIn('cx-a', { shared: true, kind: 'apikey' });
   assert.equal(pickAccount(MEMBER).accountId, 'cx-a');
   accounts.updateAccount('local', { disabled: true });
   assert.equal(pickAccount(ADMIN).accountId, 'cx-a', '当前号停用了就顺延');
@@ -305,7 +306,9 @@ test('号池快照只向管理员标记与本机相同的工作区，不暴露�
   addLoggedIn('cx-b', { shared: true, chatgptAccountId: 'ws2' });
   const admin = await poolSnapshot(ADMIN);
   assert.deepEqual(admin.accounts.map((a) => a.sameAsLocal), [undefined, true, false]);
+  addLoggedIn('cx-c', { shared: true, kind: 'apikey' });
   const member = await poolSnapshot(MEMBER);
+  assert.deepEqual(member.accounts.map((a) => a.id), ['cx-c']);
   assert.ok(member.accounts.every((a) => !('sameAsLocal' in a)));
   assert.ok(admin.accounts.every((a) => !('chatgptAccountId' in a)));
 });

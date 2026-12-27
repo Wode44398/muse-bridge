@@ -11,15 +11,18 @@
 import { api } from './api.js';
 import { busOn } from './bus.js';
 import { me } from './state.svelte.js';
-import { t } from './i18n.js';
+import { t, tr } from './i18n.js';
+import { latestRead } from './latestRead.js';
+import { onWhoChange } from './whoChange.svelte.js';
 import { modelLabel } from './toolVerbs.js';
 
-export const cp = $state({
+const blank = () => ({
   ok: false,          // 拿到过完整配置（= 当前身份能用自定义 API）：设置入口显不显示看它
   member: false,      // 成员自己的那份（只许公网地址、有个数上限）
   maxProviders: 0,
   canShare: false,    // 多用户服务器上的管理员：编辑器里出「共享给成员」开关
   shared: [],         // 成员：管理员共享给他的服务（只有名字、预设、协议、模型名；只能用，不能改）
+  own: null,          // 成员：自己的 Key 现在给不给用 { ok, why, text }；不给用时只能看和删。管理员、老服务端 null
   proxyForced: false, // 部署方强制走出站代理：编辑器不摆「走出站代理」开关（服务端保存时也强制，见 runtime/claude-providers.mjs）
   modelsReady: false, // 模型清单到过（hello / 总线 / 拉取任一）：芯片据此区分「还没到」与「已停用」
   providers: [],
@@ -27,7 +30,9 @@ export const cp = $state({
   presets: [],
   err: '',
 });
-let loading = null;
+export const cp = $state(blank());
+let loading = null, turn = 0;   // turn：换过几次登录的人，上一个人的请求晚到了不拿来画
+onWhoChange(() => cp.ok || !!loading, () => { turn++; loading = null; Object.assign(cp, blank()); }, () => loadProviders());
 
 function adopt(r) {
   if (Array.isArray(r?.providers)) cp.providers = r.providers;
@@ -36,6 +41,7 @@ function adopt(r) {
   if (typeof r?.member === 'boolean') { cp.member = r.member; cp.maxProviders = r.maxProviders || 0; }
   if (typeof r?.canShare === 'boolean') cp.canShare = r.canShare;   // 只在 GET 里有
   if (Array.isArray(r?.shared)) cp.shared = r.shared;
+  if (r?.own && typeof r.own === 'object') cp.own = r.own; else if (typeof r?.member === 'boolean') cp.own = null;
   if (typeof r?.proxyForced === 'boolean') cp.proxyForced = r.proxyForced;   // 只在 GET 里有；总线推送不带，不动
   cp.ok = true;
 }
@@ -46,17 +52,18 @@ busOn((ev) => {
   else if (ev.type === 'hello' && Array.isArray(ev.claudeModels)) { cp.models = ev.claudeModels; cp.modelsReady = true; }
 });
 
-const msg = (e) => (e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e);
+const msg = (e) => tr((e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e));
 
 /** 拉一次（不能用的身份 403 → 静默，cp.ok 保持 false，界面不出入口）。 */
 export const canUseCustomApi = () => me.kind === 'admin' || me.kind === 'user';
+const read = latestRead();
 export function loadProviders(force = false) {
   if (loading && !force) return loading;
-  loading = api.get('/api/claude/providers')
-    .then((r) => { adopt(r); cp.err = ''; })
-    .catch((e) => { if (e && (e.status === 403 || e.status === 401)) cp.ok = false; else cp.err = msg(e); })
-    .finally(() => { loading = null; });
-  return loading;
+  const mine = turn;
+  const p = read(() => api.get('/api/claude/providers'), (r) => { if (mine !== turn) return; adopt(r); cp.err = ''; },
+    (e) => { if (mine !== turn) return; if (e && (e.status === 403 || e.status === 401)) cp.ok = false; else cp.err = msg(e); }, () => !cp.ok)
+    .finally(() => { if (loading === p) loading = null; });
+  return (loading = p);
 }
 /** 这个模型够不着自动模式（自定义服务不是官方接口：安全检查只在官方接口上跑，服务端 runtime/auto-mode-reach.mjs）。 */
 export function autoModeBlocked(modelId) {

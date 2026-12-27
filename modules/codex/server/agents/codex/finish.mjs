@@ -27,7 +27,8 @@ export function finishTurn({ send, histDir, convId, message, result: r, attachme
     try { codexHist.appendTurn(convId, message, stored, histDir, meta); } catch {}
   }
   // limit：撞线且没自动换号（{ accountId, until, reason }），前端据此给「换号继续」（/api/codex/thread/migrate 后重发）
-  send({ type: 'error', status: r.status || 'failed', message: 'Codex 调用失败：' + why, result: r.text || '', sessionId: convId, attachments, ...(r.limit ? { limit: r.limit } : {}) });
+  // said：原因是 bridge 自己说的整句话，不再套一层
+  send({ type: 'error', status: r.status || 'failed', message: (r.said ? '' : 'Codex 调用失败：') + why, result: r.text || '', sessionId: convId, attachments, ...(r.limit ? { limit: r.limit } : {}) });
 }
 
 /** 中途断开 / 崩溃：已流出的部分落进历史；连线程 id 都没有就无处可落（那时界面上也什么都没显示）。 */

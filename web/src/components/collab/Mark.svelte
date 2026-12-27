@@ -2,7 +2,8 @@
   // 一家 agent 的标志 + 一圈状态环。环是这张通览唯一的状态语言：
   //   运行中（一段弧绕着转）/ 待用户处理（整圈常亮：琥珀 = 待批准或待回复，蓝 = 已完成未读，红 = 失败）/
   //   本体已停、后台任务仍在运行（虚线圈缓慢旋转）/ 规划者等待回报（环按成员数分段：已回报的段是实色，进行中的段较淡）/
-  //   已回报（细的整圈、标志减淡）/ 没有动静（没有环、标志减淡）。
+  //   已回报（细的整圈、标志减淡）/ 没有动静（没有环、标志减淡）/
+  //   已暂停（规划者的分段环、组员的虚线圈都停住不动，标志减淡）。
   // 状态之间不换图：同一段弧变长、变色（运行中 → 待处理是那段弧从原地走完一整圈），转动只暂停、不归位。
   // 四家都用各自的 agent 标志：Claude 是 Clawd（Claude Code 的小人），不用星芒——星芒是模型的标志。
   // agent 为空（规划者空缺的那一行）时只有环、没有标志。
@@ -11,7 +12,7 @@
   //   ringOnly  只画按成员分段的环、不画标志（输入框上协作芯片的进度；segs 必须给）。
   import { markSrc, CLAWD } from '../../lib/collab/agents.js';
   let { agent = '', st = 'run', size = 28, dark = false, segs = null, bare = false, ringOnly = false } = $props();
-  const tally = $derived(!bare && (st === 'bg' || ringOnly) && segs && segs.length ? segs : null);
+  const tally = $derived(!bare && (st === 'bg' || st === 'paused' || ringOnly) && segs && segs.length ? segs : null);
   const n = $derived(tally ? tally.length : 0);
   const gap = $derived(n > 1 ? (n > 5 ? 5.5 : 7) : 0);
   const len = $derived(n ? Math.max(1.5, 100 / n - gap) : 0);
@@ -78,7 +79,9 @@
   .gl :global(svg), .gl img { width: 100%; height: 100%; display: block; object-fit: contain; }
   [data-agent='claude'] .gl { width: 66%; height: 66%; }
   [data-agent='agy'] .gl { width: 56%; height: 56%; }
-  [data-st='seen'] .gl, [data-st='idle'] .gl { opacity: .5; }
+  [data-st='paused']:not(.tally) .ring.b { opacity: .55; }
+  [data-st='paused'] .sg[data-tone] { animation: mk-fade .3s linear both; }
+  [data-st='seen'] .gl, [data-st='idle'] .gl, [data-st='paused'] .gl { opacity: .5; }
   /* 只画标志 / 只画分段环：用不着的那几层藏掉（节点照留，主页通览那边的结构一个字不变） */
   .bare .ring, .ringOnly .ring.a, .ringOnly .ring.b, .ringOnly .gl { display: none; }
   /* 只画标志：铺满；Antigravity 那一枚四周留白少，收一点才和另外几家一样大 */

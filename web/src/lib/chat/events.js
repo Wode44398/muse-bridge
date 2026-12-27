@@ -27,10 +27,6 @@ import { pendingNew, dropPendingNew } from './pending.svelte.js';
 import { mcpState, noteLimitResume } from './queue.svelte.js';
 import { scheduleAutoRetry } from './kernel.js';
 
-// 快照模式：Claude 调 close_snapshot 关停时后端广播 snap_closed——SnapPage 挂监听切「已关停」态。
-let _onSnapClosed = null;
-export function onSnapClosed(fn) { _onSnapClosed = fn; return () => { if (_onSnapClosed === fn) _onSnapClosed = null; }; }
-
 // 已落过 settings.model 的会话模型切换（session{swapped}）：attach 整轮重放会把同一条再送一遍，同一次切换只落
 // 一次，否则用户在本轮里已手动切回的选择会被重放冲掉。键 = 会话 + from>to + 服务端时间戳。
 const appliedSwaps = new Set();
@@ -241,6 +237,7 @@ export function applyEvent(m, ev) {
     // 检查点回滚锚点：本轮用户消息在 transcript 里的 uuid → 挂到最近的用户气泡上
     //（「回滚到此」入口据此可用；历史重开的气泡由 /api/session 直接带 uuid）。
     case 'anchor': {
+      if (m.noUser) break;   // 这一轮在屏上没有用户气泡（只发图片 / 后台任务通知开的轮）：最近那条是上一轮的，别改它的锚点
       for (let i = chat.messages.length - 1; i >= 0; i--) {
         const u = chat.messages[i];
         if (u.role === 'user') { if (ev.uuid) u.uuid = ev.uuid; break; }
@@ -281,7 +278,6 @@ export function applyEvent(m, ev) {
       m.paused = false;
       if (refusalBand.prompt && refusalBand.prompt.qid === ev.qid) refusalBand.prompt = null;
       break;
-    case 'snap_closed': if (_onSnapClosed) { try { _onSnapClosed(ev.reason || ''); } catch {} } break;
     case 'error':
       m.status = 'error';
       m.error = ev.message || ev.title || tt('发生错误');
@@ -289,7 +285,7 @@ export function applyEvent(m, ev) {
       if (ev.limit) m.limit = ev.limit;
       if ('resume' in ev) noteLimitResume(ev.sessionId || session.id, ev.resume || null);
       settleTurn(m, 'error');
-      if (ev.autoRetry && m.__sentHere) scheduleAutoRetry(m, ev.autoRetry);
+      if (ev.autoRetry && m.__sentHere) scheduleAutoRetry(m, ev.autoRetry, ev.changed);
       break;
     // 号池智能路由开跑前换了号（只发给主机 admin）：轻提示一下，只在发起这轮的那台设备上弹。
     case 'account_switch':

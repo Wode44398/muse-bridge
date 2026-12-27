@@ -10,7 +10,7 @@
   //   panelView    预览与缩略图     panelMenus  各处菜单里排什么     panelLook / panelFx  纯展示件与一次性小动作
   //   PanelBody    页栈里每一页的内容     PanelMenu  菜单里的内容     PanelSheets  表单页     PanelTransfers  传输列表
   //
-  // 形态：独立分页 / 内嵌工作台（onExit、hostChrome、theme）/ 分享只读 readonly / 快照访客 guest / 新建项目选择器 picker
+  // 形态：独立分页 / 内嵌工作台（onExit、hostChrome、theme）/ 分享只读 readonly / 新建项目选择器 picker
   //      / 手机本地 SAF / 这台电脑 pcLocal / 桌面壳原生位置 desktopNative。
   import { uiConfirm } from '../lib/dialogs.js';
   import { joinAbs } from '../lib/dragOut.js';
@@ -61,13 +61,11 @@
 
   // readonly = 公开分享只读模式：隐藏所有写操作入口，只留浏览 + 预览 + 下载。服务端对 share 身份写接口也一律 401。
   // onExit：内嵌宿主（Claude 工作台把本页整体挂进右侧栏）传入——根部返回时交还宿主，并跳过全局 closer 注册。
-  // guest = 聊天快照访客（/c/ 链接，工作台内嵌）：文件读写照常（服务端已把 cwd 锁死在快照桶），
-  //   但去掉「不属于这个身份」的入口——手机本地切换、分享链接铸造、发送给 AI。
   // picker = 工作空间文件夹选择器形态：保留完整文件管理能力（复制/副本/改名/移动/删除/压缩/预览/搜索/视图排序/多选/撤销/拖拽），
   //   底部改用单行液态玻璃融球底栏（PickerBottomBar），支持三种选定方式：进入目录点底栏主钮 / 长按或「···」顶行 / 拖进底栏落点坞。
   // hostChrome：宿主自带标题行 / 收起钮——顶栏返回键只管「上一级」，到了最上层就不出。
   const {
-    readonly = false, guest = false, onExit = null, theme = '', workspaceRoot = '', rootName = '',
+    readonly = false, onExit = null, theme = '', workspaceRoot = '', rootName = '',
     initialPath = null, initialOpen = '', previewHost = '', sessionKey = '',
     picker: wsPick = false, pickerLocations = [], pickerLocationId = '', pickerRecents = [],
     pickerTitle = '', ctaVerb = '', shortVerb = '',
@@ -119,7 +117,6 @@
     get goLocal() { return goLocal; },
     get goPcLoc() { return goPcLoc; },
     get gotoDlg() { return gotoDlg; }, set gotoDlg(v) { gotoDlg = v; },
-    get guest() { return guest; },
     get haptic() { return haptic; },
     get hydrateDesktopThumbs() { return hydrateDesktopThumbs; },
     get infoItem() { return infoItem; }, set infoItem(v) { infoItem = v; },
@@ -240,7 +237,7 @@
   // 挂载时拍下（宿主换 ws 会按 key 重挂）；卸载后不再回读 props
   const isWsPickInit = untrack(() => !!wsPick);
   const startRoot = untrack(() => workspaceRoot);
-  const canStart = untrack(() => !!startRoot && !readonly && !guest && !wsPick);
+  const canStart = untrack(() => !!startRoot && !readonly && !wsPick);
   let fenced = $state(isWsPickInit ? !(initPickLocs && initPickLocs.length > 0) : !!startRoot);  // true＝以 startRoot 为根的老形态（起点尚未 / 无法落进某个位置）
   const cloudRoot = $derived(fenced ? startRoot : (cloudLoc && cloudLoc.id !== 'ws' ? cloudLoc.path : ''));
   const atPcLoc = $derived(!fenced && !!cloudRoot && !desktopNative);   // 此刻在「电脑位置」里，而不是身份工作空间
@@ -251,7 +248,7 @@
   // —— 在哪：服务器（cloud）/ 这台手机（SAF）/ 这台电脑（桌面客户端连远端服务端时的本机文件夹）——
   let ws = $state('cloud');
   const localAvail = $derived(!fenced && !wsPick && hasLocalFs()); // 围栏/选择器形态不混入手机 SAF 位置
-  const pcAvail = $derived(!fenced && !readonly && !guest && !wsPick && isNativeDesktop() && hasPcLocalFs());
+  const pcAvail = $derived(!fenced && !readonly && !wsPick && isNativeDesktop() && hasPcLocalFs());
   const pcLocal = $derived(ws === 'local' && pcAvail);
   const isLocal = $derived(ws === 'local' && !pcLocal);   // 手机本地 SAF
   const canOpenWith = hasOpenWith(); // 原生「打开方式」可用（离线 apk 壳内）
@@ -263,14 +260,14 @@
   let localPicking = $state(false);
   let roots = $state([]);            // 本地位置列表 [{id,name,mode}]
   const rootMap = $derived(Object.fromEntries(roots.map((r) => [r.id, r.name]))); // 根 id → 显示名
-  const desktopNative = $derived(!wsPick && (pcLocal || (isNativeDesktop() && !workspaceRoot && !readonly && !guest && hasNativeWorkspaceOps())));
+  const desktopNative = $derived(!wsPick && (pcLocal || (isNativeDesktop() && !workspaceRoot && !readonly && hasNativeWorkspaceOps())));
   let desktopLocationId = $state('primary');
   let desktopLocations = $state([]);
   let pcLocAbs = $state({});         // 位置 id → 绝对路径（位置主页的副标题）
   const desktopLocation = $derived(desktopLocations.find((item) => item.id === desktopLocationId));
   // 服务端不认识的原生位置（额外授权位置 / 这台电脑）：分享链接、解压、服务端压缩这些要服务端摸文件的动作都没有
   const desktopExtra = $derived(desktopNative && nativeLocLocalOnly(desktopLocationId));
-  const cloudLocsOn = $derived(!fenced && !readonly && !guest);   // 这一形态有没有「电脑位置」这回事
+  const cloudLocsOn = $derived(!fenced && !readonly);   // 这一形态有没有「电脑位置」这回事
   const showCloudLocs = $derived(cloudLocsOn && !desktopNative && cloudLocs.length > 1);
   const convAbs = $derived((canStart || (wsPick && !!startRoot && !!resolveStart(cloudLocs, startRoot))) && !fenced ? startRoot : '');
   const convName = $derived(convAbs ? (String(convAbs).split(/[\\/]/).filter(Boolean).pop() || convAbs) : '');
@@ -665,7 +662,7 @@
 
   // 跨宽度换外壳（手机 ↔ 电脑）时接着刚才的地方：独立分页那一份；工作区文件卡带了挂载键的，按键各记一份（见 lib/files/wsSession.js）
   const sessKey = untrack(() => sessionKey);
-  const sessionOn = untrack(() => !wsPick && (!!sessKey || (!onExit && !readonly && !guest && !workspaceRoot && previewHost !== 'dock')));
+  const sessionOn = untrack(() => !wsPick && (!!sessKey || (!onExit && !readonly && !workspaceRoot && previewHost !== 'dock')));
   const joinServerAbs = (base, rel) => {
     const b = String(base || '');
     if (!b) return '';
@@ -1125,7 +1122,7 @@
     if (isLocal) { openBtnMenu(addBtn, 'addloc'); return; }
     openBtnMenu(addBtn, 'add');
   }
-  const canAi = $derived(!readonly && !guest && (!desktopExtra || pcLocal));
+  const canAi = $derived(!readonly && (!desktopExtra || pcLocal));
   const canMkdir = $derived(!readonly && !isLocal);
   const acts = $derived.by(() => {
     const list = selItems, any = list.length > 0;
@@ -1164,7 +1161,7 @@
     return [
       canMkdir && { k: 'newdir', label: t('新建文件夹'), ic: 'folderAdd' },
       canAi && { k: 'ai', label: t('发送给 AI'), ic: 'sendAi' },
-      !guest && { k: 'share', label: t('分享'), ic: 'share' },
+      { k: 'share', label: t('分享'), ic: 'share' },
     ].filter(Boolean);
   });
   function dockDrop(node, act) {

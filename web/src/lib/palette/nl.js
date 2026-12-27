@@ -79,7 +79,7 @@ export function parseNL(q, m, now = Date.now()) {
     return {
       focus: hit,
       steps: [{ name: L.name.find, args, result: hit.title + (found.hits.length > 1 ? L.more(found.hits.length) : ''), agent: hit.agent }, { name: L.name[act], args: [[L.arg.session, hit.title]] }],
-      run: () => m.sessionAct(hit, act),
+      run: (sig) => m.sessionAct(hit, act, sig),
     };
   }
 

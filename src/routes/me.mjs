@@ -1,11 +1,13 @@
 // 用户自助（三端拆分 P4）：看自己的额度与用量、改自己的密码、改自己的显示名和头像。
-//   GET  /api/me/usage     —— 管理员回 { unlimited:true }；注册用户回生效额度、今天 / 最近 7 天用量、累计
+//   GET  /api/me/usage     —— 管理员回 { unlimited:true }；注册用户回生效额度、今天 / 最近 7 天用量、累计；
+//                             own.can = 能登录自己账号的分页；own.using = 下一条消息会用自己账号的（不受额度限制，界面不再报剩余）
 //   POST /api/me/password  —— { old, password }：原密码对了才改；改完这个人别的设备全部下线，发起修改的这台保留
 //   POST /api/me/profile   —— { name?, avatar? }：出现的字段才改；name 空 = 退回登录名，avatar null = 移除（runtime/profiles.mjs）
 import { readBody } from '../runtime/body.mjs';
 import * as users from '../users.mjs';
 import { quotaState } from '../runtime/quota.mjs';
 import { contextFor } from '../runtime/identity.mjs';
+import { ownAdapters } from '../runtime/member-accounts.mjs';
 import { setProfile, AVATAR_MAX } from '../runtime/profiles.mjs';
 
 // 改密码要验原密码：已登录才能打到这里，但会话被人拿到时不能拿它无限次猜原密码——按账号计数，
@@ -20,7 +22,8 @@ export function registerMeRoutes(router, { identify, getCookie, bearerToken }) {
     const id = identify(req);
     if (id.kind === 'admin') return J(res, 200, { unlimited: true });
     if (id.kind !== 'user') return J(res, 401, { error: 'unauthorized' });
-    J(res, 200, { unlimited: false, ...quotaState(id.user), totals: users.getUsage(id.user) });
+    const ctx = contextFor(id), mine = ownAdapters().filter(([agent]) => ctx.agents.includes(agent)), own = { can: mine.filter(([, a]) => a.open(ctx)).map(([agent]) => agent), using: mine.filter(([, a]) => a.using(ctx)).map(([agent]) => agent) };
+    J(res, 200, { unlimited: false, ...quotaState(id.user), totals: users.getUsage(id.user), own });
   });
 
   router.on('POST', '/api/me/password', async (req, res) => {

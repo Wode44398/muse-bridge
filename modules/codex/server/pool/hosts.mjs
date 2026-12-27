@@ -8,6 +8,7 @@ import { LOCAL_ID, getAccount, noteAccountInfo, poolSettings, activeAccountId } 
 import { homeOf } from './homes.mjs';
 
 const lastUsed = new Map();      // accountId -> ms
+const probes = new Map();         // accountId -> 只为读额度起的那个进程（认进程不认号：换过进程就不算了）
 const infoReadAt = new Map();    // accountId -> 那个进程的 readyAt（每个进程实例补一次账号信息）
 const accountListeners = new Set();
 const wired = new WeakSet();
@@ -15,7 +16,8 @@ const wired = new WeakSet();
 /** 订阅所有号的 account/* 推送：fn(accountId, method, params)。 */
 export function onAccountEvent(fn) { accountListeners.add(fn); return () => accountListeners.delete(fn); }
 
-function wire(id, server) {
+/** 接上一个进程的账号推送，按 id 记。成员沙箱里的进程只有用他自己的号时才接：说的都是他自己的账号（member/seats.mjs）。 */
+export function wire(id, server) {
   if (wired.has(server)) return;
   wired.add(server);
   server.subscribe((method, params) => {
@@ -55,7 +57,16 @@ export async function ensureHost(id) {
   return server;
 }
 
-export function touch(id) { lastUsed.set(id || LOCAL_ID, Date.now()); }
+export function touch(id) { lastUsed.set(id || LOCAL_ID, Date.now()); probes.delete(id || LOCAL_ID); }
+
+/** 只为读一次额度起进程（wake.mjs）：没人接着用就早些收，本机号、设成不回收的也一样。启动途中或之后真用到时，touch 去掉标记。 */
+export async function probeHost(id) {
+  const up = ensureHost(id);
+  probes.set(id, null);
+  const server = await up;
+  if (probes.has(id)) probes.set(id, server.proc);
+  return server;
+}
 
 /** 取号的进程但不启动（runTurn 自己会起）；进程已在跑且换过实例时补一次账号信息。 */
 export function useHost(id) {
@@ -92,7 +103,7 @@ export function hostStatus(id) {
 }
 
 export function busy(server) {
-  return !!server && (server.turns.size > 0 || server.serverRequests.size > 0 || !!server.starting);
+  return !!server && (server.turns.size > 0 || server.holds?.size > 0 || server.serverRequests.size > 0 || !!server.starting);
 }
 
 /** 停掉并移出某个号的进程（删号、换 home 用）。有活在跑就不动，返回 false。 */
@@ -105,6 +116,8 @@ export async function dropHost(id, { force = false } = {}) {
   return removeAppServer(id, { graceful: !force });
 }
 
+const SEAT_IDLE_MIN = 10;
+const PROBE_IDLE_MIN = 5;
 let reaper = null;
 /** 空闲回收（启动时开一次）。 */
 export function startReaper({ everyMs = 60_000 } = {}) {
@@ -116,18 +129,19 @@ export function stopReaper() { if (reaper) { clearInterval(reaper); reaper = nul
 
 export async function reapIdle(now = Date.now()) {
   const minutes = Number(poolSettings().idleStopMinutes);
-  if (!Number.isFinite(minutes) || minutes <= 0) return [];
+  const keep = !Number.isFinite(minutes) || minutes <= 0;
   const stopped = [];
   const active = activeAccountId();
   for (const server of listAppServers()) {
     // 当前号不停：选择器的模型目录、额度卡都要它在跑才读得到
-    if (server.id === LOCAL_ID || server.id === active || !server.proc || busy(server)) continue;
-    // 模型中心那个 home 不在注册表里，同样按空闲回收
+    const probe = !!server.proc && probes.get(server.id) === server.proc;
+    if (((server.id === LOCAL_ID || keep) && !probe) || server.id === active || !server.proc || busy(server) || (probe && server.pending?.size)) continue;
+    // 模型中心那个 home 不在注册表里，同样按空闲回收。成员沙箱里的每人各一个，占的内存随人数涨，收得快些
     const last = lastUsed.get(server.id) || server.readyAt || 0;
-    if (now - last < minutes * 60_000) continue;
+    if (now - last < (probe ? PROBE_IDLE_MIN : server.seat ? Math.min(minutes, SEAT_IDLE_MIN) : minutes) * 60_000) continue;
     if (await server.stop({ graceful: true })) stopped.push(server.id);
   }
   return stopped;
 }
 
-export function _resetHostsForTest() { lastUsed.clear(); infoReadAt.clear(); stopReaper(); }
+export function _resetHostsForTest() { lastUsed.clear(); probes.clear(); infoReadAt.clear(); stopReaper(); }

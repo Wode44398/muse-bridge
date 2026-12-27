@@ -76,4 +76,8 @@
   @media (max-width: 1080px) {
     :global(html[lang='en']) .rcols { grid-template-columns: minmax(100px, 1fr) 140px 96px; }
   }
+  /* 手机放不下上面三列的固定宽度：频率列收窄，长的折行 */
+  @media (max-width: 699px) {
+    :global(html[lang='en']) .rcols { grid-template-columns: minmax(0, 1fr) 112px 96px; }
+  }
 </style>

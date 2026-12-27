@@ -2,7 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -428,6 +428,20 @@ test('quota：CCPA 直查携带完整 AGY User-Agent、4 桶归一化、过期�
   assert.equal(q.tp_5h.usedPct, 15);
   assert.equal(q.tp_weekly.usedPct, 0);
 
+  assert.equal(q.denied, undefined);
+  // 没有权限、登录失效：以前读到的额度还带着，但要标明用不了，否则界面会把它当成还能用。之后超时、读缓存都不能把标记弄丢，读到新额度才撤
+  const okFetch = async () => new Response(JSON.stringify({ groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.4, resetTime: futureIso }] }] }), { status: 200 });
+  for (const status of [401, 403]) {
+    quotaMod._setQuotaFetchForTest(async () => new Response('no', { status }));
+    const no = await quotaMod.fetchAccountQuota(a1.id, { force: true });
+    assert.equal(no.denied, true, String(status)); assert.equal(no.gemini_5h.usedPct, 60);
+    quotaMod._setQuotaFetchForTest(async () => { throw new Error('timeout'); });
+    const late = await quotaMod.fetchAccountQuota(a1.id, { force: true }); assert.equal(late.denied, true, '超时之后还在'); assert.equal(late.error, no.error, '原因也还是那一个');
+    assert.equal((await quotaMod.fetchAccountQuota(a1.id)).denied, true, '读缓存也在');
+    quotaMod._setQuotaFetchForTest(okFetch);
+    assert.equal((await quotaMod.fetchAccountQuota(a1.id, { force: true })).denied, undefined, '读到新额度就撤');
+  }
+
   // 本地账号在未捕获 host token 时走 fallbackFn
   const localId = accountsMod.localAccountId();
   const localQ = await quotaMod.fetchAccountQuota(localId, {
@@ -439,6 +453,16 @@ test('quota：CCPA 直查携带完整 AGY User-Agent、4 桶归一化、过期�
     }),
   });
   assert.equal(localQ.gemini_5h.usedPct, 22);
+
+  // 本机账号的令牌是截来的，闲置后过期会 401：不算登录失效，去问宿主进程；宿主也答不出就留着旧数据
+  oauthMod.noteHostAuth({ authHeader: 'Bearer ya29.stale-host' });
+  let direct = 0, asked = 0;
+  quotaMod._setQuotaFetchForTest(async () => { direct++; return new Response('expired', { status: 401 }); });
+  const viaHost = await quotaMod.fetchAccountQuota(localId, { force: true, fallbackFn: async () => { asked++; return { buckets: [{ id: 'gemini-5h', group: 'Gemini', window: '5h', usedPct: 31, resetAt: Date.now() + 3600_000 }], at: Date.now(), error: null }; } });
+  assert.ok(direct > 0, '先直查过'); assert.deepEqual([asked, viaHost.denied, viaHost.gemini_5h.usedPct], [1, undefined, 31]);
+  const quiet = await quotaMod.fetchAccountQuota(localId, { force: true, fallbackFn: async () => ({ buckets: null, error: 'unavailable' }) });
+  assert.deepEqual([quiet.denied, quiet.stale, quiet.gemini_5h.usedPct], [undefined, true, 31]);
+  assert.equal((await quotaMod.fetchAccountQuota(localId, { force: true })).denied, undefined, '没有宿主可问也不标');
 });
 
 test('router：Gemini 与 Claude/GPT 双分组正交、smart 并发分号、checkpoint 跟随与 continuation 不软切', async () => {
@@ -795,6 +819,19 @@ test('本机登录换人（桌面版 agy 换号）：默认账号换新邮箱、
     peek = { email: 'fourth@example.com', writtenAt: 9000, store: 'file' };
     assert.equal(await hostMod.checkHostLogin({ force: true }), null);
     assert.equal(accountsMod.getAccountInternal(lid).email, 'third@example.com');
+
+    // 启动那次主进程还没起来，借没借号、几点起的都问不出来：只看登没登录，不改账号、不发换号
+    hostMod.setHostLoginClientInfo(() => null);
+    const n = events.length;
+    assert.equal(await hostMod.checkHostLogin({ force: true, look: true }), null);
+    assert.equal(accountsMod.getAccountInternal(lid).email, 'third@example.com');
+    assert.equal(events.length, n);
+    assert.equal(hostMod.hostSignedIn(), true);
+    // 它还没回来就有人要正式查：接着查，不拿这次的空结果交差
+    hostMod.setHostLoginClientInfo(() => ({ startedAt: 1, borrowed: false }));
+    const [, real] = await Promise.all([hostMod.checkHostLogin({ force: true, look: true }), hostMod.checkHostLogin({ force: true })]);
+    assert.equal(real.changed, true);
+    assert.equal(accountsMod.getAccountInternal(lid).email, 'fourth@example.com');
   } finally {
     hostMod._resetHostLoginForTest();
   }
@@ -850,4 +887,38 @@ test('upstream：推理请求迟迟不回响应头 → 换一池新连接重发�
   await p;
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(calls, 1);
+});
+
+test('本机登没登录：凭据文件在就是；没有的看钥匙串最近一次的结果，走完引导的记号只在还没看过时拿来估', async () => {
+  const hostMod = await import('./host-login.mjs'), dir = path.join(tmp, 'host-signed-in'), app = path.join(dir, '.gemini', 'antigravity-cli');
+  const keep = Object.fromEntries(['AGY_HOME_DIR', 'AGY_APP_DATA_DIR', 'USERPROFILE', 'HOME', 'GEMINI_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS'].map((k) => [k, process.env[k]]));
+  for (const k of Object.keys(keep)) delete process.env[k];
+  process.env.USERPROFILE = process.env.HOME = dir;
+  mkdirSync(app, { recursive: true });
+  writeFileSync(path.join(app, 'jetski_state.pbtxt'), 'post_onboarding: {}\n');
+  hostMod._resetHostLoginForTest();
+  try {
+    let peek = null;
+    hostMod._setHostLoginPeekForTest(async () => peek);
+    assert.equal(hostMod.hostSignedIn(), true, '还没看过：先按走完引导估');
+    await hostMod.checkHostLogin({ force: true });
+    assert.equal(hostMod.hostSignedIn(), true, '没读出来：不改口');
+    if (process.platform === 'win32') {
+      peek = { missing: true };
+      await hostMod.checkHostLogin({ force: true });
+      assert.equal(hostMod.hostSignedIn(), false, '钥匙串里没有：没登录，引导走完了也一样');
+    }
+    peek = { email: 'a@example.com', writtenAt: 1, store: 'keyring' };
+    await hostMod.checkHostLogin({ force: true });
+    assert.equal(hostMod.hostSignedIn(), true);
+    // 隔离目录只认文件，没有钥匙串可看：不估
+    hostMod._resetHostLoginForTest();
+    process.env.AGY_HOME_DIR = dir;
+    assert.equal(hostMod.hostSignedIn(), false);
+    writeFileSync(path.join(app, 'antigravity-oauth-token'), '{}');
+    assert.equal(hostMod.hostSignedIn(), true);
+  } finally {
+    hostMod._resetHostLoginForTest();
+    for (const [k, v] of Object.entries(keep)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 });

@@ -187,3 +187,21 @@ test('一块的菜单：组的几项 + 所在协作空间的几项，破坏性�
   const lite = blockMenu(V, 'grp_a', { openGroup: host.openGroup });
   assert.deepEqual(lite.items.map((x) => (x.sep ? '—' : x.label)), ['打开会话', '工作组详情', '—', '归档']);
 });
+
+test('暂停 / 继续全组与退出工作组：宿主给了整组操作才出；加入进来的组员才能退', async () => {
+  const p = key('claude', 61);
+  assert.deepEqual(rowMenuSpec(V, p, { act: 'pause' }), ['open', 'group', 'pause', 'archive']);
+  assert.deepEqual(rowMenuSpec(V, key('claude', 10), { act: 'pause', member: true }), ['open', 'promote'], '规划者派出去的不出「退出」，整组操作只在规划者那一行');
+  const log = [];
+  const ctlOf = (G) => ({ act: 'resume', busy: false, run: () => log.push(['run', G.id]) });
+  const m = blockMenu(V, 'grp_a', { openGroup() {}, ctlOf });
+  const it = m.items.find((x) => x.label === '继续全组');
+  it.onclick();
+  assert.ok(it.icon.startsWith('<svg'));
+  assert.ok(!blockMenu(V, 'grp_a', { openGroup() {} }).items.some((x) => /全组/.test(x.label || '')), '老服务端：不出');
+  const v = deriveView({ workspaces: [BB], runs: [], now: T0, groups: [group('grp_j', KEY.bb, { agent: 'claude', id: 71 }, [member('codex', 72, { title: '引擎', via: 'joined' })])] });
+  const row = rowMenu(v, key('codex', 72), { openGroup() {}, canMove: true }, { deps: { moveMember: async (...a) => { log.push(a); } } });
+  await row.items.find((x) => x.label === '退出工作组').onclick();
+  assert.deepEqual(log, [['run', 'grp_a'], ['grp_j', key('codex', 72), false]]);
+  assert.ok(!rowMenu(v, key('codex', 72), { openGroup() {} }).items.some((x) => x.label === '退出工作组'));
+});

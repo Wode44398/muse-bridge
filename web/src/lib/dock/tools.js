@@ -9,7 +9,7 @@
 //   kbd / match        —— 桌面快捷键（浏览器保留的组合拦不了，别用）
 //   col                —— 两列排布时默认落哪一列（a = 窄内容，b = 要宽的）
 //   bar                —— 工具开关组里常驻（否则收进「更多」）
-//   ok(env)            —— 这个身份 / 这个宿主给不给。env = { shell, snap, host }
+//   ok(env)            —— 这个身份 / 这个宿主给不给。env = { shell, host }
 import { t, tc } from '../i18n.js';
 import { pluginOn } from '../state.svelte.js';
 import { dockIcon } from '../dockIcons.js';
@@ -19,8 +19,8 @@ export const SHARED_TOOLS = [
   {
     key: 'term', label: t('终端'), closeLabel: t('关闭终端'), col: 'a', bar: true,
     kbd: 'Ctrl+`', match: (e) => e.ctrlKey && !e.shiftKey && e.code === 'Backquote',
-    // 快照访客没有终端；终端 / 浏览器是可关的内置功能
-    ok: ({ shell, snap }) => shell && !snap && pluginOn('terminal'),
+    // 终端 / 浏览器是可关的内置功能
+    ok: ({ shell }) => shell && pluginOn('terminal'),
   },
   {
     key: 'review', label: t('审阅'), closeLabel: t('关闭审阅'), col: 'a', bar: true,
@@ -29,8 +29,7 @@ export const SHARED_TOOLS = [
   {
     key: 'browser', label: t('浏览器'), closeLabel: t('关闭浏览器'), col: 'b', bar: true,
     kbd: 'Ctrl+Shift+B', match: (e) => e.ctrlKey && e.shiftKey && e.code === 'KeyB',
-    // 快照访客给只读直播
-    ok: ({ shell, snap }) => (shell || snap) && pluginOn('browser'),
+    ok: ({ shell }) => shell && pluginOn('browser'),
   },
   {
     key: 'files', label: tc('dock', '文件'), closeLabel: tc('dock', '关闭文件'), col: 'b',
@@ -40,7 +39,7 @@ export const SHARED_TOOLS = [
     key: 'memory', label: tc('dock', '记忆'), closeLabel: tc('dock', '关闭记忆'), col: 'b', kbd: '',
     // 记忆按 agent 各有各的库：宿主说了读哪家的才给；没有自己记忆库的（Antigravity、Codex）
     // 只在协作空间里给，看的是共用记忆（host.collabMemory，见 ./collabMemory.svelte.js）
-    ok: ({ snap, host }) => !snap && (!!host.memoryAgent || !!host.collabMemory),
+    ok: ({ host }) => !!host.memoryAgent || !!host.collabMemory,
   },
 ];
 
@@ -52,7 +51,7 @@ export const sharedTool = (key) => byKey.get(key) || null;
 //   over = { [key]: 要盖掉的字段 }；skip = 不要的共用卡
 //   order = 开关 / 标签的摆放顺序（没列到的排在后面）
 //   host  = 宿主 id（claude / codex / agy / dimensio）：插件登记给这个分页的工作区卡片（ctx.ui.workbench 的 hosts）跟着摆进来，
-//           挂在第二列末尾、收进「更多」；内容由 SharedPanel 统一画（插件页面），快照访客不给
+//           挂在第二列末尾、收进「更多」；内容由 SharedPanel 统一画（插件页面）
 export function buildTools({ own = [], over = {}, skip = [], order = [], host = '' } = {}) {
   const list = [
     ...SHARED_TOOLS.filter((x) => !skip.includes(x.key)).map((x) => ({ ...x, icon: dockIcon(x.key), ...(over[x.key] || {}) })),
@@ -67,15 +66,15 @@ export function buildTools({ own = [], over = {}, skip = [], order = [], host = 
 export function pluginCards(host) {
   return workbenchFor(host).map((w) => ({
     key: workbenchKey(w), label: w.title || '', closeLabel: t('关闭「{name}」', { name: w.title || '' }), icon: uiIcon(w.icon), iconSvg: true,
-    col: 'b', kbd: '', fixed: true, plugin: true, ok: ({ snap }) => !snap,
+    col: 'b', kbd: '', fixed: true, plugin: true,
   }));
 }
 
 // 门禁：meta 没到之前按「有命令行」乐观摆，别让开关闪一下再消失
-export function toolAllowed(tool, host, { snap = false } = {}) {
+export function toolAllowed(tool, host) {
   const meta = host.state.meta;
   const shell = !meta || meta.shell !== false;
-  return tool.ok ? !!tool.ok({ shell, snap, host }) : true;
+  return tool.ok ? !!tool.ok({ shell, host }) : true;
 }
 
 // 桌面快捷键命中了哪张卡（没有回 ''）

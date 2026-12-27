@@ -278,7 +278,7 @@ function calendar(host, o) {
     return Math.max(lo, Math.min(o.today, start + c * 7 + r));
   };
   let anchor = null, moved = false;
-  root.addEventListener('pointerdown', (ev) => { anchor = dayAt(ev); moved = false; root.setPointerCapture(ev.pointerId); root.classList.add('u-drag'); draw(anchor, anchor); o.onTip(null); });
+  root.addEventListener('pointerdown', (ev) => { anchor = dayAt(ev); moved = false; try { root.setPointerCapture(ev.pointerId); } catch {} root.classList.add('u-drag'); draw(anchor, anchor); o.onTip(null); });
   root.addEventListener('pointermove', (ev) => {
     const d = dayAt(ev);
     if (anchor == null) { if (ev.pointerType === 'mouse') { const e = cells.get(d); if (e) { const b = e.getBoundingClientRect(); o.onTip(o.tip(d), b.left + b.width / 2, b.top); } } return; }

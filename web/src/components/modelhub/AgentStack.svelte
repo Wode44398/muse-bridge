@@ -6,9 +6,10 @@
   //
   // 动效：新出现的一枚 scale .6 → 1（SPRING.bouncy 采样成 linear()，跑在合成器上），消失的缩小淡出，
   // 左右邻居用 flip 让位。挂载那一刻已有的图标不播——列表按筛选重建行时不会一屏图标同时弹一下。
-  import { untrack } from 'svelte';
+  import { getContext, untrack } from 'svelte';
   import { flip } from 'svelte/animate';
   import { cubicIn } from 'svelte/easing';
+  import Mark from '../../look/Mark.svelte';
   import { agentMark } from '../../lib/settingsIcons.js';
   import { ui } from '../../lib/state.svelte.js';
   import { t } from '../../lib/i18n.js';
@@ -19,7 +20,9 @@
   const easeStd = bezier(0.2, 0, 0, 1);
 
   // quiet：纯装饰（旁边已经写着 agent 名字，比如操作条的去向片），不出 title / 无障碍名
-  let { agents = [], size = 16, quiet = false } = $props();
+  // mono：新设置外壳里只说明是谁，用单色的外形；从它打开的浮层里靠 hub-look 认
+  let { agents = [], size = 16, quiet = false, mono = false } = $props();
+  const look = getContext('hub-look');
 
   const ORDER = ['claude', 'dimensio', 'codex', 'agy', 'studio'];
   const pick = (a) => ORDER.filter((id) => Array.isArray(a) && a.includes(id));
@@ -60,7 +63,7 @@
   title={label || undefined} style:--s="{size}px">
   {#each list as id (id)}
     <span class="ag" use:pop={id} out:shrink animate:flip={{ duration: DUR.quick, easing: easeStd }}>
-      <img src={agentMark(id, dark)} alt="" width={size} height={size} draggable="false" />
+      {#if mono || look?.()}<Mark {id} s={size} mono alt={false} />{:else}<img src={agentMark(id, dark)} alt="" width={size} height={size} draggable="false" />{/if}
     </span>
   {/each}
 </span>

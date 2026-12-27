@@ -5,6 +5,7 @@
 //   homeFeatures / homeFeatureLines：号池写进每个 home 的 [features] 开关。
 // 发卡与等待在 cards.mjs，卡片内容在 events.mjs，回复映射在 replies.mjs，成员的路径围栏在 fence.mjs。
 
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
 import { approvalBridge, askToolCard } from './bridge.mjs';
 
 export { homeFeatures, homeFeatureLines } from './features.mjs';
@@ -13,11 +14,13 @@ export const APPROVAL_POLICIES = Object.freeze(['never', 'on-request', 'untruste
 export const SANDBOXES = Object.freeze(['read-only', 'workspace-write', 'danger-full-access']);
 
 // 身份 → 默认档与允许的档。管理员默认 = 改造前的行为（不审批、不进沙箱）；其余身份只能在工作区里写、要审批。
+// 进沙箱的成员三档都能选：命令出不了他自己的沙箱，「完全访问」也只是他自己那一块。
 export function policyDefaults(ctx) {
   if (ctx?.kind === 'admin') {
     return { approvalPolicy: 'never', sandbox: 'danger-full-access', approvals: APPROVAL_POLICIES, sandboxes: SANDBOXES };
   }
-  return { approvalPolicy: 'on-request', sandbox: 'workspace-write', approvals: ['on-request', 'untrusted'], sandboxes: ['read-only', 'workspace-write'] };
+  const own = { approvalPolicy: 'on-request', sandbox: 'workspace-write' };
+  return boxed(ctx) ? { ...own, approvals: APPROVAL_POLICIES, sandboxes: SANDBOXES } : { ...own, approvals: ['on-request', 'untrusted'], sandboxes: ['read-only', 'workspace-write'] };
 }
 
 /** @returns {{ approvalPolicy:string, sandbox:string }} */

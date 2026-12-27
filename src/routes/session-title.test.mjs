@@ -4,7 +4,7 @@
 // 绝对路径如下]」整段注进 prompt 并写入 transcript。气泡那条通道早就用
 // splitAttachments() 剥掉了，标题这条没有——体检时在线上 /api/sessions 实测到
 // 「…教我看懂这些数据 [用户上传了以下附件，绝对路径如下，请按需用 Read 工具读取
-// （图片也用 Read）] - C:\Users\you\…」。该接口对普通 user 与公开快照访客同样开放。
+// （图片也用 Read）] - C:\Users\you\…」。该接口对普通 user 同样开放。
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

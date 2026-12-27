@@ -17,17 +17,18 @@
 //     distro   发行版在服务单元里写了 BRIDGE_UPDATE_HINT（如 Muse Bridge 由部署方管更新）：照原话显示，不越权。
 //     manual   其余（维护者主机那种 admin.ps1 部署、没有守护进程的源码部署…）：service-control.mjs updateAvailability 说的原因。
 import { APP_VERSION_NAME } from '../config/versions.mjs';
+import { updateHint } from '../config/fleet.mjs';
 import { checkClientFeed, serverBuildVersion, serverUpdateInfo, releasePageUrl } from './client-release.mjs';
 import { supervisor, updateAvailability, updateState, startUpdate, restartState } from './service-control.mjs';
 import { serverHostDevice, deviceDispatch } from './devices.mjs';
 import { deviceRuntime } from './device-control.mjs';
 
-export const HOW_DESKTOP_OFFLINE = '此服务器由所在电脑上的桌面客户端托管，但客户端当前未连接。请在该电脑上打开桌面客户端，在「设置 › 连接与更新 › 软件更新」中更新（服务端随客户端安装包一同更新）。';
+export const HOW_DESKTOP_OFFLINE = '此服务器由所在电脑上的桌面客户端托管，但客户端当前未连接。请在该电脑上打开桌面客户端，在「设置 › 连接与更新 › 软件更新」中更新（服务器随客户端安装包一同更新）。';
 const JOB_TTL_MS = 2 * 3600_000;
 
 /** 部署形态：desktop | script | docker | distro | manual（见文件头）。 */
 export function serverUpdateForm() {
-  if (String(process.env.BRIDGE_UPDATE_HINT || '').trim()) return 'distro';
+  if (updateHint()) return 'distro';
   const sup = supervisor();
   if (sup === 'desktop') return serverBuildVersion() ? 'desktop' : 'manual';
   if (sup === 'docker') return 'docker';
@@ -72,7 +73,7 @@ export async function serverUpdateStatus({ refresh = false } = {}) {
     return out;
   }
   out.current = serverBuildVersion() || APP_VERSION_NAME;
-  out.how = form === 'distro' ? String(process.env.BRIDGE_UPDATE_HINT).trim()
+  out.how = form === 'distro' ? updateHint()
     : form === 'docker' ? 'Docker 部署：请在服务器上重建镜像（git pull && docker compose up -d --build），无法在设置中完成'
     : updateAvailability() || '此服务器的部署方式不支持在设置中更新';
   return out;

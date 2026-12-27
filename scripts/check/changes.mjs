@@ -20,10 +20,11 @@ export function verifyCommit(root, rev) {
   try { return git(root, ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]).trim(); } catch { return null; }
 }
 
+// 不认改名：旧路径没了也是改动，只列新路径会让盯着旧路径的检查看不见
 export function gitChanges(root, { since } = {}) {
-  const set = new Set(splitZ(git(root, ['diff', '--name-only', '-z', 'HEAD'])));
+  const set = new Set(splitZ(git(root, ['diff', '--name-only', '--no-renames', '-z', 'HEAD'])));
   for (const f of splitZ(git(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...SOURCE_AREAS]))) set.add(f);
-  if (since) for (const f of splitZ(git(root, ['diff', '--name-only', '-z', since, 'HEAD']))) set.add(f);
+  if (since) for (const f of splitZ(git(root, ['diff', '--name-only', '--no-renames', '-z', since, 'HEAD']))) set.add(f);
   return [...set].sort();
 }
 

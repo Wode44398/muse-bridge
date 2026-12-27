@@ -100,7 +100,7 @@ const url = (n) => 'https://github.com/o/r/pull/' + n;
 const refresh = (id) => PM.prOp(ctx, id, 'refresh');
 const wakeAgain = (id) => { PM._slot(ctx, id).fix.lastWakeAt = 0; };
 
-test('门禁：沙箱用户 / 快照访客拿不到 PR 功能', async () => {
+test('门禁：沙箱用户 / 插件沙箱拿不到 PR 功能', async () => {
   const u = { ...ctx, kind: 'user', sandbox: true, key: 'u:x' };
   assert.equal(PM.prCapable(u), false);
   assert.equal(PM.prCapable({ ...ctx, snap: { token: 't' } }), false);

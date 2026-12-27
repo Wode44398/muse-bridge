@@ -15,6 +15,7 @@ import { deriveView, segsOf } from '../../lib/collab/viewCore.js';
 import { SCENES } from '../../../scripts/collab-qa/fixtures.mjs';
 import { loadHub } from '../../../scripts/collab-qa/harness.mjs';
 import { T0 } from '../../../scripts/collab-qa/make.mjs';
+import { pageScenePaused } from '../../../scripts/collab-qa/pages.mjs';
 import { homeStacks, groupHead, treeItems, groupRank } from './shape.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +37,7 @@ writeFileSync(join(dir, 'stubs', 'engine.js'), `export const glassState = { on: 
 export const NATIVE_BG = { kind: 'native' }; export const nativeShown = () => {}; export const setBackground = () => {};
 export const stage = { fan: 0, covered: false };
 export const glass = () => ({}); export const backdrop = () => ({});
-export const drive = () => {}; export const glassFlush = () => {}; export const wake = () => {}; export const fanUnder = () => null;`);
+export const drive = () => {}; export const glassFlush = () => {}; export const wake = () => {}; export const fanUnder = () => null; export const jellyHandoff = () => {};`);
 const stub = (f) => pathToFileURL(join(dir, 'stubs', f)).href;
 // 动效参数用原件（它只多引了 calm.js 与弹簧）
 writeFileSync(join(dir, 'stubs', 'motion.js'), readFileSync(join(HERE, 'glass', 'motion.js'), 'utf8')
@@ -44,6 +45,7 @@ writeFileSync(join(dir, 'stubs', 'motion.js'), readFileSync(join(HERE, 'glass', 
 const out = (name) => pathToFileURL(join(dir, name + '.js')).href;
 const MAP = {
   './Row.svelte': out('Row.svelte'), './Mark.svelte': out('Mark.svelte'), './SqShadow.svelte': out('SqShadow.svelte'),
+  './CtlButton.svelte': out('CtlButton.svelte'), './inpage/Glyph.svelte': out('Glyph.svelte'),
   './GoalBlock.svelte': out('GoalBlock.svelte'), './SpaceStack.svelte': out('SpaceStack.svelte'),
   './shape.js': real('shape.js'),
   './boardCache.js': real('boardCache.js'),
@@ -52,8 +54,6 @@ const MAP = {
   './glass/motion.js': stub('motion.js'),
   './glass/materials.js': real('glass/materials.js'),
   './glass/squircle.js': real('glass/squircle.js'),
-  './glass/dropShadow.js': real('glass/dropShadow.js'),
-  './glass/inkCanvas.js': real('glass/inkCanvas.js'),
   './glass/rim.js': real('glass/rim.js'),
   './glass/frame.js': real('glass/frame.js'),
   '../../lib/collab/viewCore.js': real('../../lib/collab/viewCore.js'),
@@ -64,8 +64,8 @@ const MAP = {
   '../../lib/fadeOverflow.js': stub('fade-overflow.js'),
   '../../lib/i18n.js': stub('i18n.js'),
 };
-function build(name) {
-  const src = readFileSync(join(HERE, name), 'utf8');
+function build(name, from = name) {
+  const src = readFileSync(join(HERE, from), 'utf8');
   const res = compile(src, { filename: name, generate: 'server' });
   assert.deepEqual(res.warnings.map((w) => w.code), [], `${name} 编译没有警告`);
   const code = res.js.code
@@ -77,7 +77,8 @@ function build(name) {
     });
   writeFileSync(join(dir, name + '.js'), code);
 }
-for (const name of ['Mark.svelte', 'Row.svelte', 'SqShadow.svelte', 'GoalBlock.svelte', 'SpaceStack.svelte', 'Overview.svelte', 'GroupDetail.svelte']) build(name);
+for (const name of ['Mark.svelte', 'Row.svelte', 'SqShadow.svelte', 'GoalBlock.svelte', 'SpaceStack.svelte', 'Overview.svelte', 'CtlButton.svelte', 'GroupDetail.svelte']) build(name);
+build('Glyph.svelte', 'inpage/Glyph.svelte');
 const Overview = (await import(out('Overview.svelte'))).default;
 const GroupDetail = (await import(out('GroupDetail.svelte'))).default;
 const Row = (await import(out('Row.svelte'))).default;
@@ -355,28 +356,19 @@ test('演不演动效都只问 calm()；过渡的时长都经 d()；玻璃上的
   // 12-11 Z Fold 录屏「展开掉帧、正文一闪一闪」：变形途中每层都改尺寸 / 裁切路径，每帧整块重新光栅化。
   // 平滑圆角只在外壳上裁一层（玻璃画布、墨层画布、正文、块原来那层都不各自裁）；正文高度在变形途中钉住；投影是画布
   assert.match(gd, /style:--dt-clip=\{clipD\}/);
-  assert.match(gd, /use:glass=\{\{[^}]*\bclip: false\b/);
   assert.doesNotMatch(gd, /style:clip-path=/);
   assert.match(gd, /class="full"[^>]*style:height=\{\(settled \|\| !endH \? box\.h : endH\) \+ 'px'\}/);
-  assert.match(gd, /<canvas class="dshc" bind:this=\{shCv\}/);
-  // 墨层：玻璃画上之后由画布画（不自己裁，和玻璃一起被外壳裁一次，圆角上不漏锯齿状的高光），DOM 的 .ink 只给磨砂退路
-  assert.match(gd, /<canvas class="inkc" bind:this=\{inkCv\} aria-hidden/);
-  assert.match(gd, /:global\(\.dt > \.shell\[data-glass='1'\] > \.ink\) \{ display: none; \}/);
+  // 玻璃、墨层、边光、投影是垫在外壳后面的一张画布一步画完的（glass/jelly）：画布比卡大一圈，不能放在会裁切的外壳里
+  assert.match(gd, /<i class="plate" bind:this=\{plateEl\}[^]*?use:glass=\{\{ radius: \(\) => box\.r, under, morph: true/);
+  assert.ok(gd.indexOf('class="plate"') < gd.indexOf('class="shell"'), '玻璃在外壳前面（垫在底下）');
+  assert.match(gd, /\.shell\.glassed > \.tint, \.shell\.glassed > \.ink \{ display: none; \}/);
   assert.match(read('tokens.css'), /@property --dt-clip \{ syntax: "\*"; inherits: false; \}/);
-  // 玻璃与盖在上面的墨层 / 提亮层只裁一次（维护者 12-11「白色细弧锯齿感很严重，原来就有」：两层各裁各的，圆角上漏出一圈锯齿状的高光）：
-  // 引擎 clip:'host' 时画布自己不挂 clip-path，由宿主按 --sq-clip 裁；通知块与「收起」键都这样，墨层、提亮层不再各挂一层
+  // 玻璃和盖在上面的墨、亮只在一处画（维护者 12-11「白色细弧锯齿感很严重」：两层各裁各的，圆角上漏出一圈锯齿状的高光）：
+  // 果冻玻璃一张画布画完形状、墨层、边光、投影，样式里一层都不再叠，块也不裁它（画布比块大一圈）
   const eng = read('glass/engine.svelte.js'), gb = read('GoalBlock.svelte'), ss = read('SpaceStack.svelte');
-  assert.match(eng, /const mode = it\.opts\.clip \?\? 'self';/);
-  assert.match(eng, /clipPath: mode === 'self' \?/);
-  assert.match(gb, /use:glassHit=\{\{ off, clip: 'host'[,} ]/);
-  assert.match(gb, /:global\(\.nc > \.hit\[data-glass='1'\]\) \{[^}]*clip-path: var\(--sq-clip, none\); \}/);
-  assert.match(gb, /:global\(\.nc:has\(> \.hit\[data-glass='1'\]:focus-visible\)\) \{ outline:/);
-  assert.match(ss, /<i class="lessg" use:glass=\{\{ radius: 14, clip: 'host'[,} ]/);
-  assert.match(ss, /:global\(\.stk \.less > \.lessg\[data-glass='1'\]\) \{ clip-path: var\(--sq-clip, none\); \}/);
-  // 盖在玻璃上的层也不带自己的圆角（普通圆角的圆弧段和平滑圆角重合，带着就又抗锯齿一次）
-  assert.match(gb, /:global\(\.nc > \.hit\[data-glass='1'\]::before\), :global\(\.nc > \.hit\[data-glass='1'\]::after\) \{ border-radius: 0; \}/);
-  assert.match(ss, /:global\(\.stk \.less > \.lessg\[data-glass='1'\]::after\) \{ border-radius: 0; \}/);
-  for (const [f, src] of [['GoalBlock', gb], ['SpaceStack', ss]]) assert.equal((src.match(/clip-path: var\(--sq-clip/g) || []).length, 1, `${f} 只在宿主上裁一次`);
+  assert.match(eng, /if \(it\.jel\) it\.node\.dataset\.jelly = '1';/);
+  assert.match(gb, /:global\(\.nc > \.hit\[data-jelly\]::before\), :global\(\.nc > \.hit\[data-jelly\]::after\) \{ display: none !important; \}/);
+  for (const [f, src] of [['GoalBlock', gb], ['SpaceStack', ss], ['GroupDetail', gd]]) assert.doesNotMatch(src, /--sq-clip/, `${f} 不裁玻璃`);
   assert.match(gd, /function retarget\(\) \{\s*if \(closing \|\| gone/);
   assert.match(gd, /new ResizeObserver\(\(\) => retarget\(\)\)/);
   assert.match(read('SpaceStack.svelte'), /glassFlush\(\);\s*if \(p < 1\) run\.stop = nextFrame\(frame\);/);
@@ -390,7 +382,7 @@ test('主页壳：交给通览的是 homeStacks；没连上时不接空间的菜
   assert.match(home, /const stacks = \$derived\(homeStacks\(view\)\);/);
   assert.match(home, /function onSpaceMenu\(ws, i\) \{\s*disarm\(\);\s*if \(menu \|\| busy\(\) \|\| !source\.on\) return;/);
   assert.match(home, /openGoal: \(ws\) => \{ if \(!ws \|\| busy\(\) \|\| !source\.on\) return;/);
-  assert.match(home, /const menuHost = \(\) => \(source\.on \? host : \{ openGroup: host\.openGroup \}\);/);
+  assert.match(home, /const menuHost = \(\) => \(source\.on \? host : \{ openGroup: host\.openGroup, ctlOf: host\.ctlOf \}\);/);
   // 玻璃：壁纸来源交给引擎，卸下时撤掉
   assert.match(home, /\$effect\(\(\) => \{ setBackground\(bg \|\| null, \{ light: !dark, veil: veil \|\| undefined \}\); \}\);/);
   assert.match(home, /\$effect\(\(\) => \(\) => setBackground\(null\)\);/);
@@ -425,13 +417,13 @@ test('12-12 维护者录屏「边缘细高光怪、展开时抽搐、展开傻�
   // 通知块、卡边、「收起」键的由引擎在挂玻璃时一起挂（详情卡每帧在变，不走这条）
   assert.match(gd, /<canvas class="rimc" bind:this=\{rimCv\} aria-hidden/);
   assert.match(gd, /rim\.draw\(\{ w: b\.w, h: b\.h, r: b\.r, vx: rootX \+ b\.x, vy: rootY \+ b\.y,/);
-  assert.match(eng, /if \(!it\.opts\.morph\) \{ it\.rim = staticRim\(node\); rimWatch\(it\); \}/);
+  assert.match(eng, /if \(!it\.opts\.morph && it\.opts\.tone !== 'clear'\) \{ it\.rim = staticRim\(node\); rimWatch\(it\); \}/);
   assert.doesNotMatch(gd, /:global\(\.nhg\)[^{]*\.rimc/, '原生画玻璃时边光不藏');
   // 几何留小数：place() 不再取整，引擎按准确尺寸画（size），瓦片左上角对到整设备像素
   assert.doesNotMatch(gd, /Math\.round\(w \* k\)|Math\.round\(h \* k\)/);
   assert.match(gd, /use:glass=\{\{[^}]*\bsize: \(\) => box\b/);
   assert.match(eng, /const sz = typeof o\.size === 'function' \? o\.size\(\) : null;/);
-  assert.match(eng, /l \+= devFrac\(geo\.vx - l, d\); t \+= devFrac\(geo\.vy - t, d\);/);
+  assert.match(read('glass/jelly/path.js'), /fx = flat \? frac\(geo\.vx - l, d\) : 0, fy = flat \? frac\(geo\.vy - t, d\) : 0;/);
   // 一根弹簧直接推矩形：不再把弹簧过一道缓动、位置另走一条曲线、挂缩放脉冲；中途换方向速度留着
   assert.doesNotMatch(gd, /\b(sizeT|pathT|backOut|smootherstep)\b/);
   assert.match(gd, /const s = v;/);
@@ -454,10 +446,9 @@ test('12-13 维护者「做成和 dock 同款形状轮廓和圆角…设计一�
   assert.match(read('../Home.svelte'), /\.mdock \{[^}]*height: 70px;[^}]*border-radius: 30px;/s);
   assert.match(gb, /\.hit \{[^}]*height: var\(--nc-h, 70px\);[^}]*border-radius: var\(--nc-r, 30px\);/s);
   assert.match(home, /style:--nc-r=\{CARD\.radius \+ 'px'\}[^\n]*style:--nc-h=\{CARD\.barH \+ 'px'\}/);
-  // 命令面板借这套引擎，形状是它自己的：引擎按块读平滑度
-  assert.match(mat, /export const PALETTE_CARD = \{ radius: 22, smooth: 0\.6 \};/);
+  // 12-24 起命令面板也是同一套果冻玻璃、同一个圆角（palette/Palette.svelte、PullPanel.svelte）
+  assert.doesNotMatch(read('../palette/Palette.svelte'), /jelly: false/);
   assert.match(eng, /const smOf = \(it\) => it\.opts\.smooth \?\? CARD\.smooth;/);
-  assert.match(read('../palette/Palette.svelte'), /radius: PALETTE_CARD\.radius, smooth: PALETTE_CARD\.smooth,/);
   // 两行：没有块底那一行了；垫在详情卡里的那层不画标志
   assert.doesNotMatch(gb, /class="l3"/);
   assert.match(gb, /<span class="ic">\{#if !bare\}<Mark /);
@@ -471,10 +462,8 @@ test('12-13 维护者「做成和 dock 同款形状轮廓和圆角…设计一�
   assert.match(gd, /\.dt\.idle \{ opacity: \.004; pointer-events: none; \}/);
   assert.match(gd, /export function go\(commit = true\) \{/);
   assert.match(gd, /vel = calm\(\) \? 0 : MOTION\.kick;/);
-  // 引擎：详情卡第一张就按动画的画法画、预备着不补超采样、动的时候密度有上限
-  assert.match(eng, /const anim = \(it\.shown \|\| \(!!o\.morph && mv\)\) &&/);
-  assert.match(eng, /doPaint\(it, geo, anim \? Math\.min\(dpr, ANIM_S_MAX\) : full, hard, soft, anim\);/);
-  assert.match(eng, /if \(it\.dirty > 0 && !\(o\.moving && o\.moving\(\)\) && --it\.dirty === 0 && it\.low\) it\.ready = true;/);
+  // 详情卡的画布一次定好大小，形变途中不改尺寸、不建纹理
+  assert.match(read('glass/jelly/path.js'), /it\.capW = Math\.max\(it\.capW \|\| 0, up\(Math\.max\(geo\.w, hint\?\.w \|\| 0\)\)\);/);
   // 原地长：终点的底边对着原块的底边
   assert.match(gd, /const y0 = o \? clamp\(o\.y \+ o\.h - h, aTop, Math\.max\(aTop, aTop \+ maxH - h\)\)/);
   // 内容交接只有一套（不分变大 / 收回）；块的第二行淡完了详情的副标题才出来
@@ -486,4 +475,32 @@ test('12-13 维护者「做成和 dock 同款形状轮廓和圆角…设计一�
   assert.match(gd, /v = dragV\(drag\.y - drag\.y0\);\s*vel = -drag\.vy \/ travel\(\);/);
   assert.match(gd, /addEventListener\('click', eat, \{ capture: true, once: true \}\);/);
   assert.match(gd, /\.shell \{[^}]*touch-action: none;/);
+});
+
+test('暂停着的组：块上写已暂停（成员有失败的也不盖掉它），详情卡「分工」右端是「继续全组」', () => {
+  const view = deriveView({ ...pageScenePaused().overview, now: T0 });
+  const b = mount(view).stacks[0].blocks[0];
+  assert.deepEqual([b.st, b.tag, b.obj], ['paused', '已暂停', '额度已用尽']);
+  assert.match(b.label, /已暂停/);
+  const G = Object.values(view.groups)[0];
+  const card = (ctl) => strip(render(GroupDetail, { props: { view, G, now: T0, ctl } }).body);
+  assert.match(card({ act: 'resume', busy: false, run() {} }), /<button[^>]*class="ctl[^>]*>.*?继续全组/);
+  assert.match(card({ act: 'pause', busy: true, run() {} }), /<button[^>]*class="ctl[^>]*disabled/);
+  assert.doesNotMatch(card(null), /全组/, '服务端没有这几条接口：不出');
+});
+
+test('12-23 维护者「卡片和下面 dock 看起来不协调…用同一套更清的，一次换齐」：Dock、账户胶囊、协作卡同一个引擎、同一套材质', () => {
+  const read = (f) => readFileSync(join(HERE, f), 'utf8');
+  const ENGINE = /import \{[^}]*\bglass\b[^}]*\} from '[^']*(collab\/)?glass\/engine\.svelte\.js'/;
+  for (const f of ['../Home.svelte', '../../desktop/home/DesktopHome.svelte']) {
+    const src = read(f);
+    assert.match(src, ENGINE, f);
+    assert.match(src, /tone: 'clear', ink: 'block', shadow: true/, f);
+  }
+  // 账户胶囊合着时就是 Dock 那一档（tone 0，见 glass/jelly/materials.test.js），长成菜单时连续过渡到托字的一档
+  const acct = read('../login/AccountMenu.svelte');
+  assert.match(acct, ENGINE);
+  assert.match(acct, /tone: \(\) => L\.tone,\s*ink: 'menu', shadow: true/);
+  // 卡片和 Dock 的间隔比卡和卡之间（10）大一倍，读成两组
+  assert.match(read('../Home.svelte'), /bottom=\{wide \? '114px' : 'calc\(max\(10px, var\(--sab, 0px\)\) \+ 98px\)'\}/);
 });

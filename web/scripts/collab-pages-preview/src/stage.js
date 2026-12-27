@@ -7,11 +7,12 @@ import { pagesDebugApi } from '../../../src/lib/collab/pages.svelte.js';
 import { pageSource } from '../../../src/components/collab/inpage/wiring.js';
 import { rebase } from '../../collab-qa/player.mjs';
 import { T0, KEY, collabWs } from '../../collab-qa/make.mjs';
-import { pageScene, pageSceneBackground, pageSceneVacant, pageSceneMany, pageScenePrefix, memberSid, BRIEF } from '../../collab-qa/pages.mjs';
+import { pageScene, pageSceneBackground, pageSceneVacant, pageSceneMany, pageScenePrefix, pageSceneWork, pageScenePaused, memberSid, BRIEF } from '../../collab-qa/pages.mjs';
 import { SCENES as QA } from '../../collab-qa/fixtures.mjs';
 
 initCollab();
 export const dbg = collabDebugApi();
+dbg.hub.v = 5;               // 整组操作的入口按服务端版本出
 dbg.freeze(true);            // 真的总线事件与重拉都不进来；页内 store 跟着它不听总线、不取接口
 export const pdbg = pagesDebugApi();
 
@@ -19,10 +20,12 @@ export const pdbg = pagesDebugApi();
 export const SCENES = {
   run: '运行中', bg: '后台进展', need: '待处理', done: '全部回报', idle: '没有工作组',
   seen: '全部回报 · 已读', vacant: '规划者空缺', many: '成员多于 8 个', prefix: '成员标题同开头',
+  work: '组员状态', paused: '已暂停', pausedbusy: '已暂停 · 规划者运行中',
 };
 const MAKE = {
   run: () => pageScene('run'), bg: pageSceneBackground, need: () => pageScene('need'), done: () => pageScene('done'), idle: () => pageScene('idle'),
   seen: () => pageScene('seen'), vacant: pageSceneVacant, many: pageSceneMany, prefix: pageScenePrefix,
+  work: pageSceneWork, paused: () => pageScenePaused(), pausedbusy: () => pageScenePaused('busy'),
 };
 
 // 夹具里的时刻以 T0 为「此刻」，整体平移到现在；再多退半分钟——页内的表 20 秒才走一格，换场景时它比刚平移过来的时刻旧一点，
@@ -81,7 +84,6 @@ export function sourceFor(onJump) {
     open: { value: (o) => { opened.push({ agent: o.agent, sessionId: o.sessionId }); onJump?.(o); return Promise.resolve(true); } },
     useCalls: { value: () => () => {} },
     callsOf: { value: (agent, sessionId) => (current ? current.calls(agent, sessionId) : []) },
-    canOpen: { value: true },
     opening: { value: null },
     backLayer: { value: () => () => {} },
   });

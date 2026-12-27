@@ -50,7 +50,7 @@ export async function releaseWarmOf(key) {
 // 第一轮之前（parkSpare）。真消息来了 warmSig 一致就走与续聊完全相同的 warmTake 接管，否则关掉冷起。
 // 没有用 SDK 的 prewarm()/claim：它要求 MCP、钩子、canUseTool 在预热时定死，而 bridge 这些都是
 // 每轮现建、闭包挂在本次 runClaudeChat 上的；这里整次调用一起提前，闭包天然跟着走。
-// 只给主机 admin（非沙箱、非快照）：每个预热进程约 300MB，每个 caller key 至多一个。
+// 只给主机 admin（非沙箱）：每个预热进程约 300MB，每个 caller key 至多一个。
 export const SPARE_MS = Math.max(0, Number(process.env.BRIDGE_CLAUDE_SPARE_MS ?? 10 * 60_000) || 0);
 export const spareRuns = new Map();  // ctx.key -> { sig, parkedAt, readyAt, touch(), take(), close() }
 export function spareStatus(key) {

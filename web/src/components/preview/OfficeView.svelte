@@ -143,20 +143,20 @@
   // 服务端走不通：能客户端画的就回落，画不了的说清楚为什么
   function clientOrExplain(my, why, detail = '') {
     if (canQuick) {
-      if (why === 'failed' || why === 'timeout') viewer.toast(t('服务端转换失败，已切换为快速预览'));
+      if (why === 'failed' || why === 'timeout') viewer.toast(t('服务器转换失败，已切换为快速预览'));
       return cat === 'slides' ? renderSlides(my) : renderWord(my);
     }
     const again = () => { gen++; phase = 'loading'; err = null; viaServer(gen, true); };
     if (why === 'local') {
-      err = { title: t('无法在此预览 {ext} 文件', { ext: EXT }), detail: t('{ext} 文件需经服务端转换后才能预览。请使用其他应用打开，或将其添加到工作空间后查看。', { ext: EXT }), icon: cat === 'slides' ? 'slides' : 'page' };
+      err = { title: t('无法在此预览 {ext} 文件', { ext: EXT }), detail: t('{ext} 文件需经服务器转换后才能预览。请使用其他应用打开，或将其添加到工作空间后查看。', { ext: EXT }), icon: cat === 'slides' ? 'slides' : 'page' };
     } else if (why === 'unavailable') {
-      err = { title: t('服务端未安装 LibreOffice'), detail: t('{ext} 文件需经 LibreOffice 转换后才能预览。请在服务端安装 LibreOffice 后重新打开。', { ext: EXT }), icon: 'unsupported', retry: start };
+      err = { title: t('服务器未安装 LibreOffice'), detail: t('{ext} 文件需经 LibreOffice 转换后才能预览。请在服务器安装 LibreOffice 后重新打开。', { ext: EXT }), icon: 'unsupported', retry: start };
     } else if (why === 'failed') {
       err = { title: t('转换失败'), detail: t('LibreOffice 无法转换此文件，文件可能已损坏或受密码保护。'), icon: 'error', retry: again, retryLabel: t('重新转换') };
     } else if (why === 'timeout') {
-      err = { title: t('转换超时'), detail: t('文件较大或服务端繁忙，请稍后重试。'), icon: 'error', retry: again, retryLabel: t('重新转换') };
+      err = { title: t('转换超时'), detail: t('文件较大或服务器繁忙，请稍后重试。'), icon: 'error', retry: again, retryLabel: t('重新转换') };
     } else {
-      err = { title: t('无法连接服务端'), detail: tr(detail), icon: 'error', retry: start };
+      err = { title: t('无法连接服务器'), detail: tr(detail), icon: 'error', retry: start };
     }
     phase = 'error';
   }

@@ -8,7 +8,7 @@
 //   不带 id 列最近的请求（可按 url 子串过滤），带 id 取该请求的响应体。
 // - upload(files, ref?|selector?)：DOM.setFileInputFiles 往 <input type=file> 塞 bridge
 //   所在电脑上的文件（隐藏的 input 也行，会触发 input/change）。沙箱身份限制在其可达
-//   目录内；快照访客在 MCP 层直接拒。
+//   目录内。
 import { realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { PAGE_TEXT_LINKS_MAX } from './cdp-page-text.mjs';
@@ -171,15 +171,12 @@ export async function browserPageText(b, args = {}) {
   return text(`url: ${b.url}\ntitle: ${r.title}\n取自 <${r.from}>${shadow}\n\n${r.text}${more}${lazy}${links}`);
 }
 
-// 统一入口：两条 MCP 通道的 switch 里 default 前各调一次。snap=快照访客（upload 拒）。
-export async function runExtraAction(b, action, args, { roots = null, snap = false } = {}) {
+// 统一入口：两条 MCP 通道的 switch 里 default 前各调一次。
+export async function runExtraAction(b, action, args, { roots = null } = {}) {
   if (action === 'find') return browserFind(b, args);
   if (action === 'network') return browserNetwork(b, args);
   if (action === 'set_value') return browserSetValue(b, args);
   if (action === 'page_text') return browserPageText(b, args);
-  if (action === 'upload') {
-    if (snap) return err('快照里不提供 upload——访客无权把服务器文件送往任何站点。');
-    return browserUpload(b, args, { roots });
-  }
+  if (action === 'upload') return browserUpload(b, args, { roots });
   return null;
 }

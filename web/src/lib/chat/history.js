@@ -9,6 +9,7 @@ import { t as tt } from '../i18n.js';   // 本文件的 t 是工具行/任务局
 import { chat } from './store.svelte.js';
 import { revokeMessageBlobUrls, toUiAttachments, toDeliverAtts } from './attachments.js';
 import { makeTool, noticeFromEvent } from './turn.js';
+import { mergeTurns } from './gapFill.js';
 
 // 历史段归一：tools 条目补齐直播同款字段（id/input/status/ms/task——旧服务端只给 name/summary），
 // notice 段走同一构造器（at 缺省 0 求稳定，指纹不看它）；其余段原样。
@@ -128,11 +129,33 @@ export function mergeMessages(next) {
   while (i < curList.length && i < next.length && msgFp(curList[i]) === msgFp(next[i])) i++;
   const urlsChanged = refreshAttachmentUrls(curList, next, i);
   if (i === curList.length && i === next.length) return urlsChanged;   // 正文一模一样 → 只可能换了附件 URL
-  const dropped = curList.slice(i);
-  curList.splice(i, curList.length - i, ...next.slice(i));
+  releaseDropped(curList.splice(i, curList.length - i, ...next.slice(i)));
+  return true;
+}
+
+function releaseDropped(dropped) {
   revokeMessageBlobUrls(dropped);   // 被换掉的那批里若挂着本地 blob 预览，跟着一起释放
   // 工作台任务视图正盯着被换掉那批里的条目 → 收掉（否则它盯着一个已不在视图里的旧 proxy）
   for (const msg of dropped) for (const s of (msg.segments || [])) if (s.kind === 'tools') for (const t of s.tools) forgetTaskTool(t);
+}
+
+const hasRunningTask = (m) => (m.segments || []).some((s) => s.kind === 'tools' && s.tools.some((t) => t.task && taskRunning(t.task.status)));
+
+// 正在直播时补历史：只动当前这一轮（流式气泡和它的用户气泡）之前的部分，这一轮的对象原样不动。
+// next = 服务端记录里这一轮开跑之前的消息；ownUser = 屏上这一轮有自己的用户气泡；lastOpen 见 mergeTurns。返回有没有改动。
+export function fillBeforeLive(next, ownUser, lastOpen) {
+  const list = chat.messages;
+  const end = list.length - (ownUser ? 2 : 1);
+  if (end < 0) return false;
+  const have = list.slice(0, end);
+  const merged = mergeTurns(have, next, { fp: msgFp, busy: hasRunningTask, lastOpen });
+  if (!merged) return false;
+  // 两头没动的不碰，只换中间那一段
+  let i = 0, z = 0;
+  while (i < have.length && i < merged.length && have[i] === merged[i]) i++;
+  while (z < have.length - i && z < merged.length - i && have[have.length - 1 - z] === merged[merged.length - 1 - z]) z++;
+  const kept = new Set(merged);
+  releaseDropped(list.splice(i, have.length - i - z, ...merged.slice(i, merged.length - z)).filter((m) => !kept.has(m)));
   return true;
 }
 

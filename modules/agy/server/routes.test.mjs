@@ -49,6 +49,8 @@ const { makeIdentify } = await import('@bridge/core/runtime/identity.mjs');
 const { agentAuthed } = await import('@bridge/core/runtime/agent-status.mjs');
 const users = await import('@bridge/core/users.mjs');
 const { AcpClient, setAcpClientForTest, shutdownAgy } = await import('./acp/index.mjs');
+const { setPolicy } = await import('@bridge/core/runtime/policy.mjs');
+setPolicy({ member: { hostAgy: true } });   // 新部署默认不给成员用服务器的账号；这里测的是给了的
 
 const testClient = new AcpClient({
   daemonCwd: path.join(dataRoot, 'agy', 'daemon-cwd'),
@@ -177,6 +179,7 @@ test('准入与隔离：只开给被授权的完全信任档成员；他用自�
 
   // 完全信任档但没被勾选：同样不给
   await users.createUser('pro_unlisted', 'password123', 'pro');
+  users.setAgents('pro_unlisted', ['claude']);
   assert.equal((await j(headersOf('pro_unlisted'), '/api/agy/status')).status, 403);
 
   // 完全信任档 + 被勾选：可以用，走他自己的进程（测试里换成另一份状态文件的假 agy，等于另一个会话库）

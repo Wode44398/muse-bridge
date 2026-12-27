@@ -205,6 +205,8 @@ test('视频详情续改从本人源片恢复交互，沿用同一条链，切�
     assert.equal(seen.inputs[0].previousInteractionId, 'server-only');
     assert.equal(seen.thread, null);
     assert.deepEqual(next.parents, [root.id]);
+    assert.deepEqual(next.inputs, [{ role: 'video', asset: root.id }], '作品记住用过的素材，不带上游编号');
+    assert.equal(root.inputs, undefined);
     const last = await follow(next.id);
     assert.equal(last.thread, root.id);
     assert.deepEqual(last.parents, [next.id]);
@@ -255,6 +257,17 @@ test('任务：跑完存进媒体库（侧车带 provider / params / parents / j
   // 落盘
   await wait(600);
   assert.ok(readFileSync(path.join(tmp, 'studio-providers', 'jobs.json'), 'utf8').includes(job.id));
+  // 旧作品的侧车没有素材：重新读任务记录时补上，作品已经删掉的不报错
+  const file = path.join(tmp, 'studio-providers', 'jobs.json');
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  for (const x of raw.jobs.flatMap((j) => j.result || [])) delete x.inputs;
+  raw.jobs.find((j) => j.id === job.id).result.push({ id: media.newId(), kind: 'image' });
+  writeFileSync(file, JSON.stringify(raw));
+  media.updateMeta(a.id, { inputs: undefined });
+  assert.equal(assets.getAsset(admin, a.id).inputs, undefined);
+  jobs._resetJobsForTests();
+  assert.deepEqual(jobs.getJob('admin', job.id).result[0].inputs, [{ role: 'edit', asset: parentId }]);
+  assert.deepEqual(assets.getAsset(admin, a.id).inputs, [{ role: 'edit', asset: parentId }]);
 });
 
 test('任务：素材路径过守卫；不收的角色 / 太多张拒；空描述拒；找不到模型给人话', async () => {
@@ -447,9 +460,9 @@ test('续改链：SVG 分层那一轮（SVG + PNG 预览）接着改时拿 PNG �
 });
 
 test('成员：用管理员共享的服务计媒体额度、报错去掉地址；没开 Studio 的成员进不来', async () => {
-  await users.createUser('bob', 'password123', 'user');
+  await users.createUser('bob', 'password123', 'user'); users.setAgents('bob', ['claude', 'studio']);
   const bob = contextFor(userIdentity('bob'));
-  assert.equal(bob.allowStudio, true, '新账号默认有 Media Studio');
+  assert.equal(bob.allowStudio, true, '勾了就有 Media Studio');
   const key = catalogMod.catalog('u:' + users.accountIdOf('bob')).kinds.image.defaults;
   // 共享服务花的是管理员的钱：过成员的媒体额度闸（这台测试服务器没给成员开放媒体 → 429 + 标题）
   assert.throws(() => jobs.startJob(bob, { kind: 'image', key: key.provider + '/' + key.model, prompt: 'x' }), (e) => e.status === 429 && !!e.title);
@@ -669,7 +682,7 @@ test('Claude 工具：图片回执报实际像素；明显低于下发档位时�
 });
 
 test('Claude 工具（2026-11-18）：卡上参数 / 负面词 / 素材 / 续改 / 一次多件 / 中断即取消 / 查模型；不认识的模型照实报错', async () => {
-  const { makeAdapter, studioInput, unitsOfArgs } = await import('./mcp/media-phone.mjs');
+  const { makeAdapter, studioInput } = await import('./mcp/media-phone.mjs');
   const ad = makeAdapter({ ctx: admin, genKey: 'admin', getGen: () => null });
   const tools = buildMediaTools({ flavor: 'phone', adapter: ad, defaults: null });
   const img = tools[0];
@@ -743,11 +756,6 @@ test('Claude 工具（2026-11-18）：卡上参数 / 负面词 / 素材 / 续改
   assert.match(s, /^- quality/m); assert.match(s, /素材（inputs 的 role）：/);
   assert.match(text(await list.handler({ key: 'p-00000000/x' })), /找不到这个模型/);
   assert.match(text(await list.handler({ q: 'zzz-none' })), /没有名字或键里含/);
-
-  // 额度按件计
-  assert.equal(unitsOfArgs({ params: { count: 4 } }), 4);
-  assert.equal(unitsOfArgs({ params: { n: 99 } }), 16);
-  assert.equal(unitsOfArgs({}), 1);
 });
 
 test('applySpecs 的 report：不认的键、enum 回落 / 换档、数字夹紧、类型不对、when 不满足都记下来，规范化结果不变', () => {

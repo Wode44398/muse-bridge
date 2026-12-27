@@ -5,10 +5,10 @@
 // 不需要额外 sidecar。文件夹链接 = 交付整个目录：卡片上显示项数，下载时现打 zip。
 
 import { closeSync, createReadStream, fstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import readline from 'node:readline';
+import { toolSpawn, withToolOutput } from './member-box.mjs';
 import { DATA_ROOT } from './paths.mjs';
 import { fileExtension, isPathInside, mimeType, streamFile } from './http-file.mjs';
 
@@ -69,9 +69,9 @@ function relUnder(root, target) {
 
 // 文件夹交付物 →「在工作空间里打开」的定位信息：卡片点开＝右侧工作台的工作空间视图
 // 导航到这个文件夹（能逐个点开里面的文件读），不再整包 zip 下载。
-//   fileRoot = 该身份文件页的根（/api/files 的根：admin=vault / 沙箱用户=自己的文件夹 / 快照=桶）
+//   fileRoot = 该身份文件页的根（/api/files 的根：admin=vault / 沙箱用户=自己的文件夹 / 插件沙箱=沙箱目录）
 //   ws       = 本会话的工作空间（项目 cwd）
-// ① 落在 fileRoot 内 → { rel }：普通工作空间页就能到（无 shell 的 user、快照访客也能用）。
+// ① 落在 fileRoot 内 → { rel }：普通工作空间页就能到（无 shell 的 user 也能用）。
 // ② 根外但在会话工作空间内（需 shell）→ { ws, rel }：文件页以工作空间为根、初始定位到子目录。
 // ③ 仍在外（uploads/media 之类，需 shell）→ { ws: 自己, rel: '' }：把这个文件夹本身当根。
 // ④ 无 shell 又在根外 → null：前端回落成原来的整包下载。
@@ -239,11 +239,14 @@ export async function streamFolderZip(req, res, dir, { name = '' } = {}) {
   // hdrcharset=UTF-8：bsdtar 造 zip 默认按系统 ANSI 码页（中文 Windows=GBK）写文件名且
   // 不设 UTF-8 标志——手机端解压中文名全乱码（实测）。显式 UTF-8 + EFS 标志根治。
   const args = ['--options', 'hdrcharset=UTF-8', '-a', '-cf', tmp, '--exclude', '*node_modules*', '--exclude', '*/.git/*', '--exclude', '.git', '-C', path.dirname(dir), path.basename(dir)];
-  const code = await new Promise((resolve) => {
-    const child = spawn(tar, args, { windowsHide: true, stdio: 'ignore' });
-    child.on('error', () => resolve(-1));
-    child.on('exit', (c) => resolve(c ?? -1));
-  });
+  let code = -1;
+  await withToolOutput(dir, tmp, async (to, out) => {
+    code = await new Promise((resolve) => {
+      const child = toolSpawn(dir, tar, args.map((a) => (a === tmp ? to : a)), { windowsHide: true, stdio: 'ignore' }, { out });
+      child.on('error', () => resolve(-1));
+      child.on('exit', (c) => resolve(c ?? -1));
+    });
+  }).catch(() => { code = -1; });
   if (code !== 0) {
     try { rmSync(tmp, { force: true }); } catch {}
     res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });

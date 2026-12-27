@@ -7,9 +7,11 @@
 //     没选过（auto）时服务端默认连「发起这一轮的那台桌面客户端」。
 //   · 进行中的会话：芯片改选 → POST /api/devices/link，立刻生效（工具每次调用现读）。
 import { api } from './api.js';
+import { asked } from './latestRead.js';
 import { busOn } from './bus.js';
 import { getServerBase } from './server.js';
 import { isNativeDesktop } from './nativeDesktop.js';
+import { tr as say } from './i18n.js';
 
 export const devices = $state({
   loaded: false,
@@ -21,7 +23,7 @@ export const devices = $state({
 });
 
 let loading = null;
-const msg = (e) => (e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e);
+const msg = (e) => say((e && e.body && (e.body.error || (typeof e.body === 'string' ? e.body : ''))) || (e && e.message) || String(e));
 
 /** 本机在当前服务端上的设备 id（只有桌面客户端有；网页 / 手机是 ''）。
  *  device.id() 是一趟 sendSync（主进程还要读盘解密），设备芯片的派生值、菜单每一行都调它（10-21 回归 R2）：
@@ -39,7 +41,7 @@ export function thisDeviceId() {
 
 export function loadDevices(force = false) {
   if (loading && !force) return loading;
-  loading = api.get('/api/devices')
+  loading = asked(api.get('/api/devices'))
     .then((r) => {
       devices.enabled = r.enabled !== false;
       devices.list = Array.isArray(r.devices) ? r.devices : [];
@@ -47,7 +49,7 @@ export function loadDevices(force = false) {
       devices.err = '';
     })
     .catch((e) => {
-      // 老服务端没有这个接口 / 快照访客：当作没有设备，界面不出芯片
+      // 老服务端没有这个接口：当作没有设备，界面不出芯片
       if (e && (e.status === 404 || e.status === 401 || e.status === 403)) { devices.enabled = false; devices.loaded = true; }
       else devices.err = msg(e);
     })
@@ -140,7 +142,7 @@ export function deviceStatusLine(d, tr = (s) => s) {
 export const forwards = $state({ loaded: false, list: [], previewDomain: false, err: '' });
 
 export function loadForwards() {
-  return api.get('/api/devices/forwards')
+  return asked(api.get('/api/devices/forwards'))
     .then((r) => { forwards.list = Array.isArray(r.forwards) ? r.forwards : []; forwards.previewDomain = !!r.previewDomain; forwards.loaded = true; forwards.err = ''; })
     .catch((e) => { forwards.loaded = true; forwards.err = msg(e); });
 }

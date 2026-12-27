@@ -22,9 +22,6 @@ export default {
   '上一轮仍在停止': 'The previous turn is still stopping',
   '上一轮尚未安全退出，没有启动新的同会话请求。稍等片刻再重试，或先到该会话点「停止」。': 'The previous turn hasn’t exited safely, so no new request was started. Try again in a moment, or tap “Stop” in that session first.',
   '上一轮尚未安全退出，未启动新的请求。请稍后重试，或先在该会话中点击「停止」。': 'The previous turn hasn’t exited safely, so no new request was started. Try again in a moment, or tap “Stop” in that session first.',
-  '快照通道繁忙': 'Snapshot chats are busy',
-  '现在同时进行的快照对话太多，稍等片刻再发送。': 'Too many snapshot chats are running right now. Wait a moment, then send again.',
-  '当前进行中的快照对话过多，请稍后再发送。': 'Too many snapshot chats are running right now. Wait a moment, then send again.',
   '服务器正忙': 'The server is busy',
   '现在大家同时在跑的对话已经到上限（{n} 个），稍等片刻再发送这条消息。': {
     one: 'The server is at its limit of {n} running session. Wait a moment, then send this message again.',
@@ -70,11 +67,14 @@ export default {
   '这是出口 IP 被拒，不是 token 失效。（当前是直连出站且已验证可出海，但仍被网关拒绝——多半是出口 IP 所在地区不被支持）': 'The outbound IP address was rejected. This isn’t an expired token. (Traffic goes out directly and the connection was verified, but it’s still rejected. The outbound IP’s region probably isn’t supported.)',
   '这是出口 IP 被拒，不是 token 失效。（当前没有已验证的出口：本地代理端口探不到、直连也打不通探针。请开启 Clash 的 TUN 模式或让混合端口可用，bridge 会在 1 分钟内自动接上）': 'The outbound IP address was rejected. This isn’t an expired token. (No verified outbound route: no local proxy port was found and a direct connection can’t reach the probe. Turn on Clash TUN mode or make its mixed port available. The Bridge reconnects automatically within 1 minute.)',
   '登录已失效': 'Sign-in expired',
-  '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里更新这个号的令牌，即时生效；也可以运行 npm run set-auth -- <新令牌> 后重启服务。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in the admin console. The change takes effect immediately. You can also run npm run set-auth -- <new token> and restart the service.',
+  '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里更新这个号的令牌，即时生效；也可以运行 npm run set-auth -- <新令牌> 后重启服务。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in Server admin. The change takes effect immediately. You can also run npm run set-auth -- <new token> and restart the service.',
+  '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或「服务器管理 › Claude 账号」中更新该账号的令牌，更新后立即生效；也可运行 npm run set-auth -- <新令牌> 后重启服务器。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in Server admin. The change takes effect immediately. You can also run npm run set-auth -- <new token> and restart the server.',
   '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」中更新该账号的令牌，更新后立即生效；也可运行 npm run set-auth -- <新令牌> 后重启服务。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in the admin console. The change takes effect immediately. You can also run npm run set-auth -- <new token> and restart the service.',
   '服务端还没配置 Claude 认证': 'Claude sign-in isn’t set up on the server',
+  '服务器尚未配置 Claude 认证': 'Claude sign-in isn’t set up on the server',
   '服务端尚未配置 Claude 认证': 'Claude sign-in isn’t set up on the server',
-  '二选一：claude setup-token 生成的订阅令牌，或 Anthropic API key（ANTHROPIC_API_KEY）。订阅令牌直接加到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里，即时生效；也可以 Docker 写进 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后 docker compose up -d，直接部署用 npm run set-auth -- <令牌> 后重启服务。': 'Use a subscription token from claude setup-token or an Anthropic API key (ANTHROPIC_API_KEY). Add the subscription token in Settings → Claude → Subscription account pool or under Claude accounts in the admin console. It takes effect immediately. With Docker, you can also set CLAUDE_CODE_OAUTH_TOKEN in .env and run docker compose up -d. With a direct install, run npm run set-auth -- <token>, then restart the service.',
+  '二选一：claude setup-token 生成的订阅令牌，或 Anthropic API key（ANTHROPIC_API_KEY）。订阅令牌直接加到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里，即时生效；也可以 Docker 写进 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后 docker compose up -d，直接部署用 npm run set-auth -- <令牌> 后重启服务。': 'Use a subscription token from claude setup-token or an Anthropic API key (ANTHROPIC_API_KEY). Add the subscription token in Settings → Claude → Subscription account pool or under Claude accounts in Server admin. It takes effect immediately. With Docker, you can also set CLAUDE_CODE_OAUTH_TOKEN in .env and run docker compose up -d. With a direct install, run npm run set-auth -- <token>, then restart the service.',
+  '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key（ANTHROPIC_API_KEY）。订阅令牌可添加到「设置 › Claude › 订阅账号池」或「服务器管理 › Claude 账号」，添加后立即生效。也可在 Docker 部署中将令牌写入 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后运行 docker compose up -d；直接部署时运行 npm run set-auth -- <令牌> 后重启服务器。': 'Use a subscription token from claude setup-token or an Anthropic API key (ANTHROPIC_API_KEY). Add the subscription token in Settings → Claude → Subscription account pool or under Claude accounts in Server admin. It takes effect immediately. With Docker, you can also set CLAUDE_CODE_OAUTH_TOKEN in .env and run docker compose up -d. With a direct install, run npm run set-auth -- <token>, then restart the server.',
   '可使用 claude setup-token 生成的订阅令牌或 Anthropic API Key（ANTHROPIC_API_KEY）。订阅令牌可添加到「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」，添加后立即生效。也可在 Docker 部署中将令牌写入 .env 的 CLAUDE_CODE_OAUTH_TOKEN 后运行 docker compose up -d；直接部署时运行 npm run set-auth -- <令牌> 后重启服务。': 'Use a subscription token from claude setup-token or an Anthropic API key (ANTHROPIC_API_KEY). Add the subscription token in Settings → Claude → Subscription account pool or under Claude accounts in the admin console. It takes effect immediately. With Docker, you can also set CLAUDE_CODE_OAUTH_TOKEN in .env and run docker compose up -d. With a direct install, run npm run set-auth -- <token>, then restart the service.',
   // 桌面客户端托管的本机服务端（BRIDGE_SUPERVISED=desktop）：指到托盘里的重新配置（runtime/status.mjs）
   '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」里更新这个号的令牌，即时生效；也可以在托盘「本机服务端 › 重新配置…」里重填。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool. The change takes effect immediately. You can also re-enter it under Local server → Reconfigure… in the system tray.',
@@ -86,10 +86,13 @@ export default {
   'API Key 无效或已被撤销：在托盘「本机服务端 › 重新配置…」里换一个 key，或改选订阅令牌。': 'The API key is invalid or was revoked. Replace it under Local server → Reconfigure… in the system tray, or switch to a subscription token.',
   'API Key 无效或已被撤销。请在托盘菜单「本机服务端 › 重新配置…」中更换 API Key，或改用订阅令牌。': 'The API key is invalid or was revoked. Replace it under Local server → Reconfigure… in the system tray, or switch to a subscription token.',
   'API Key 无效或已被撤销：换一个有效的 ANTHROPIC_API_KEY（Docker 改 .env 后 docker compose up -d，直接部署改服务的环境变量）后重启服务。设着它的时候，号池里的订阅令牌不会生效。': 'The API key is invalid or was revoked. Set a valid ANTHROPIC_API_KEY (Docker: edit .env and run docker compose up -d; direct install: change the service’s environment variable), then restart the service. While it’s set, subscription tokens in the pool aren’t used.',
+  'API Key 无效或已被撤销。请更换为有效的 ANTHROPIC_API_KEY 后重启服务器：Docker 部署需修改 .env 并运行 docker compose up -d，直接部署需修改服务的环境变量。设置该变量时，账号池中的订阅令牌不会生效。': 'The API key is invalid or was revoked. Set a valid ANTHROPIC_API_KEY (Docker: edit .env and run docker compose up -d; direct install: change the service’s environment variable), then restart the server. While it’s set, subscription tokens in the pool aren’t used.',
   'API Key 无效或已被撤销。请更换为有效的 ANTHROPIC_API_KEY 后重启服务：Docker 部署需修改 .env 并运行 docker compose up -d，直接部署需修改服务的环境变量。设置该变量时，账号池中的订阅令牌不会生效。': 'The API key is invalid or was revoked. Set a valid ANTHROPIC_API_KEY (Docker: edit .env and run docker compose up -d; direct install: change the service’s environment variable), then restart the service. While it’s set, subscription tokens in the pool aren’t used.',
   'config.json 里的 anthropicApiKey 无效或已被撤销：换一个 key 后重启服务；或者把订阅令牌加到「设置 › Claude › 订阅号池」里，加上就改用订阅号，即时生效。': 'The anthropicApiKey in config.json is invalid or was revoked. Replace it and restart the service, or add a subscription token in Settings → Claude → Subscription account pool to switch to the subscription immediately.',
+  'config.json 中的 anthropicApiKey 无效或已被撤销。请更换后重启服务器，或将订阅令牌添加到「设置 › Claude › 订阅账号池」，添加后立即改用订阅账号。': 'The anthropicApiKey in config.json is invalid or was revoked. Replace it and restart the server, or add a subscription token in Settings → Claude → Subscription account pool to switch to the subscription immediately.',
   'config.json 中的 anthropicApiKey 无效或已被撤销。请更换后重启服务，或将订阅令牌添加到「设置 › Claude › 订阅账号池」，添加后立即改用订阅账号。': 'The anthropicApiKey in config.json is invalid or was revoked. Replace it and restart the service, or add a subscription token in Settings → Claude → Subscription account pool to switch to the subscription immediately.',
-  '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里更新这个号的令牌，即时生效。config.json 里的 anthropicApiKey 没在用：号池里有订阅令牌时优先用订阅号；要改用 API Key，把它设成环境变量 ANTHROPIC_API_KEY（Docker 写进 .env）后重启服务。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in the admin console. The change takes effect immediately. The anthropicApiKey in config.json isn’t being used: subscription tokens in the pool take priority. To use the API key instead, set it as the ANTHROPIC_API_KEY environment variable (Docker: add it to .env), then restart the service.',
+  '令牌过期或被撤销：重新运行 claude setup-token，到「设置 › Claude › 订阅号池」（或服务端控制台「Claude 账号」）里更新这个号的令牌，即时生效。config.json 里的 anthropicApiKey 没在用：号池里有订阅令牌时优先用订阅号；要改用 API Key，把它设成环境变量 ANTHROPIC_API_KEY（Docker 写进 .env）后重启服务。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in Server admin. The change takes effect immediately. The anthropicApiKey in config.json isn’t being used: subscription tokens in the pool take priority. To use the API key instead, set it as the ANTHROPIC_API_KEY environment variable (Docker: add it to .env), then restart the service.',
+  '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或「服务器管理 › Claude 账号」中更新该账号的令牌，更新后立即生效。config.json 中的 anthropicApiKey 当前未使用：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY（Docker 部署写入 .env）后重启服务器。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in Server admin. The change takes effect immediately. The anthropicApiKey in config.json isn’t being used: subscription tokens in the pool take priority. To use the API key instead, set it as the ANTHROPIC_API_KEY environment variable (Docker: add it to .env), then restart the server.',
   '令牌已过期或已被撤销。请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」或服务端控制台的「Claude 账号」中更新该账号的令牌，更新后立即生效。config.json 中的 anthropicApiKey 当前未使用：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY（Docker 部署写入 .env）后重启服务。': 'The token expired or was revoked. Run claude setup-token again, then update this account’s token in Settings → Claude → Subscription account pool or under Claude accounts in the admin console. The change takes effect immediately. The anthropicApiKey in config.json isn’t being used: subscription tokens in the pool take priority. To use the API key instead, set it as the ANTHROPIC_API_KEY environment variable (Docker: add it to .env), then restart the service.',
   '账户额度 / 计费异常':'Billing or usage problem',
   '账户额度或计费异常': 'Billing or usage problem',
@@ -101,6 +104,7 @@ export default {
   '连不上 Claude 服务器': 'Can’t reach Claude’s servers',
   '无法连接 Claude 服务器': 'Can’t reach Claude’s servers',
   '检查家里 PC 的网络 / 隧道，或当前所在地区能否访问 api.anthropic.com。': 'Check the host computer’s network or tunnel, and whether api.anthropic.com is reachable from your region.',
+  '请检查服务器所在电脑的网络与隧道，以及当前地区是否可以访问 api.anthropic.com。': 'Check the host computer’s network or tunnel, and whether api.anthropic.com is reachable from your region.',
   '请检查服务端所在电脑的网络与隧道，以及当前地区是否可以访问 api.anthropic.com。': 'Check the host computer’s network or tunnel, and whether api.anthropic.com is reachable from your region.',
   '所选模型不可用': 'The selected model is unavailable',
   '在右上角换一个模型再试。': 'Choose another model in the top-right corner and try again.',
@@ -168,10 +172,14 @@ export default {
   '这一轮被中断': 'This turn was interrupted',
   '本轮已中断': 'This turn was interrupted',
   '服务进程在执行中途退出了': 'The service process exited mid-turn',
+  '服务器在执行过程中退出': 'The server exited mid-turn',
   '服务进程在执行过程中退出': 'The service process exited mid-turn',
   '服务已恢复，马上自动继续': 'Service restored. Resuming automatically.',
+  '服务器已恢复，即将自动继续': 'Server restored. Resuming automatically.',
   '服务已恢复，即将自动继续': 'Service restored. Resuming automatically.',
+  '⚠️ 这一轮没跑完：服务器在它执行到一半时退出了（崩溃或重启）。服务器已经恢复，马上会自动让 Claude 从中断的地方接着做。': '⚠️ This turn didn’t finish: the server exited partway through (a crash or restart). The server is back, and Claude will automatically pick up from where it left off in a moment.',
   '⚠️ 这一轮没跑完：bridge 服务进程在它执行到一半时退出了（崩溃或重启）。服务已经恢复，马上会自动让 Claude 从中断的地方接着做。': '⚠️ This turn didn’t finish: the Bridge service process exited partway through (a crash or restart). The service is back, and Claude will automatically pick up from where it left off in a moment.',
+  '⚠️ 这一轮没跑完：服务器在它执行到一半时退出了（崩溃或重启），本轮被中断。已经落盘的文件和已经写进记录的内容都还在——说一句「继续」就能从这里接着往下做。': '⚠️ This turn didn’t finish: the server exited partway through (a crash or restart), so the turn was interrupted. Files already saved and everything already recorded are still here. Say “Continue” to pick up from here.',
   '⚠️ 这一轮没跑完：bridge 服务进程在它执行到一半时退出了（崩溃或重启），本轮被中断。已经落盘的文件和已经写进记录的内容都还在——说一句「继续」就能从这里接着往下做。': '⚠️ This turn didn’t finish: the Bridge service process exited partway through (a crash or restart), so the turn was interrupted. Files already saved and everything already recorded are still here. Say “Continue” to pick up from here.',
 
   // ——— 回滚（routes/sessions.mjs、agents/claude-rewind.mjs）———
@@ -439,6 +447,7 @@ export default {
   '二维码已过期，请在网页上刷新后重新扫描': 'This QR code has expired. Refresh it on the web page and scan again.',
   '这张二维码已经用过了': 'This QR code has already been used',
   '此二维码已被使用': 'This QR code has already been used',
+  '服务器未配置访问令牌': 'No access token is set up on the server',
   '服务端未配置访问令牌': 'No access token is set up on the server',
   '二维码无效或已过期': 'This QR code is invalid or expired',
   'Bridge 桌面版': 'Bridge desktop app',
@@ -485,9 +494,11 @@ export default {
   '非 git 部署（未找到 .git）': 'Not a git deployment (.git not found)',
   '缺少 scripts/server/update.sh': 'scripts/server/update.sh is missing',
   '没有被 Windows 启动器托管（老的计划任务部署走 git + admin.ps1，不在这里更新）；要在控制台更新，用 scripts/server/install-windows.ps1 装成计划任务': 'Not managed by the Windows launcher (older scheduled-task setups update through git and admin.ps1, not here). To update from the console, use scripts/server/install-windows.ps1 to install it as a scheduled task.',
+  '未由 Windows 启动器托管（旧版计划任务部署通过 git 与 admin.ps1 更新，不在此处更新）。如需在「服务器管理」中更新，请使用 scripts/server/install-windows.ps1 安装为计划任务。': 'Not managed by the Windows launcher (older scheduled-task setups update through git and admin.ps1, not here). To update from Server admin, use scripts/server/install-windows.ps1 to install it as a scheduled task.',
   '未由 Windows 启动器托管（旧版计划任务部署通过 git 与 admin.ps1 更新，不在此处更新）。如需在控制台更新，请使用 scripts/server/install-windows.ps1 安装为计划任务。': 'Not managed by the Windows launcher (older scheduled-task setups update through git and admin.ps1, not here). To update from the console, use scripts/server/install-windows.ps1 to install it as a scheduled task.',
   '缺少 scripts/server/update.ps1': 'scripts/server/update.ps1 is missing',
   '由桌面客户端托管：在那台电脑的桌面客户端里「设置 › 连接与更新 › 软件更新」更新（服务端随客户端安装包一起换）': 'Managed by the desktop app: update it in the desktop app on the server’s computer under Settings → Connection & updates → Software update (the server ships with the app installer)',
+  '由桌面客户端托管：请在服务器所在电脑的桌面客户端中，通过「设置 › 连接与更新 › 软件更新」更新（服务器随客户端安装包一同更新）': 'Managed by the desktop app: update it in the desktop app on the server’s computer under Settings → Connection & updates → Software update (the server ships with the app installer)',
   '由桌面客户端托管：请在服务器所在电脑的桌面客户端中，通过「设置 › 连接与更新 › 软件更新」更新（服务端随客户端安装包一同更新）': 'Managed by the desktop app: update it in the desktop app on the server’s computer under Settings → Connection & updates → Software update (the server ships with the app installer)',
   '已经在更新了':'An update is already running',
   '更新已在进行中': 'An update is already running',
@@ -626,21 +637,6 @@ export default {
   '有效期要是秒数': 'Expiry must be a number of seconds',
   '有效期必须为秒数': 'Expiry must be a number of seconds',
 
-  // ——— 聊天快照（routes/chat-snapshot.mjs、mcp/snapshot.mjs）———
-  '这个账号没有铸聊天快照的权限': 'This account isn’t allowed to create chat snapshots',
-  '此账号无权创建聊天快照': 'This account isn’t allowed to create chat snapshots',
-  'Claude 未启用': 'Claude isn’t enabled',
-  '同时最多 {n} 个活跃快照，稍后再试': {
-    one: 'Only {n} snapshot can be active at a time. Try again later.',
-    other: 'Up to {n} snapshots can be active at once. Try again later.',
-  },
-  '活跃快照已达上限（{n} 个），请稍后重试': { one: 'Only {n} snapshot can be active at a time. Try again later.', other: 'Up to {n} snapshots can be active at once. Try again later.' },
-  '建桶失败': 'Couldn’t create snapshot storage',
-  '创建快照存储失败': 'Couldn’t create snapshot storage',
-  '快照不存在': 'Snapshot not found',
-  '快照已被关停': 'Snapshot shut down',
-  '快照已过期': 'Snapshot expired',
-  '恶意使用': 'Malicious use',
 
   // ——— Claude 工作台（routes/claude-dock.mjs、runtime/cdp.mjs、claude-term.mjs）———
   '该功能仅对完整权限用户开放': 'This feature is available to full-access users only',
@@ -811,6 +807,198 @@ export default {
   '计划待批准': 'Plan awaiting approval',
 
   // ——— 手机端「有新版本」说明（src/config/versions.mjs APP_RELEASE_NOTES，每次出包会换，换了就回退中文原文）———
+  '修复连接器授权档位可被绕过的问题':
+    'Fixed a way around the connector access level',
+  '修复一个权限漏洞：外部 agent 连接器只授权「Bridge 操作」时，不再能生成 agent 密钥。密钥等同本人登录，此前可借此绕过授权档位。':
+    'Fixes a permission gap: an external agent authorised only for “Bridge operations” can no longer create an agent key. A key is equivalent to signing in as you, so it could be used to get around the access level.',
+  '改善手机端卡顿':
+    'Smoother performance on phones',
+  '改善手机端流畅度：① 进入和离开各分页、Codex 运行时，以及折叠屏工作区同时打开两张卡片时，卡顿明显减少；② 打开过设置页后不再越用越卡；③ Codex 长线程打开更快，先显示最近的内容，更早的内容随后补上。':
+    'Smoother on phones: ① less stutter when opening and leaving pages, while Codex is running, and with two workspace cards open on foldables; ② the app no longer slows down after Settings has been opened; ③ long Codex threads open faster, showing recent messages first and loading earlier ones afterwards.',
+  '修复 Codex 查看的图片无法显示':
+    'Fixed images viewed by Codex not showing',
+  '修复 Codex 查看项目文件夹以外的图片（例如系统临时目录中的截图）时，对话中无法显示该图片的问题。图片加载失败时，现在会显示提示与重试按钮。':
+    'Fixed images Codex viewed outside the project folder (such as screenshots in the system temp folder) not showing in the conversation. If an image can’t load, you now see a message with a Retry button.',
+  '安卓 App 新增性能监控':
+    'Performance monitor in the Android app',
+  '①安卓 App 新增「性能监控」，位于 设置 › 通用，默认关闭。开启后，在日常使用中记录整机电流、温度、帧率与卡顿，以及当时的画面、动画与脚本，并自动上传至服务器。②可让 agent 分析这些记录，找出耗电或卡顿的画面与原因。③不记录对话内容、会话名称与文件名。':
+    '① The Android app has a new Performance monitor under Settings › General, off by default. While on, it records current draw, temperature, frame rate, and stutters during everyday use, along with the screen, animations, and scripts involved, and uploads them to your server. ② Ask an agent to analyze the recordings to find which screen or cause drains the battery or stutters. ③ Conversations, session names, and file names aren’t recorded.',
+  '修复 Antigravity 误报未登录的提示':
+    'Fix false “Not signed in” notice in Antigravity',
+  '登录状态恢复后，Antigravity 页的「尚未登录 Antigravity 账号」提示会自动消失；点击「刷新」立即重新核实登录状态。':
+    'The “Not signed in to Antigravity” notice now clears by itself once sign-in recovers, and Refresh re-checks the sign-in state immediately.',
+  '修复代理延迟就绪时 Codex 回复缓慢':
+    'Fix slow Codex replies when the proxy starts late',
+  '修复：Bridge 启动时本机代理尚未就绪，Codex 新对话需等待近两分钟才有回复。现在代理变化后，空闲的 Codex 进程会自动更换；正在运行的任务、待回答的提问、待处理的审批、登录流程与后台命令不受影响。':
+    'Fixed: when the local proxy was not ready as Bridge started, new Codex chats could wait nearly two minutes for a reply. Idle Codex processes are now replaced automatically after the proxy changes. Running tasks, pending questions and approvals, sign-ins, and background commands are not interrupted.',
+  '修复打开运行中的对话时历史消息缺失':
+    'Fixed missing history when opening a running conversation',
+  '① 修复打开正在运行的对话时，中间几轮消息缺失的问题；② 修复补全历史消息时，页面可能跳到底部的问题；③ 修复只发送图片时，回滚位置可能指向上一轮的问题。':
+    '① Fixed missing turns when opening a conversation that is still running. ② Fixed the page jumping to the bottom while earlier messages are being filled in. ③ Fixed rewind pointing to the previous turn after sending a message with only images.',
+  '修复 Codex 长任务重连后画面停滞与插话丢失':
+    'Fixed stalled Codex progress after reconnecting and lost messages',
+  '① Codex 长任务在网络较慢时重新连接后，不再长时间停在较早的进度，新回复与插话可及时显示，重连所需的数据量大幅减少。② 插话发出后任务随即停止时，未送达的插话会回到输入框上方的待发送队列，不再丢失。':
+    '① Long Codex tasks no longer appear stuck at an earlier point after reconnecting on a slow network, and reconnecting transfers far less data. ② If a task stops right after you send a message, the undelivered message returns to the queue above the input box instead of being lost.',
+  '修复主页玻璃圆角外的方块':
+    'Fix square corners around home screen glass',
+  '①折叠屏展开再合上后，主页协作卡片的圆角外侧不再露出暗色方块；②主页玻璃的投影在边界处一律平滑收尾，不再出现直边。':
+    '① On foldables, collaboration cards on the home screen no longer show dark square corners after unfolding and folding. ② Shadows of the home screen glass now fade out smoothly at every boundary.',
+  'Codex 提问后等待回答':
+    'Codex waits for your answers',
+  '① Codex 提问时会停下，在输入栏的提问面板里作答后，在同一轮内继续，不再边问边做；② 等待期间排队的消息留到本轮结束后发送，刷新或换设备打开，提问仍在；③ 设置 › Codex 新增「提问后等待回答」，默认打开，关闭后 Codex 提问时不停下；④ 无人值守的任务最多等待 30 分钟，之后由 Codex 按自己的判断继续。':
+    '① Codex now stops when it asks a question. Answer in the panel that replaces the composer and it resumes in the same turn, instead of working on while it waits; ② Messages queued while it waits are sent after the turn ends, and the question is still there after a refresh or on another device; ③ New setting under Settings › Codex: Wait for answers, on by default. Turn it off to let Codex keep working while it asks; ④ Unattended tasks wait up to 30 minutes, then Codex continues on its own judgment.',
+  '拖动时可用右键点击切换页面':
+    'Right-click to switch pages while dragging',
+  '① 电脑上用鼠标左键拖着文件、对话或作品时，可以用右键代替左键点击：切换页面、进入文件夹、切换位置都不会中断拖动，左键松开才放下。② 拖动途中切换位置后再放下，文件仍按原来的位置取用；放到另一个盘时为复制。':
+    '① On a computer, while dragging files, conversations or works with the left mouse button, right-click now acts as a left click: switch pages, open folders or change locations without interrupting the drag. The item drops only when the left button is released. ② Files dropped after switching to another location are still taken from where the drag began; dropping onto another drive makes a copy.',
+  'Codex 侧栏：对话移到项目上方，支持折叠与分批显示':
+    'Codex sidebar: chats move above projects, with collapse and paging',
+  '①Codex 侧栏中不属于任何项目的对话移到「项目」上方，不再排在列表末尾；②默认显示最近 5 条，点击「显示更多」每次再显示 20 条，点击「对话」可折叠；③折叠后，运行中、待处理、未查看和当前打开的对话仍会显示。':
+    '① Codex chats that do not belong to a project now appear above Projects instead of at the end of the sidebar. ② The latest 5 are shown by default, Show more adds 20 at a time, and clicking Chats collapses the section. ③ Running, pending, unread, and currently open chats stay visible when it is collapsed.',
+  '临时对话默认显示全部运行中与未查看的对话':
+    'Temporary chats show everything running or unviewed',
+  'Claude 侧栏「临时对话」区默认列出全部正在运行、等待处理、已完成但尚未查看的对话，以及当前打开的对话；完成并查看后收入「显示更多」。①未查看状态在重启后保留，并在各设备间同步。②清理方式为「仅保留最近 N 条」时，已完成但尚未查看的对话暂不清理。':
+    'The Temporary chats section in the Claude sidebar now lists every chat that is running, waiting for you, or finished but not yet viewed, plus the one you have open; once finished and viewed, a chat moves under Show more. ① The unviewed state survives restarts and syncs across devices. ② When cleanup keeps only the most recent chats, finished chats you haven\'t viewed are not cleaned up yet.',
+  '月尘壁纸：拖动桥拱调节时间':
+    'Moondust wallpaper: drag the arch to set the time of day',
+  '使用月尘壁纸时，在主页按住桥拱并沿桥拱拖动，可以调节壁纸的时间：左端为白昼，右端为黑夜，松手后停留在所选时刻。天色过半时，明暗主题随之切换；手动调节后，「跟随系统」与「随时间变化」自动关闭。':
+    'With the Moondust wallpaper, press the arch on the home screen and drag along it to set the time of day: full daylight at the left end, full night at the right. It stays where you let go. Past the halfway point the light or dark theme switches with it; setting it by hand turns off Match system and Follow the time of day.',
+  '修复文件夹选择页面与状态栏重叠的问题':
+    'Fixed the folder picker overlapping the status bar',
+  '修复安卓手机上「新建项目」等文件夹选择页面的顶部按钮与系统状态栏重叠的问题。':
+    'Fixed the folder picker (New project and similar pages) overlapping the system status bar on Android phones.',
+  '新建成员的默认分页按系统区分':
+    'Default pages for new members now depend on the server\'s system',
+  '①多人使用的服务器：Linux 上新建的成员默认可使用全部分页，Windows 上新建的成员默认不开放任何分页，由管理员在成员的「可用分页」中勾选；已有成员不受影响 ②新启用成员沙箱时，Codex 与 Antigravity 一并向成员开放；此前已启用沙箱的服务器保持原设置 ③成员没有可用分页时，主页显示说明':
+    '1. On shared servers, new members on Linux can use every page by default. On Windows, new members start with no pages; an admin turns them on under the member\'s available pages. Existing members are unchanged. 2. When you newly enable member sandboxes, Codex and Antigravity both open to members. Servers that already had sandboxes on keep their settings. 3. Home now explains when a member has no pages available.',
+  '成员沙箱新增 Codex 与 Antigravity 开放开关':
+    'Choose whether members can use Codex and Antigravity',
+  '①多人使用的服务器：启用「成员沙箱」后，可在 设置 › 服务器 › 成员 中分别设置是否向成员开放 Codex 与 Antigravity，无需修改配置文件 ②新启用成员沙箱时默认开放 Codex；此前已启用沙箱且未开放 Codex 的服务器保持关闭 ③更改成员沙箱设置后，待重启的更改中会列出该项':
+    '① Servers with multiple members: with member sandboxes on, you can choose whether to make Codex and Antigravity available to members in Settings › Server › Members, without editing the config file ② Codex is made available by default when you turn on member sandboxes; servers that already had sandboxes on without Codex keep it off ③ Changes to member sandboxes are now listed among changes waiting for a restart',
+  '分页扇展开为额度，拱桥图改为剩余额度':
+    'The Settings fan unfolds into usage, and arches become remaining-usage bars',
+  '① 设置首页点击分页扇中的一家，对应的两片扇面展开为该分页顶部的「本周」与「5 小时」额度，返回时收回为扇面；手机可从左边缘拖动返回，中途可随时折返。② 各分页首页与「账号」页顶部的拱桥图改为额度图：每项一柱，黑色表示剩余额度，并注明百分比与重置时间；剩余不足一成时变为琥珀色。③ Fable 额度，以及 Antigravity 的 Gemini 与 Claude / GPT 两组额度同时显示，无需切换周期。④ 多个账号按套餐合计，已冻结或登录失效的账号不计入。⑤ 账号明细与单个账号页同步改为显示剩余额度。':
+    '① Tap an agent on the fan in Settings and its two blades unfold into the weekly and 5-hour usage at the top of that page; going back folds them up again. On phones you can drag back from the left edge and reverse at any point. ② The bridge arches at the top of each agent page and the Accounts page are now usage bars: one bar per limit, black for what’s left, with the percentage and reset time. A bar turns amber when less than 10% is left. ③ Fable, and both Antigravity groups (Gemini and Claude / GPT), are shown together, with no need to switch periods. ④ Multiple accounts are combined by plan; frozen and signed-out accounts aren’t counted. ⑤ Account details and individual account pages now show what’s left, too.',
+  '修复协作卡片收回时文字跳动的问题':
+    'Fixed text jumping when a collaboration card closes',
+  '主页协作卡片点开后收回时，标题、底色和影子会平稳回到卡片原样，最后不再跳动一下；展开途中收回、拖动后放回也更连贯。':
+    'Closing a collaboration card on the home screen now settles smoothly: the title, background and shadow no longer jump at the end. Reversing mid-way or dragging and letting go is smoother too.',
+  '命令面板重新设计，由账户胶囊与 Dock 展开':
+    'Redesigned command palette that grows from the account pill and Dock',
+  '① 手机主页的下拉面板重新设计：在空白处向下拖动，账户胶囊随手指展开为面板，底部 Dock 变为搜索框，材质与 Dock 一致；向上推即收回，也可从账户胶囊开始向下拖动。② 面板高度随内容变化；点击搜索框显示搜索范围，长按一项显示可用操作；点击一项时，对应分页从该项展开。③ 折叠屏展开和平板支持同一手势，结果分两列显示，开合屏幕时面板保持打开；连接键盘时，按 Ctrl+K 后可立即输入。④ 电脑端的命令面板采用同一材质：按 Ctrl+K 后，Dock 原位变为搜索框，面板从其后方升起，在各分页中同样可用。⑤ 打开会话的过程中收起面板，会取消本次打开。':
+    '① The pull-down panel on Home has been redesigned for phones: drag down on an empty area and the account pill expands into the panel as you drag, while the Dock turns into the search bar, all in the same glass as the Dock. Push up to close it. You can also start the drag from the account pill. ② The panel is only as tall as its contents. Tap the search bar to show search scopes, press and hold an item to see its actions, and tap an item to open its page from that row. ③ Unfolded foldables and tablets support the same gesture, with results in two columns, and the panel stays open when you fold or unfold. With a keyboard attached, press Ctrl+K and start typing. ④ The command palette on desktop uses the same glass: press Ctrl+K and the Dock turns into the search bar in place while the panel rises from behind it. It works the same way on every page. ⑤ Closing the panel while a chat is opening now cancels it.',
+  '修复手机主页壁纸与底栏消失的问题':
+    'Fixed the phone home wallpaper and dock disappearing',
+  '①修复在手机上预览部分网页文件后，返回主页时壁纸、底栏与账户胶囊消失、只剩深色背景的问题。②主页重新显示时会自动恢复壁纸，无需重新启动应用。':
+    '① Fixed the home wallpaper, dock and account pill disappearing, leaving only a dark background, after previewing certain web files on the phone. ② The wallpaper is now restored automatically when the home screen reappears, without restarting the app.',
+  '修复打开工作组会话时界面卡住的问题':
+    'Fixed freezes when opening workgroup sessions',
+  '①修复在手机上打开含工作组往来卡片的会话时，界面可能停止响应数秒至十余秒的问题。②卡片的外观与「展开」「收起」操作保持不变。':
+    '1. Fixed an issue where opening a session with workgroup message cards on a phone could leave the interface unresponsive for several seconds or longer. 2. The appearance of the cards and their expand and collapse controls are unchanged.',
+  '备用 Codex 账号可显示用量':
+    'Usage for standby Codex accounts',
+  '①备用 Codex 账号即使未在使用，也会显示用量；「刷新用量」会一并读取这些账号。②未命名的 ChatGPT 账号改为显示登录邮箱，便于区分；共享给成员的账号，成员看不到邮箱。':
+    '① Standby Codex accounts now show their usage even when they aren’t in use, and Refresh usage covers them too. ② ChatGPT accounts you haven’t named now show their sign-in email so you can tell them apart. Members don’t see the email on shared accounts.',
+  '主页账户菜单重新设计，由胶囊直接展开':
+    'Redesigned account menu that expands from the pill',
+  '① 主页右上角的账户菜单重新设计：点击账户胶囊后，胶囊直接展开为菜单，材质与主页 Dock 一致，主页其余部分不再变暗。② 工作空间、扫码登录、设置改为一排图标，图标与桌面 Dock 统一；点击左上角的名称进入账户设置，点击右上角的服务器名称可切换服务器。③ 菜单高度减少四成以上，浅色主题下的次要文字更清晰。④ 点击菜单以外的区域关闭菜单时，不会触发下方的图标。':
+    '① The account menu in the top-right corner of Home has been redesigned: tap the account pill and it expands into the menu itself, using the same glass as the Dock, and the rest of Home no longer dims. ② Workspace, Scan and Settings are now a row of icons that match the desktop Dock. Tap your name to open account settings, or tap the server name to switch servers. ③ The menu is over 40% shorter, and secondary text is easier to read in light mode. ④ Tapping outside the menu to close it no longer triggers the icon underneath.',
+  '修复通知在部分手机上变为透明的问题':
+    'Fixed notifications turning transparent on some phones',
+  '① 修复通知横幅与底部提示胶囊在部分手机上可能变为透明、文字与页面内容重叠的问题：背景模糊效果无法显示时，仍保留底色，文字保持可读。② 背景模糊正常显示时，外观与上一版一致。':
+    '① Fixed an issue where notification banners and the bottom toast could turn transparent on some phones, with their text overlapping the page. When background blur is unavailable, a solid base now keeps the text readable. ② The appearance is unchanged when background blur works normally.',
+  '浅色主题通知改用 Dock 同款玻璃':
+    'Dock-style glass for light-theme notifications',
+  '① 浅色主题下，通知横幅与底部提示胶囊改用与主页 Dock 相同的玻璃材质：边缘折射背景，中间保留乳白底色以保证文字清晰。② 浅色主题下，通知中的状态标签颜色加深，在深色背景上更易辨认。':
+    '① In the light theme, notification banners and the bottom toast now use the same glass material as the home Dock: edges refract the background, with a milky center that keeps text clear. ② Status labels in light-theme notifications are darker, so they are easier to read over dark backgrounds.',
+  '设置首页的分页概览改为扇形，额度改用新的计算方式':
+    'Settings home shows your pages as a fan, with a new way of working out usage',
+  '①新版设置首页的「分页」改为扇形概览：每个分页两片扇面，黑色为剩余额度，左片为长期额度，右片为未来 5 小时内可用额度；剩余不足 10% 时变为琥珀色 ②额度改用新的计算方式：同时考虑各账号的每周与 5 小时限额及刷新时间，没有 5 小时限额、每周额度即将刷新的账号均可正确显示；多个账号按套餐倍数合并计算 ③未登录、待重启的分页收拢为琥珀色，已关闭或未安装的为灰色 ④修正 Claude Ultra 每周额度的倍数，账号页的合计与智能分派同步更正 ⑤登录失效或没有权限的 Antigravity 账号不再计入可用额度，账号页会显示原因':
+    '① The Pages section on the new Settings home is now a fan: each page has two blades, with black showing what’s left. The left blade is the long-term limit, the right blade is what you can use over the next 5 hours. Below 10%, a blade turns amber ② Usage is now worked out from every limit an account has, including reset times, so accounts without a 5-hour limit or with a weekly limit about to reset show correctly. Multiple accounts are combined by plan size ③ Pages that need sign-in or a restart fold up in amber; pages that are off or not installed fold up in gray ④ Corrected the weekly multiplier for Claude Ultra, in the account totals and in Smart dispatch ⑤ Antigravity accounts with an expired sign-in or no access no longer count toward available usage, and the account page says why',
+  '通知横幅与提示胶囊重新设计':
+    'Redesigned notification banners and toasts',
+  '①通知横幅与底部提示胶囊重新设计：卡面不再透出背后的文字与颗粒，在壁纸、照片等复杂背景上保持清晰；浅色为乳白玻璃，深色为深色玻璃，边缘可见背景折射 ②新的动效：通知以一滴水珠从屏幕边缘出现，落到位后展开为卡片，收起时沿原路返回；多条通知叠放时，前后卡片会互相带动 ③同一会话的后续通知在原卡片上更新内容，不再重新弹出 ④停留时间改由图标外圈的圆环显示 ⑤设备性能不足时，深色玻璃自动改用普通磨砂':
+    '① Redesigned notification banners and bottom toasts: text and texture behind a card no longer show through, so they stay clear over wallpapers and photos. Light mode uses milky glass and dark mode uses dark glass that refracts the background at its edges ② New motion: a notification arrives as a droplet from the edge of the screen, opens into a card, and leaves the same way. Stacked cards react to each other ③ Follow-up notifications from the same session update the existing card instead of popping up again ④ The ring around the icon now shows how long the card will stay ⑤ Dark glass switches to a simple blur on devices that can’t keep up',
+  'Antigravity 自动切换账号默认开启':
+    'Antigravity account switching on by default',
+  '①成员在 Antigravity 使用自己的多个账号时，额度用尽后自动切换到下一个账号，默认开启，可自行关闭':
+    '① When a member uses several of their own accounts in Antigravity, it now switches to the next one automatically once usage runs out. On by default, and each member can turn it off',
+  '成员可使用自己的 Antigravity 账号':
+    'Members can use their own Antigravity accounts',
+  '①多人使用的服务器：成员可在 Antigravity 使用自己的 Google 账号或 Gemini API Key，仅本人可用；需启用成员沙箱，并由管理员在配置中放开 ②成员登录自己的账号改为默认开启；沙箱中已放开的 Codex 与 Antigravity，成员默认可用，管理员可逐人关闭；没有可用账号时，页面直接引导登录 ③新增「允许成员使用服务器的 Antigravity 账号」，已有成员的服务器保持开启，新装的默认关闭 ④dimensio 在成员沙箱中默认放开 ⑤修复数据目录在默认位置时成员沙箱自检误报、成员功能无法使用的问题 ⑥安装脚本新增 --no-build，内存较小的服务器可使用预先构建的前端':
+    '① Multi-user servers: members can use their own Google account or Gemini API key in Antigravity, visible to no one else. Requires the member sandbox and an admin opt-in in the server config ② Members can now sign in with their own accounts by default. Codex and Antigravity are available to members once enabled in the sandbox, and admins can turn them off per member. Pages guide members to sign in when no account is available ③ New “Let members use the server’s Antigravity accounts” switch: stays on for servers that already have members, off for new installs ④ dimensio is enabled in the member sandbox by default ⑤ Fixes a false sandbox check failure with the default data folder that blocked member features ⑥ The install script adds --no-build so low-memory servers can use a prebuilt web app',
+  '主页玻璃统一换新':
+    'One new glass across the home screen',
+  '主页的玻璃统一成一套，手机、电脑一起换新：① 底部 Dock、右上角账户胶囊、协作卡片改用同一种玻璃，光从同一侧来，Dock 比卡片更清透；② 白色主页的卡片更有质感：左上受光、右下回光，边缘有厚度，次级文字更清楚；③ 按下会压扁并在指下亮起，按住可以拖动变形，松手晃动后停稳，展开、收起、打开详情时边缘随速度弓起；④ 减少主页玻璃的绘制步骤，手机首次按下卡片不再停顿。':
+    'The home screen now uses one glass throughout, on phones and computers: ① the Dock, the account pill and the collaboration cards share the same material and light, with the Dock kept clearer than the cards; ② cards on the light home screen have more depth, lit from the top left with a return glow at the bottom right, visible edge thickness and clearer secondary text; ③ glass squashes and lights up under your finger, stretches as you drag and settles after you let go, and edges bow with speed when stacks and details open or close; ④ the glass takes fewer drawing steps, and the first press on a card no longer stalls on phones.',
+  '成员可使用自己的 Codex 账号':
+    'Members can use their own Codex accounts',
+  '①多人使用的服务器：成员可在 Codex 使用自己的 ChatGPT 账号或 OpenAI API Key，仅本人可用；需先启用成员沙箱，并由管理员在配置中放开 ②新增「允许成员登录自己的 ChatGPT 账号」，默认关闭；新增「允许成员使用服务器的 ChatGPT 订阅」，已有成员的服务器保持开启，新装的默认关闭 ③原「允许成员登录自己的账号」更名为「允许成员登录自己的 Claude 账号」':
+    '① Multi-user servers: members can use their own ChatGPT account or OpenAI API key in Codex, visible to no one else. Requires the member sandbox and an admin opt-in in the server config ② New “Let members sign in with their own ChatGPT account” option, off by default. New “Let members use the server’s ChatGPT subscription” switch: stays on for servers that already have members, off for new installs ③ “Let members sign in with their own accounts” is now “Let members sign in with their own Claude account”',
+  '成员可使用自己的 API Key':
+    'Members can use their own API keys',
+  '①多人使用的服务器：成员可在模型中心、Media Studio、dimensio 使用自己的 API Key，仅本人可用；模型中心需先启用成员沙箱 ②新增「成员沙箱」（Linux）与「允许成员登录自己的账号」，均默认关闭 ③新增「允许成员使用服务器的 Claude 订阅」开关，已有成员的服务器保持开启，新装的默认关闭 ④用量按来源分开统计：服务器提供的与成员自己的 ⑤管理员代成员发送的消息不再使用成员自己的 Key':
+    '① Multi-user servers: members can use their own API keys in Model Hub, Media Studio and dimensio, visible to no one else. Model Hub requires the member sandbox ② New “Member sandbox” (Linux) and “Let members sign in with their own accounts” options, both off by default ③ New “Let members use the server’s Claude subscription” switch: stays on for servers that already have members, off for new installs ④ Usage is split by source: provided by the server or the member’s own ⑤ Messages an admin sends on a member’s behalf no longer use that member’s keys',
+  '修复 Media Studio 的安全问题':
+    'Media Studio security fix',
+  '①修复 Media Studio 的安全问题：成员使用媒体服务时，服务返回的结果地址或跳转可能指向服务器本机或内网，现在会被拦下并说明原因；管理员自己使用，以及管理员共享的本机、局域网服务不受影响。建议多人使用的服务器尽快更新':
+    '① Fixes a Media Studio security issue: when a member used a media service, result addresses or redirects from it could point to the server itself or its private network. These are now blocked with an explanation. The admin’s own use, and local or LAN services the admin shares, are unaffected. Update multi-user servers soon',
+  '成员迁移工具':
+    'Member migration tool',
+  '①新增把指定成员搬到另一台多用户服务器的工具：对话、附件、文件和定时任务一起带走，原服务器只读不改，可以撤销，步骤见迁移文档 ②搬来的成员凭一次性设置码自己设置密码，成员管理里标明这张码是给谁用的':
+    '① Adds a tool that moves selected members to another multi-user server with their chats, attachments, files and scheduled tasks. The original server is only read, and a move can be undone. See the migration guide ② Moved members set their own password with a one-time setup code, and member management shows who each code is for',
+  '工作组：消息当场送达、全组暂停与继续、断网后自动继续':
+    'Work groups: instant delivery, pause and resume, auto-continue after network drops',
+  '① 会话挂着后台任务时，别的会话发来的消息当场就能送到并处理，后台任务不受影响；它的每一段答复也当场交回，不必等整轮结束。② 新增「暂停全组」「继续全组」：停下工作组里所有在跑的会话并扣住消息，继续时从停下的地方接着做；入口在主页详情卡、侧栏会话菜单和输入框旁的协作标签。③ 已有的会话可以在会话菜单里加入或退出工作组。④ 停下一个会话后，它不会再被积压的消息叫醒。⑤ 工作组里每个成员在等什么、是否等规划者确认、是否因断网停下，都直接显示在那一行。⑥ 网络中断导致对话停下时，恢复后自动从中断处继续，默认开启，可在 设置 › Claude 关闭。':
+    '① A session waiting on background tasks now receives and handles messages from other sessions right away, without disturbing those tasks, and each of its replies is handed back at once. ② New “Pause group” and “Resume group” stop every running session in a work group and hold its messages, then pick up where they stopped; find them in the detail card on Home, the session menu and the collaboration tag next to the composer. ③ Existing sessions can join or leave a work group from the session menu. ④ A session you stop is no longer woken by messages that piled up before. ⑤ Each member row shows what it is waiting for, whether it needs the planner, and whether the network dropped. ⑥ Conversations stopped by a network drop continue automatically once the connection is back; on by default, turn it off in Settings › Claude.',
+  '修复设置页关闭按钮':
+    'Settings close button fix',
+  '①修复桌面客户端新版设置左上角的关闭、后退、前进按钮点中间没有反应':
+    '① Fixes the close, back and forward buttons at the top left of the new settings in the desktop app, which ignored clicks near their center',
+  '修复多人服务器的安全问题':
+    'Security fixes for multi-user servers',
+  '①修复多人服务器上的几处安全问题：成员改动自己目录里的壁纸或作品记录后，可能删写到目录之外；回滚文件时可能执行成员目录里的命令。建议多人使用的服务器尽快更新 ②个别作品记录损坏时，图像会话和作品列表不再整个打不开':
+    '① Fixes several security issues on multi-user servers: edited wallpaper or media records could delete or write files outside a member’s own folder, and rewinding files could run commands from it. Update multi-user servers soon ② One damaged media record no longer stops image chats and the media list from opening',
+  '取消聊天快照':
+    'Chat snapshots removed',
+  '① 取消「聊天快照」：不再提供公开的 /c/ 对话链接，成员管理中的「创建聊天快照」开关一并移除，已有链接失效。② QQ 机器人不再支持 /chat 指令，在群内 @机器人 提问不受影响。③ 插件接口移除 ctx.share.chat、chats、chatLog、forgetChat，只读分享接口不变。':
+    '① Chat snapshots have been removed: public /c/ chat links are no longer available, the “Create chat snapshots” switch is gone from member management, and existing links stop working. ② The QQ bot no longer supports the /chat command; asking it questions in a group with @ works as before. ③ The plugin API drops ctx.share.chat, chats, chatLog and forgetChat; read-only sharing is unchanged.',
+  '新版设置全部页面可用':
+    'The new Settings covers every page',
+  '① 新版设置已包含全部页面：账户与设备、各分页、插件、模型中心、技能与连接器、协作、Agent 接入，以及服务器的成员、活动、网络、运行状况等。管理员可在「设置 › 关于」（桌面客户端为「连接与更新」）底部选择「使用新版设置」切换，随时可在新版「关于」底部返回旧版。旧版仍为默认。② 新版将「服务器管理」并入「服务器」一组；网络页以拱圈显示各条线路的延迟与近 24 小时通断，分页首页以桥图显示各账号用量。③ 更换服务器地址时，先确认对方为 Bridge 服务器再保存，且不再向所填地址发送登录令牌。④ 修复：中止刚开始的对话时，同一成员的其他对话一并停止；搜索源无法拖动排序；Antigravity 退出登录后仍显示已登录；Media Studio 作品读取失败时在后台反复请求，以及服务器重启期间打开后模型目录为空。⑤ 独立实例平台换用新的管理台与成员门户，默认不启用。':
+    '① The new Settings now covers every page: account and devices, each agent page, plugins, model hub, skills and connectors, collaboration, agent access, and the server’s members, activity, network, health and more. Admins can switch with “Use the new settings” at the bottom of Settings › About (Connection & updates in the desktop client), and go back at any time from the bottom of About in the new version. The old Settings remains the default. ② In the new version, server management is now part of the Server group; the network page draws each line as an arch with its latency and last 24 hours, and agent pages show account usage as a bridge. ③ When you change the server address, Bridge now confirms that the other end is a Bridge server before saving, and no longer sends your sign-in token to the address you enter. ④ Fixed: stopping a conversation that had just started also stopped the same member’s other conversations; search sources could not be reordered by dragging; Antigravity still showed as signed in after signing out; Media Studio kept sending requests in the background when works failed to load, and showed no models if opened while the server was restarting. ⑤ The separate-instance platform has a new admin console and member portal, off by default.',
+  '新版设置预览':
+    'Preview of the new Settings',
+  '① 设置新增预览版，管理员可在「设置 › 关于」（桌面客户端为「连接与更新」）底部选择「使用新版设置」切换，随时可在新版「通用」中返回旧版。首页以桥图显示各分页的账号或模型数量与本周期用量，搜索结果可直接修改，「通知」「通用」两页已完成，其余页面暂时打开旧版对应页。② 旧版设置保持不变，仍为默认。③ 独立实例相关代码随版本提供，默认不启用。':
+    '① A preview of the new Settings is available. Admins can choose Use new Settings at the bottom of Settings › About (Connection & updates in the desktop client), and switch back any time from General in the new version. The home page draws each page’s accounts or models and current usage as a bridge, search results can be changed in place, Notifications and General are finished, and the remaining pages open their old versions for now. ② The old Settings are unchanged and remain the default. ③ Code for separate instances ships with this version but is off by default.',
+  '切换会话直接到底':
+    'Conversations open at the latest message',
+  '① 修复：手机上切换会话、或从主页回到 Claude 页时，视口停在靠上的位置，需要手动往下滑才到底。现在打开会话会一直贴到最底，直到内容排版安定；手动滚动会立即放手。 ② 正在往上翻看时，后台刷新会话内容不再把位置拉回底部。':
+    '① Fixed: on phones, switching conversations or returning to the Claude page could leave the view well above the latest message. Conversations now stay at the bottom until the layout settles, and let go as soon as you scroll. ② A background refresh no longer pulls you back to the bottom while you are reading earlier messages.',
+  '插话附带的视频与文件正常显示':
+    'Videos and files sent while Claude is working display properly',
+  '在 Claude 工作期间插话时附带的视频、文档、文件夹等附件，现与普通消息的显示方式一致：视频显示封面，点按即可播放；文件显示为卡片，点按即可预览。历史对话中的插话同样适用。':
+    'Videos, documents, folders, and other attachments you send while Claude is working now look the same as in any other message: videos show a cover and play on tap, and files show as cards you can tap to preview. This also applies to past conversations.',
+  'Media Studio：修复视频续改，作品显示使用的素材':
+    'Media Studio: video edits fixed, source media shown',
+  '① 修复 Omni 视频续改失败（400 previous_interaction_id is not allowed when video task is set）。② 视频详情显示生成时使用的素材（首帧、尾帧、参考图、源视频），点按可查看原图；近期旧作品自动补全。③ 重新生成时一并带上原素材，不再受任务记录条数限制。':
+    '1. Fixed Omni video edits failing with a 400 error. 2. Video details now show the source media used (first frame, last frame, references, source video). Recent older works are filled in automatically. 3. Regenerate now always includes the original source media.',
+  '命令面板不再绕过设置确认，服务器管理提示统一':
+    'Command palette respects setting confirmations; unified Server admin prompts',
+  '① 命令面板中需要确认的设置（例如「允许绕过权限模式」）不再直接生效，改为打开对应设置并请求确认。② 服务器管理的确认框与提示改用统一样式，连续出现的确认依次显示；较长的失败原因完整换行显示。③ 离线提示中的「服务控制台」仅在服务器装在此电脑上时出现。④ 设置页内部调整，为新版设置做准备。':
+    '① Settings that need confirmation, such as Allow bypass permissions mode, no longer take effect straight from the command palette; it opens the setting and asks first. ② Confirmations and notices in Server admin use the shared style. Several confirmations in a row appear one after another, and long failure messages wrap instead of being cut off. ③ The service console button in the offline notice appears only when the server is on this computer. ④ Internal changes that prepare for the new Settings.',
+  '界面中管理多条公网线路':
+    'Manage multiple public routes in the app',
+  '① 服务器管理 › 运行与网络新增「线路」：可在界面中添加、停用、重命名、删除备用公网线路，并指定分享链接使用的线路，更改即时生效，无需修改配置文件或重启。② 每条线路显示连通状态、延迟、使用中的设备数、近 24 小时通断与证书剩余天数。③ 添加线路前自动检查地址是否指向此服务器、反向代理是否传递访客来源；不符合要求时提供 Nginx 与 Caddy 的修改示例。④ 正在使用的线路被停用或删除后，手机与桌面客户端自动切换至其他可用线路。⑤ 通过公网域名或公网 IP 进入的请求不再被视为本机访问；反馈外发前移除全部线路地址。':
+    '① Server admin › Running & network has a new Routes section: add, disable, rename and delete backup public routes and choose which one share links use. Changes apply at once, with no config edits or restart. ② Each route shows its status, latency, devices in use, the last 24 hours and days left on its certificate. ③ Before a route is added, Bridge checks that the address points to this server and that the reverse proxy passes the visitor’s source; if not, it shows Nginx and Caddy examples. ④ When a route in use is disabled or deleted, the phone and desktop clients switch to another available route. ⑤ Requests that arrive through a public domain or public IP are no longer treated as local, and all route addresses are removed from feedback before it is sent.',
+  '设置与服务器管理：名称统一，修正误导的状态与入口':
+    'Settings and server admin: consistent names, corrected statuses and entry points',
+  '①名称统一：运行 agent 的程序一律称「服务器」，安装在眼前电脑上的称「本机服务器」，网页管理台称「服务器管理」，其中原「服务控制」一页称「运行与网络」；「设备」改称「我的设备」并移至账户卡下方，出示二维码称「添加设备」。搜索旧名称仍可找到。②桌面客户端「连接与更新」按服务器连接、本机服务器、服务器管理分组；连接远端服务器时不再显示本机服务器一组。③成员管理：权限保存失败时恢复为上次确认的设置，无法确认时标为「尚未核实」；列表读取失败不再显示为零个账号；删除账号默认归档数据；注册关闭时生成邀请码将先请求开放注册。④用户会话：代发草稿按成员与会话分别保存，输入框上方常驻显示发送对象；对运行中的会话发送前需确认。⑤额度与注册：切换开关不再清除尚未保存的数字。成员的额度提示改为显示当前真正生效的限制。⑥修复：手机上服务器管理的总览超出屏幕，「关于」页线路地址遮挡状态、公网地址被截断，部分搜索结果点击后被退回；中止对话与强制终止进程新增确认。':
+    '① Naming: the program that runs agents is now always “Server”, the one installed on this computer is “This computer’s server”, the web console is “Server admin”, and its former Service control page is “Running & network”. Devices is now “My devices” and sits below the account card; showing a QR code is “Add a device”. Searching for the old names still works. ② Desktop client: Connection & updates is grouped into server connection, this computer’s server and server admin. The local server group no longer appears when connected to a remote server. ③ Members: a failed permission change returns to the last confirmed setting, and is marked as not verified when the result is unknown. A failed read no longer shows as zero accounts. Deleting an account archives its data by default. Creating an invite while sign-ups are off asks to turn them on first. ④ User sessions: drafts are kept per member and session, the recipient is always shown above the input, and sending to a running session asks for confirmation. ⑤ Quotas & sign-ups: toggling a switch no longer clears unsaved numbers. Members now see the limit that actually applies. ⑥ Fixes: the admin overview no longer overflows on phones, long addresses in About no longer cover their status, search results no longer bounce back, and stopping a chat or process now asks for confirmation.',
+  'Claude 分页侧栏图标收排动画重新设计':
+    'Redesigned sidebar icon animation on the Claude page',
+  '- Claude 分页侧栏：入口图标收成一排的动画重新设计。图标沿所在行滑动、经圆弧升入标题行，滚动停在任意位置均会完整到位；向上滚动时图标分别落回所在行。':
+    '- Claude page sidebar: redesigned the animation that gathers the entry icons into a row. Each icon slides along its own row and curves up into the header, always finishing wherever scrolling stops; scrolling back up returns every icon to its row.',
   '新增 Opus 5.6 与 Sonnet 5.6':
     'Opus 5.6 and Sonnet 5.6',
   'Claude 分页与 dimensio 新增 Anthropic 当日发布的两款模型：① Opus 5.6 成为 Claude 分页的默认模型，Sonnet 5.6 接替 Sonnet 5.5，二者进入模型菜单主列表，Opus 5.5、Sonnet 5.5 移至「More models」；两款均为 1M 上下文、128K 输出，推理强度五档，未选择时为 Medium。② Opus 5.6 在订阅与官方 API 上暂不提供 Fast，选中它时不显示 Speed 控件；需要 Fast 时请改选 Opus 5.5 或 Fable 5.2。③ 子 agent 的 opus、sonnet 别名与「自动」各档随之指向 5.6，评分数据更新前沿用 5.5 的分数排序。④ dimensio 的 Anthropic 服务与模型中心同步收录这两款，并按官方要求处理它们的思考块校验。⑤ 内置 Claude Code 升级至 2.1.354（Agent SDK 0.3.354），在服务空闲时自动安装。':
@@ -1344,7 +1532,7 @@ export default {
   '中文里紧贴汉字的公式不再显示源码':
     'Inline math next to CJK text no longer shows raw source',
   '① 回答里公式两边直接贴着汉字或全角括号时（如「（$G_0/G_1$ 期）」「函数$f(x)$的」），以前会原样显示美元符号和源码，现在正常渲染成公式；② 货币写法（$5 到 $10）、shell 变量照旧不会被误当公式。':
-    '① Inline math that sits right next to CJK characters or full-width punctuation (e.g. "（$G_0/G_1$ 期）") used to show raw source; it now renders as a formula; ② currency like "$5 to $10" and shell variables are still left alone.',
+    '① Inline math that sits right next to CJK characters or full-width punctuation (such as $G_0/G_1$ inside full-width parentheses) used to show raw source; it now renders as a formula; ② currency like "$5 to $10" and shell variables are still left alone.',
   '终端里用输入法打中文不再把画面往左顶':
     'Typing Chinese in the terminal no longer shifts the screen left',
   '终端里用中文输入法打字时，如果光标停在最右边（Claude Code、Command Code 这类全屏程序常这样），整屏内容会被往左顶、左边几列被切掉，打完字也不回来。现在拼音组字框会收在屏幕右沿以内，终端画面不再移动。':
@@ -2387,9 +2575,8 @@ export default {
     one: 'The desktop client has downloaded the new version and installs it once {n} turn finishes. The server comes back on its own afterwards.',
     other: 'The desktop client has downloaded the new version and installs it once {n} turns finish. The server comes back on its own afterwards.',
   },
-  '客户端将下载 v{version} 并静默安装，完成后自动重新上线，控制通道将断开约 1–2 分钟。如果该电脑托管服务端，将在所有对话完成后再安装；使用临时地址时不支持远程更新。':
-    'The client downloads v{version}, installs it silently, and comes back online automatically. The control channel disconnects for about 1–2 min. If the computer hosts the server, installation waits until all chats finish. Remote updates aren’t available when it uses a temporary URL.',
-  '已发送更新：v{from} 升级至 v{to}。下载后将等待所有对话完成再安装，服务端随后自动恢复。': 'Update sent: v{from} to v{to}. It installs once the download finishes and all chats are done. The server then comes back online automatically.',
+  '客户端将下载 v{version} 并静默安装，完成后自动重新上线，控制通道将断开约 1–2 分钟。如果该电脑托管服务器，将在所有对话完成后再安装；使用临时地址时不支持远程更新。': 'The client downloads v{version}, installs it silently, and comes back online automatically. The control channel disconnects for about 1–2 min. If the computer hosts the server, installation waits until all chats finish. Remote updates aren’t available when it uses a temporary URL.',
+  '已发送更新：v{from} 升级至 v{to}。下载后将等待所有对话完成再安装，服务器随后自动恢复。': 'Update sent: v{from} to v{to}. It installs once the download finishes and all chats are done. The server then comes back online automatically.',
   // ——— 部署形态（src/config/deploy-profile.mjs 的 label，经 /api/admin/service 下发；控制台「服务控制」的小卡片）———
   '本机桌面': 'Desktop',
   '无界面服务器': 'Headless server',
@@ -2419,7 +2606,7 @@ export default {
   '无可回滚的内容：此消息之后无文件检查点，且此消息为会话的首条消息，无更早的对话可回滚。': 'Nothing to rewind. There’s no file checkpoint after this message, and it’s the first message in the session.',
   '当前账号下未找到该会话': 'Couldn’t find this session for this account',
   '本地连接器无需授权': 'Local connectors don’t need authorization',
-  '快照访客无权查看记忆': 'Snapshot visitors can’t view memory',
+  '此身份无权查看记忆': 'Memory isn’t available for this account',
   '凭据无效': 'Invalid credentials',
   '请先登录': 'Sign in first',
   'settings::撤回': 'Withdraw',

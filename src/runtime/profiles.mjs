@@ -7,10 +7,15 @@
 // - 文件在账号库旁边（SYSTEM_DIR），删号时由 account-lifecycle 摘掉。
 import path from 'node:path';
 import { SYSTEM_DIR } from '../config/index.mjs';
+import { fleetManaged } from '../config/fleet.mjs';
+import { fleetInstanceName } from './fleet-status.mjs';
+import { HOST_OWNER } from './principal.mjs';
 import { readStore, writeStore } from './system-store.mjs';
 
 const FILE = path.join(SYSTEM_DIR, 'profiles.json');
 export const NAME_MAX = 32;
+// 托管实例的主人没自己起名时，用平台登记的名称。平台改名会推过来，环境变量里那份只在收到推送之前顶一下。
+const managedName = fleetManaged() ? () => cleanName(fleetInstanceName() || process.env.BRIDGE_FLEET_NAME) : () => '';
 // 256×256 的 JPEG 正常在 10–40 KB；给 base64 留余量，再大就是没缩过的原图
 export const AVATAR_MAX = 120 * 1024;
 const AVATAR_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -34,7 +39,7 @@ function save(map) {
 /** { name, avatar }，没设过的字段是 null。 */
 export function getProfile(key) {
   const p = key ? all()[key] : null;
-  return { name: (p && p.name) || null, avatar: (p && p.avatar) || null };
+  return { name: p?.name || (key === HOST_OWNER && managedName()) || null, avatar: p?.avatar || null };
 }
 
 // 显示名：去掉控制字符、合并空白、按字符（不是 UTF-16 码元）截到上限

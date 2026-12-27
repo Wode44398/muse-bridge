@@ -6,6 +6,9 @@ import { api } from '../../../lib/api.js';
 import { t, tr } from '../../../lib/i18n.js';
 import { ags, agentById, accLabel, smartRouting, poolResetIn, usageTone, visibleClaudeAccounts } from '../../../lib/agentSettings.svelte.js';
 import { fetchMyUsage } from '../../../lib/me.js';
+import { canOwnAccount, quotaLimit, quotaLimitText, usesOwnAccount, usesOwnKey } from '../../../lib/quotaLimit.js';
+import { cp } from '../../../lib/claudeProviders.svelte.js';
+import { lastPrefs } from '../../../lib/chatPrefs.js';
 import { recall, remember } from '../../../lib/lastKnown.js';
 
 // 分页的页面号：Media Studio 一直是 'studio'，其余 'ag-<id>'
@@ -55,7 +58,8 @@ export function createOverview(S) {
   let mine = $state(null);
   if (me.kind === 'user') fetchMyUsage().then((r) => { mine = r; }).catch(() => {});
   const lim = $derived(mine?.limits || {});
-  const left = $derived(mine && !mine.unlimited && lim.dayTurns ? Math.max(0, lim.dayTurns - (mine.today?.turns || 0)) : null);
+  const quota = $derived(quotaLimit(mine));
+  const quotaText = $derived(quotaLimitText(quota));
   const memberMeters = $derived.by(() => {
     if (!mine || mine.unlimited) return [];
     const row = (l, used, cap, r) => ({ l, v: String(used || 0), u: cap ? t('/ {n} 轮', { n: cap }) : t('轮'), p: cap ? (100 * (used || 0)) / cap : null, r,
@@ -73,7 +77,7 @@ export function createOverview(S) {
     const a = agentById(id);
     if (!a) {
       // 成员：拿不到 /api/agents，只知道自己能用哪几个
-      if (id === 'claude' && left != null) return { t: t('今日剩余 {n} 轮', { n: left }), cls: left ? '' : 'need' };
+      if (id === 'claude' && quota && !usesOwnAccount(mine, id) && !usesOwnKey(lastPrefs()?.model, cp.models)) return { t: quotaText, cls: quota.blocked ? 'need' : '' };
       return { t: t('可用'), cls: '' };
     }
     if (!a.runnable) return { t: t('不可用'), cls: 'off', detail: tr(a.note) || t('此服务器上不可用') };
@@ -124,7 +128,7 @@ export function createOverview(S) {
 
   return {
     get tiles() { return tiles; }, get todo() { return todo; }, stateOf, heroLine,
-    get mine() { return mine; }, get left() { return left; }, get memberMeters() { return memberMeters; }, get claudeMeters() { return claudeMeters; },
+    get mine() { return mine; }, canOwn: (id) => canOwnAccount(mine, id), get quotaText() { return quotaText; }, get memberMeters() { return memberMeters; }, get claudeMeters() { return claudeMeters; },
     modById, installModule, get modBusy() { return modBusy; }, get modErr() { return modErr; }, set modErr(v) { modErr = v; },
     get restartAsk() { return restartAsk; }, set restartAsk(v) { restartAsk = v; }, get restarting() { return restarting; }, restartServer,
   };

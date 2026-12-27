@@ -1,6 +1,6 @@
 <script>
   // 更新日志：手机 / 网页在 设置 › 关于 › 更新日志（iOS 外壳的推入子页），电脑在 设置 › 连接与更新 › 更新日志（就地子页）。
-  // 两套外壳共用这一份，skin 换皮（ios 读设置页的 --i-* 令牌，desk 读桌面设置的 --dsk-*）。
+  // 几套外壳共用这一份，skin 换皮：ios 读设置页的 --i-* 令牌，desk 读桌面设置的 --dsk-*，look 是新设置外壳（--lk-*，没有卡片，一行一道细线）。
   // 新的在最上面、按天分组；每版一行标题 + 说明头两行 + 版本号，点开全文（①②③ 拆条）。顶上搜索（服务端搜标题 / 说明 / 版本号前缀），
   // 滚到底接着取下一页。进页就记成看过（lib/changelog/seen），这一趟在上次看到的位置画「上次看到这里」。
   // installed：安卓 App 装着的那一版（标「当前」，比它新的标「未安装」）；别的地方传 0 不标。电脑上右边一列按月份跳。
@@ -12,7 +12,7 @@
   import { bodyOf, dayLabel, fullDate, marks, monthLabel, paragraphs, summaryOf } from '../../lib/changelog/text.js';
 
   let { skin = 'ios', installed = 0 } = $props();
-  const desk = $derived(skin === 'desk');
+  const desk = $derived(skin === 'desk'), look = $derived(skin === 'look');
   const PAGE = 60;
 
   let q = $state('');            // 输入框里的字
@@ -41,6 +41,8 @@
     const bottom = scroller === document.scrollingElement ? innerHeight : scroller.getBoundingClientRect().bottom;
     return sentinel.getBoundingClientRect().top < bottom + NEAR;
   };
+  /** 列表顶上要让出多高：旧手机外壳的顶栏高 70；新外壳宽窄不同、还有系统栏，写在样式里（scroll-margin-top），从那里读 */
+  const headroom = () => (desk ? 0 : look ? parseFloat(getComputedStyle(rootEl).scrollMarginTop) || 0 : 70);
   const page = (offset) => {
     const p = new URLSearchParams({ offset: String(offset), limit: String(PAGE) });
     if (query) p.set('q', query);
@@ -58,7 +60,7 @@
       open.clear(); loaded = true;
       // 换了一批结果：已经滚过了列表顶就退回去（搜索框留在眼前）
       if (scroller && rootEl) {
-        const top = rootEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - (desk ? 0 : 70);
+        const top = rootEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - headroom();
         if (scroller.scrollTop > top) scroller.scrollTop = Math.max(0, top);
       }
     } catch (e) {
@@ -157,9 +159,11 @@
 
   // 电脑：右边按月跳；滚动时亮到眼下这一月
   let curMonth = $state(''), spyRaf = 0;
+  /** 跳过去、数到哪一月时，上面被挡住多高：desk 是吸顶的搜索框，look 不吸顶，是顶上化开的那一截 */
+  const stuck = () => (look ? headroom() : rootEl.querySelector('.cl-top')?.offsetHeight || 0);
   function spy() {
-    if (!desk || !scroller || !rootEl) return;
-    const lim = scroller.getBoundingClientRect().top + (rootEl.querySelector('.cl-top')?.offsetHeight || 0) + 24;
+    if (!(desk || look) || !scroller || !rootEl) return;
+    const lim = scroller.getBoundingClientRect().top + stuck() + 24;
     let m = '';
     for (const s of rootEl.querySelectorAll('.cl-day')) { if (s.getBoundingClientRect().top <= lim || !m) m = s.dataset.month; else break; }
     curMonth = m;
@@ -174,15 +178,14 @@
     await tick();
     const sec = rootEl?.querySelector(`.cl-day[data-month="${m.k}"]`);
     if (!sec || !scroller) return;
-    const head = rootEl.querySelector('.cl-top')?.offsetHeight || 0;   // 吸住时它的下沿 = 滚动区上沿 + 它自己的高度
-    const y = sec.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head - 4;
+    const y = sec.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - stuck() - 4;
     scroller.scrollTo({ top: y, behavior: reduce ? 'auto' : 'smooth' });
   }
 </script>
 
 {#snippet hl(text)}{#each marks(text, query) as p, i (i)}{#if p.m}<mark>{p.t}</mark>{:else}{p.t}{/if}{/each}{/snippet}
 
-<div class="cl" class:ios={!desk} class:desk bind:this={rootEl}>
+<div class="cl" class:ios={!desk && !look} class:desk class:look-skin={look} bind:this={rootEl}>
  <div class="cl-in">
   <div class="cl-main">
     <div class="cl-top">
@@ -241,7 +244,7 @@
     <div class="cl-sent" bind:this={sentinel}></div>
   </div>
 
-  {#if desk && months.length > 1}
+  {#if (desk || look) && months.length > 1}
     <nav class="cl-rail" aria-label={t('按月份跳转')}>
       {#each months as m (m.k)}
         <button type="button" class:on={curMonth === m.k} onclick={() => goMonth(m)}><span>{monthLabel(m.k)}</span><small>{m.n}</small></button>
@@ -357,5 +360,54 @@
   @container (max-width: 700px) {
     .desk .cl-in { grid-template-columns: minmax(0, 1fr); }
     .cl-rail { display: none; }
+  }
+
+  /* ── 新设置外壳：行与节的画法照 look（规格 4.1）。月份列看容器多宽，不看是不是电脑 ── */
+  .look-skin { --cl-x-ink: var(--lk-sky); container-type: inline-size; scroll-margin-top: calc(88px + var(--lk-top)); }
+  .look-skin .cl-in { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 44px; align-items: start; }
+  .look-skin .cl-srch { height: 40px; margin-bottom: 16px; padding: 0; border-bottom: 1px solid var(--lk-line); color: var(--lk-ink2); font-size: 14px; transition: border-color 140ms; }
+  .look-skin .cl-srch:focus-within { border-color: var(--lk-ink); }
+  .look-skin .cl-srch svg { width: 17px; height: 17px; }
+  .look-skin .cl-srch input { color: var(--lk-ink); }
+  .look-skin .cl-srch input::placeholder { color: var(--lk-ink3); opacity: 1; }
+  .look-skin .cl-x { width: 28px; height: 28px; color: var(--lk-ink3); }
+  .look-skin .cl-day + .cl-day, .look-skin .cl-seen + .cl-day { margin-top: 28px; }
+  .look-skin .cl-head { align-items: center; height: 44px; font: 600 17px/24px var(--lk-serif); color: var(--lk-ink); }
+  .look-skin .cl-count { font: 400 13px/18px var(--lk-sans); color: var(--lk-ink2); }
+  .look-skin .cl-dn { font: 400 13px/18px var(--lk-sans); color: var(--lk-ink3); }
+  .look-skin .cl-card { overflow: visible; }
+  .look-skin .cl-r { margin: 0 -12px; padding: 11px 12px 12px; border-radius: var(--lk-r-row); }
+  .look-skin .cl-r::before, .look-skin .cl-r + .cl-r::before { content: ''; position: absolute; left: 12px; right: 12px; top: 0; height: 1px; background: var(--lk-line); }
+  .look-skin .cl-r::after { content: ''; position: absolute; inset: 1px 0 0; border-radius: inherit; background: var(--lk-fill); opacity: 0; transition: opacity 140ms; pointer-events: none; }
+  .look-skin .cl-r:active::after { opacity: 1; }
+  @media (hover: hover) { .look-skin .cl-r:hover::after { opacity: 1; } }
+  .look-skin .cl-r:focus-visible { outline: 2px solid var(--lk-ink); outline-offset: -2px; }
+  .look-skin .cl-t { font-size: 14px; line-height: 20px; color: var(--lk-ink); }
+  .look-skin .cl-b { margin-top: 2px; font-size: 13px; line-height: 19px; color: var(--lk-ink3); }
+  .look-skin .cl-r[aria-expanded='true'] .cl-b { color: var(--lk-ink2); }
+  .look-skin .li-n { color: var(--lk-ink3); }
+  .look-skin .cl-v { font-size: 13px; line-height: 20px; color: var(--lk-ink3); }
+  .look-skin .cl-r[aria-expanded='true'] .cl-v { color: var(--lk-ink2); }
+  .look-skin .cl-pill { padding: 0; color: var(--lk-ink2); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+  .look-skin mark { background: var(--lk-press); }
+  .look-skin .cl-seen { margin: 20px 0; font-size: 13px; font-weight: 400; line-height: 18px; color: var(--lk-ink2); }
+  .look-skin .cl-seen i { background: var(--lk-ink3); }
+  .look-skin .cl-note { padding: 14px 0; font-size: 14px; line-height: 20px; text-align: left; color: var(--lk-ink3); }
+  .look-skin .cl-note.err { color: var(--lk-red); }
+  .look-skin .cl-end { padding: 24px 0 8px; font-size: 13px; line-height: 18px; color: var(--lk-ink3); }
+  .look-skin .cl-rail { top: calc(88px + var(--lk-top)); gap: 0; padding-top: 56px; }
+  .look-skin .cl-rail button { height: 28px; padding: 0 0 0 12px; border-radius: 0; box-shadow: inset 1px 0 0 var(--lk-line); font-size: 13px; color: var(--lk-ink3); }
+  .look-skin .cl-rail button:hover { background: none; color: var(--lk-ink); }
+  .look-skin .cl-rail button.on { background: none; box-shadow: inset 1.5px 0 0 var(--lk-ink); color: var(--lk-ink); font-weight: 400; }
+  .look-skin .cl-rail button:focus-visible { outline: 2px solid var(--lk-ink); outline-offset: 2px; }
+  .look-skin .cl-rail small { font-size: 12px; color: var(--lk-ink3); }
+  @container (max-width: 700px) {
+    .look-skin .cl-in { grid-template-columns: minmax(0, 1fr); }
+    .look-skin .cl-srch { height: 48px; font-size: 16px; }
+    .look-skin .cl-rail { display: none; }
+    .look-skin .cl-r { padding: 13px 12px 14px; }
+    .look-skin .cl-t { font-size: 16px; line-height: 22px; }
+    .look-skin .cl-b { font-size: 14px; line-height: 21px; }
+    .look-skin .cl-v { line-height: 22px; }
   }
 </style>

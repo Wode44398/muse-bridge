@@ -24,7 +24,8 @@ import { PORT, TOKEN, TOKEN_HASH, VAULT, MODEL, OAUTH, NO_AUTH, ROOT, FEATURES, 
 // 迁移晚于它们，改的东西会被它们下一次写盘冲掉（见 runtime/layout-boot.mjs）。
 import { bootLayout } from './runtime/layout-boot.mjs';
 import { describeDeploy } from './config/deploy-profile.mjs';
-import { announceAccess } from './cli/access.mjs';
+import { boxApplies, checkBox, installFence, killMemberProcesses, stopNet, dropMemberRunDir, watchBox } from './runtime/member-box.mjs';
+import { announceAccess, startupTokenLabel, startupIngressLabel } from './cli/access.mjs';
 import { createAuth } from './auth.mjs';
 import { isAdminSession, getSession } from './users.mjs';
 import { makeIdentify } from './runtime/identity.mjs';
@@ -33,24 +34,31 @@ import { installFatalGuard, attachCrashDebugger } from './runtime/fatal-guard.mj
 import { installLifeLog } from './runtime/lifelog.mjs';
 import { installLogRing } from './runtime/log-ring.mjs';
 import { initInflight } from './runtime/inflight.mjs';
+import { noteQuickOrphans } from './claude-quick-unread.mjs';
 import { initSessionStores } from './runtime/gen.mjs';
-import { initStatus } from './runtime/status.mjs';
+import { forgetAccounts, initStatus } from './runtime/status.mjs';
 import { initCtxUsage } from './runtime/ctx-usage.mjs';
 import { initOutboundProxy } from './runtime/net-proxy.mjs';
 import { initClaudeUpstream } from './runtime/claude-upstream.mjs';
 import { initModelHub, reconcileStudio } from './runtime/model-hub/registry.mjs';
+import { initMemberHubs } from './runtime/model-hub/members.mjs';
 import { initPublicCatalog } from './runtime/model-public-catalog.mjs';
 import { migrateLegacyConfigs } from './runtime/model-hub/legacy-migrate.mjs';
 import { initClaudeCli } from './runtime/claude-cli.mjs';
 import { registerClaudeCliRoutes } from './routes/claude-cli.mjs';
 import { registerHarnessVersionRoutes } from './routes/harness-version.mjs';
 import { lanIPs, registerAdminRoutes } from './routes/admin.mjs';
+import { registerPublicLineRoutes } from './routes/public-lines.mjs';
+import { publicLines } from './runtime/public-lines.mjs';
 import { accountEvents } from './runtime/account-lifecycle.mjs';   // 放在 admin.mjs 之后：模块求值顺序与以前一致
 import { registerAuthRoutes } from './routes/auth.mjs';
+import { registerFleetRoutes } from './routes/fleet.mjs';
+import { fleetNotice } from './config/fleet.mjs';
 import { registerPairRoutes } from './routes/pair.mjs';
 import { registerChatRoutes } from './routes/chat.mjs';
 import { initLimitResume } from './runtime/limit-resume.mjs';
 import { initRestartResume } from './runtime/restart-resume.mjs';
+import { initNetResume } from './runtime/net-resume.mjs';
 import { registerUploadRoutes } from './routes/upload.mjs';
 import { registerSessionRoutes } from './routes/sessions.mjs';
 import { registerClaudeArchiveRoutes } from './routes/claude-archive.mjs';
@@ -63,7 +71,6 @@ import { registerHtmlShell } from './runtime/html-shell.mjs';
 import { registerOverlayRoutes } from './runtime/overlay-hooks.mjs';
 import { registerFileRoutes } from './routes/files.mjs';
 import { resolveShareToken } from './routes/share-space.mjs';
-import { resolveSnapToken } from './routes/chat-snapshot.mjs';
 import { registerAppUpdateRoutes } from './routes/app-update.mjs';
 import { registerExtensionRoutes } from './routes/extensions.mjs';
 import { registerMemberSkillRoutes } from './routes/member-skills.mjs';
@@ -85,6 +92,8 @@ import { registerSessionCollabRoutes } from './routes/session-collab.mjs';
 import { registerCollabRoutes } from './routes/collab.mjs';
 import { registerProjectModeRoutes } from './routes/project-mode.mjs';
 import { registerClaudeProviderRoutes } from './routes/claude-providers.mjs';
+import { registerOwnAccountRoutes } from './routes/own-accounts.mjs';
+import { dropAllMembers, membersWithOwn } from './runtime/member-accounts.mjs';
 import { registerModelHubRoutes } from './routes/model-hub.mjs';
 import { registerVertexCredentialRoutes } from './routes/vertex-credentials.mjs';
 import { registerDispatchRoutes } from './routes/dispatch.mjs';
@@ -160,6 +169,16 @@ accountEvents.on('ended', ({ key } = {}) => {
   import('./runtime/claude-browser.mjs').then((m) => m.closeBrowsersOf(key)).catch(() => {});
 });
 
+// 成员沙箱（runtime/member-box.mjs）：只在 Linux、开了多用户且服主打开时起作用。护栏要早于任何替成员读写目录的代码。
+if (boxApplies()) installFence();
+// 账号停用 / 删除 / 收回命令行：他在沙箱里的进程一把停掉，网络与运行期目录收走
+for (const ev of ['ended', 'downgraded']) accountEvents.on(ev, ({ id } = {}) => {
+  if (!id || !boxApplies()) return;
+  killMemberProcesses(id);
+  stopNet(id);
+  if (ev === 'ended') dropMemberRunDir(id);
+});
+
 // Persistent state (status snapshot, bridge/routine session id Sets) lives on
 // disk under ROOT. Hydrate it before any handler runs.
 initStatus(ROOT);
@@ -168,6 +187,7 @@ initSessionStores(ROOT);
 // 上一条命死在半途的轮：在它们的 transcript 上补一条「本轮被中断」，
 // 并记下标记供 /api/attach 当场把前端收敛掉。见 runtime/inflight.mjs。
 const inflightOrphans = initInflight(ROOT);
+noteQuickOrphans(inflightOrphans);   // 其中的临时对话在侧栏继续列着，直到有人看过
 
 // 出站代理必须在任何出海调用（含 codex app-server 这种常驻子进程 spawn）之前定好：
 // 子进程只在 spawn 那一刻继承 process.env，晚一步就不生效。见 runtime/net-proxy.mjs。
@@ -177,11 +197,16 @@ initClaudeUpstream();
 // 公开模型目录（型号表没有的新模型按 OpenRouter + models.dev 补能力；碰到没见过的才去拉）。见 runtime/model-public-catalog.mjs。
 initPublicCatalog();
 // 模型中心：本机模型网关 + Claude 与 dimensio 共用的模型服务（含 Vertex）。见 runtime/model-hub/registry.mjs。
-initModelHub().catch((e) => console.error('[model-hub] init failed:', e?.message || e));
+const hubReady = initModelHub().catch((e) => console.error('[model-hub] init failed:', e?.message || e));
 // Claude Code 运行组件：源码直跑用 SDK 自带的（行为同以前）；安装包不再内嵌，没有就在后台从官方源下到数据根
 // （出站代理已就绪，不等它下完）。见 runtime/claude-cli.mjs。
 initClaudeCli();
 
+// 沙箱自检要在接请求、起定时任务之前有结论：没通过时成员的进程一律不起（不开沙箱的部署这里立刻返回）
+await checkBox();
+if (boxApplies()) watchBox(() => { console.error('[member-box] 连续两次自检不通过，已停掉成员在跑的进程'); killMemberProcesses(); });
+// 开着多用户、却没有沙箱（关掉了，或搬到了做不到的平台）：有命令行的成员读得到服务器上的文件，他们存过的账号凭据不能留
+else if (FEATURES.multiUser && membersWithOwn()) { forgetAccounts(dropAllMembers()); console.warn('[member-accounts] 成员沙箱没有开启，已删除成员保存的账号凭据与模型中心的 API Key'); }
 // 功能扩展（Vertex / Codex / dimensio）在挂路由、判 agent 开关之前加载完：
 // agent 能不能跑先看所属扩展在不在。没装 / 加载失败的扩展只是不可用，不影响核心。见 modules/registry.mjs。
 await loadModules();
@@ -191,20 +216,17 @@ setExtraLiveProbe(moduleBusyRuns);
 startLiveRunsFile(ROOT);
 // 模型中心 ⇄ Media Studio 对账：要等扩展加载完才拿得到 Studio 的桥（补删 / 补推 Studio 不在时欠下的，孤儿托管服务取消托管）
 try { reconcileStudio(); } catch (e) { console.error('[model-hub] Media Studio 对账失败：', e?.message || e); }
+// 成员自己的模型中心（没开成员沙箱的服务器上只是空转）：网关起来以后把各人存着的发布出去
+hubReady.then(initMemberHubs);
 // 老配置（管理员的 Claude 自定义服务、Media Studio 的「地址 + Key」服务）一次性并进模型中心；dimensio 的在它的扩展加载时已经并过
 try { migrateLegacyConfigs(); } catch (e) { console.error('[model-hub] 老配置并进模型中心失败：', e?.message || e); }
 
 const { gen: adminGen, adminCredential, authOk, getCookie, bearerToken, queryToken, authCookie, clearAuthCookie, userCookie, clearUserCookie } = createAuth(TOKEN, NO_AUTH, { tokenHash: TOKEN_HASH, isAdminSession,
   // 与 identify 同口径：多用户关着时只认服务账号
   isUserSession: (t) => { const s = getSession(t); return !!(s && (FEATURES.multiUser || s.service)); } });
-// 分享 / 快照令牌只在对应插件开着时才认：插件关了，已发出去的链接一并失效（而不是路由没了、令牌还能当身份用）。
+// 分享令牌只在分享插件开着时才认：插件关了，已发出去的链接一并失效（而不是路由没了、令牌还能当身份用）。
 const resolveShare = (...a) => (pluginOn('share') ? resolveShareToken(...a) : null);
-const resolveSnap = (...a) => (pluginOn('chat-snapshot') ? resolveSnapToken(...a) : null);
 const identify = makeIdentify({ authOk, getCookie, bearerToken, queryToken, resolveShare });
-// 快照聊天身份（?ct=）只发给聊天相关的路由模块（chat/answer、attach/active/stop、会话历史/
-// 产物、上传）——其余模块拿普通 identify，快照 token 在那儿解析不出身份 → 401，
-// vertex/媒体等烧钱端点对快照访客天然关闭。
-const identifySnap = makeIdentify({ authOk, getCookie, bearerToken, queryToken, resolveShare, resolveSnap });
 
 const router = createRouter();
 // 带着有效插件票据、打到插件自己接口上的请求（下面两道 Origin 守卫对它放行）
@@ -280,9 +302,10 @@ registerHtmlShell(router);                                    // HTML 壳注入�
 registerStaticRoutes(router);                                 // /, /index.html, /debug.html
 registerAuthRoutes(router, { adminCredential, adminGen, identify, getCookie, bearerToken, authCookie, clearAuthCookie, userCookie, clearUserCookie }); // /api/auth, /api/login, /api/register, /api/logout
 registerPairRoutes(router, { identify, adminGen, authCookie, userCookie, lanIPs, adminCredential, getCookie, bearerToken, clearAuthCookie, clearUserCookie }); // /api/pair/{new,wait,scan,approve,reject,claim} 扫码登录 + /api/pair/connect*、/api/pair/redeem 扫码配对（S1-2；票绑出示方那次登录、确认后替换原登录）
-registerChatRoutes(router, { authOk, identify: identifySnap }); // /api/chat, /api/answer, /api/phone-result（快照身份可用）
+registerChatRoutes(router, { authOk, identify }); // /api/chat, /api/answer, /api/phone-result
 initLimitResume();   // 5 小时限额重置后自动继续：把落盘的待续会话重新排上（重放口由上一行挂好）
 initRestartResume(inflightOrphans);   // 服务意外重启后自动继续：上一条命没跑完的轮过十几秒在服务端替用户说「继续」（设置可关）
+initNetResume(inflightOrphans);   // 网络中断后自动继续：落盘的待续会话接着等，探到恢复再逐个发「继续」
 registerExtensionRoutes(router, { identify });                // /api/extensions* — 扩展中心（技能/连接器/插件，admin）
 registerMemberSkillRoutes(router, { identify });              // /api/my-extensions* — 成员自己添加的技能（只有技能；Claude + dimensio）
 registerModuleAdminRoutes(router, { identify });              // /api/modules* — 扩展中心「功能扩展」（离线包装 / 卸，admin，重启生效）
@@ -290,37 +313,40 @@ registerAgentRoutes(router, { identify });                    // /api/agents —
 registerClaudeCliRoutes(router, { identify });                // /api/claude-cli(/retry) — Claude Code 运行组件的下载进度 / 重试（admin）
 registerHarnessVersionRoutes(router, { identify });           // /api/harness/<agent>(/check|/update|/cancel) — 设置 › 各分页 › 运行组件：版本、查新版、更新（admin）
 registerMeRoutes(router, { identify, getCookie, bearerToken }); // /api/me/{usage,password} — 用户自助：看自己的额度、改自己的密码
+await registerFleetRoutes(router, { identify, noAuth: NO_AUTH, adminCredential });
 registerAdminAccessRoutes(router, { identify });              // /api/me/admin-access — 成员自己决定管理员能不能看内容 / 代聊代答 / 看他的电脑，并看访问记录（S2-7）
-registerUploadRoutes(router, { authOk, identify: identifySnap });   // /api/upload, /api/upload-chunk（快照身份可用）
-registerOverviewRoutes(router, { authOk, identify: identifySnap }); // /api/overview, /api/active, /api/attach (GET+POST), /api/stop, /api/status（快照身份可用）
-registerFileRoutes(router, { identify: identifySnap });       // /api/files (list), /api/file (stream)（快照身份可用：ctx.cwd 已锁死在自己的桶，ws= 参数要 shell 权限故进不来）
+registerUploadRoutes(router, { authOk, identify });   // /api/upload, /api/upload-chunk
+registerOverviewRoutes(router, { authOk, identify }); // /api/overview, /api/active, /api/attach (GET+POST), /api/stop, /api/status
+registerFileRoutes(router, { identify });       // /api/files (list), /api/file (stream)
 registerHtmlSiteRoutes(router);                               // GET /api/hv/<id>/… — HtmlView 的路径式站点挂载（能力令牌，CSP sandbox）
-  registerSessionRoutes(router, { authOk, identify: identifySnap }); // /api/sessions, /api/session, /api/session/delete, /api/session/export（快照身份可用）
+  registerSessionRoutes(router, { authOk, identify }); // /api/sessions, /api/session, /api/session/delete, /api/session/export
 // /api/claude/{review,dock}/* — Claude 分页右侧工作台的核心部分；终端（term）与浏览器（browser）两组归各自的插件挂
-registerClaudeDockRoutes(pathFilter(router, (p) => !p.startsWith(DOCK_PLUGIN_PATH.browser) && !p.startsWith(DOCK_PLUGIN_PATH.terminal)), { identify: identifySnap });
-registerClaudeMemoryRoutes(router, { identify: identifySnap }); // /api/claude/memory(/roots) — 工作台「记忆」卡：找记忆目录 + 按链接长出的图（快照访客 403）
-registerMemoryBoardRoutes(router, { identify: identifySnap }); // /api/memory/handbooks、/api/memory/search — 记忆板的手册（四家开工自动读的说明文件）与正文搜索
-registerClaudeTaskRoutes(router, { identify: identifySnap }); // GET /api/claude/agent-transcript（子 agent 转录）+ POST /api/claude/task/stop（任务面板单条停止，鉴权同 /api/session）
-registerClaudeDeniedRoutes(router, { identify: identifySnap }); // POST /api/claude/denied/allow（自动模式拦下的工具行上「允许一次 / 始终允许」，agents/claude/denied-pass.mjs）
+registerClaudeDockRoutes(pathFilter(router, (p) => !p.startsWith(DOCK_PLUGIN_PATH.browser) && !p.startsWith(DOCK_PLUGIN_PATH.terminal)), { identify });
+registerClaudeMemoryRoutes(router, { identify }); // /api/claude/memory(/roots) — 工作台「记忆」卡：找记忆目录 + 按链接长出的图
+registerMemoryBoardRoutes(router, { identify }); // /api/memory/handbooks、/api/memory/search — 记忆板的手册（四家开工自动读的说明文件）与正文搜索
+registerClaudeTaskRoutes(router, { identify }); // GET /api/claude/agent-transcript（子 agent 转录）+ POST /api/claude/task/stop（任务面板单条停止，鉴权同 /api/session）
+registerClaudeDeniedRoutes(router, { identify }); // POST /api/claude/denied/allow（自动模式拦下的工具行上「允许一次 / 始终允许」，agents/claude/denied-pass.mjs）
 registerPaletteRoutes(router, { identify }); // GET /api/palette/ops、POST /api/palette/run — 命令面板读操作表、以登录身份执行操作（同 /agent/v1 那一套）
-registerUsageStatsRoutes(router, { identify: identifySnap }); // GET /api/usage/stats — 设置 › 用量：各 agent 按小时 × 模型的 token / 请求 / 会话与 Media Studio 生成量（鉴权同 /api/claude/code-stats）
+registerUsageStatsRoutes(router, { identify }); // GET /api/usage/stats — 设置 › 用量：各 agent 按小时 × 模型的 token / 请求 / 会话与 Media Studio 生成量（鉴权同 /api/claude/code-stats）
 registerMcpOAuthRoutes(router, { identify });                 // /api/mcp-oauth/* — 远程连接器 OAuth 授权（回调路由不要求登录，只认进行中流程的 state）
-registerClaudeArchiveRoutes(router, { identify });               // POST /api/claude/archive + GET /api/claude/search — 会话归档与全文搜索（登录身份，快照访客不开放）
+registerClaudeArchiveRoutes(router, { identify });               // POST /api/claude/archive + GET /api/claude/search — 会话归档与全文搜索（登录身份）
 registerSessionCollabRoutes(router, { identify });            // /api/claude/proposals、/proposal/{start,dismiss}、/peer-hold — 「Claude 发起新会话」卡片与跨会话消息确认
-registerCollabRoutes(router, { identify: identifySnap });     // /api/collab/{overview,space} — 跨 agent 协作：四家在跑表、工作空间表、协作空间登记（快照访客 403）
+registerCollabRoutes(router, { identify });     // /api/collab/{overview,space} — 跨 agent 协作：四家在跑表、工作空间表、协作空间登记
 registerProjectModeRoutes(router, { identify });              // /api/claude/project、/project/{resolve,memory} — 项目对话的概览（项目说明、暂停、已解决、项目记忆）
 registerVertexCredentialRoutes(router, { identify });        // /api/vertex/credentials* — 主机的 Google 云凭据（仅管理员；模型中心的 Vertex 与 Media Studio 共用）
 registerModelHubRoutes(router, { identify });                // /api/model-hub/* — 设置 › 模型中心（Claude 与 dimensio 共用的模型服务、API 池、Vertex，仅主机管理员）
+registerOwnAccountRoutes(router, { identify });              // /api/own-accounts* — 成员自己登录的账号（只认成员本人；沙箱可用且服主开放时才能加）
 registerClaudeProviderRoutes(router, { identify });          // /api/claude/providers/* — 设置 › Claude › 模型服务（自定义 API，仅主机管理员）
-registerDispatchRoutes(router, { identify: identifySnap });   // /api/claude/dispatch/* — 设置 › Claude › 子 agent 调用策略（鉴权同 /api/claude/settings：快照访客只读，图谱数据仅管理员）
-registerUiStateRoutes(router, { identify: identifySnap });    // /api/ui/{state,answer} — 工作区人机协同上行（视图上报 + 截图/草稿应答）
+registerDispatchRoutes(router, { identify });   // /api/claude/dispatch/* — 设置 › Claude › 子 agent 调用策略（鉴权同 /api/claude/settings；图谱数据仅管理员）
+registerUiStateRoutes(router, { identify });    // /api/ui/{state,answer} — 工作区人机协同上行（视图上报 + 截图/草稿应答）
 registerDesktopHostRoutes(router, { identify });               // /api/desktop/browser-host — 桌面壳注册原生浏览器宿主（服务端与壳同机时）
 
 registerMediaFileRoutes(router, { identify });                // GET /api/vertex/media — 已生成媒体的只读服务（核心：Vertex 没装时历史图照样显示）
 registerGeminiRetiredRoutes(router);                          // /api/vertex/session*、sessions — Gemini 对话 11-04 下线，统一 410
-registerToolImageRoutes(router, { identify: identifySnap }); // GET /api/tool-image — 工具结果里的图片（状态行缩略图条），鉴权同 /api/session
+registerToolImageRoutes(router, { identify }); // GET /api/tool-image — 工具结果里的图片（状态行缩略图条），鉴权同 /api/session
 registerAdminRoutes(router, { authOk, adminCredential, adminGen }); // /api/admin/*, /api/lan, /api/capabilities
 
+registerPublicLineRoutes(router);                             // GET /api/app/line-check（检查公网线路时的回访，只认一次性随机数）+ 流量按线路归类
 registerAppUpdateRoutes(router, { authOk, identify, lanIPs }); // /api/app/{version,download,hello,server-info} + /download/android（手机扫码下载 App）
 
 await registerStageRoutes(router, { identify });              // /api/stage/* — 演出台（只在过了隔离校验的演出实例里挂，见 stage/isolation.mjs）
@@ -328,7 +354,7 @@ registerPluginRoutes(router, { identify });                   // /api/plugins* �
 
 // Only the always-on production server schedules routines. The desktop debug
 // instance (BRIDGE_NO_AUTH, loopback-only) must not double-fire them.
-// BRIDGE_NO_ROUTINES=1：带 token 鉴权的【测试】实例（如验证 share/snap 身份，NO_AUTH 测不了）
+// BRIDGE_NO_ROUTINES=1：带 token 鉴权的【测试】实例（如验证 share 身份，NO_AUTH 测不了）
 // 也不能双开调度器——与生产实例共用同一份 routines.json，双跑会重复触发真路由。
 // 定时任务、自动归档、PR 扫描、反馈汇总、agent 扩展的预热都是插件，各自在 'ready' 阶段按它判。
 const PRODUCTION = !process.env.BRIDGE_NO_AUTH && !process.env.BRIDGE_NO_ROUTINES;
@@ -339,7 +365,7 @@ const server = http.createServer((req, res) => { trackRequest(req, res); router.
 // 核心先把插件要用的服务摆出来，再登记（内置目录 + agent 扩展 + 第三方）并按开关启用。
 // 插件挂的路由都在核心路由之后（精确路径不分先后；中间件按 order）。
 kernel.provide('router', router);
-kernel.provide('auth', { authOk, identify, identifySnap, adminGen, adminCredential, getCookie, bearerToken });
+kernel.provide('auth', { authOk, identify, adminGen, adminCredential, getCookie, bearerToken });
 kernel.provide('runtime', Object.freeze({ production: PRODUCTION, prodInstance: PROD_INSTANCE, noAuth: NO_AUTH, port: PORT, dataRoot: ROOT, programRoot: PROGRAM_ROOT, multiUser: !!FEATURES.multiUser }));
 kernel.provide('httpServer', server);
 await bootPlugins({ register: registerAll });
@@ -370,19 +396,19 @@ server.listen(PORT, BIND_HOST, () => {
   console.log('  vault : ' + VAULT);
   console.log('  features: 多用户 ' + (FEATURES.multiUser ? '开' : '关') + '，远程管理 ' + (FEATURES.remoteAdmin ? '开' : '关'));
   console.log('  deploy: ' + describeDeploy({ ...DEPLOY, audience: FEATURES.multiUser ? 'shared' : 'self' }));
+  if (fleetNotice()) console.log('  fleet : ' + fleetNotice());
   console.log('  agents: ' + (enabledAgents().join(', ') || '(none)'));
   console.log('  model : ' + (MODEL || '(default)'));
-  // S6：stdout 被重定向落盘（server.out.log 等），完整 token 打出来=admin 全权凭据进日志。
-  // 只留前 4 位方便对号，完整值以 config.json 为准。
-  console.log('  token : ' + (TOKEN ? TOKEN.slice(0, 4) + '…（完整值见 config.json，不进日志）' : TOKEN_HASH ? '（config.json 只存哈希；明文只在生成时显示过）' : '(none)'));
+  console.log('  token : ' + startupTokenLabel(TOKEN, TOKEN_HASH));
   console.log('  auth  : ' + (OAUTH ? 'CLAUDE_CODE_OAUTH_TOKEN set' : process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY set'
     : 'NONE — 设置 CLAUDE_CODE_OAUTH_TOKEN（`claude setup-token` 生成）或 ANTHROPIC_API_KEY：Docker 写进 .env，否则 npm run set-auth -- <令牌>'));
-  console.log('  公网  : 控制台「服务控制 → 公网访问」（快速隧道 / Cloudflare 命名隧道 / 自己的域名）');
+  console.log('  公网  : ' + startupIngressLabel());
   // 无界面形态（server / docker）：打「怎么连上它」——地址、令牌与扫码配对的取法，不打印凭据；首次启动且 stdout 是终端时
   // 再出一张配对二维码（S1-7 配合 S1-2；一次性票只进屏幕、不进日志文件。BRIDGE_PAIR_BANNER=0 关、=1 强制）
   announceAccess({ deploy: DEPLOY, port: PORT, bindHost: BIND_HOST, tokenHashOnly: !TOKEN && !!TOKEN_HASH, fresh: CONFIG_CREATED, token: TOKEN, noAuth: NO_AUTH });
   // 公网访问（public-access 插件：内置托管 cloudflared）等在 'listening' 阶段起。
   kernel.enterPhase('listening').catch((e) => console.error('[plugins] listening 阶段出错：', e?.message || e));
+  publicLines().start();   // 每分钟实测一次各条公网线路
   // 桌面客户端的上游更新清单（第三方服务器 / 本机服务端用；显式配了 clientDist 的发版机不问上游）
   warmClientFeed();
 });

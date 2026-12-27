@@ -1,0 +1,5 @@
+#!/bin/sh
+# 旧设置页的内容正在往新外壳（web/src/settings/）搬。已经搬走的旧文件又被改了就拦下来，说清同样的改动要写到哪一页：
+# 用户看到的还是旧版，漏写时谁也不会当场发现。没改到旧设置的提交不起 node，不受影响。
+git diff --cached --name-only --no-renames | grep -qE '^web/src/(components|desktop|lib)/' || exit 0
+exec node web/scripts/settings-parity.mjs hook

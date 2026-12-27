@@ -8,13 +8,26 @@ import { Agent } from 'undici';
 import { KEEPALIVE, withWarm, fetchReconnect, textWithin } from '../upstream-conn.mjs';
 import { anthropicUrl } from '../../model-knowledge/knowledge.mjs';
 import { looksBilling } from '../../model-knowledge/diagnose.mjs';
+import { assertPublicUrl, publicDispatcher } from '../public-net.mjs';
 
 const DIRECT = withWarm(new Agent({ ...KEEPALIVE, connect: { timeout: 30_000 } }));
 const COOL = { 401: 30 * 60_000, 403: 30 * 60_000, 402: 6 * 3600_000, 429: 60_000 };
 const WHY = { 401: 'Key 无效', 403: '被拒绝', 402: '余额不足', 429: '限额' };
 const FORWARD = ['content-type', 'accept', 'anthropic-version', 'anthropic-beta', 'openai-beta'];
 
-const states = new Map();    // `${服务}/${线路}` → 状态
+/**
+ * 这一次从哪个出口发。成员自己的服务（publicOnly）只许连公网：地址先查一遍，直连的连接那一刻再查（走出站代理时域名由代理解析，
+ * 只能靠前一遍）。三处发请求的都不跟随跳转。回 undefined = 服务进程的出口。
+ */
+async function exitFor({ publicOnly = false, useProxy = true }, url) {
+  if (!publicOnly) return useProxy === false ? DIRECT : undefined;
+  await assertPublicUrl(url);
+  return useProxy !== false && (process.env.HTTPS_PROXY || process.env.https_proxy) ? undefined : publicDispatcher();
+}
+
+// 键是 `${服务}/${线路}`。成员的服务 id 只在他自己那份里唯一，前面带上是谁的（poolId，registry.mjs 给）
+const poolId = (service) => service.poolId || service.id;
+const states = new Map();    // 键 → 状态
 const cursors = new Map();   // 服务 → 轮流的起点
 const st = (sid, lid) => {
   const k = sid + '/' + lid;
@@ -45,11 +58,12 @@ export function _resetPoolForTests() { states.clear(); cursors.clear(); }
 export function lineOrder(service, now = Date.now()) {
   const on = (service.lines || []).filter((l) => l.enabled !== false);
   if (!on.length) return [];
-  const free = on.filter((l) => st(service.id, l.id).coolUntil <= now);
-  if (!free.length) return [on.slice().sort((a, b) => st(service.id, a.id).coolUntil - st(service.id, b.id).coolUntil)[0]];
+  const sid = poolId(service);
+  const free = on.filter((l) => st(sid, l.id).coolUntil <= now);
+  if (!free.length) return [on.slice().sort((a, b) => st(sid, a.id).coolUntil - st(sid, b.id).coolUntil)[0]];
   if (service.strategy !== 'round-robin' || free.length === 1) return free;
-  const c = (cursors.get(service.id) || 0) % free.length;
-  cursors.set(service.id, c + 1);
+  const c = (cursors.get(sid) || 0) % free.length;
+  cursors.set(sid, c + 1);
   return [...free.slice(c), ...free.slice(0, c)];
 }
 
@@ -97,10 +111,9 @@ export function makePoolHandler(keyOf) {
     const fwd = {};
     for (const k of FORWARD) if (headers[k]) fwd[k] = headers[k];
     for (const h of service.headers || []) fwd[h.name.toLowerCase()] = h.value;
-    const dispatcher = service.useProxy === false ? DIRECT : undefined;
     let last = null, lastErr = null, lastKey = '';
     for (const line of order) {
-      const s = st(service.id, line.id);
+      const s = st(poolId(service), line.id);
       const key = keyOf(service.id, line.id);
       s.requests += 1; s.lastAt = Date.now();
       const ac = new AbortController();
@@ -110,6 +123,7 @@ export function makePoolHandler(keyOf) {
       const timer = setTimeout(() => ac.abort(new Error('timeout')), (service.timeoutSec || 600) * 1000);
       let res;
       try {
+        const dispatcher = await exitFor(service, lineUrl(service, line, rest));
         // 撞上死连接先在同一条线路上立刻重发一次，还不行才记「连不上」换线路
         res = await fetchReconnect(lineUrl(service, line, rest, search), {
           method, headers: { ...fwd, ...authHeaders(service, key) }, body: body ?? undefined,
@@ -156,21 +170,22 @@ export function makePoolHandler(keyOf) {
 export async function lineFetch(service, line, key, rest, { method = 'GET', body, search = '', timeoutMs = 30_000 } = {}) {
   const headers = { ...(body ? { 'content-type': 'application/json' } : {}), ...(service.kind === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}) };
   for (const h of service.headers || []) headers[h.name.toLowerCase()] = h.value;
-  return fetch(lineUrl(service, line, rest, search), {
+  const url = lineUrl(service, line, rest, search), dispatcher = await exitFor(service, url);
+  return fetch(url, {
     method, headers: { ...headers, ...authHeaders(service, key) }, body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(timeoutMs), redirect: 'manual', ...(service.useProxy === false ? { dispatcher: DIRECT } : {}),
+    signal: AbortSignal.timeout(timeoutMs), redirect: 'manual', ...(dispatcher ? { dispatcher } : {}),
   });
 }
 
 /**
  * 识别模型用的裸请求（detect.mjs）：地址与请求头调用方给全，不套线路、不计状态。
- * useProxy=false 走直连（本机 / 内网端点），否则走全局出站代理——和这个服务以后真发请求时同一条路，识别通过就说明真能用。
+ * publicOnly = 成员填的地址，只许连公网。useProxy=false 走直连（本机 / 内网端点），否则走全局出站代理——和这个服务以后真发请求时同一条路，识别通过就说明真能用。
  * timeoutMs 是这一个请求的上限；signal 是调用方的总截止（两个谁先到算谁）。不跟随跳转：跳到别处的不当成功。
  */
-export function directFetch(url, { method = 'GET', headers = {}, useProxy = true, timeoutMs = 20_000, signal } = {}) {
-  const t = AbortSignal.timeout(Math.max(1, timeoutMs));
+export async function directFetch(url, { method = 'GET', headers = {}, useProxy = true, publicOnly = false, timeoutMs = 20_000, signal } = {}) {
+  const t = AbortSignal.timeout(Math.max(1, timeoutMs)), dispatcher = await exitFor({ publicOnly, useProxy }, url);
   return fetch(url, {
     method, headers, signal: signal ? AbortSignal.any([signal, t]) : t, redirect: 'manual',
-    ...(useProxy === false ? { dispatcher: DIRECT } : {}),
+    ...(dispatcher ? { dispatcher } : {}),
   });
 }

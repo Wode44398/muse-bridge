@@ -10,6 +10,7 @@
 import { api } from './api.js';
 import { t, tr } from './i18n.js';
 import { recall, remember } from './lastKnown.js';
+import { latestRead } from './latestRead.js';
 
 // 记进快照的只有「拉到的数据」，忙闲与报错不记
 const SNAP_KEYS = ['agents', 'multiUser', 'poolOk', 'accounts', 'apiKeyMode', 'localAuthed', 'usage', 'router', 'resetsOk', 'resets', 'policyOk', 'policy', 'regOpen'];
@@ -42,7 +43,7 @@ function pickSnap(o) {
   for (const k of SNAP_KEYS) if (k in o) r[k] = o[k];
   return r;
 }
-function keep() { remember('ags', pickSnap(ags)); }
+export function keep() { remember('ags', pickSnap(ags)); }
 // 401 / 403 / 404 = 这个身份没有这个接口（换了人、老服务端）：那份快照作废；别的失败（断网、超时）留着上次的，别让界面退回空白
 const gone = (e) => [401, 403, 404].includes(e?.status);
 // 同一个请求在路上就别再发一份：账户卡一打开就预取（warmSettings），紧接着打开设置时各控制器又各拉一次
@@ -53,11 +54,13 @@ const fail = (e, fallback) => { ags.err = tr(e?.body?.error || e?.message) || fa
 const ok = () => { ags.err = ''; };
 
 // —— Agent 开关 ——
-export function loadAgents() {
-  return once('agents', async () => {
-    try { ags.agents = await api.get('/api/agents'); ags.multiUser = !!ags.agents?.features?.multiUser; keep(); }
-    catch (e) { if (gone(e) || !ags.agents) { ags.agents = null; if (gone(e)) keep(); } }
-  });
+const readAgents = latestRead();
+/** afterWrite：刚写完，写入之前发出的那次读不算数，另发一次 */
+export function loadAgents({ afterWrite = false } = {}) {
+  if (afterWrite) delete inflight.agents;
+  return once('agents', () => readAgents(() => api.get('/api/agents'),
+    (r) => { ags.agents = r; ags.multiUser = !!r?.features?.multiUser; keep(); },
+    (e) => { if (gone(e) || !ags.agents) { ags.agents = null; if (gone(e)) keep(); } }));
 }
 export async function setAgentOn(a, next) {
   if (!a?.runnable || ags.agentBusy) return false;
@@ -73,7 +76,7 @@ export const agentById = (id) => ags.agents?.agents?.find((a) => a.id === id) ||
 // CLI 见到它就不用订阅令牌；'desktop' 桌面安装包的本机服务端、安装向导里选了 API Key（同 env，号池令牌不生效，
 // 改订阅号要去那台电脑托盘的「本机服务端 › 重新配置…」）；'config' 配置文件里的 API Key 在用（使用中的号没令牌时才注入）；
 // 'config-unused' config.json 写了 anthropicApiKey 但号池里有令牌、没在用；'' 没走 API Key。
-function adoptPool(r) {
+export function adoptPool(r) {
   ags.accounts = r?.accounts || [];
   ags.apiKeyMode = r?.apiKeyMode || '';
   if (r && 'localAuthed' in r) ags.localAuthed = r.localAuthed;
@@ -101,7 +104,7 @@ export function apiKeyNote() {
   if (ags.apiKeyMode === 'env') return t('当前使用 API Key（环境变量 ANTHROPIC_API_KEY），账号池中的令牌不会生效。');
   if (ags.apiKeyMode === 'desktop') return t('当前使用安装向导中填写的 API Key，账号池中的令牌不会生效。如需改用订阅账号，请在该电脑托盘菜单的「本机服务端 › 重新配置…」中选择订阅令牌。');
   if (ags.apiKeyMode === 'config') return t('当前使用配置文件中的 API Key（按量计费）。为使用中的账号填写令牌后，将改用订阅账号。');
-  if (ags.apiKeyMode === 'config-unused') return t('config.json 中的 anthropicApiKey 未生效：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY 后重启服务。');
+  if (ags.apiKeyMode === 'config-unused') return t('config.json 中的 anthropicApiKey 未生效：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY 后重启服务器。');
   return '';
 }
 export async function loadUsage(force = false) {
@@ -356,9 +359,15 @@ export const PLAN_CHOICES = () => [{ value: '', label: t('自动') }, { value: '
 export const usageTone =(b) => (b.status === 'rejected' || b.pct >= 100 ? 'red' : b.pct >= 80 ? 'amber' : 'ok');
 
 // —— 额度与注册 ——
+// 管理台盖在设置页上面：在那边改了注册与额度，也要经这里更新，关掉管理台后设置页才是新值
+export function adoptPolicy(r) {
+  ags.policy = r.policy; ags.regOpen = !!r.registrationOpen; ags.policyOk = true;
+  if (typeof r.multiUser === 'boolean') ags.multiUser = r.multiUser;
+  keep();
+}
 export function loadPolicy() {
   return once('policy', async () => {
-    try { const r = await api.get('/api/admin/policy'); ags.policy = r.policy; ags.regOpen = !!r.registrationOpen; ags.multiUser = !!r.multiUser; ags.policyOk = true; keep(); }
+    try { const r = await api.get('/api/admin/policy'); adoptPolicy({ ...r, multiUser: !!r.multiUser }); }
     catch (e) { if (gone(e) || !ags.policy) { ags.policyOk = false; keep(); } }
   });
 }
@@ -367,7 +376,7 @@ export async function savePolicy(patch) {
   try {
     const r = await api.post('/api/admin/policy', patch);
     if (r?.error) throw new Error(r.error);
-    ags.policy = r.policy; ags.regOpen = !!r.registrationOpen; ok(); keep();
+    adoptPolicy(r); ok();
     return true;
   } catch (e) { fail(e, t('保存失败')); return false; }
 }

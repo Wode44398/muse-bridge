@@ -1,27 +1,32 @@
 #!/usr/bin/env node
-// 预览验证用的隔离 dev 环境：免鉴权后端 + vite，一条命令起、一条命令收。用法见同目录 README.md。
-//   node web/scripts/preview-qa/dev.mjs start  [--name a] [--api-port 8840] [--vite-port 8841] [--ttl 60] [--overlay <目录>] [--restart] [--fresh] [--ref <git 提交> | --web <web 目录>]
+// 预览与设置页验证用的隔离 dev 环境：后端 + vite，一条命令起、一条命令收。用法见同目录 README.md。
+//   node web/scripts/preview-qa/dev.mjs start  [--auth] [--name <名>] [--api-port 8840] [--vite-port 8841] [--ttl 60] [--overlay <目录>] [--restart] [--fresh] [--ref <git 提交> | --web <web 目录>]
+//     --name：缺省是工作树的目录名（带 --auth 的再加 -auth），几棵树同时起互不相干。
+//     --auth：要登录的实例，预建成员、完全信任两个账号，管理员用访问令牌登录，另有一个假的外部登录；凭据在实例目录的 auth.json。
 //     --fresh：起之前清掉本实例的数据根与用户根（服务端 Office 转 PDF 缓存、缩略图缓存都在里面），量「冷」打开耗时用。
 //     --ref：前端用某个提交的源码（git archive 到 %TEMP%/bridge-preview-qa/snap-<sha>/，node_modules 用 junction 指回本树），
 //            用来在同事改到一半时照样跑「改版前基线」；后端照旧用当前树（预览改版不动后端）。
 //     --web：前端直接用某个目录（另一个 worktree 的 web/ 等）。
-//   node web/scripts/preview-qa/dev.mjs stop   [--name a | --all]
+//   node web/scripts/preview-qa/dev.mjs stop   [--auth] [--name <名> | --all] [--force]
 //   node web/scripts/preview-qa/dev.mjs status
 // 纪律（摸底「验证与发布路径」约束 1-4）：
-//   - 数据根 / BRIDGE_USERS_ROOT 每个实例各自一份（%TEMP%\bridge-preview-qa\inst-<name>\），VAULT_PATH 共用样张 vault（只读用）；
+//   - 数据根、BRIDGE_USERS_ROOT、用户目录（USERPROFILE / HOME / AGY_HOME_DIR / CLAUDE_CONFIG_DIR / CODEX_HOME）每个实例各自一份
+//     （%TEMP%\bridge-preview-qa\inst-<name>\），缺一个后端就拒绝启动（lib/instance.mjs）；VAULT_PATH 共用样张 vault（只读用）；
 //   - BRIDGE_MODULES_SKIP=dimensio,codex（不然会把生产 8799 的 harness 赶下线）、BRIDGE_CLAUDE_IN_CHROME=0、BRIDGE_NO_ROUTINES=1、
 //     BRIDGE_OVERLAY_DIR 指私有 overlay（不然 dev 页白屏），删掉 ANTHROPIC_BASE_URL 等继承来的变量；
-//   - NO_AUTH 实例只听 127.0.0.1；vite 也只听 127.0.0.1；
+//   - 两种实例和 vite 都只听 127.0.0.1；
 //   - 两个进程都带 --ttl 自杀定时器（默认 60 分钟），到点收自己的整棵进程树；
 //   - stop 只按 pid.json 里记下的 PID 收：先用 Win32_Process 核对命令行里有本实例的启动脚本和 --qa-name，再 taskkill /T /F。
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, openSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync, realpathSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
+import { cleanEnv, homeEnv, instanceName, sameRepo } from './lib/instance.mjs';
+import { authFile, prepareAuth, seedAccounts } from './lib/auth-setup.mjs';
 import { HERE, REPO, WEB, QA_ROOT, VAULT, SAMPLES_DIR, instDir, pidFile, parseArgs, readJson, findPorts, portFree, procInfo, listenerPid, killTree, sleep } from './lib/paths.mjs';
 
 const a = parseArgs(process.argv.slice(2));
 const cmd = a._[0] || 'status';
-const NAME = String(a.name || 'a').replace(/[^\w-]/g, '').slice(0, 24) || 'a';
+const NAME = instanceName(a);
 const BACKEND_BOOT = path.join(HERE, 'lib', 'backend-boot.mjs');
 const VITE_BOOT = path.join(HERE, 'lib', 'vite-boot.mjs');
 const OVERLAY = String(a.overlay || process.env.PREVIEW_QA_OVERLAY || 'C:\\Users\\you\\bridge-private');
@@ -37,19 +42,11 @@ function isOurs(pid, script, name) {
   return { alive: true, ours: ok, cmd: c, created: p.created };
 }
 
-function cleanEnv(extra) {
-  const env = { ...process.env };
-  // 继承来的 bridge / Claude 相关变量全部清掉，免得测试实例连到正式数据或正式上游
-  for (const k of Object.keys(env)) {
-    if (/^BRIDGE_/i.test(k) || /^(PORT|VAULT_PATH|ANTHROPIC_BASE_URL|_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL|PV_PUBLIC_DOMAIN|STUDIO_QA_VITE_CACHE)$/i.test(k)) delete env[k];
-  }
-  return { ...env, ...extra };
-}
-
-async function waitHttp(url, ms, what) {
+async function waitHttp(url, ms, what, proc) {
   const t0 = Date.now();
   let last = '';
   while (Date.now() - t0 < ms) {
+    if (proc.exitCode != null) throw new Error(`${what} 起来就退了（退出码 ${proc.exitCode}）`);
     try {
       const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
       if (r.status < 500) return Date.now() - t0;
@@ -60,10 +57,12 @@ async function waitHttp(url, ms, what) {
   throw new Error(what + ' 等不到就绪（' + url + '，最后：' + last + '）');
 }
 
-async function stopInstance(name, { quiet = false } = {}) {
+async function stopInstance(name, { quiet = false, own = false } = {}) {
   const pf = pidFile(name);
   const info = readJson(pf);
   if (!info) { if (!quiet) say(`实例 ${name}：没有 pid.json，什么也不做`); return { name, stopped: [] }; }
+  // 起它的那棵工作树还在：可能正有人用着，停要由那边停
+  if (own && !sameRepo(info.repo) && existsSync(String(info.repo))) { say(`实例 ${name} 是另一棵工作树起的（${info.repo}），没动它；确认要停加 --force`); process.exitCode = 1; return { name, stopped: [] }; }
   const res = { name, stopped: [], skipped: [] };
   for (const [role, script] of [['vite', VITE_BOOT], ['backend', BACKEND_BOOT]]) {
     const pid = info[role]?.pid;
@@ -145,6 +144,9 @@ async function start() {
   const old = readJson(pidFile(NAME));
   if (old) {
     const alive = ['backend', 'vite'].some((r) => old[r]?.pid && isOurs(old[r].pid, r === 'vite' ? VITE_BOOT : BACKEND_BOOT, NAME).ours);
+    // 同名但不是这棵工作树起的：沿用会测到别人的代码，顶掉会打断别人
+    if (alive && !sameRepo(old.repo)) { say(`实例名 ${NAME} 正被另一棵工作树用着：${old.repo}。换个 --name`); process.exitCode = 1; return; }
+    if (alive && !a.restart && !!old.auth !== !!a.auth) { say(`实例 ${NAME} 在跑，但它${old.auth ? '要登录' : '是免鉴权的'}；换个 --name，或加 --restart 改成${a.auth ? '要登录的' : '免鉴权的'}`); process.exitCode = 1; return; }
     if (alive && !a.restart) { say(`实例 ${NAME} 已在跑：${old.url}（要重起加 --restart，或先 stop）`); say(JSON.stringify(old, null, 1)); return; }
     await stopInstance(NAME, { quiet: true });
   }
@@ -170,13 +172,15 @@ async function start() {
   const ttl = Math.max(1, Number(a.ttl) || 60);
   const dataRoot = path.join(dir, 'data');
   const usersRoot = path.join(dir, 'users');
+  const home = path.join(dir, 'home');   // 后端的用户目录：agy、Claude 与会话登记都写在这里面
   const viteCache = path.join(dir, 'vite-cache');
   const logs = path.join(dir, 'logs');
   const tmpDir = path.join(dir, 'tmp');   // 后端独占的 TEMP：soffice 的 lo-prof-*、ffmpeg 中间文件都落这里，stop 时整个删
   // --fresh：清掉本实例的数据根与用户根（office-cache 转好的 PDF、thumb-cache 缩略图都在数据根里），量冷启动耗时用；
   // vite 预构建缓存保留（清了只会让首屏慢几十秒，和预览无关）
-  if (a.fresh) for (const d of [dataRoot, usersRoot]) rmSync(d, { recursive: true, force: true, maxRetries: 3 });
-  for (const d of [dataRoot, usersRoot, viteCache, logs, tmpDir, VAULT]) mkdirSync(d, { recursive: true });
+  if (a.fresh) for (const d of [dataRoot, usersRoot, home]) rmSync(d, { recursive: true, force: true, maxRetries: 3 });
+  for (const d of [dataRoot, usersRoot, path.join(home, '.claude'), viteCache, logs, tmpDir, VAULT]) mkdirSync(d, { recursive: true });
+  const auth = a.auth ? prepareAuth({ dir, dataRoot, usersRoot }) : null;
 
   const common = {
     BRIDGE_OVERLAY_DIR: OVERLAY,
@@ -186,12 +190,14 @@ async function start() {
   };
   const beEnv = cleanEnv({
     ...common,
-    BRIDGE_NO_AUTH: '1',
+    ...(auth ? { BRIDGE_HOST: '127.0.0.1' } : { BRIDGE_NO_AUTH: '1' }),
+    ...homeEnv(home),
     PORT: String(apiPort),
     BRIDGE_DATA_ROOT: dataRoot,
     VAULT_PATH: VAULT,
     BRIDGE_USERS_ROOT: usersRoot,
     TEMP: tmpDir, TMP: tmpDir,
+    BRIDGE_APK_PREFETCH: '0',   // 要登录的实例一起来就会去发布页下载安装包（二十多 MB）；免鉴权的本来就不下
   });
   const viteEnv = cleanEnv({ ...common, BRIDGE_API: 'http://127.0.0.1:' + apiPort, STUDIO_QA_VITE_CACHE: viteCache, BRIDGE_DATA_ROOT: dataRoot });
 
@@ -201,11 +207,11 @@ async function start() {
   if (altWeb && !existsSync(path.join(altWeb, 'scripts', 'studio-qa', 'vite.qa.mjs'))) throw new Error('--web 目录不像 bridge 的 web/（缺 scripts/studio-qa/vite.qa.mjs）：' + altWeb);
   const webDir = snap ? snap.web : altWeb || WEB;
   const beLog = path.join(logs, 'backend.log'), viLog = path.join(logs, 'vite.log');
-  const be = spawn(process.execPath, [BACKEND_BOOT, '--qa-name', NAME, '--ttl', String(ttl)], {
+  const be = spawn(process.execPath, [BACKEND_BOOT, '--qa-name', NAME, '--qa-dir', dir, '--ttl', String(ttl), ...(auth ? ['--auth'] : [])], {
     cwd: REPO, env: beEnv, detached: true, windowsHide: true, stdio: ['ignore', openSync(beLog, 'a'), openSync(beLog, 'a')],
   });
   be.unref();
-  const vi = spawn(process.execPath, [VITE_BOOT, '--qa-name', NAME, '--port', String(vitePort), '--ttl', String(ttl), ...(webDir !== WEB ? ['--web', webDir] : [])], {
+  const vi = spawn(process.execPath, [VITE_BOOT, '--qa-name', NAME, '--port', String(vitePort), '--ttl', String(ttl), ...(auth ? ['--auth'] : []), ...(webDir !== WEB ? ['--web', webDir] : [])], {
     cwd: webDir, env: viteEnv, detached: true, windowsHide: true, stdio: ['ignore', openSync(viLog, 'a'), openSync(viLog, 'a')],
   });
   vi.unref();
@@ -214,13 +220,14 @@ async function start() {
     name: NAME, url: `http://127.0.0.1:${vitePort}/`, apiPort, vitePort, ttlMin: ttl,
     startedAt: new Date(t0).toISOString(), expiresAt: new Date(t0 + ttl * 60_000).toISOString(),
     backend: { pid: be.pid, log: beLog }, vite: { pid: vi.pid, log: viLog },
-    dataRoot, usersRoot, vault: VAULT, samples: SAMPLES_DIR, viteCache, overlay: OVERLAY, repo: REPO,
+    ...(auth ? { auth: authFile(dir) } : {}), dataRoot, usersRoot, home, vault: VAULT, samples: SAMPLES_DIR, viteCache, overlay: OVERLAY, repo: REPO,
     web: snap ? { ref: String(a.ref), sha: snap.sha, dir: snap.web, patched: snap.patched } : altWeb ? { ref: 'dir', dir: altWeb } : { ref: 'working-tree', dir: WEB },
   };
   writeFileSync(pidFile(NAME), JSON.stringify(info, null, 1));
   try {
-    info.backend.readyMs = await waitHttp(`http://127.0.0.1:${apiPort}/healthz`, 120_000, '后端');
-    info.vite.readyMs = await waitHttp(info.url, 90_000, 'vite');
+    info.backend.readyMs = await waitHttp(`http://127.0.0.1:${apiPort}/healthz`, 120_000, '后端', be);
+    if (auth) await seedAccounts(`http://127.0.0.1:${apiPort}`, auth);
+    info.vite.readyMs = await waitHttp(info.url, 90_000, 'vite', vi);
     // 首页模块先拉一遍：让 vite 把依赖预构建做完（不然第一次打开页面会中途整页重载）
     try { await fetch(info.url + 'src/main.js', { signal: AbortSignal.timeout(60000) }); } catch {}
   } catch (e) {
@@ -244,7 +251,7 @@ function status() {
     const j = readJson(pidFile(name));
     if (!j) { rows.push({ name, state: '无 pid.json（已停）' }); continue; }
     const be = isOurs(j.backend?.pid, BACKEND_BOOT, name), vi = isOurs(j.vite?.pid, VITE_BOOT, name);
-    rows.push({ name, url: j.url, apiPort: j.apiPort, backend: j.backend?.pid + (be.ours ? ' 在跑' : be.alive ? ' PID 被别的进程占用' : ' 已不在'), vite: j.vite?.pid + (vi.ours ? ' 在跑' : vi.alive ? ' PID 被别的进程占用' : ' 已不在'), expiresAt: j.expiresAt });
+    rows.push({ name, url: j.url, repo: j.repo, ...(j.auth ? { auth: j.auth } : {}), apiPort: j.apiPort, backend: j.backend?.pid + (be.ours ? ' 在跑' : be.alive ? ' PID 被别的进程占用' : ' 已不在'), vite: j.vite?.pid + (vi.ours ? ' 在跑' : vi.alive ? ' PID 被别的进程占用' : ' 已不在'), expiresAt: j.expiresAt });
   }
   say(JSON.stringify(rows, null, 1));
 }
@@ -252,6 +259,6 @@ function status() {
 if (cmd === 'start') await start();
 else if (cmd === 'stop') {
   if (a.all) { for (const d of (existsSync(QA_ROOT) ? readdirSync(QA_ROOT) : [])) if (d.startsWith('inst-')) await stopInstance(d.slice(5)); }
-  else await stopInstance(NAME);
+  else await stopInstance(NAME, { own: !a.force });
 } else if (cmd === 'status') status();
-else { say('用法：dev.mjs start|stop|status [--name a]（见 README.md）'); process.exitCode = 2; }
+else { say('用法：dev.mjs start|stop|status [--auth] [--name <名>]（见 README.md）'); process.exitCode = 2; }

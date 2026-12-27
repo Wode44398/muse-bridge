@@ -41,6 +41,7 @@ export async function runTerminalAction({ getGen, ws, svc: svcIn, emit: emitIn }
   const err = (t) => ({ content: [{ type: 'text', text: t }], isError: true });
   const screenOf = async (t) => { const st = await screenState(svc, t); return { st, txt: screenText(st) || '（屏幕是空的）' }; };
   try {
+    if (a === 'restart' || a === 'resize' || a === 'run' || a === 'write' || a === 'keys') await svc.readyTerm?.(ws);
     if (a === 'status') {
       const t = svc.getTerm(ws);
       if (!t) return text('终端尚未启动（用户没开过面板、你也还没写过）。run/write/keys 会自动启动它。');

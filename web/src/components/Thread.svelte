@@ -4,7 +4,6 @@
   import { attVideoCover } from '../lib/chat/attachments.js';
   import { openQuoted } from '../lib/sessionRef.svelte.js';   // 对话卡：引用的是别家的对话就去那一家的分页打开
   import { queuedThumbSrc } from '../lib/mediaProbe.js';
-  import { IS_CSNAP } from '../lib/csnap.js';
   import { session, settings, prefs, ui } from '../lib/state.svelte.js';
   import { switchPageTheme } from '../lib/homeTheme.js';
   import { mountDrag } from '../lib/capsule.js';
@@ -88,7 +87,7 @@
   };
   // 状态行第三段「正在干啥」（chat 内核 computeHint 给出 {k,…}）——措辞照官方 /code 页 working line。
   const THINK_TEXT = [() => t('思考中…'), () => t('仍在思考…'), () => t('深入思考中…'), () => t('仍在深入思考…'), () => t('即将完成思考…')];
-  const RETRY_KIND = { rate_limit: () => t('触发限流'), overloaded: () => t('服务过载'), server_error: () => t('服务端异常') };
+  const RETRY_KIND = { rate_limit: () => t('触发限流'), overloaded: () => t('服务过载'), server_error: () => t('服务器异常') };
   function hintText(h) {
     switch (h.k) {
       case 'think': return (THINK_TEXT[h.n] || THINK_TEXT[0])();
@@ -188,8 +187,7 @@
     setTimeout(() => (m.copied = false), 1400);
   }
   // —— 插件的消息动作（ctx.ui.messageAction）：按 roles 分给用户 / 助手消息，操作排多一颗「⋯」——
-  // 快照访客没有（插件 handler 跑在服务器上、按身份给）。
-  const msgActs = (role) => (IS_CSNAP ? [] : pluginUi.messageActions.filter((a) => (Array.isArray(a.roles) && a.roles.length ? a.roles : ['assistant']).includes(role)));
+  const msgActs = (role) => pluginUi.messageActions.filter((a) => (Array.isArray(a.roles) && a.roles.length ? a.roles : ['assistant']).includes(role));
   let pmenu = $state(null);   // { anchor: DOMRect, items, text, role }
   function openMsgMenu(e, role, text) {
     const items = msgActs(role);
@@ -362,7 +360,7 @@
 
   // —— 检查点回滚（用户气泡上的 ↺）：点开就地二段确认，选「文件+对话 / 仅文件」——
   // 只有带 transcript uuid 锚点的气泡才有入口（live 轮由 anchor 事件补挂，历史由
-  // /api/session 直接带）；快照访客无此入口。conv 成功时气泡连同其后内容整段消失，
+  // /api/session 直接带）。conv 成功时气泡连同其后内容整段消失，
   // 仅文件 / 软失败就地给一行结果反馈。
   async function doRewind(m, mode) {
     m.__rw = 'busy';
@@ -404,6 +402,69 @@
   });
 </script>
 
+<!-- 用户消息与插话共用的附件排：图片 / 视频缩略图、引用的对话、文件夹、文件卡 -->
+{#snippet userAtts(atts, inSteer = false)}
+  {@const imgCount = atts.filter((x) => (x.kind === 'image' && x.url) || vidSrc(x)).length}
+  <div class="u-atts" class:steer-atts={inSteer}>
+    {#each atts as a}
+      {#if a.kind === 'image' && a.url}
+        <!-- 气泡里挂缩略图（a.thumb），原图只在点开灯箱时才拉；直播刚发出的那条
+             没有 thumb（用的是本地 blob:），回落 a.url 不受影响。 -->
+        <button class="u-att u-img" class:single={imgCount === 1} aria-label={t('预览图片')} use:dragOut={() => attDragSrc(a)} onclick={(e) => openUserImage(a, e.currentTarget)}>
+          <img src={a.thumb || a.url} alt={a.name} loading="lazy" decoding="async" onerror={(e) => attImgFallback(e.currentTarget, a)} />
+        </button>
+      {:else if vidSrc(a)}
+        <!-- 视频：和图片同一套瓦片（单个按原比例、多个 120² 切图），封面＝首帧，中间一枚播放标；点开进查看器直接播 -->
+        {@const vs = vidSrc(a)}
+        {@const vdesc = attDescriptor(a)}
+        <button class="u-att u-img u-vid" class:single={imgCount === 1} aria-label={t('预览 {name}', { name: a.name })} title={a.name} use:dragOut={() => attDragSrc(a)} onclick={(e) => vdesc && openChatItem(vdesc, e.currentTarget)}>
+          {#if vs.video}
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video src={vs.video} muted playsinline preload="metadata" tabindex="-1" onerror={() => vidFail(a)}></video>
+          {:else}
+            <img use:queuedThumbSrc={vs.img} alt={a.name} loading="lazy" decoding="async" onerror={() => vidFail(a)} />
+          {/if}
+          <span class="u-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.2 6.6v10.8a.7.7 0 0 0 1.07.6l8.5-5.4a.7.7 0 0 0 0-1.2l-8.5-5.4a.7.7 0 0 0-1.07.6Z"/></svg></span>
+        </button>
+      {:else if a.kind === 'chat'}
+        <!-- 引用对话（拖进来的另一条会话，任何一家）：点卡＝打开被引的那段对话（Claude 自家的就地打开，别家的去那一家的分页） -->
+        <button class="u-att u-file u-chat" disabled={!a.quoteId} title={t('打开被引用的对话')} onclick={() => openQuoted(a, 'claude', openSession)}>
+          <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.2c0 3.9-3.6 7-8 7-1.1 0-2.2-.2-3.1-.6L4.5 20l1.2-3.5C4.6 15.3 4 13.8 4 12.2c0-3.9 3.6-7 8-7s8 3.1 8 7z"/><path d="M8.6 11h6.8M8.6 14h4.2"/></svg></span>
+          <span class="u-chat-col">
+            <span class="u-file-name">{a.name}</span>
+            <span class="u-chat-sub">{t('引用的对话')}</span>
+          </span>
+        </button>
+      {:else if a.device}
+        <!-- 引用电脑上的文件夹（没上传，Claude 经设备工具按需读）：文件夹图标 + 名字 + 在哪台电脑上 -->
+        <div class="u-att u-file" title={t('未上传。Claude 将从此电脑按需读取，需保持客户端运行。')}>
+          <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2c0-1.5 1.2-2.7 2.7-2.7h3.4l2 2.3h6.2c1.5 0 2.7 1.2 2.7 2.7v8.3c0 1.5-1.2 2.7-2.7 2.7H6.2c-1.5 0-2.7-1.2-2.7-2.7z"/></svg></span>
+          <span class="u-chat-col">
+            <span class="u-file-name">{a.name}</span>
+            <span class="u-chat-sub">{t('位于「{device}」', { device: a.device.name || t('此电脑') })}</span>
+          </span>
+        </div>
+      {:else if a.kind === 'folder'}
+        <!-- 本地引用的文件夹（如侧栏工作空间拖入输入栏） -->
+        <div class="u-att u-file" title={a.name}>
+          <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2c0-1.5 1.2-2.7 2.7-2.7h3.4l2 2.3h6.2c1.5 0 2.7 1.2 2.7 2.7v8.3c0 1.5-1.2 2.7-2.7 2.7H6.2c-1.5 0-2.7-1.2-2.7-2.7z"/></svg></span>
+          <span class="u-chat-col">
+            <span class="u-file-name">{a.name}</span>
+            <span class="u-chat-sub">{t('文件夹')}</span>
+          </span>
+        </div>
+      {:else}
+        <!-- 文件附件：点开 = 统一查看器（上传的走 uploads 原件；没留下来源的旧消息只剩名字，按钮置灰） -->
+        {@const desc = attDescriptor(a)}
+        <button class="u-att u-file u-open" disabled={!desc} title={desc ? t('预览 {name}', { name: a.name }) : a.name} use:dragOut={() => attDragSrc(a)} onclick={(e) => openChatItem(desc, e.currentTarget)}>
+          <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5"/><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/></svg></span>
+          <span class="u-file-name">{a.name}</span>
+        </button>
+      {/if}
+    {/each}
+  </div>
+{/snippet}
+
 <div class="thread" data-stage="thread" data-stage-key={session.id}>
   {#if winStart > 0}
     <button class="earlier" onclick={expandEarlier}>{t('查看更早的 {n} 条消息', { n: winStart })}</button>
@@ -415,67 +476,7 @@
     {#if m.role === 'user'}
       <div class="turn-user" data-stage="msg.user" data-stage-key={m.uuid} use:skipWhen={skippable}>
         <div class="u-col">
-          {#if m.attachments && m.attachments.length}
-            {@const imgCount = m.attachments.filter((x) => (x.kind === 'image' && x.url) || vidSrc(x)).length}
-            <div class="u-atts">
-              {#each m.attachments as a}
-                {#if a.kind === 'image' && a.url}
-                  <!-- 气泡里挂缩略图（a.thumb），原图只在点开灯箱时才拉；直播刚发出的那条
-                       没有 thumb（用的是本地 blob:），回落 a.url 不受影响。 -->
-                  <button class="u-att u-img" class:single={imgCount === 1} aria-label={t('预览图片')} use:dragOut={() => attDragSrc(a)} onclick={(e) => openUserImage(a, e.currentTarget)}>
-                    <img src={a.thumb || a.url} alt={a.name} loading="lazy" decoding="async" onerror={(e) => attImgFallback(e.currentTarget, a)} />
-                  </button>
-                {:else if vidSrc(a)}
-                  <!-- 视频：和图片同一套瓦片（单个按原比例、多个 120² 切图），封面＝首帧，中间一枚播放标；点开进查看器直接播 -->
-                  {@const vs = vidSrc(a)}
-                  {@const vdesc = IS_CSNAP ? null : attDescriptor(a)}
-                  <button class="u-att u-img u-vid" class:single={imgCount === 1} aria-label={t('预览 {name}', { name: a.name })} title={a.name} use:dragOut={() => attDragSrc(a)} onclick={(e) => vdesc && openChatItem(vdesc, e.currentTarget)}>
-                    {#if vs.video}
-                      <!-- svelte-ignore a11y_media_has_caption -->
-                      <video src={vs.video} muted playsinline preload="metadata" tabindex="-1" onerror={() => vidFail(a)}></video>
-                    {:else}
-                      <img use:queuedThumbSrc={vs.img} alt={a.name} loading="lazy" decoding="async" onerror={() => vidFail(a)} />
-                    {/if}
-                    <span class="u-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.2 6.6v10.8a.7.7 0 0 0 1.07.6l8.5-5.4a.7.7 0 0 0 0-1.2l-8.5-5.4a.7.7 0 0 0-1.07.6Z"/></svg></span>
-                  </button>
-                {:else if a.kind === 'chat'}
-                  <!-- 引用对话（拖进来的另一条会话，任何一家）：点卡＝打开被引的那段对话（Claude 自家的就地打开，别家的去那一家的分页）；快照访客只看 -->
-                  <button class="u-att u-file u-chat" disabled={IS_CSNAP || !a.quoteId} title={t('打开被引用的对话')} onclick={() => openQuoted(a, 'claude', openSession)}>
-                    <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.2c0 3.9-3.6 7-8 7-1.1 0-2.2-.2-3.1-.6L4.5 20l1.2-3.5C4.6 15.3 4 13.8 4 12.2c0-3.9 3.6-7 8-7s8 3.1 8 7z"/><path d="M8.6 11h6.8M8.6 14h4.2"/></svg></span>
-                    <span class="u-chat-col">
-                      <span class="u-file-name">{a.name}</span>
-                      <span class="u-chat-sub">{t('引用的对话')}</span>
-                    </span>
-                  </button>
-                {:else if a.device}
-                  <!-- 引用电脑上的文件夹（没上传，Claude 经设备工具按需读）：文件夹图标 + 名字 + 在哪台电脑上 -->
-                  <div class="u-att u-file" title={t('未上传。Claude 将从此电脑按需读取，需保持客户端运行。')}>
-                    <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2c0-1.5 1.2-2.7 2.7-2.7h3.4l2 2.3h6.2c1.5 0 2.7 1.2 2.7 2.7v8.3c0 1.5-1.2 2.7-2.7 2.7H6.2c-1.5 0-2.7-1.2-2.7-2.7z"/></svg></span>
-                    <span class="u-chat-col">
-                      <span class="u-file-name">{a.name}</span>
-                      <span class="u-chat-sub">{t('位于「{device}」', { device: a.device.name || t('此电脑') })}</span>
-                    </span>
-                  </div>
-                {:else if a.kind === 'folder'}
-                  <!-- 本地引用的文件夹（如侧栏工作空间拖入输入栏） -->
-                  <div class="u-att u-file" title={a.name}>
-                    <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.2c0-1.5 1.2-2.7 2.7-2.7h3.4l2 2.3h6.2c1.5 0 2.7 1.2 2.7 2.7v8.3c0 1.5-1.2 2.7-2.7 2.7H6.2c-1.5 0-2.7-1.2-2.7-2.7z"/></svg></span>
-                    <span class="u-chat-col">
-                      <span class="u-file-name">{a.name}</span>
-                      <span class="u-chat-sub">{t('文件夹')}</span>
-                    </span>
-                  </div>
-                {:else}
-                  <!-- 文件附件：点开 = 统一查看器（上传的走 uploads 原件；没留下来源的旧消息只剩名字，按钮置灰） -->
-                  {@const desc = IS_CSNAP ? null : attDescriptor(a)}
-                  <button class="u-att u-file u-open" disabled={!desc} title={desc ? t('预览 {name}', { name: a.name }) : a.name} use:dragOut={() => attDragSrc(a)} onclick={(e) => openChatItem(desc, e.currentTarget)}>
-                    <span class="u-file-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5"/><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/></svg></span>
-                    <span class="u-file-name">{a.name}</span>
-                  </button>
-                {/if}
-              {/each}
-            </div>
-          {/if}
+          {#if m.attachments && m.attachments.length}{@render userAtts(m.attachments)}{/if}
           {#if prEnvelope(m.text)}
             <PrMsgCard text={m.text} />
           {:else if hasSessionEnvelope(m.text)}
@@ -484,7 +485,7 @@
             {#each sp.parts as part, pi (pi)}<SessionMsgCard {part} />{/each}
             {#if sp.rest}<div class="bubble sel-text">{stripBootNote(sp.rest)}</div>{/if}
           {:else if m.text}<div class="bubble sel-text">{stripBootNote(m.text)}</div>{/if}
-          {#if (m.uuid || msgActs('user').length) && !IS_CSNAP}
+          {#if m.uuid || msgActs('user').length}
             <div class="u-acts">
               {#if msgActs('user').length && (!m.__rw || !m.uuid)}
                 <button class="act rw-ico" aria-label={t('插件操作')} aria-haspopup="menu" title={t('插件操作')} onclick={(e) => openMsgMenu(e, 'user', stripBootNote(m.text || ''))}>
@@ -545,22 +546,10 @@
                 <!-- 别的会话的消息插进了这一轮（session-family 投递时对方正在干活） -->
                 {#each parseSessionText(seg.text).parts as part, pi (pi)}<SessionMsgCard {part} />{/each}
               {:else}
-                <!-- 插话带的图片：与用户气泡同款缩略图（点开进会话画廊）；其余附件仍以 @名字 跟在正文后。
-                     旧服务端只给 files（名字），没有 atts 时照旧全按名字显示 -->
-                {@const sImgs = (seg.atts || []).filter((x) => x.kind === 'image' && x.url)}
-                {@const sNames = seg.atts ? seg.atts.filter((x) => !(x.kind === 'image' && x.url)).map((x) => x.name) : (seg.files || [])}
-                {#if sImgs.length}
-                  <div class="u-atts steer-atts">
-                    {#each sImgs as a}
-                      <button class="u-att u-img" class:single={sImgs.length === 1} aria-label={t('预览图片')} use:dragOut={() => attDragSrc(a)} onclick={(e) => openUserImage(a, e.currentTarget)}>
-                        <img src={a.thumb || a.url} alt={a.name} loading="lazy" decoding="async" onerror={(e) => attImgFallback(e.currentTarget, a)} />
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-                {#if seg.text || sNames.length}
-                  <div class="bubble steer-b sel-text">{seg.text}{#if sNames.length}<span class="steer-files" class:solo={!seg.text}>{sNames.map((f) => '@' + f).join(' ')}</span>{/if}</div>
-                {/if}
+                <!-- 旧服务端只给 files（名字）、没有 atts：画成点不开的文件卡 -->
+                {@const sAtts = seg.atts?.length ? seg.atts : (seg.files || []).map((name) => ({ name, kind: 'file', url: null }))}
+                {#if sAtts.length}{@render userAtts(sAtts, true)}{/if}
+                {#if seg.text}<div class="bubble steer-b sel-text">{seg.text}</div>{/if}
               {/if}
               {#if seg.cancelled}<span class="steer-tag">{t('已撤回')}</span>
               {:else if steerVirtual}
@@ -808,8 +797,6 @@
   .u-chat-sub { font-size: 11.5px; color: var(--muted); }
   .steer { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin: 10px 0 12px; }
   .steer-b { max-width: min(85%, 560px); }
-  .steer-files { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
-  .steer-files.solo { margin-top: 0; }
   .steer-atts { max-width: min(85%, 560px); }
   .steer-tag { font-size: 12px; color: var(--muted); padding-right: 4px; display: inline-flex; align-items: center; gap: 8px; }
   /* 虚态：Claude 还没读到——底色退成透明、虚线描边、文字略淡；读到后过渡成实心气泡 */

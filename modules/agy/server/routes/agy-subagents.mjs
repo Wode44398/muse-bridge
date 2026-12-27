@@ -5,7 +5,7 @@
 
 import { acpFor } from '../acp/index.mjs';
 import { isSessionDeleted } from '../sessions.mjs';
-import { readSubagentTree, readSubagentTranscript } from '../subagents.mjs';
+import { readSubagentTreeFresh, readSubagentTranscript } from '../subagents.mjs';
 import { readSwarmSnapshot } from '../swarm.mjs';
 import {
   armSubagentMonitor, isMonitorActive, syncSessionSubagents,
@@ -14,14 +14,14 @@ import {
 const ID_RE = /^[0-9a-f-]{8,64}$/i;
 
 export function registerAgySubagentRoutes(router, { agyCtx, parseJsonBody, sendJson }) {
-  router.on('GET', '/api/agy/subagents', (req, res, url) => {
+  router.on('GET', '/api/agy/subagents', async (req, res, url) => {
     const ctx = agyCtx(req, res); if (!ctx) return;
     const sid = String(url.searchParams.get('session') || '').trim();
     if (!ID_RE.test(sid)) { sendJson(res, 400, { error: '无效的会话 id' }); return; }
     if (isSessionDeleted(ctx.agyDir, sid)) { sendJson(res, 404, { error: '该对话已删除' }); return; }
 
     const client = acpFor(ctx, sid);
-    const tree = readSubagentTree(client.dataDir, sid);
+    const tree = await readSubagentTreeFresh(client.dataDir, sid);
     if (tree.hasActive || tree.hasAliveNonImage) {
       armSubagentMonitor(ctx, client, sid, { pollNow: tree.waitingAgents?.length > 0 });
     }

@@ -1,0 +1,10 @@
+{
+  "web/src/components/settings/collab/AgentMark.svelte": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"39259ec8aed98410c5a57ce85814587522c4d060"}}},
+  "web/src/components/settings/collab/CollabPanel.svelte": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"74aa84c9626727c63ca8275f04cb9654f6ffcbe6"}}},
+  "web/src/components/settings/collab/DeskPages.svelte": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"43d08d69d8cd27041a50281660de546ee2ce9c02"}}},
+  "web/src/components/settings/collab/TouchPages.svelte": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"f045e1b7000d205d2de1cd5fd53864e4a47983e7"}}},
+  "web/src/components/settings/collab/core.js": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"df2f5170eede77067609190d2eb7cfa58a39ddd0"}}},
+  "web/src/components/settings/collab/nav.js": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"9df63852b073c840d8519846ba7873af6c584c92"}}},
+  "web/src/components/settings/collab/store.svelte.js": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"761d080925b32897087f04dad71d22c017fd3856"}}},
+  "web/src/components/settings/collab/writer.js": {"from":"558f7c716d1c","batch":["B6"],"taken":{"shared/collab":{"blob":"46645da3d8cd3a9542509194084c3b5e60a2051e"}}}
+}

@@ -4,11 +4,10 @@
 // 「一个身份 = 一个目录 = 一把 owner 键 = 一个记账人 = 一道单根围栏」。将来的团队形态要把这个等式拆开
 // （组、共享空间、查看与接手别人的会话、按组分配凭据），难改的是那些正在扩散成数据与接口契约的假设。
 // 所以现在先把这些概念收口到这里——【只是约定，今天的行为一字不变】：
-//   · owner 键只在这里生成与解析：'admin'（主机身份）/ 'u:<账号>' / 's:<分享令牌>' / 'c:<快照令牌>'，
+//   · owner 键只在这里生成与解析：'admin'（主机身份）/ 'u:<账号>' / 's:<分享令牌>' / 'c:<插件沙箱令牌>'，
 //     'g:<组 id>' 预留给组（事件总线、台账里的组分区都用这个前缀）；
 //   · ctx 上分开 actor（谁做的）与 scope（数据和池归谁）；今天两者都等于 ctx.key，
-//     只有管理员代聊时 actor 是 'admin'、scope 是被代的那个人。记谁的账不看 scope，以 quota.billingUser 为准
-//     （快照访客那一轮 scope 是 'c:<令牌>'，账记给铸快照的人）；
+//     只有管理员代聊时 actor 是 'admin'、scope 是被代的那个人。记谁的账不看 scope，以 quota.billingUser 为准；
 //   · 一个身份可以属于若干组（ctx.groups）；今天恒为空；
 //   · 管理权按能力判断（can），不再新增 kind === 'admin' 分支；
 //   · 路径边界统一走 allowedRoots(ctx)，返回一组根（沙箱身份是 [ctx.cwd]；Claude 的工具围栏这一轮另可多认几个额外根，
@@ -40,8 +39,24 @@ export function parseOwnerKey(key) {
   if (k === HOST_OWNER) return { kind: 'admin', id: '' };
   if (k.length < 3 || k[1] !== ':') return null;
   const kind = KIND_BY_PREFIX[k[0]];
-  return kind ? { kind, id: k.slice(2) } : null;
+  return kind ? { kind, id: isLentKey(k) ? k.slice(2, -LENT.length) : k.slice(2) } : null;
 }
+
+// 管理员代他发起的轮去取模型服务时用 'u:<id>#lent'：解析出来还是他（记账、找目录都对），但他自己填 Key 的服务
+// 一个都不给（own-keys.mjs）。账号 id 里不会有 #。
+const LENT = '#lent';
+export const lentKey = (key) => (String(key ?? '').startsWith('u:') && !isLentKey(key) ? key + LENT : key);
+export const isLentKey = (key) => String(key ?? '').endsWith(LENT);
+export const plainKey = (key) => (isLentKey(key) ? key.slice(0, -LENT.length) : key);
+/** 这一轮是不是管理员代他发起的。 */
+export const ranByAdmin = (ctx) => !!ctx && !!ctx.actor && ctx.actor !== ctx.key;
+/**
+ * 按人记身份的地方（重放、排队、收件箱、停放的进程）用这个键：管理员代他发起的和他本人的分两格放。
+ * 混成一格，代发的会花到他自己的 Key，他本人的自动续跑又会变成代发。
+ */
+export const laneKey = (ctx) => (ranByAdmin(ctx) ? lentKey(ctx.key) : ctx.key);
+/** 管理员代发的，要插进成员本人正在跑的那一轮（gen）：不许，那一轮花得了他自己的 Key。留到它收尾，再按代发另开一轮。 */
+export const crossLane = (ctx, gen) => ranByAdmin(ctx) && !gen.lent;
 
 // 给人看的属主名：主机 = 'admin'，其余 = id（账号名 / 令牌 / 组 id）。认不出的键按以前各处手写的
 // key.slice(2) 处理，输出与改动前逐字一致。
@@ -60,7 +75,7 @@ const NO_GROUPS = Object.freeze([]);
 // 谁做的（审计、代发标记用）。没有 actor 字段的老 ctx 回落到 key。
 export function actorOf(ctx) { return String((ctx && (ctx.actor || ctx.key)) || ''); }
 // 数据归谁、终端 / 浏览器池按谁分。没有 scope 字段的老 ctx 回落到 key。
-// 不等于计费人：快照访客的 scope 是 'c:<令牌>'，那一轮的账记给铸快照的人（quota.billingUser）。
+// 不等于计费人：记谁的账以 quota.billingUser 为准。
 export function scopeOf(ctx) { return String((ctx && (ctx.scope || ctx.key)) || ''); }
 // 这个身份属于哪些组（组 id 数组）。今天恒为空。
 export function groupsOf(ctx) { return ctx && Array.isArray(ctx.groups) ? ctx.groups : NO_GROUPS; }
@@ -78,7 +93,7 @@ export function withPrincipal(ctx, identity) {
 
 // ── 角色与能力 ──────────────────────────────────────────────────────────────
 // 角色（预留）：对标 Team / Enterprise 的分级。owner = 服主（今天就是主机身份），admin = 将来的管理员账号，
-// member = 普通成员，guest = 分享 / 快照访客。users.json 的 role 字段预留，今天不读也不写——
+// member = 普通成员，guest = 分享访客、插件沙箱。users.json 的 role 字段预留，今天不读也不写——
 // 缺省一律 member，能力判断今天也不看角色（见 can），手改 users.json 不会提权。
 export const ROLES = Object.freeze(['owner', 'admin', 'member', 'guest']);
 export function roleOf(ctx) {

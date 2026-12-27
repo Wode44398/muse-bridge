@@ -6,18 +6,28 @@ import { imageAttachments, unpackQueued } from './followup.mjs';
 // 主人只记在内存里：每轮发消息、以及会让 Codex 开跑的会话操作（排队、压缩、审查、目标，threads/ops.mjs）开跑前都会登记。
 // bridge 重启后、还没人碰过这个线程之前，目标自己续跑的轮不认领（事件照旧丢，Codex 那边照常跑完）。
 
-import { openCodexGen, codexGenKey, runLimits } from './gen.mjs';
+import { openCodexGen, codexGenKey, runLimits, stopGen } from './gen.mjs';
 import { findGenBySession } from '@bridge/core/runtime/gen.mjs';
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { poolSettings } from '../../pool/accounts.mjs';
 import { streamCallbacks } from './stream.mjs';
+import { askWait } from './ask-wait.mjs';
+import { behaviorSettings } from '../../settings.mjs';
+import * as codexHist from '../../codex-history.mjs';
+import { HUB_ID } from '../../hub/provider.mjs';
+import { messageOf } from '../../runtime/client.mjs';
+import { threadPolicy, threadSetup } from './thread-setup.mjs';
+import { codexMemoryRoots } from '../../collab-memory.mjs';
+import { PROJECTLESS } from '../../projectless.mjs';
 import { artifactCollector } from './artifacts.mjs';
 import { finishTurn } from './finish.mjs';
 import * as tools from '../../tools/index.mjs';
 import * as approvals from '../../approvals/index.mjs';
+import { openLane, switchEvent } from '../../member/lane.mjs';
+import { takeMove } from '../../member/place.mjs';
 
 const MAX_OWNERS = 500;
-const owners = new Map();   // threadId -> { ctx, histDir, project, cwd, approvalPolicy, sandbox, accountId, home }
+const owners = new Map();   // threadId -> { ctx, histDir, project, cwd, approvalPolicy, sandbox, accountId, home, seat? }
 const installed = new WeakSet();
 
 /** 记下线程的主人（每轮跑起来时调）。 */
@@ -27,6 +37,11 @@ export function rememberOwner(threadId, owner) {
   owners.set(threadId, owner);
   if (owners.size > MAX_OWNERS) owners.delete(owners.keys().next().value);
 }
+// 过了额度闸、记了一轮、还没开跑的有几次（排队、压缩…）。Codex 自己接着跑的轮没有这一笔，开跑时再过闸（member/lane.mjs）
+const passes = new Map();
+export function notePass(threadId) { passes.set(threadId, (passes.get(threadId) || 0) + 1); if (passes.size > MAX_OWNERS) passes.delete(passes.keys().next().value); }
+/** 用掉一次；没有可用的回 false。排队的那条被删掉、没开成的也从这里减。 */
+export function dropPass(threadId) { const n = passes.get(threadId) || 0; if (n > 1) passes.set(threadId, n - 1); else passes.delete(threadId); return n > 0; }
 export function ownerOf(threadId) { return owners.get(threadId) || null; }
 export function forgetOwner(threadId) { owners.delete(threadId); }
 
@@ -128,12 +143,31 @@ export function _resetUserQueuedForTest() { userQueued.clear(); }
 
 const CALLBACKS = ['onText', 'onCommentary', 'onMidMessage', 'onThinking', 'onTool', 'onSteer', 'onUsage', 'onNotification'];
 
+// 认领的轮答完提问要由 bridge 自己续一轮，参数得和它正在用的一致。权限档以侧车为准：owner 里的是排队那一刻记的，
+// 那时上一轮多半还没收尾、侧车还是旧档，照它发会把线程换到用户没选过的档上。型号、强度不带，跟着线程走
+async function againParams(server, threadId, { ctx, histDir, project, cwd, accountId }) {
+  const meta = codexHist.readThreadMeta(threadId, histDir) || {};
+  const viaHub = accountId === HUB_ID;
+  const roots = project?.id === PROJECTLESS ? [] : codexMemoryRoots(ctx, cwd);
+  return {
+    ...threadPolicy(ctx, meta),
+    // 速度档每轮都要明说，不带会落回标准
+    serviceTier: !viaHub && meta.serviceTier === 'fast' ? 'priority' : null,
+    // 等答复时进程可能退出过：重新载线程要带齐工具与指令
+    thread: await threadSetup(ctx, { projectId: project?.id, threadId, cwd, server, tooling: meta.tooling || null, resume: true, viaHub }),
+    ...(roots.length ? { writableRoots: roots } : {}),
+  };
+}
+
 // 接一轮：先同步登记到客户端（后面的通知才映射得上），gen 稍后再开——上一轮的 turn/completed 与这一轮的 turn/started
 // 常在同一批里读到，那时上一轮的 gen 还没收尾，同会话占不到槽。开 gen 之前来的回调先攒着、服务端请求先等着。
 function adopt(server, threadId, turn) {
   const owner = owners.get(threadId);
-  if (!owner) return;
+  // 成员沙箱里的进程可以报任何线程号：登记的主人得就在它这个座位上，不然等于替别人开了一轮（工具、审批都按那个人的来）
+  if (!owner || (owner.seat?.key || '') !== (server.seat?.key || '')) return;
   const { ctx, histDir, project, cwd, approvalPolicy, sandbox, accountId, home } = owner;
+  // 上一轮正停在提问上：这条线程已经往下走了，那个提问作废，让它收尾腾出槽位
+  server.holds?.get(threadId)?.supersede();
   const abort = new AbortController();
   const early = [];
   let live = null;            // { callbacks, approve, tools } 开好 gen 之后
@@ -165,11 +199,17 @@ function adopt(server, threadId, turn) {
     }
     const { gen, send } = run;
     gen.abort.signal.addEventListener('abort', () => abort.abort(), { once: true });
+    const lane = owner.seat && openLane(ctx, gen, { billed: dropPass(threadId) }), moved = lane && takeMove(threadId);
+    const over = lane?.take(owner.seat);
+    lane?.started(threadId);
+    if (moved) send(switchEvent(threadId, moved));
+    if (over) stopGen(gen, `${over.title}。${over.message}`);
     // 没有发起请求的人在等：卡片 30 分钟没人答就拒掉并停下这一轮（目标续跑时尤其如此）
     // family.origin = auto：Codex 自己续跑的轮，不算「用户在聊」（开工回调按非真人发话处理，不清零连续唤醒等计数）
     Object.assign(gen, { cwd, home, approvalPolicy, sandbox, ctxKey: ctx.key, turnOrigin: null, unattended: true, family: { origin: { kind: 'auto' } } });
     const artifacts = artifactCollector({ cwd, home, uploads: ctx.uploads, threadId });
-    const { callbacks, state } = streamCallbacks({ send, gen, cwd, artifacts, ctx, meta: { accountId, adopted: true }, onThread: () => {} });
+    const asking = askWait(ctx, { gen, send, enabled: () => behaviorSettings().askWait });
+    const { callbacks, state, resume } = streamCallbacks({ send, gen, cwd, artifacts, ctx, quiet: asking.holds, meta: { accountId, adopted: true }, onThread: () => {} });
     const approve = approvals.approvalHandler(ctx, { getGen: () => gen, send, signal: gen.abort.signal, unattended: true });
     let userText = '', identity = '', userAttachments = [];
     // D9：用户排队的那条开出来的轮算真人发话（hooksStarted = 开工回调已经按非真人调过了）
@@ -197,6 +237,7 @@ function adopt(server, threadId, turn) {
             send({ type: 'queued-user', text: userText, attachments: userAttachments });
             checkHuman();
           }
+          asking.note(server, method, params);
           approve.onNotification(method, params);
           callbacks.onNotification(method, params);
         },
@@ -212,6 +253,18 @@ function adopt(server, threadId, turn) {
     let r;
     try {
       r = await result;
+      for (let reply; (reply = await asking.next(r));) {
+        if (reply.stopped) { r = { ...r, status: 'interrupted' }; break; }
+        resume();
+        // 续不上（等答复时进程退出、线程载不回来）按失败收尾：这一轮的消息和已做的事照样要落侧车
+        r = await (async () => server.runTurn({
+          message: reply.text, threadId, cwd, signal: abort.signal, ...await againParams(server, threadId, owner),
+          onServerRequest: [live.tools, live.approve], ...live.callbacks,
+          onTurnStarted: (turnId) => { callbacks.onTurnStarted(turnId); asking.started(); },
+        }))().catch((e) => ({ text: '', threadId, status: 'failed', isError: true, errorMsg: messageOf(e, 'Codex App Server 调用失败'), usage: null }));
+      }
+      if (lane) { lane.used(state.turnUsage?.totalTokens); r = lane.settle(r).r; }
+      if (gen.stopText) r = { ...r, status: 'failed', isError: true, errorMsg: gen.stopText, said: true };
       // Plan 模式只给计划（plan item）、正文为空：同发消息那条路，算正常完成
       if (r.status === 'completed' && !String(r.text || '').trim() && state.planText) r = { ...r, text: state.planText, isError: false, errorMsg: '' };
       const attachments = artifacts.collect(threadId, r.text);
@@ -228,6 +281,7 @@ function adopt(server, threadId, turn) {
       try { send({ type: 'error', message: 'Codex 调用失败：' + String(e?.message || e) }); } catch {}
     } finally {
       try { tools.turnEnded(ctx, gen, { text: r?.text || '', status: r?.status || 'failed' }); } catch {}
+      lane?.close();
       run.close();
     }
   })().catch(() => {});

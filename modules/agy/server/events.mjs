@@ -300,7 +300,8 @@ export function convertSessionUpdate(sessionId, update = {}, platform = process.
 }
 
 // 把 session/load 回放的更新序列还原成前端可直接渲染的轮次消息数组
-export function reconstructHistoryMessages(notifications = [], platform = process.platform) {
+/** split：上一句没有回答的，这一句另起一条（update.turn 不同 = 不是同一次发的）；缺省照旧并成一条。 */
+export function reconstructHistoryMessages(notifications = [], platform = process.platform, { split = false } = {}) {
   const messages = [];
   let currentRole = null;
   let currentMsg = null;
@@ -308,6 +309,7 @@ export function reconstructHistoryMessages(notifications = [], platform = proces
   let title = '';
   let commands = [];
   const sawPendingIds = new Set();
+  let turn;
 
   const ensureMessage = (role) => {
     if (currentMsg && currentRole === role) return currentMsg;
@@ -338,6 +340,8 @@ export function reconstructHistoryMessages(notifications = [], platform = proces
           break;
         }
         // 新的一条用户文本分片若前面已经是 assistant，则自然开启新一轮 user 消息
+        if (split && update.turn !== undefined && currentRole === 'user' && turn !== update.turn) currentMsg = null;
+        if (update.turn !== undefined) turn = update.turn;
         const m = ensureMessage('user');
         if (c.type === 'text' && typeof c.text === 'string') {
           if (m.text) m.text += '\n' + c.text;

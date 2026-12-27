@@ -1,5 +1,6 @@
 import { genFinish, retireGen } from '../../runtime/gen.mjs';
 import { busPublish } from '../../runtime/bus.mjs';
+import { ranByAdmin } from '../../runtime/principal.mjs';
 import { beginInflight, endInflight } from '../../runtime/inflight.mjs';
 import { getContextUsage } from '../../runtime/ctx-usage.mjs';
 import { sessionQuestions, pendingFor } from '../../runtime/questions.mjs';
@@ -9,6 +10,7 @@ import { mirrorSessionNow } from '../../runtime/desktop-mirror.mjs';
 import { transcriptTailCwd, collectDeliverables, deliverRoots, deliverAnywhere } from '../../runtime/deliverables.mjs';
 import { noteRunEnd } from '../../runtime/claude-queue.mjs';
 import { noteTurnSettled as noteLimitTurnSettled } from '../../runtime/limit-resume.mjs';
+import { noteNetOutcome, netTurnEnded } from './net-interrupt.mjs';
 import { familyTurnEnded, turnFamilyOf } from '../../runtime/session-family.mjs';
 import { claudeCacheTtl, scheduleClaudeIdleCompact } from '../../runtime/claude-cache.mjs';
 import { getClaudeSettings } from '../../runtime/claude-settings.mjs';
@@ -16,12 +18,13 @@ import { phoneTurnEnd } from '../../runtime/phone-say.mjs';
 import { recordMessageOrigin } from '../../runtime/client-origins.mjs';
 import { recordChatPrefs, notePhoneTools } from '../../runtime/chat-prefs.mjs';
 import { noticeRunStart, noticeRunEnd } from '../../runtime/notices.mjs';
+import { noteQuickDone, noteQuickOutcome } from '../../claude-quick-unread.mjs';
 
 // 一轮的台账：占并发槽、开场广播、收轮结清。
 
 // 每个 caller 同时最多几个对话并行（多对话并发上限）。09-30 维护者要求不设限（原为 3）：并行轮共享
 // 同一个订阅账号的额度和这台 PC 的算力，开得多 5 小时窗烧得快，由使用者自己把握。同一会话永远串行；
-// 注册用户 / 快照访客的全服上限（policy.maxUserTurns / 快照通道）是另一道闸，不受此影响。
+// 注册用户的全服上限（policy.maxUserTurns）是另一道闸，不受此影响。
 // 小内存服务器（Muse Bridge 的 8G VM 等）由部署用 BRIDGE_MAX_PARALLEL_CHATS 给个数（正整数，别的值当不限）。
 export const MAX_PARALLEL_CHATS = (() => {
   const n = Number(process.env.BRIDGE_MAX_PARALLEL_CHATS);
@@ -41,13 +44,15 @@ export function newGen(run, userText, src, sid, atts) {
     subscribers: new Set(),
     abort: run.abort,
     done: false,
+    lent: ranByAdmin(run.plan && run.plan.ctx),   // 管理员代成员发起的：别的消息能不能插进来看它（session-family/wake.mjs crossLane、routes/chat.mjs）
+    billed: !!(run.plan && run.plan.billTo && !run.plan.selfPaid),   // 花的是服主的，而且开跑前过了额度闸（member-accounts/lease.mjs）
     startedAt: Date.now(), // boundary for reattach: transcript msgs at/after this belong to this in-flight turn
     settled: new Promise((r) => { run.settleGen = r; }),
     // 协作在跑表（src/collab/claude-driver.mjs）：这一轮的工作目录，与一个现取本体状态的探针（悬停 / 型号 / 后台任务电平）。
     // 只是挂个引用，热路径上不做任何事；最近一步由 frames.mjs 经 collab/step.mjs 记到 collabStep 上。
     collabCwd: (run.plan && run.plan.ctx && run.plan.ctx.cwd) || '',
     collabProbe: () => ({
-      held: !!(run.heldResult && !run.doneEmitted && (!run.gen.bgStageSent || run.gen.bgWait)),
+      held: !!(run.heldResult && !run.doneEmitted && !run.heldBusy),
       model: run.runModel || (run.plan && run.plan.model) || '',
       bgTasks: run.bgTasks,
       cutShells: run.cutShells,
@@ -121,7 +126,7 @@ export function recordOrigin(run) {
 }
 
 // 手机工具组粘在会话上（runtime/chat-prefs.mjs 的 notePhoneTools）：这一轮真挂上了就记下，之后的轮不管从哪台设备发都照挂。
-// 时机同 recordPrefs：续聊开跑就记，新会话（含被接管的预热进程）等 init 拿到 id 再记。快照访客的会话不记（铸造者的会话不归它改）。
+// 时机同 recordPrefs：续聊开跑就记，新会话（含被接管的预热进程）等 init 拿到 id 再记。插件沙箱的会话不记。
 export function recordPhoneTools(run) {
   const { ctx, snap, phoneFsOn, phoneControlOn } = run.plan;
   if (run.phoneToolsRecorded || snap || !run.gen.sessionId || (!phoneFsOn && !phoneControlOn)) return;
@@ -169,11 +174,16 @@ export function retireTurn(run) {
   if (run.gen.sessionId) phoneTurnEnd(ctx.key, run.gen.sessionId);
   // 别的设备据此把呼吸点熄掉、并（若正看着这个会话）在直播流收尾后转回静态跟随。
   // pending：这一轮的卡都作废了，但同会话还可能扣着跨会话消息等你确认（pendingFor 把它算上）——别让 run.end 把那颗点熄了
-  if (run.gen.sessionId) busPublish(ctx.key, { type: 'run.end', sessionId: run.gen.sessionId, pending: pendingFor(run.gen.sessionId, ctx.key) });
+  // unread：临时对话才带，跑完还没看过的在侧栏继续列着（claude-quick-unread.mjs）
+  let unread = null;
+  try { unread = noteQuickOutcome(ctx, run.gen); } catch (e) { console.log('[quick] unread failed:', e && e.message); }
+  if (run.gen.sessionId) busPublish(ctx.key, { type: 'run.end', sessionId: run.gen.sessionId, pending: pendingFor(run.gen.sessionId, ctx.key), ...(unread === null ? {} : { unread }) });
   // 会话消息通知（runtime/notices.mjs）：完成 / 出错按会话各出一条（手机后台服务、网页横幅、铃声震动都读它）
   try { noticeRunEnd(ctx, run.gen); } catch (e) { console.log('[notices] turn-end failed:', e && e.message); }
   // 这一轮收尾了：有排队消息（Ctrl+Enter）就合并发出（claude-queue.mjs，稍后检查确实没有新一轮接上）
   if (run.gen.sessionId) noteRunEnd(ctx.key, run.gen.sessionId);
+  // 等网络恢复的续跑（net-interrupt.mjs）：这一轮的结局先记好，下面的汇报要看它还排不排着
+  netTurnEnded(run);
   // 会话派生：子会话这一轮是父会话发起的 → 汇报进父会话收件箱，该唤醒谁就唤醒谁（session-family.mjs）
   if (run.gen.sessionId && !snap) { try { familyTurnEnded(ctx, run.gen); } catch (e) { console.log('[family] turn-end hook failed:', e && e.message); } }
   // 设置「提示缓存快过期时 = 自动压缩」：按这个会话的缓存寿命排一次空闲压缩（runtime/claude-cache.mjs；新一轮开跑就撤）
@@ -196,6 +206,7 @@ export function emitDone(run, rmsg) {
   const { ctx, snap, custom } = run.plan;
   if (run.doneEmitted) return;
   run.doneEmitted = true;
+  noteNetOutcome(run, rmsg);   // 要在 done 之前：提示行晚于 done 前端不收
   // 正常收尾：之前撞的限额（若有）翻篇，等着的自动续跑作废（续跑轮自己跑完也走这里）。
   if (!snap && (rmsg.session_id || run.gen.sessionId)) noteLimitTurnSettled(ctx.key, rmsg.session_id || run.gen.sessionId);
   // 每轮结束刷新 Desktop 索引（最后活动时刻、标题、归档态）；Desktop 接手过的那份不再碰
@@ -231,4 +242,5 @@ export function emitDone(run, rmsg) {
     sessionId: rmsg.session_id,
     ...(attachments.length ? { attachments } : {}),
   });
+  try { noteQuickDone(ctx, run.gen); } catch (e) { console.log('[quick] unread failed:', e && e.message); }
 }

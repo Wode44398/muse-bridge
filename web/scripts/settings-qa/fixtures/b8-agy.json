@@ -1,0 +1,1138 @@
+{
+ "pages": [
+  "agents/agy",
+  "agents/agy/accounts",
+  "agents/agy/account",
+  "agents/agy/account-new",
+  "agents/agy/new",
+  "agents/agy/chat",
+  "agents/agy/tools",
+  "agents/agy/mcp",
+  "agents/agy/plugins",
+  "agents/agy/sessions",
+  "agents/agy/advanced"
+ ],
+ "replies": {
+  "GET /api/agents": {
+   "shape": {
+    "ok": "boolean",
+    "features": {
+     "multiUser": "boolean",
+     "remoteAdmin": "boolean"
+    },
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "multiUser": "boolean",
+      "fullTrust": "boolean",
+      "switch": "boolean",
+      "runnable": "boolean",
+      "authed": "boolean",
+      "enabled": "boolean",
+      "note": "string",
+      "module": {
+       "any": [
+        "null",
+        {
+         "id": "string",
+         "label": "string",
+         "agents": [
+          "string"
+         ],
+         "installed": "boolean",
+         "loaded": "boolean",
+         "source": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "dir": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "version": "string",
+         "error": "null"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "body": {
+    "ok": true,
+    "features": {
+     "multiUser": true,
+     "remoteAdmin": false
+    },
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude Code",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     }
+    ]
+   }
+  },
+  "GET /api/agy/settings": {
+   "shape": {
+    "settings": {
+     "defaultModel": "string",
+     "defaultThoughtLevel": "string",
+     "defaultMode": "string",
+     "defaultCwd": "string",
+     "defaultProjectId": "string",
+     "additionalDirectories": [
+      "string"
+     ],
+     "systemPromptAppend": "string",
+     "bridgeTools": {
+      "enabled": "boolean",
+      "media": "boolean",
+      "ui": "boolean",
+      "phoneFiles": "boolean",
+      "bridgeOps": "boolean",
+      "browser": "boolean",
+      "terminal": "boolean",
+      "workspace": "boolean",
+      "device": "boolean",
+      "visualize": "boolean",
+      "sessions": "boolean",
+      "phoneControl": "boolean",
+      "pr": "boolean",
+      "projectMemory": "boolean",
+      "pluginTools": "boolean",
+      "remoteConnectors": "boolean"
+     },
+     "theme": "string",
+     "particles": "boolean",
+     "fontSize": "string",
+     "fontScale": "number",
+     "debugMode": "boolean"
+    },
+    "defaults": {
+     "defaultModel": "string",
+     "defaultThoughtLevel": "string",
+     "defaultMode": "string",
+     "defaultCwd": "string",
+     "defaultProjectId": "string",
+     "additionalDirectories": [],
+     "systemPromptAppend": "string",
+     "bridgeTools": {
+      "enabled": "boolean",
+      "media": "boolean",
+      "ui": "boolean",
+      "phoneFiles": "boolean",
+      "bridgeOps": "boolean",
+      "browser": "boolean",
+      "terminal": "boolean",
+      "workspace": "boolean",
+      "device": "boolean",
+      "visualize": "boolean",
+      "search": "boolean",
+      "sessions": "boolean",
+      "phoneControl": "boolean",
+      "pr": "boolean",
+      "projectMemory": "boolean",
+      "pluginTools": "boolean",
+      "remoteConnectors": "boolean"
+     },
+     "theme": "string",
+     "particles": "boolean",
+     "fontSize": "string",
+     "fontScale": "number",
+     "debugMode": "boolean"
+    },
+    "hiddenCount": "number",
+    "phonePluginOn": "boolean"
+   },
+   "body": {
+    "settings": {
+     "defaultModel": "gemini-4-neon",
+     "defaultThoughtLevel": "medium",
+     "defaultMode": "auto",
+     "defaultCwd": "D:/work/site",
+     "defaultProjectId": "p-1",
+     "additionalDirectories": [
+      "D:/work/shared",
+      "E:/资料/示例"
+     ],
+     "systemPromptAppend": "- 默认使用简体中文与用户沟通。\n- 破坏性操作前先向用户确认。\n- 提交说明写清楚改了什么。",
+     "bridgeTools": {
+      "enabled": true,
+      "media": true,
+      "ui": true,
+      "phoneFiles": true,
+      "bridgeOps": true,
+      "browser": true,
+      "terminal": true,
+      "workspace": true,
+      "device": true,
+      "visualize": true,
+      "sessions": true,
+      "phoneControl": true,
+      "pr": true,
+      "projectMemory": true,
+      "pluginTools": true,
+      "remoteConnectors": true
+     },
+     "theme": "system",
+     "particles": true,
+     "fontSize": "md",
+     "fontScale": 100,
+     "debugMode": false
+    },
+    "defaults": {
+     "defaultModel": "gemini-4-neon",
+     "defaultThoughtLevel": "medium",
+     "defaultMode": "default",
+     "defaultCwd": "",
+     "defaultProjectId": "",
+     "additionalDirectories": [],
+     "systemPromptAppend": "- 默认使用简体中文与用户沟通。\n- 破坏性操作前先向用户确认。",
+     "bridgeTools": {
+      "enabled": true,
+      "media": true,
+      "ui": true,
+      "phoneFiles": true,
+      "bridgeOps": true,
+      "browser": true,
+      "terminal": true,
+      "workspace": true,
+      "device": true,
+      "visualize": true,
+      "sessions": true,
+      "phoneControl": true,
+      "pr": true,
+      "projectMemory": true,
+      "pluginTools": true,
+      "remoteConnectors": true,
+      "search": true
+     },
+     "theme": "system",
+     "particles": true,
+     "fontSize": "md",
+     "fontScale": 100,
+     "debugMode": false
+    },
+    "hiddenCount": 3,
+    "phonePluginOn": true
+   },
+   "amended": "加了两个附加目录"
+  },
+  "GET /api/agy/status": {
+   "body": {
+    "running": true,
+    "state": "running",
+    "stoppedAfterCrashes": false,
+    "crashCount": 0,
+    "lastExitReason": null,
+    "authState": "authed",
+    "pid": 4200,
+    "startedAt": 1766290000000,
+    "uptimeMs": 7980000,
+    "cliInstalled": true,
+    "cliPath": "D:/示例/agy.exe",
+    "daemonCwd": "D:/示例/daemon-cwd",
+    "logFile": "D:/示例/acp.log",
+    "tier": null,
+    "catalog": {
+     "models": null,
+     "modes": null,
+     "configOptions": []
+    },
+    "mountedSessions": [
+     "s-1",
+     "s-2"
+    ],
+    "activeTurns": [
+     "s-1"
+    ],
+    "cliVersion": "1.6.1",
+    "account": {
+     "authed": true,
+     "email": "main@example.com",
+     "authMethod": "consumer",
+     "tier": null
+    },
+    "logInfo": {
+     "path": "D:/示例/agy/acp.log",
+     "exists": true,
+     "size": 2048
+    },
+    "hiddenCount": 3,
+    "defaultCwd": "D:/work",
+    "fallbackCapabilities": {
+     "models": [],
+     "modes": [
+      {
+       "id": "default",
+       "name": "Default"
+      },
+      {
+       "id": "accept-edits",
+       "name": "Accept edits"
+      },
+      {
+       "id": "auto",
+       "name": "Auto"
+      },
+      {
+       "id": "plan",
+       "name": "Plan"
+      }
+     ],
+     "efforts": [],
+     "defaults": {
+      "model": "gemini-4-neon",
+      "effort": "medium",
+      "mode": "default"
+     }
+    }
+   },
+   "unrecorded": "回包很大又随 agy 版本变，只留设置页用到的几格；照实例里的回包与 modules/agy/server/routes/agy.mjs 的 /api/agy/status 核对"
+  },
+  "GET /api/agy/pool": {
+   "shape": {
+    "accounts": [
+     {
+      "id": "string",
+      "label": "string",
+      "active": "boolean",
+      "source": "string",
+      "hasToken": "boolean",
+      "tokenTail": "string",
+      "email": "string",
+      "plan": "string",
+      "autoPlan": "string",
+      "effectivePlan": "string",
+      "tierId": "string",
+      "tierName": "string",
+      "hasProject": "boolean",
+      "addedAt": "number",
+      "frozen": "boolean",
+      "frozenAt": "number",
+      "frozenUntil": "number"
+     }
+    ],
+    "router": {
+     "settings": {
+      "enabled": "boolean",
+      "strategy": "string",
+      "seamless": "boolean"
+     },
+     "blocks": {
+      "*": {
+       "gemini": {
+        "any": [
+         "null",
+         {
+          "until": "number",
+          "type": "string"
+         }
+        ]
+       },
+       "tp": {
+        "any": [
+         "null",
+         {
+          "until": "number",
+          "type": "string"
+         }
+        ]
+       }
+      }
+     },
+     "log": [
+      {
+       "at": "number",
+       "from": "string",
+       "fromLabel": "string",
+       "to": "string",
+       "toLabel": "string",
+       "reason": "string",
+       "model": "string",
+       "group": "string"
+      }
+     ],
+     "dispatch": {
+      "accounts": {
+       "*": {
+        "tasks": "number"
+       }
+      },
+      "running": []
+     }
+    },
+    "upstream": {
+     "running": "boolean",
+     "port": "number",
+     "controlCache": {
+      "size": "number",
+      "hits": "number",
+      "misses": "number",
+      "stores": "number"
+     }
+    },
+    "localAuthed": "boolean",
+    "authMode": "string",
+    "manualTokenSupported": "boolean"
+   },
+   "body": {
+    "accounts": [
+     {
+      "id": "ag-1",
+      "label": "默认账号",
+      "active": true,
+      "source": "local",
+      "hasToken": false,
+      "tokenTail": "",
+      "email": "main@example.com",
+      "plan": "",
+      "autoPlan": "ultra",
+      "effectivePlan": "ultra",
+      "tierId": "",
+      "tierName": "",
+      "hasProject": true,
+      "addedAt": 1766000000000,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0
+     },
+     {
+      "id": "ag-2",
+      "label": "工作室",
+      "active": false,
+      "source": "oauth",
+      "hasToken": true,
+      "tokenTail": "a1b2c3",
+      "email": "ag-2@example.com",
+      "plan": "",
+      "autoPlan": "pro",
+      "effectivePlan": "pro",
+      "tierId": "",
+      "tierName": "",
+      "hasProject": true,
+      "addedAt": 1766000000000,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0
+     },
+     {
+      "id": "ag-3",
+      "label": "备用",
+      "active": false,
+      "source": "oauth",
+      "hasToken": true,
+      "tokenTail": "a1b2c3",
+      "email": "ag-3@example.com",
+      "plan": "",
+      "autoPlan": "free",
+      "effectivePlan": "free",
+      "tierId": "",
+      "tierName": "",
+      "hasProject": true,
+      "addedAt": 1766000000000,
+      "frozen": false,
+      "frozenAt": 0,
+      "frozenUntil": 0
+     }
+    ],
+    "router": {
+     "settings": {
+      "enabled": true,
+      "strategy": "fill",
+      "seamless": true
+     },
+     "blocks": {
+      "ag-3": {
+       "gemini": {
+        "until": 4102477200000,
+        "type": "auth"
+       },
+       "tp": {
+        "until": 4102477200000,
+        "type": "auth"
+       }
+      }
+     },
+     "log": [
+      {
+       "at": 1766300000000,
+       "from": "ag-2",
+       "fromLabel": "工作室",
+       "to": "ag-1",
+       "toLabel": "默认账号",
+       "reason": "gemini_5h",
+       "model": "",
+       "group": "gemini"
+      }
+     ],
+     "dispatch": {
+      "accounts": {
+       "ag-1": {
+        "tasks": 1
+       }
+      },
+      "running": []
+     }
+    },
+    "upstream": {
+     "running": true,
+     "port": 50000,
+     "controlCache": {
+      "size": 0,
+      "hits": 0,
+      "misses": 0,
+      "stores": 0
+     }
+    },
+    "localAuthed": true,
+    "authMode": "oauth",
+    "manualTokenSupported": true
+   },
+   "amended": "实例里没有登录过的账号；blocks、log、dispatch 照 modules/agy/server/pool/router.mjs 的 routerStatus() 与 doGlobalSwitch() 核对"
+  },
+  "GET /api/agy/pool/usage": {
+   "shape": {
+    "usage": {
+     "*": {
+      "buckets": [],
+      "gemini_5h": {
+       "any": [
+        "null",
+        {
+         "usedPct": "number",
+         "resetAt": "number"
+        }
+       ]
+      },
+      "gemini_weekly": {
+       "any": [
+        "null",
+        {
+         "usedPct": "number",
+         "resetAt": "number"
+        }
+       ]
+      },
+      "tp_5h": {
+       "any": [
+        "null",
+        {
+         "usedPct": "number",
+         "resetAt": "number"
+        }
+       ]
+      },
+      "tp_weekly": {
+       "any": [
+        "null",
+        {
+         "usedPct": "number",
+         "resetAt": "number"
+        }
+       ]
+      },
+      "plan": "string",
+      "tierName": "string",
+      "email": "string",
+      "at": "number",
+      "error": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "stale": "boolean"
+     }
+    }
+   },
+   "body": {
+    "usage": {
+     "ag-1": {
+      "buckets": [],
+      "gemini_5h": {
+       "usedPct": 22,
+       "resetAt": 4102477200000
+      },
+      "gemini_weekly": {
+       "usedPct": 46,
+       "resetAt": 4102477200000
+      },
+      "tp_5h": {
+       "usedPct": 61,
+       "resetAt": 4102477200000
+      },
+      "tp_weekly": {
+       "usedPct": 38,
+       "resetAt": 4102477200000
+      },
+      "plan": "ultra",
+      "tierName": "",
+      "email": "",
+      "at": 1766300000000,
+      "error": null,
+      "stale": false
+     },
+     "ag-2": {
+      "buckets": [],
+      "gemini_5h": {
+       "usedPct": 5,
+       "resetAt": 4102477200000
+      },
+      "gemini_weekly": {
+       "usedPct": 12,
+       "resetAt": 4102477200000
+      },
+      "tp_5h": {
+       "usedPct": 94,
+       "resetAt": 4102477200000
+      },
+      "tp_weekly": {
+       "usedPct": 71,
+       "resetAt": 4102477200000
+      },
+      "plan": "pro",
+      "tierName": "",
+      "email": "",
+      "at": 1766300000000,
+      "error": null,
+      "stale": false
+     },
+     "ag-3": {
+      "buckets": [],
+      "gemini_5h": null,
+      "gemini_weekly": null,
+      "tp_5h": null,
+      "tp_weekly": null,
+      "plan": "free",
+      "tierName": "",
+      "email": "",
+      "at": 1766300000000,
+      "error": "Google 授权失效",
+      "stale": false
+     }
+    }
+   },
+   "amended": "四个窗口照 modules/agy/server/pool/quota.mjs 的 formatEntry() 核对"
+  },
+  "GET /api/agy/projects": {
+   "shape": {
+    "projects": [
+     {
+      "id": "string",
+      "name": "string",
+      "path": "string"
+     }
+    ],
+    "order": []
+   },
+   "body": {
+    "projects": [
+     {
+      "id": "p-1",
+      "name": "site",
+      "path": "D:/work/site"
+     },
+     {
+      "id": "p-2",
+      "name": "api",
+      "path": "D:/work/api"
+     }
+    ],
+    "order": []
+   },
+   "amended": "实例里没有项目；三格照 modules/agy/server/projects.mjs 核对"
+  },
+  "GET /api/agy/mcp": {
+   "shape": {
+    "ok": "boolean",
+    "parseError": "boolean",
+    "items": [
+     {
+      "name": "string",
+      "type": "string",
+      "enabled": "boolean",
+      "target": "string",
+      "command": "string",
+      "args": [
+       "string"
+      ],
+      "url": "string",
+      "envKeys": [
+       "string"
+      ],
+      "headerKeys": []
+     }
+    ],
+    "rawOutput": "string"
+   },
+   "body": {
+    "ok": true,
+    "parseError": false,
+    "items": [
+     {
+      "name": "filesystem",
+      "type": "stdio",
+      "enabled": true,
+      "target": "npx -y @modelcontextprotocol/server-filesystem D:/work",
+      "command": "npx",
+      "args": [
+       "-y"
+      ],
+      "url": "",
+      "envKeys": [],
+      "headerKeys": []
+     },
+     {
+      "name": "issues",
+      "type": "http",
+      "enabled": false,
+      "target": "https://mcp.example.com/sse",
+      "command": "",
+      "args": [],
+      "url": "https://mcp.example.com/sse",
+      "envKeys": [
+       "API_KEY"
+      ],
+      "headerKeys": []
+     }
+    ],
+    "rawOutput": ""
+   },
+   "amended": "实例里没有配置；一项照 modules/agy/server/cli-ops.mjs 的 parseMcpListOutput() 核对"
+  },
+  "GET /api/agy/plugins": {
+   "shape": {
+    "ok": "boolean",
+    "parseError": "boolean",
+    "items": [
+     {
+      "name": "string",
+      "enabled": "boolean",
+      "version": "string",
+      "source": "string",
+      "path": "string"
+     }
+    ],
+    "rawOutput": "string"
+   },
+   "body": {
+    "ok": true,
+    "parseError": false,
+    "items": [
+     {
+      "name": "review-kit",
+      "enabled": true,
+      "version": "1.2.0",
+      "source": "marketplace",
+      "path": "D:/示例/plugins/review-kit"
+     },
+     {
+      "name": "notes",
+      "enabled": false,
+      "version": "0.4.1",
+      "source": "local",
+      "path": "D:/示例/plugins/notes"
+     }
+    ],
+    "rawOutput": ""
+   },
+   "amended": "实例里没有装插件；一项照 modules/agy/server/cli-ops.mjs 的 parsePluginListOutput() 核对"
+  },
+  "GET /api/harness/agy": {
+   "unrecorded": "字段照实例里 /api/harness/agy 的回包；没有时间就会再查一次，所以写成刚查过",
+   "body": {
+    "agent": "agy",
+    "name": "Antigravity CLI",
+    "current": "1.6.1",
+    "parts": [],
+    "latest": "1.6.1",
+    "latestParts": [],
+    "newer": false,
+    "behind": 0,
+    "checkedAt": 4102477200000,
+    "checkError": null,
+    "source": "system",
+    "path": "D:/示例/agy.exe",
+    "update": {
+     "can": true,
+     "how": "",
+     "restart": false,
+     "cancel": false
+    },
+    "job": null,
+    "autoUpdate": null
+   }
+  },
+  "GET /api/modules": {
+   "unrecorded": "同 b8-codex",
+   "body": {
+    "modules": [
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "agents": [
+       "studio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "agents": [
+       "codex"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "agents": [
+       "agy"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "agents": [
+       "dimensio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     }
+    ],
+    "buildId": null,
+    "restartNeeded": false,
+    "release": {
+     "ok": false,
+     "code": "source",
+     "reason": ""
+    }
+   }
+  }
+ },
+ "writes": {
+  "agy.defaultMode": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "defaultMode": "$next"
+   }
+  },
+  "agy.defaultProjectId": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "defaultProjectId": "$next"
+   }
+  },
+  "agy.theme": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "theme": "$next"
+   }
+  },
+  "agy.fontSize": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "fontSize": "$next"
+   }
+  },
+  "agy.prompt": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "systemPromptAppend": "$next"
+   }
+  },
+  "agy.debugMode": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "debugMode": "$next"
+   }
+  },
+  "agy.tool.enabled": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "enabled": "$next"
+    }
+   }
+  },
+  "agy.tool.media": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "media": "$next"
+    }
+   }
+  },
+  "agy.tool.ui": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "ui": "$next"
+    }
+   }
+  },
+  "agy.tool.phoneFiles": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "phoneFiles": "$next"
+    }
+   }
+  },
+  "agy.tool.bridgeOps": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "bridgeOps": "$next"
+    }
+   }
+  },
+  "agy.tool.browser": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "browser": "$next"
+    }
+   }
+  },
+  "agy.tool.terminal": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "terminal": "$next"
+    }
+   }
+  },
+  "agy.tool.workspace": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "workspace": "$next"
+    }
+   }
+  },
+  "agy.tool.device": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "device": "$next"
+    }
+   }
+  },
+  "agy.tool.visualize": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "visualize": "$next"
+    }
+   }
+  },
+  "agy.tool.sessions": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "sessions": "$next"
+    }
+   }
+  },
+  "agy.tool.phoneControl": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "phoneControl": "$next"
+    }
+   }
+  },
+  "agy.tool.pr": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "pr": "$next"
+    }
+   }
+  },
+  "agy.tool.projectMemory": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "projectMemory": "$next"
+    }
+   }
+  },
+  "agy.tool.pluginTools": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "pluginTools": "$next"
+    }
+   }
+  },
+  "agy.tool.remoteConnectors": {
+   "request": "POST /api/agy/settings",
+   "body": {
+    "bridgeTools": {
+     "remoteConnectors": "$next"
+    }
+   }
+  },
+  "agyPool.auto": {
+   "request": "POST /api/agy/pool/router",
+   "body": {
+    "enabled": "$next"
+   }
+  },
+  "agyPool.strategy": {
+   "request": "POST /api/agy/pool/router",
+   "body": {
+    "strategy": "$next"
+   }
+  },
+  "agyPool.seamless": {
+   "request": "POST /api/agy/pool/router",
+   "body": {
+    "seamless": "$next"
+   }
+  },
+  "agyAccount.label": {
+   "request": "POST /api/agy/pool/update",
+   "body": {
+    "id": "ag-2",
+    "label": "$next"
+   }
+  },
+  "agyAccount.plan": {
+   "request": "POST /api/agy/pool/update",
+   "body": {
+    "id": "ag-2",
+    "plan": "$next"
+   }
+  },
+  "agyMcp.list": {
+   "request": "POST /api/agy/mcp/toggle",
+   "body": {
+    "name": "$item",
+    "enabled": "$next"
+   }
+  },
+  "agyPlugins.list": {
+   "request": "POST /api/agy/plugins/toggle",
+   "body": {
+    "name": "$item",
+    "enabled": "$next"
+   }
+  }
+ }
+}

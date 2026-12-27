@@ -4,11 +4,20 @@
   //   vertex / claude / dkey / builtin（Studio 的本机图像模型，HubBuiltin）→ 这里的外框：宽屏居中对话框（.ov-scrim / .ov-panel），窄屏整页从右推入；
   //   sheet 变空后外框先放退场动画再卸载，所以画的是本地的 shown，不直接画 hubUi.sheet。
   // 任一浮层关掉（sheet 由非空变空）后重拉总览与 Claude 服务：首页那几行要跟上刚才的改动。
-  import { untrack, tick } from 'svelte';
+  import { setContext, untrack, tick } from 'svelte';
+  import './look.css';
   import HubService from './HubService.svelte';
   import HubVertex from './HubVertex.svelte';
   import HubBuiltin from './HubBuiltin.svelte';
+  import HubBar from './HubBar.svelte';
+  import HubHead from './HubHead.svelte';
   import SearchOverlays from './search/SearchOverlays.svelte';
+  import AskBody from '../../look/AskBody.svelte';
+  import Pop from '../../look/Pop.svelte';
+  import { LookState, provideLook } from '../../look/context.svelte.js';
+  import { layered } from '../../look/layers.js';
+  import { closeHubAsk, hubConfirm, looseAsk } from './confirm.svelte.js';
+  import { provideHead } from './head.js';
   import BrandLogo from './BrandLogo.svelte';
   import ProviderEditor from '../claude/providers/ProviderEditor.svelte';
   import { hub, hubUi, loadHub, openHubSheet, closeHubSheet, PROTO_NAME } from '../../lib/modelHub.svelte.js';
@@ -17,13 +26,14 @@
   import { ds, setVendorKey, errOf, setErr } from '../../lib/dimensioSettings.svelte.js';
   import { loadPage } from '../../modules/pages.js';
   import { pushBackLayer } from '../../lib/nav.js';
-  import { uiConfirm, uiAlert } from '../../lib/dialogs.js';
+  import { uiAlert } from '../../lib/dialogs.js';
   import { activeRequest } from '../../lib/dialogState.svelte.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { DUR, reduced } from '../../lib/motion.js';
   import { providerOf, providerInfo } from '../../../../src/model-knowledge/brands.mjs';
   import { t } from '../../lib/i18n.js';
 
+  setContext('hub-look', () => hubUi.look);   // 里面的开关（settings/SToggle）据此不换成 iOS 那一种
   const MINE = new Set(['vertex', 'claude', 'dkey', 'builtin']);
 
   let shown = $state(null);         // 外框正在画的浮层（退场动画期间 hubUi.sheet 已空，它还在）
@@ -55,6 +65,22 @@
     return () => mq.removeEventListener?.('change', on);
   });
 
+  // 从新设置外壳里打开时，里面的下拉、确认、返回钮是多孔桥那一套（look/）：宽窄、触屏、返回层由这里告诉它们
+  const lk = provideLook(new LookState());
+  const coarse = window.matchMedia?.('(pointer: coarse)');
+  let finger = $state(!!coarse?.matches);
+  $effect(() => { const on = () => { finger = coarse.matches; }; coarse?.addEventListener?.('change', on); return () => coarse?.removeEventListener?.('change', on); });
+  lk.layer = (close) => pushBackLayer(close);
+  $effect.pre(() => { lk.phone = narrow; lk.touch = finger; });
+  let y = $state(0);                // 手机上正文滚了多少：页名滚走以后返回钮长开
+  const scrolls = (e) => { if (e.target.matches?.('[data-lk-scroll]')) y = e.target.scrollTop; };
+  provideHead({ get on() { return hubUi.look && narrow; }, get title() { return title; }, get sub() { return ''; } });
+  // 没有哪一行认领的确认，从叫出它的那颗按钮底下长出来；放不下就往上让
+  const spot = $derived.by(() => { const r = looseAsk()?.from; return r && r.width ? { top: Math.max(16, Math.min(r.bottom + 8, innerHeight - 240)), right: Math.max(16, Math.min(innerWidth - r.right, innerWidth - 376)) } : { top: Math.round(innerHeight / 4), right: Math.round(innerWidth / 2 - 180) }; });
+
+  // 浮层或设置从别处关掉了：还问着的当作没答应，不留到下次打开
+  $effect(() => { if (!hubUi.sheet || !hubUi.look) untrack(closeHubAsk); });
+
   const keyOf = (s) => (s ? s.type + ':' + (s.id || (s.presets ? 'presets' : '') || s.vendor?.id || '') : '');
 
   $effect(() => {
@@ -71,7 +97,7 @@
       clearTimeout(exitTimer);
       if (!shown && !closing) returnTo = document.activeElement;
       closing = false;
-      if (reopen || keyOf(shown) !== keyOf(s)) begin(s);
+      if (reopen || keyOf(shown) !== keyOf(s)) { y = 0; begin(s); }
       shown = s;
     } else if (shown) {
       // 关掉了，或换成了自带外框的 service / studio：这一层放退场
@@ -139,9 +165,9 @@
     if (p) { edit(p, false); return; }
     const why = cp.err || t('此模型服务已被删除');
     closeHubSheet();
-    uiAlert(why, { type: 'error' });
+    if (hubUi.look) showToast(why, 'err'); else uiAlert(why, { type: 'error' });
   }
-  function edit(src, viaPresets) { cEditing = src; fromPresets = viaPresets; editorKey++; dirty = false; view = 'edit'; }
+  function edit(src, viaPresets) { y = 0; cEditing = src; fromPresets = viaPresets; editorKey++; dirty = false; view = 'edit'; }
   function pickPreset(pr) {
     edit(pr ? { name: pr.name, note: pr.note || '', preset: pr.id, protocol: pr.protocol, baseUrl: pr.baseUrl, authStyle: pr.authStyle, compat: pr.compat || {}, models: [] }
       : { name: '', protocol: 'anthropic', baseUrl: '', models: [] }, true);
@@ -151,14 +177,14 @@
   const canStepBack = $derived(!!shown?.back || (shown?.type === 'claude' && view === 'edit' && fromPresets && !cEditing?.id));
   function stepBack() {
     if (shown?.back) { dirty = false; openHubSheet(shown.back); return; }
-    view = 'presets'; cEditing = null; dirty = false;
+    y = 0; view = 'presets'; cEditing = null; dirty = false;
   }
 
   async function okToLeave() {
     if (!dirty) return true;
     if (asking) return false;
     asking = true;
-    try { return await uiConfirm(t('放弃未保存的更改？')); }
+    try { return await hubConfirm(t('放弃未保存的更改？'), hubUi.look ? { danger: true, okLabel: t('放弃') } : undefined); }
     finally { asking = false; }
   }
   // 返回键 / Esc / 点遮罩 / 左上角返回：有上一级先回上一级
@@ -213,7 +239,7 @@
     if (!shown || closing) return;
     // 冒泡阶段、看 defaultPrevented：编辑器里的下拉 / 输入法 / 应用内对话框先接 Esc，它们没要才轮到外框
     const key = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || activeRequest()) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || activeRequest() || layered()) return;
       e.preventDefault();
       back();
     };
@@ -260,14 +286,14 @@
     loadPage.studioProviders().then((m) => { StudioComp = m.default; }).catch(() => {
       if (hubUi.sheet?.type !== 'studio') return;
       closeHubSheet();
-      uiAlert(t('此服务器未安装 Media Studio'), { type: 'error' });
+      if (hubUi.look) showToast(t('此服务器未安装 Media Studio'), 'err'); else uiAlert(t('此服务器未安装 Media Studio'), { type: 'error' });
     });
   });
   const studioKey = $derived(hubUi.sheet?.type === 'studio' ? JSON.stringify(hubUi.sheet.initial || null) : '');
 </script>
 
 {#snippet msg(err, retry)}
-  <div class="scroll">
+  <div class="scroll" data-lk-scroll><HubHead />
     <div class="msg" role={err ? 'alert' : 'status'}>
       <span class="msg-tx">{err || t('正在读取…')}</span>
       {#if err}<button type="button" class="btn" onclick={retry}>{t('重试')}</button>{/if}
@@ -276,7 +302,7 @@
 {/snippet}
 
 {#if hubUi.sheet?.type === 'service'}
-  <HubService sheet={hubUi.sheet} onClose={closeHubSheet} />
+  <HubService sheet={hubUi.sheet} onClose={closeHubSheet} look={hubUi.look} />
 {/if}
 
 <SearchOverlays />
@@ -290,10 +316,10 @@
 {#if shown}
   {@const s = shown}
   <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div class="hov" class:narrow class:ov-scrim={!narrow} class:closing role="presentation" onpointerdown={scrimDown} onclick={scrimClick}>
+  <div class="hov" class:hbl={hubUi.look} class:look={hubUi.look} class:phone={hubUi.look && narrow} class:narrow class:ov-scrim={!narrow} class:closing role="presentation" onpointerdown={scrimDown} onclick={scrimClick}>
     <div class="panel {s.type}" class:ov-panel={!narrow} class:push={narrow} class:closing bind:this={panel}
-      role="dialog" aria-modal="true" aria-label={title || t('模型中心')} tabindex="-1">
-      <header class="top">
+      role="dialog" aria-modal="true" aria-label={title || t('模型中心')} tabindex="-1" onscrollcapture={scrolls} style:--lk-m={hubUi.look && narrow ? Math.min(1, y / 40) : null}>
+      {#if hubUi.look && narrow}<HubBar {title} {y} onback={back} />{:else}<header class="top">
         {#if narrow || canStepBack}
           <button type="button" class="hbtn" aria-label={canStepBack ? t('返回') : t('关闭')} onclick={back}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" /></svg>
@@ -307,7 +333,7 @@
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" /></svg>
           </button>
         {/if}
-      </header>
+      </header>{/if}
 
       {#if s.type === 'vertex'}
         {#if hub.vertex}
@@ -334,7 +360,7 @@
             {/key}
           </div>
         {:else if view === 'presets' && cp.ok}
-          <div class="scroll">
+          <div class="scroll" data-lk-scroll><HubHead />
             <div class="pgrid">
               <button type="button" class="ptile blank" onclick={() => pickPreset(null)}>
                 <span class="av plain" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11" /></svg></span>
@@ -355,7 +381,7 @@
         {/if}
 
       {:else if s.type === 'dkey'}
-        <div class="scroll kscroll">
+        <div class="scroll kscroll" data-lk-scroll><HubHead />
           <div class="keyform">
             <label class="fl" for="hub-vkey">API Key</label>
             <!-- svelte-ignore a11y_autofocus -->
@@ -372,6 +398,14 @@
         </div>
       {/if}
     </div>
+  </div>
+{/if}
+
+<!-- 确认、手机上升起来的选项列：画在所有浮层之上 -->
+{#if hubUi.look}
+  <div class="look hbt" class:phone={narrow} class:touch={finger}>
+    <Pop what={lk.sheet} role={lk.sheet?.role ?? 'alertdialog'} label={lk.sheet?.ask.q ?? ''} onclose={() => lk.drop()}>{#snippet children(s)}<div class="lk-sheet">{#if s.body}{@render s.body()}{:else}<AskBody ask={s.ask} onclose={() => lk.drop()} />{/if}</div>{/snippet}</Pop>
+    <Pop what={looseAsk()} role="alertdialog" width={360} top={spot.top} right={spot.right} label={looseAsk()?.ask.q ?? ''} onclose={closeHubAsk}>{#snippet children(a)}<div class="lk-sheet">{#key a}<AskBody ask={a.ask} onclose={closeHubAsk} />{/key}</div>{/snippet}</Pop>
   </div>
 {/if}
 

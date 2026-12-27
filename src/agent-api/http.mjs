@@ -83,7 +83,7 @@ function resolveCaller(req, identify) {
   if (inst !== undefined) return inst;
   if (!tok && !NO_AUTH) return null;
   const headers = { ...req.headers, cookie: '', authorization: tok ? 'Bearer ' + tok : '' };
-  delete headers['x-share-token']; delete headers['x-csnap-token'];
+  delete headers['x-share-token'];
   const u = new URL(req.url, 'http://x');
   const id = identify({ method: req.method, url: u.pathname, headers, socket: req.socket });
   if (!id || (id.kind !== 'admin' && id.kind !== 'user')) return null;

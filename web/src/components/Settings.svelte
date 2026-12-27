@@ -158,7 +158,7 @@
   const TITLES = {
     root: () => t('设置'), general: () => t('通用'), notify: () => t('通知'), 'notify-tone': () => t('提示音'), 'notify-vibe': () => t('振动方式'), language: () => t('语言'), thinkmark: () => t('思考动画'), appearance: () => t('外观'),
     home: () => t('主页'), 'page-grants': () => t('页面权限'), wallpaper: () => t('壁纸'), flux: () => t('流体壁纸'), agentapi: () => t('Agent 接入'), 'model-hub': () => t('模型中心'),
-    phone: () => t('手机操控'), devices: () => t('设备'), 'fwd-new': () => t('新建转发'), about: () => t('关于'), changelog: () => t('更新日志'),
+    phone: () => t('手机操控'), devices: () => t('我的设备'), 'fwd-new': () => t('新建转发'), about: () => t('关于'), changelog: () => t('更新日志'),
     account: () => (me.kind === 'none' ? t('登录') : t('账户')), policy: () => t('额度与注册'), extensions: () => t('扩展'),
     studio: () => 'Media Studio', 'cl-dispatch': () => t('子 agent 调用策略'), 'dm-dispatch': () => t('子 agent 调用策略'),
     overview: () => t('总览'), 'srv-members': () => t('成员与额度'), 'srv-folder': () => t('默认文件夹'),
@@ -309,7 +309,7 @@
   // 搜索结果：跳到那一页（手机上中间几层直接叠好、最后一页照常推进来），再把那一行亮两下
   function jump(it) {
     if (it.k === 'feedback') { S.fb.openFeedback(); return; }
-    if (it.k?.startsWith('console:')) { S.srv.open(it.k.slice(8)); return; }
+    if (it.k?.startsWith('console:')) { S.srv.open(...it.k.slice(8).split(':')); return; }
     for (const [p, tt] of Object.entries(it.titles || {})) {
       if (p.startsWith('cx:')) S.codex.cxTitles[p] = tt; else if (p.startsWith('agy:')) S.agy.agyTitles[p] = tt;
     }

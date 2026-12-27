@@ -28,7 +28,7 @@
 // 没有 Web Locks（非安全上下文，如局域网 http://192.168…）就退回各连各的老路。
 
 import { authHeaders } from './api.js';
-import { apiUrl, noteNetFail } from './server.js';
+import { apiUrl, noteFleetDown, noteNetFail } from './server.js';
 import { pump, watch, linkAbort } from './sse.js';
 import { trackConn } from './connDebug.js';
 import { createBusShareController, updateHelloSnapshot } from './busShare.js';
@@ -115,6 +115,8 @@ async function openStream(signal) {
     signal: attempt.signal,
   });
   if (res.status === 204) return { unsupported: true };   // 快照桶等不参与同步的身份
+  // 实例被停下时首页上可能只有这条流还在发请求，不由它上报的话界面会一直不知道
+  if (!res.ok && await noteFleetDown(res)) throw Object.assign(new Error('instance not running'), { status: 503 });
   if (!res.ok || !res.body) throw Object.assign(new Error('stream HTTP ' + res.status), { status: res.status });
   try { res.__attemptAbort = () => attempt.abort(); } catch {}
   return { res };

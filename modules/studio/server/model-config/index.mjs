@@ -4,6 +4,7 @@
 // 权限：只改自己的服务（管理员 = 主机的服务，含模型中心托管的；成员 = 自己的服务）。托管服务的服务记录归模型中心，
 // 但配置层是另存的，所以托管服务也能写覆盖与配方——这正是给中转站补参数、接不标准视频接口的地方。
 
+import { assertOwnKeys } from '@bridge/core/runtime/own-keys.mjs';
 import { getProvider, findProvider, patchModels, isManaged, providerSecret, parseModelKey, modelKey, MODEL_ID_RE } from '../providers.mjs';
 import { hostKinds, needsRecipe } from '../presets.mjs';
 import { baseCardFor, cardFor, paramSourceOf } from '../cards/index.mjs';
@@ -85,6 +86,7 @@ export function providerConfigs(owner, pid) {
  * create：模型还不在服务里时先加进去（只限非托管服务；托管服务的模型在模型中心加，agent 操作会替它先加好）。
  */
 export function writeConfig(owner, b, { by = '' } = {}) {
+  assertOwnKeys(owner);
   let { provider, entry, pid, mid } = locate(owner, b.key);
   const warnings = [];
   if (!entry) {
@@ -137,6 +139,7 @@ const fakeInputs = (list) => (Array.isArray(list) ? list : []).slice(0, 8).filte
  * 预演回 { dry: true, params, warnings, request }；试跑回 { job }（记录用 trialResult 取）。
  */
 export function trial(ctx, owner, b) {
+  assertOwnKeys(owner);
   let { provider, entry, mid } = locate(owner, b.key);
   // recipe：不给 = 用已存的；null = 这次不用配方（界面里关掉了还没存）；对象 = 草稿
   const hasDraft = b.recipe !== undefined;

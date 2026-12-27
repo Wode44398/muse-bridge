@@ -8,15 +8,24 @@
   import { activeRequest } from '../../lib/dialogState.svelte.js';
   import { G, svg } from './HsKit.js';
   import { DUR, reduced } from '../../lib/motion.js';
+  import { hubUi } from '../../lib/modelHub.svelte.js';
+  import { layered } from '../../look/layers.js';
+  import { provideHead } from './head.js';
+  import HubBar from './HubBar.svelte';
+  import HubHead from './HubHead.svelte';
   import { t } from '../../lib/i18n.js';
 
   // onclose：想关的时候调（Esc、返回、罩层、关闭按钮）；返回 false 或 Promise<false> = 不关。真正卸载由调用方决定
   // onclosed：出场播完，调用方据此卸载
-  let { title = '', sub = '', narrow = false, onclose, onclosed, children, foot = null, width = 640 } = $props();
+  // page：{ title, sub } 新设置外壳、手机上当成一页时的页名，短一些，放得下
+  let { title = '', sub = '', page: named = null, narrow = false, onclose, onclosed, children, foot = null, width = 640 } = $props();
 
   let panel = $state();
   let closing = $state(false);
   let downOnScrim = false;
+  let y = $state(0);   // 新外壳、手机：正文滚了多少
+  const page = $derived(narrow && hubUi.look);
+  provideHead({ get on() { return page; }, get title() { return named?.title || title; }, get sub() { return named?.sub ?? sub; } });
   const returnTo = typeof document !== 'undefined' ? document.activeElement : null;
 
   async function requestClose() {
@@ -45,7 +54,7 @@
     if (closing) return;
     // 捕获阶段：抢在服务浮层的 Esc（它在冒泡阶段，见 e.defaultPrevented）之前
     const onKey = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || activeRequest()) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || activeRequest() || layered()) return;
       e.preventDefault();
       e.stopPropagation();
       requestClose();
@@ -59,8 +68,8 @@
 <div class="sh" class:narrow class:closing role="presentation"
   onpointerdown={(e) => { downOnScrim = !narrow && e.target === e.currentTarget; }}
   onclick={(e) => { if (downOnScrim && e.target === e.currentTarget) requestClose(); downOnScrim = false; }}>
-  <div class="card" bind:this={panel} role="dialog" aria-modal="true" aria-label={title} tabindex="-1" style:--w="{width}px">
-    <header class="hd">
+  <div class="card" bind:this={panel} role="dialog" aria-modal="true" aria-label={title} tabindex="-1" style:--w="{width}px" style:--lk-m={page ? Math.min(1, y / 40) : null}>
+    {#if page}<HubBar title={named?.title || title} {y} onback={requestClose} />{:else}<header class="hd">
       {#if narrow}
         <button type="button" class="hb" aria-label={t('返回')} title={t('返回')} onclick={requestClose}>{@html svg(G.back, 1.8)}</button>
       {/if}
@@ -71,8 +80,8 @@
       {#if !narrow}
         <button type="button" class="hb" aria-label={t('关闭')} title={t('关闭')} onclick={requestClose}>{@html svg(G.close)}</button>
       {/if}
-    </header>
-    <div class="bd">{@render children?.()}</div>
+    </header>{/if}
+    <div class="bd" data-lk-scroll onscroll={(e) => { y = e.currentTarget.scrollTop; }}><HubHead />{@render children?.()}</div>
     {#if foot}<footer class="ft">{@render foot()}</footer>{/if}
   </div>
 </div>

@@ -1,0 +1,6 @@
+{
+  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B9"],"what":"dimensio 各页","taken":{"agents/dimensio":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"dimensio 首页、常用"},"agents/dimensio/new":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"运行档位、访问范围、工作空间"},"agents/dimensio/safety":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"权限规则"},"agents/dimensio/memory":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"记忆、连接器与技能、偏好各组"},"agents/dimensio/advanced":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"诊断、版本"}}},
+  "web/src/components/settings/ios/SettingsDialogs.svelte": {"from":"558f7c716d1c","batch":["B9"],"what":"偏好与工作空间的输入框","taken":{"agents/dimensio/new":{"blob":"f230ea2b3ebdddcebc318310c3c0156a75b28b96","what":"偏好与工作空间的输入框"}}},
+  "web/src/components/settings/ios/dimensio.svelte.js": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/dimensio":{"blob":"252a625e84564ef1dc35929196164dcb674c0add"}}},
+  "web/src/desktop/settings/DimensioSection.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/dimensio":{"blob":"c115108e68e159bab3e584d970f7c50c8fcf21e6"}}}
+}

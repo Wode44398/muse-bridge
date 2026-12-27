@@ -10,6 +10,7 @@
 //                                   settings | configure { patch } | pending | read { limit } | rename | archive | unarchive | delete | compact | rewind | answer。
 //                                   确认（放宽、删除）已在 bridge 那边做过，这里只执行；失败 409 + { ok:false, code, error }
 //         POST /api/family/config   第 3 期：bridge 推来的协作配置 { agents, spaces }（harness 起来时自己也拉一次，见 collab-config.ts）
+//         POST /api/family/own-keys  成员实例：服主开关了「成员使用自己的 API Key」{ open }（tenant.ts ownKeysClosed，当场生效）
 //         POST /api/family/routine | routine-status   定时任务用 dimensio 跑（routine-runs.ts）
 // bridge 那几条要求请求头 x-dimensio-family-call: 1——bridge 的反代转发浏览器请求时会把这个头剥掉，所以只有 bridge 服务端自己发得出来：
 // 浏览器里的页面（同样带着令牌经反代进来）冒充不了「Claude 会话发来的消息」。
@@ -18,6 +19,7 @@ import type { Express, Request, Response } from "express";
 import { applyCollabConfig, familyView, inboundConfigure, inboundDeliver, inboundInfo, inboundSpawn, inboundState, inboundStop, relatedSessions } from "./session-family.ts";
 import { routineStatus, startRoutine } from "./routine-runs.ts";
 import { inboundManage } from "./session-manage.ts";
+import { setOwnKeysOpen } from "./tenant.ts";
 
 export const FAMILY_CALL_HEADER = "x-dimensio-family-call";
 // 不认识阶段通知的旧收件箱会把它当成最终回报。
@@ -150,6 +152,12 @@ export function registerFamilyRoutes(app: Express): void {
     if (!fromBridge(req, res)) return;
     const ok = applyCollabConfig(req.body);
     res.status(ok ? 200 : 400).json(ok ? { ok: true, collabV: COLLAB_V } : { ok: false, error: "bad config", collabV: COLLAB_V });
+  });
+
+  app.post("/api/family/own-keys", (req, res) => {
+    if (!fromBridge(req, res)) return;
+    setOwnKeysOpen(req.body?.open !== false);
+    res.json({ ok: true });
   });
 
   app.post("/api/family/info", async (req, res) => {

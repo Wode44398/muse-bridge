@@ -7,6 +7,8 @@
 //     sessionId  那一家的会话 id；空 = 刚开、还没拿到 id，只进分页
 //     from       从哪个元素长出来（主页通览里那一行的 .hit）；不给 = 现有行为（从 Dock 上的入口长出，或分页之间纵深淡换）
 //     radius     起点的圆角（缺省 16，同样稿）
+//     signal     可选，AbortSignal：调用方那边叫停了（手机下拉面板里点了一条、没等到又收起）。当场放掉「正在打开」——马上再点同一条
+//                不会被当成连点挡回；取到分块后不切会话也不跳
 //   回 true = 去了；false = 这个分页没对这个身份开放（已提示）、认不出是哪一家、那一家的数据层没取下来（已提示，可以再点）、
 //   同一条正在打开（连点的第二下被挡回）、被后来的一次打开顶替了，或等分块期间用户已经去了别的页面（这两种不跳、不提示）。
 //
@@ -19,7 +21,6 @@
 // 「这一行长成分页、返回收回到这一行」：转场用现有的页面引擎（lib/pageMorph.js），这里只登记一个收回落点。
 import { tick } from 'svelte';
 import { ui, session, screenOn } from '../state.svelte.js';
-import { IS_CSNAP } from '../csnap.js';
 import { showToast } from '../toast.svelte.js';
 import { t } from '../i18n.js';
 import { WINDOW_PAGE, isPageWindow, hasDesktopPageWindows, routeToPageWindow } from '../windowPage.svelte.js';
@@ -148,10 +149,10 @@ function returnTarget(agent, sessionId, rowKey, wsKey) {
   return null;
 }
 
-export async function openAgentSession({ agent, sessionId = '', from = null, radius = 16 } = {}) {
+export async function openAgentSession({ agent, sessionId = '', from = null, radius = 16, signal = null } = {}) {
   const a = String(agent || '');
   const screen = screenOf(a);
-  if (!screen || IS_CSNAP) return false;
+  if (!screen || signal?.aborted) return false;
   if (!screenOn(screen)) { showToast(t('此分页未向你开放'), 'err'); return false; }
   const id = sessionId ? String(sessionId) : '';
   const key = a + ':' + id;
@@ -168,7 +169,8 @@ export async function openAgentSession({ agent, sessionId = '', from = null, rad
   setOpening({ agent: a, sessionId: id, sid: row ? row.id : rowKey });
   // 发起时用户在哪一页：取完分块回来发现已经去了别的页面（等不及先走了），就不再把人拽过去
   const startScreen = ui.screen;
-  const stale = () => my !== seq || ui.screen !== startScreen;
+  const stale = () => my !== seq || ui.screen !== startScreen || !!signal?.aborted;
+  signal?.addEventListener('abort', () => release(my), { once: true });
   try {
     // 桌面壳开着独立分页窗口、而这一页不是那一家的：转给对应的窗口或主窗，不把当前独立窗跳歪（同通知入口的现有分支）。
     // IPC 挂住时到点按失败复位

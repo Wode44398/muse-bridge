@@ -11,6 +11,9 @@ import { CAPABILITIES, ULTRACODE, splitUltracode, CLAUDE_MODELS, CLAUDE_EFFORTS,
 import { claudeEngineEnv, activeAccountId, accountIdForToken } from '../../runtime/claude-account.mjs';
 import { memberRules, billingUser } from '../../runtime/quota.mjs';
 import { noteTurnStart as noteLimitTurnStart } from '../../runtime/limit-resume.mjs';
+import { pausedTurn } from '../../runtime/session-family/group-hooks.mjs';
+import { refusePaused } from './paused.mjs';
+import { noteNetTurnStart } from '../../runtime/net-resume.mjs';
 import { PHONE_NUDGE } from '../../mcp/phone-tools.mjs';
 import { PHONE_CONTROL_NUDGE } from '../../mcp/phone-control-tools.mjs';
 import { deviceNudge } from '../../mcp/device-tools.mjs';
@@ -36,11 +39,13 @@ import { isDeviceRef } from '../../runtime/device-refs.mjs';
 import { claudeExtensionsFor } from '../../extensions.mjs';
 import { memberClaudePlugins } from '../../member-skills.mjs';
 import { routeBeforeQuery } from '../../runtime/account-router.mjs';
-import { ensureClaudeUpstream, isUpstreamEnv, lastServedAccount } from '../../runtime/claude-upstream.mjs';
+import { ensureClaudeUpstream, isUpstreamEnv, lastServedAccount, memberSid, servedAccount } from '../../runtime/claude-upstream.mjs';
+import { pickClaude, usesPool } from '../../runtime/member-accounts.mjs';
 import { withSessionLogin } from '../../runtime/claude-side-login.mjs';
 import { deviceLinkFor, setDeviceLink, phoneToolsFor } from '../../runtime/chat-prefs.mjs';
 // 自定义 API（设置 › Claude › 模型服务）：custom:<服务>:<模型> 的会话经本机代理转到第三方端点
-import { isCustomModelId, customOwner, resolveCustomModel, customTopTier, subagentModelCatalog, customSupportsFast, customSpeeds, providersRev } from '../../runtime/claude-providers.mjs';
+import { ranByAdmin } from '../../runtime/principal.mjs';
+import { isCustomModelId, customClosedReason, customOwner, resolveCustomModel, customTopTier, subagentModelCatalog, customSupportsFast, customSpeeds, providersRev } from '../../runtime/claude-providers.mjs';
 import { normSpeed, effectiveSpeed } from '../../runtime/speed-tier.mjs';
 import { providerRouteToken, providerEngineEnv } from '../../runtime/claude-providers-proxy.mjs';
 import { levelForTier } from '../../runtime/claude-providers-transform.mjs';
@@ -56,7 +61,7 @@ import { prNudge } from '../../mcp/pr-tools.mjs';
 import { SEARCH_NUDGE } from '../../mcp/search-tools.mjs';
 import { claudeSearchPolicy } from '../../runtime/model-hub/search/index.mjs';
 import { markTurn } from '../../runtime/turn-timing.mjs';
-import { customIdentityNudge, identityNudge, USER_NUDGE, REGULAR_NUDGE, hostNudge, SNAP_NUDGE, mediaNudge, HOST_TOOLS_NUDGE, HOST_PHONE_PULL_NUDGE, HOST_PROC_NUDGE, BROWSER_SNAP_NUDGE, BROWSER_NUDGE, chromeNudge, deliverNudge, RESEARCH_NUDGE } from './prompts.mjs';
+import { customIdentityNudge, identityNudge, USER_NUDGE, REGULAR_NUDGE, hostNudge, mediaNudge, HOST_TOOLS_NUDGE, HOST_PHONE_PULL_NUDGE, HOST_PROC_NUDGE, BROWSER_NUDGE, chromeNudge, deliverNudge, RESEARCH_NUDGE } from './prompts.mjs';
 import { chromeSplitServer, CHROME_MCP_NAME } from './chrome.mjs';
 import { composeTurnPrompt, makeTurnInput } from './turn-input.mjs';
 import { SPARE_MS } from './warm.mjs';
@@ -67,9 +72,11 @@ import { joinParts, partsDigest, partsDiff } from './append-parts.mjs';
 // 返回 null = 这一轮不必往下走（预热不适用，或自定义模型已经不在了、错误帧已回）。
 // originDevice（发自哪台手机）请求里还带着，但这里不再收：手机操控工具每次调用按 run.turnOrigin 现取，
 // 以前把它放进停放签名，同一会话换一台设备发就冷起（12-04）。
-export async function planTurn(req, res, { message, sessionId, model, effort, ultracode, fast, speed, chatPrefs, attachments, research, suggest, compactFrac, source, fromPhone, narrow, plain, fromComputer, origin, autoRetry, limitReplay, limitResume, restartResume = 0, globalMax, ctx, prewarm, family, permissionMode, permissionPolicy, shape, pluginOrigin, viaAgent }) {
+export async function planTurn(req, res, { message, sessionId, model, effort, ultracode, fast, speed, chatPrefs, attachments, research, suggest, compactFrac, source, fromPhone, narrow, plain, fromComputer, origin, autoRetry, limitReplay, limitResume, restartResume = 0, netResume = 0, ctx, prewarm, family, permissionMode, permissionPolicy, shape, pluginOrigin, viaAgent }) {
   ctx = ctx || { kind: 'admin', sandbox: false, cwd: VAULT, configDir: null, key: 'admin' };
-  const snap = ctx.snap || null;   // 聊天快照轮：专属 MCP/提示词/更紧的工具面
+  // 插件沙箱身份。它的轮走 runtime/headless-turn.mjs，/api/chat 在门口就拒；下面按它收紧的地方照留——
+  // 真有一轮带着它进来，拿到的也只会更少
+  const snap = ctx.snap || null;
   // 新会话预热（见 SPARE_MS）：没有消息、没有 SSE 接收方，建好 query 停在第一轮之前等人接管。
   const isSpare = !!prewarm;
   // Ultracode 与档位独立（10-30）：旧写法 effort:'ultracode'（老客户端、助手、旧偏好重放）拆成 xhigh + Ultracode
@@ -103,7 +110,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   }
   markTurn(req, 'pre');
   if (isSpare && (snap || ctx.sandbox || ctx.kind !== 'admin' || sessionId || !SPARE_MS)) return null;
-  // 自定义 API（runtime/claude-providers*.mjs）：主机管理员与成员各用各的注册表（成员自带 Key，2026-10-27）；快照访客不给。
+  // 自定义 API（runtime/claude-providers*.mjs）：主机管理员与成员各用各的注册表（成员自带 Key，2026-10-27）；插件沙箱不给。
   // 服务 / 模型被删或停用就直说，不悄悄换成别的模型。
   const cpOwner = snap ? null : customOwner(ctx);
   const custom = isCustomModelId(model) && cpOwner ? resolveCustomModel(model, cpOwner) : null;
@@ -113,10 +120,22 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   if (isCustomModelId(model) && !custom) {
     if (isSpare || !res) return null;
     writeSseHeaders(res);
-    genWrite(res, { type: 'error', kind: 'model', title: '模型不可用', message: !cpOwner ? '此处无法使用自定义 API' : '该自定义模型已被删除或停用，请选择其他模型后重新发送。' });
+    genWrite(res, { type: 'error', kind: 'model', title: '模型不可用', message: !cpOwner ? '此处无法使用自定义 API' : customClosedReason(model, cpOwner) ? `${customClosedReason(model, cpOwner)}。可改用服务器提供的模型后重新发送。` : '该自定义模型已被删除或停用，请选择其他模型后重新发送。' });
     res.end();
     return null;
   }
+  // 进沙箱的成员：这一轮用自己的 Claude 账号还是服主提供的（runtime/member-accounts.mjs）；别的身份为 null，照原来的路走
+  //（服主不向成员提供订阅时，没进沙箱的成员也有值）
+  const pick = custom || snap ? null : pickClaude(ctx, { model });
+  if (pick?.side === 'none') {
+    if (isSpare || !res) return null;
+    writeSseHeaders(res);
+    genWrite(res, { type: 'error', kind: 'auth', title: pick.title, hint: pick.message, message: pick.title + ' — ' + pick.message });
+    res.end();
+    return null;
+  }
+  // 花的是不是他自己的（自己的 Key 或自己登录的账号）：不占、不受服主的额度管
+  const selfPaid = ownKey || pick?.side === 'own';
   // 自定义模型的推理强度 = 它自己档位表里的一档（设置 › Claude › 模型服务），走代理地址，不传给 CLI；不在表里的
   //（从官方模型带过来的 xhigh 之类）按没选算，代理用模型的默认档。Ultracode（动态工作流编排）第三方模型也有：
   // 和官方模型一样是独立勾选，主循环照所选档位跑，再加常驻工作流（见下面 effortOpts）。
@@ -134,6 +153,25 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 真人发起的轮：把「连续自动续」清零、记下身份（以后唤醒这个会话要用），攒着没送出去的会话消息附在这条后面。
   // 新会话（派生的子会话）的 id 是预先定好的（SDK sessionId 选项），父子关系在它开跑前就已登记。
   family = family && family.origin ? family : null;
+  // 在等网络恢复的会话又开跑了（net-resume.mjs）：真人接手就作废；别的会话把它叫醒的，这一轮连被中断的活一起接上。
+  // 空闲压缩不算接手，条目照旧等着。
+  // 所在工作组暂停着、又不是用户发起的：要在下面取走收件箱、接手断网续跑之前拦，不然扣着的消息跟着这一轮一起没了
+  if (!isSpare && !snap && pausedTurn(ctx, sessionId, { family, auto: !!limitResume || restartResume > 0 || netResume > 0 })) {
+    writeSseHeaders(res);
+    refusePaused({ ctx, sessionId, family, limitResume, restartResume, netResume }, res);
+    return null;
+  }
+  if (!isSpare && sessionId && !snap && !(family && family.origin.kind === 'idle-compact')) {
+    const net = noteNetTurnStart(ctx.key, sessionId, { auto: !!limitResume || !!family, own: netResume > 0, quiet: !!limitResume, family });
+    if (net.gone) {
+      writeSseHeaders(res);
+      genWrite(res, { type: 'error', kind: 'busy', title: '自动继续已取消', message: '该会话已停止，自动继续的消息未发送。' });
+      res.end();
+      return null;
+    }
+    family = net.family;
+    if (net.note) message = message ? message + '\n\n' + net.note : net.note;
+  }
   // 各项工具的开关先过插件（设置 › 扩展 › 功能扩展；插件系统没启动时恒开 = 老行为，见 plugins/state.mjs）。
   const sessionsOn = live && pluginOn('session-tools') && !snap && (ctx.kind === 'admin' || !!ctx.shell);
   // 项目对话（运行档位 › 项目，runtime/project-mode.mjs）：协调者只派活。讨论串靠会话工具开，没有会话工具就不成立，按普通会话跑。
@@ -143,11 +181,11 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const ownLink = sessionsOn ? familyLink(ctx, sessionId || (family && family.newSessionId) || null) : null;
   // 父会话是别家 agent（dimensio / Antigravity / Codex …）的子会话不算讨论串：项目对话只能是 Claude 会话
   const inProject = !!ownLink && (!ownLink.parentAgent || ownLink.parentAgent === 'claude') && isProjectSession(ctx, ownLink.parent);
-  // bridge 本身的项目手册 + 操作（mcp/bridge-tools.mjs，取代旧全局助手）：登录身份都给，快照访客不给。
+  // bridge 本身的项目手册 + 操作（mcp/bridge-tools.mjs，取代旧全局助手）：登录身份都给，插件沙箱不给。
   const bridgeOn = live && pluginOn('agent-api') && !snap && (ctx.kind === 'admin' || ctx.kind === 'user');
   const searchPolicy = live && !snap ? claudeSearchPolicy({ isCustom: !!custom, callerKind: ctx.kind }) : null;
   const searchMcpOn = !!(searchPolicy && searchPolicy.active && searchPolicy.mode === 'mcp');
-  // 内嵌图表：没有主机能力，登录身份都给；快照访客 / 悬浮胶囊 / 只认文本的管理台代聊（plain）不挂，
+  // 内嵌图表：没有主机能力，登录身份都给；插件沙箱 / 悬浮胶囊 / 只认文本的管理台代聊（plain）不挂，
   // 其余看设置「对话内交互图表」。出图平台（手机 App 或窄屏网页按 mobile）不在这里定：read_me 每次调用按本轮的
   // run.turnClient 现取（options.mjs），不进停放签名——同一会话手机、电脑换着发，图表按发这条的那端出，CLI 照样接着用。
   const vizOn = live && pluginOn('visualize') && vizOnFor(ctx, { source, plain });
@@ -180,12 +218,13 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 设置项（runtime/claude-turn-settings.mjs）：输入建议 / 压缩点以服务端设置为准，老客户端请求体兜底
   const ts = turnSettings(ctx, { suggest, compactFrac, sessionId: ownSid, outputStyle: chatPrefs && chatPrefs.outputStyle });
   const wantSuggest = ts.suggest;
-  // Ultracode = 常驻动态工作流编排（Workflow 工具会派一群子 agent，成本倍增器）。快照访客 /
-  // 无 shell 的沙箱用户不给：只关 Ultracode，档位照旧（chat.mjs 对快照已拦一道，这里是 runClaudeChat 全部入口的兜底）。
+  // Ultracode = 常驻动态工作流编排（Workflow 工具会派一群子 agent，成本倍增器）。插件沙箱 /
+  // 无 shell 的沙箱用户不给：只关 Ultracode，档位照旧。
   if (ultracode && (snap || clean || (ctx.sandbox && !ctx.shell))) ultracode = false;
   // 成员的高消耗功能（开源路线 S2-6，控制台「额度与注册」）：没给成员开放的 fast 不开、Ultracode 关掉（档位照旧）、
   // 不跑 1M 上下文（见下面 effModel）。管理员、服务账号、管理员代发的轮不受限（runtime/quota.mjs memberRules）。
-  const memberCaps = memberRules(ctx);
+  // 那几个开关是替号池省的，花他自己的就不关；同时跑几轮是这台机器的事，照旧按策略
+  const memberCaps = { ...memberRules(ctx), ...(selfPaid && billingUser(ctx) ? { fast: true, ultracode: true, ctx1m: true } : {}) };
   // 速度档（12-12）：speed = 想要的档（'standard' | 'fast' | 'ultrafast'），没给时老写法 fast: true 当作 'fast'；fast 从此只是「不是 Standard」。
   // 实际生效的档按型号算：官方 Claude / 官方 Anthropic 服务只有 Fast（想要 Ultrafast 也按 Fast），OpenAI 服务按型号的 speeds（下面 customSpeed）
   speed = normSpeed(speed, fast);
@@ -193,7 +232,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   fast = speed !== 'standard';
   if (ultracode && !memberCaps.ultracode) ultracode = false;
   const modelFor = (m) => (memberCaps.ctx1m ? to1M(m) : String(m || '').replace(/\[1m\]$/i, '') || m);
-  // 这一轮记到谁的账上：注册用户本人（含管理员代他发的）/ 快照的铸造者；管理员自己不记（runtime/quota.mjs billingUser）
+  // 这一轮记到谁的账上：注册用户本人（含管理员代他发的）；管理员自己不记（runtime/quota.mjs billingUser）
   const billTo = billingUser(ctx);
   const wantUltracode = !!ultracode;
   // 手机能力按【发起客户端】分流（fromPhone 由 chat 路由判定：apk WebView / 原生胶囊）——
@@ -203,11 +242,11 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   //  · 手机操控（PHONE_CONTROL）：走手机前台服务的独立长轮询、与聊天客户端无关。手机 App
   //    发起时维持「开关开就注入」（离线时工具自答「未连接」引导开启，实测比凭空否认友好）；
   //    网页发起时只在操控服务【当前在线】才注入——在线=真能操控（跨设备是真实能力），
-  //    离线再注入就变回「误以为能操作手机」。快照访客一律不给。
+  //    离线再注入就变回「误以为能操作手机」。插件沙箱一律不给。
   // 两个开关原是 config.json 的 phoneFs / phoneControl，现在是插件「手机文件」与「手机操控」（后者的「给 Claude 工具」配置项）。
   // 12-04 起两组都粘在会话上（runtime/chat-prefs.mjs phoneToolsFor）：这个会话里挂上过一次，之后每轮照挂，不再逐条按发起端判——
   // 工具集与下面的手机段都进停放签名，逐条判的话同一会话手机、电脑换着发就来回冷起、整段提示缓存重写。
-  // 前面那些可用性闸门（插件关了 / 净室 / 快照访客）照样先判，粘住的只是「发自哪台设备」这一条。
+  // 前面那些可用性闸门（插件关了 / 净室 / 插件沙箱）照样先判，粘住的只是「发自哪台设备」这一条。
   // 粘住以后从电脑发的那一轮：手机文件工具调用时直接回「这条不是从手机 App 发的」（mcp/phone-tools.mjs 按 run.turnClient 现判），
   // 手机操控离线时照旧回「未连接」。记账在开跑时（turn-ledger.recordPhoneTools），新会话等 init 拿到 id。
   const phoneFsAvail = pluginOr('phone-files', PHONE_FS);
@@ -216,21 +255,18 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const phoneFsOn = live && phoneFsAvail && !snap && (fromPhone === true || !!sticky.fs);
   const phoneControlOn = live && phoneCtlAvail && !snap && (fromPhone === true || !!sticky.ctl || isControlOnline(ctx.key));
   // 浏览器手眼：admin/Pro 拿全量（ctx.shell）；普通 user 无（headless 浏览器可达内网，
-  // 属主机能力）。聊天快照【有】，但是带缰绳的版本——去处限公网 + 快照桶内文件、eval 关掉
-  //（硬拦在 browser-tools 的 snapUrlDenied，提示词只是软层），访客侧面板则是只读直播。
-  // 按工作空间共享实例（快照=自己的桶），面板实时同屏。
-  const browserOn = live && pluginOn('browser') && (!!ctx.shell || !!snap);
+  // 属主机能力）。按工作空间共享实例，面板实时同屏。
+  const browserOn = live && pluginOn('browser') && !!ctx.shell;
   // 共享终端手眼：与右侧「终端」面板同一 PTY（人机同座）。shell 身份（admin/Pro）专属，
-  // 快照访客绝不给（它就是个 shell）。注意别照抄 browserOn 的 `|| !!snap`。
+  // 插件沙箱绝不给（它就是个 shell）。
   const termOn = live && pluginOn('terminal') && !!ctx.shell && !snap;
   // 工作区协同（视图感知/预览下发/move/截图/草稿）：登录身份都给（无 shell 的普通 user
-  // 也有文件面板与预览，move 正好补上他们没有 Bash 的缺口）；快照访客不给——capture
-  // 会截到匿名访客的屏幕，隐私上不成立。
+  // 也有文件面板与预览，move 正好补上他们没有 Bash 的缺口）；插件沙箱不给——它的轮没有人开着界面。
   const wsToolsOn = live && pluginOn('workspace-tools') && !snap;
   // 用户的电脑（mcp__device__*，对标官方「云会话连接本机」）：账号下登记过设备（桌面客户端登录即登记）
   // 且这个会话没设成「不连接」就注入。默认目标 = 会话连接的设备（设备芯片 / devices(use)）；新会话没选过时，
   // 从哪台桌面客户端发起就连哪台。设备离线 / 档位不够，工具自己回可读的错——能不能真操作由设备侧硬拦。
-  // 快照访客不给（那是匿名链接）。设备只归主人用，沙箱用户操作的是他自己的电脑，不涉及主机。
+  // 插件沙箱不给。设备只归主人用，沙箱用户操作的是他自己的电脑，不涉及主机。
   // 管理员代某人发的轮（ctx.actor 是主机身份）不挂那个人的电脑（开源路线 S2-7）。
   const deviceOk = live && !snap && devicesEnabled() && (ctx.kind === 'admin' || (ctx.kind === 'user' && ctx.actor !== 'admin'));
   const myDevices = deviceOk ? ownDevices(ctx) : [];
@@ -244,14 +280,14 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 这条消息引用了电脑上的文件夹（device://）：会话设成「不连接」也照样给工具——不给就读不到；工具按标注里的 device 指名，不改会话连接。
   const deviceOn = deviceOk && myDevices.length > 0 && (turnLink !== 'none' || (attachments || []).some(isDeviceRef));
   // Claude in Chrome（主机管理员真实的 Edge + 全部登录态）：只给主机 admin
-  //（ctx.shell、非沙箱、非快照）。Pro 虽有 shell 但属沙箱身份，不给。
+  //（ctx.shell、非沙箱）。Pro 虽有 shell 但属沙箱身份，不给。
   const chromeOn = live && CLAUDE_IN_CHROME && pluginOn('edge') && !snap && !ctx.sandbox && !!ctx.shell;
   // 拆分模式：Chrome 工具走专用登录目录的独立子进程，推理照走号池（见 chromeSplitServer）。
   const chromeSplit = chromeOn ? chromeSplitServer() : null;
   // 扩展中心（设置→个性化→扩展）：托管技能聚合成本地 plugin、插件按目录、连接器并入
   // mcpServers。管理员自用的那一套只注入 admin 非沙箱会话（扩展可带任意脚本/凭据）；管理员「全服统一」
-  // 加装的那一套也注入注册用户（沙箱）。快照访客两样都没有。每轮现读注册表，改动下一条消息即生效。
-  const ext = claudeExtensionsFor(ctx, { snap: snap || !!clean });   // 净室轮：同快照访客，什么都不给
+  // 加装的那一套也注入注册用户（沙箱）。插件沙箱两样都没有。每轮现读注册表，改动下一条消息即生效。
+  const ext = claudeExtensionsFor(ctx, { snap: snap || !!clean });   // 净室轮：同插件沙箱，什么都不给
   if (ctx.kind === 'user' && !snap && live) ext.plugins.push(...memberClaudePlugins(ctx.user));   // 成员自己添加的技能（mine:<名>）
   // 拉取请求（mcp__pr__* + 流里认 PR）：gh 令牌是主机本人的 GitHub 账号——与 remotePc 同一道门（pr-monitor.prCapable）。
   const prOn = live && pluginOn('pr') && !snap && prCapable(ctx);
@@ -337,7 +373,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   }
   // 共用记忆（协作第 5 期 M2，collab-memory.mjs）：协作空间里、记忆目录钉住了才 on——settings 里多 autoMemoryDirectory、
   // append 在协作说明之后多一段规矩、options.mjs 挂写入回执钩子（目录在工作目录外时管理员再补 additionalDirectories）。
-  // 空间外 / 没钉住 / 净室 / 快照：OFF，这三样都和以前逐字相同。开工（不是预热）时在旁路建目录与骨架索引
+  // 空间外 / 没钉住 / 净室 / 插件沙箱：OFF，这三样都和以前逐字相同。开工（不是预热）时在旁路建目录与骨架索引
   // 子会话的规矩段是组员版指针（MEMORY.md 照旧只由 CLI 的自动记忆加载一次，bridge 不另注）
   const mem = claudeMemoryPlan(ctx, { cwd: ctx.cwd, snap, clean, member: !!ownLink });
   if (mem.on && !isSpare) startClaudeMemory(ctx, mem.info);
@@ -367,8 +403,8 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     ]
     : [
       ['identity', identity],
-      ['host', snap ? SNAP_NUDGE : ctx.sandbox ? (USER_NUDGE + (ctx.shell ? '' : REGULAR_NUDGE) + mediaNudge(ctx)) : (hostNudge(ctx) + mediaNudge(ctx) + HOST_TOOLS_NUDGE + (phoneFsOn ? HOST_PHONE_PULL_NUDGE : '') + HOST_PROC_NUDGE)],
-      ['browser', browserOn ? (snap ? BROWSER_SNAP_NUDGE : BROWSER_NUDGE) : ''],
+      ['host', ctx.sandbox ? (USER_NUDGE + (ctx.shell ? '' : REGULAR_NUDGE) + mediaNudge(ctx)) : (hostNudge(ctx) + mediaNudge(ctx) + HOST_TOOLS_NUDGE + (phoneFsOn ? HOST_PHONE_PULL_NUDGE : '') + HOST_PROC_NUDGE)],
+      ['browser', browserOn ? BROWSER_NUDGE : ''],
       ['chrome', chromeOn ? chromeNudge(chromeSplit ? CHROME_MCP_NAME : 'claude-in-chrome') : ''],
       ['terminal', termOn ? TERMINAL_NUDGE : ''],
       ['workspace', wsToolsOn ? WORKSPACE_NUDGE : ''],
@@ -397,7 +433,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 号池智能路由（可选，默认关）：激活号已知用尽就先换号再开跑——必须在取 token / 算 warmSig 之前，
   // 换了号 token 变了，停放的旧 CLI 自然判 options changed 冷起。
   // 预热不换号：真消息来时若要换号，token 变了 warmSig 自然不一致、关掉冷起。
-  const routed = isSpare || custom ? null : await routeBeforeQuery({ model });   // 自定义 API 不走号池
+  const routed = isSpare || custom || !usesPool(pick) ? null : await routeBeforeQuery({ model });   // 自定义 API、成员自己的号、服主给的 API Key 不走号池
   markTurn(req, 'route');
   // 当前激活的 Claude 账号 token（+ 沙箱 configDir）现取现注——切账号即时生效。
   // 自定义 API：CLI 指向本机代理、去掉订阅 OAuth token（绝不发给第三方），后台小任务 / 子 agent 的模型也映射到这个服务。
@@ -408,16 +444,17 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const customSpeed = !custom ? 'standard' : customFast ? 'fast' : effectiveSpeed(speed, customSpeeds(custom.provider, custom.model));
   const engineEnv = custom
     ? await providerEngineEnv(claudeEngineEnv(ctx) || { ...process.env }, { provider: custom.provider, model: custom.model, effort: customEffort, fast: customFast, speed: customSpeed, owner: cpOwner })
-    : await withSessionLogin(claudeEngineEnv(ctx, { route: subRoute }), { ctx: snap ? null : ctx, sid: sessionId || '', model });
+    : await withSessionLogin(claudeEngineEnv(ctx, { route: subRoute, pick }), { ctx: snap ? null : ctx, sid: sessionId || '', model });
   markTurn(req, 'env');
   // 额度事件记回本轮启动时的那个号（号池下各号额度分槽，轮中切号不串）。
-  const engineAcct = activeAccountId();
+  const engineAcct = usesPool(pick) ? activeAccountId() : pick.acct;
   // 无缝换号 / 智能分派：CLI 走本机上游代理，一轮可能横跨几个号——额度事件 / 撞墙记到这个会话最近实际服务的号名下
   //（sid = 本轮会话 id，新会话 init 之后才有；智能分派下各会话各用各的号）。
-  const seamless = isUpstreamEnv(engineEnv);
-  const servedAcct = (sid) => (seamless && lastServedAccount(sid)) || engineAcct;
+  const seamless = usesPool(pick) && isUpstreamEnv(engineEnv);
+  // 进沙箱的成员用服主的：由代理按请求签，哪个号签的按他名下的会话记（memberSid），认不出就是激活号
+  const servedAcct = (sid) => (!pick ? seamless && lastServedAccount(sid) : usesPool(pick) && servedAccount(memberSid(pick.member, sid))) || engineAcct;
   // SDK usage 接口不走代理（CLI 拿 env 里自己那份凭据直连 OAuth 接口），读数归那份凭据的号。
-  const usageAcct = (seamless && accountIdForToken(engineEnv.CLAUDE_CODE_OAUTH_TOKEN)) || engineAcct;
+  const usageAcct = (seamless && !pick && accountIdForToken(engineEnv.CLAUDE_CODE_OAUTH_TOKEN)) || engineAcct;
   // effort 原样传；Ultracode 不是 effort 取值，合成 settings {ultracode:true, enableWorkflows:true}
   //（Pro 计划 enableWorkflows 默认关，必须显式开）——两者独立，任意档位都能开 Ultracode（SDK 0.3.311 实测）。
   // settings 与 fast mode 合成【同一份】JSON 字面量（不是文件路径），不落盘、仅本轮生效。
@@ -429,11 +466,11 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 安全栅门「会话暂停」（claude.ai 的 Paused 卡 / 官方 /code 的 refusal_fallback_prompt 对话框）：
   // switchModelsOnFlag=false + 声明 supportedDialogKinds 后，消息被拒时 CLI 不再自动切回退模型，而是
   // 发 request_user_dialog 停在原地等宿主回话（没声明 kind 则 fail-closed = 经典拒答直接收尾）。
-  // 快照访客没有回滚 UI，维持 CLI 默认的自动切换。设置「消息被拦时自动换模型」开着时也走自动切换（ts.pauseOnFlag=false）。
+  // 插件沙箱维持 CLI 默认的自动切换。设置「消息被拦时自动换模型」开着时也走自动切换（ts.pauseOnFlag=false）。
   const pauseOnFlag = ts.pauseOnFlag;
   // 自动压缩点（用量弹层滑块）→ 官方设置项 autoCompactWindow；没拖过也注整窗（CLI 新版的「自动」会砍到约 400K，见
   // ctx-usage.mjs compactPlan）。改了下一条消息 warmSig 不同 → 冷起生效（窗口只在 spawn 时定）。
-  // 自定义模型：按它真实的上下文窗口算（CLI 不认识这个型号），设了压缩点就按比例。快照访客没有滑块，照样注整窗。
+  // 自定义模型：按它真实的上下文窗口算（CLI 不认识这个型号），设了压缩点就按比例。插件沙箱没有滑块，照样注整窗。
   const compact = custom ? customCompactPlan(snap ? undefined : ts.compactFrac, custom.model.contextWindow) : compactPlan(snap ? undefined : ts.compactFrac, effModel);
   const compactWindow = compact.window;
   const sdkSettings = {
@@ -453,7 +490,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     // 共用记忆（协作空间里才有）：flag 层的 autoMemoryDirectory，压过用户自己的 local / project / user 设置；排最后，插件的每轮 settings 也盖不掉
     ...mem.settings,
   };
-  // 停放 CLI 的复用判据：凡是只在 spawn 时定下、进程里改不了的东西都进来（快照访客不停放）。
+  // 停放 CLI 的复用判据：凡是只在 spawn 时定下、进程里改不了的东西都进来（插件沙箱不停放）。
   // ext 里有连接器凭据，只进哈希。
   // 路径按「同一个目录」比：新会话没选项目时 homeRoot 缺省（= cwd），续聊按 transcript 反查到默认项目后
   // homeRoot 显式等于 cwd——同一个地方，别因为写法不同把每段新对话的第二条消息都判成冷起。
@@ -466,11 +503,14 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const warmParts = snap ? null : {
     where: [ctx.key, normDir(ctx.cwd), ctx.configDir || '', ctx.media || '', normDir(ctx.homeRoot || ctx.cwd)],
     model: [effModel || '', effortOpts], settings: sdkSettings, append: appendText, ext,
-    account: engineEnv ? [engineEnv.CLAUDE_CODE_OAUTH_TOKEN || '', engineEnv.CLAUDE_CONFIG_DIR || '', engineEnv.ANTHROPIC_BASE_URL || ''] : null,
+    // kind：服主给成员的那份认证的种类变了，占位凭据跟着换（member-accounts/placeholder.mjs），停放的不能接着用
+    account: engineEnv ? [engineEnv.CLAUDE_CODE_OAUTH_TOKEN || '', engineEnv.CLAUDE_CONFIG_DIR || '', engineEnv.ANTHROPIC_BASE_URL || '', ...(pick?.kind ? [pick.kind] : [])] : null,
     // 发自哪台手机、出图平台不在这里：工具每次调用按本轮现取（12-04），进了签名同一会话换设备发就冷起
     switches: [!!ctx.sandbox, !!ctx.shell, !!ctx.allowStudio, phoneFsOn, phoneControlOn,
       browserOn, termOn, wsToolsOn, deviceOn, chromeOn, !!chromeSplit, wantSuggest, sessionsOn, vizOn, sessionAuto, searchMcpOn],
     perm: [permPolicy, allowSkip],
+    // 管理员代他发的：进程里的工具绑着起它的那份身份（花不花得了他自己的 Key），两边不能互相接着用。本人的不加这一段
+    ...(ranByAdmin(ctx) ? { lent: 1 } : {}),
     provider: custom ? providersRev(custom.provider.owner || cpOwner) : 0,   // 自定义 API：服务配置改了（输出上限 / 小任务模型 / 提示缓存这些 spawn 时定的 env）下一条冷起
     // 插件工具集（哪些插件、第几版代码、哪些工具）：CLI 起来时就定了，插件开关 / 重载后停放的 CLI 不能接着用。没有插件贡献时不加这一段，签名与插件化之前一致。
     ...(plug.sig.length ? { plugins: plug.sig } : {}),
@@ -490,8 +530,8 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const sigDiff = (other, otherAppend) => (other && warmDigest ? Object.keys(warmDigest).filter((k) => other[k] !== warmDigest[k])
     .map((k) => (k === 'append' && otherAppend ? `append(${partsDiff(otherAppend, appendDigest).join('+') || '?'})` : k)).join('+') : '') || '?';
   return {
-    message, sessionId, model, effort, fast, speed, customSpeed, chatPrefs, attachments, source, origin, autoRetry, limitReplay, limitResume, restartResume, globalMax, ctx,
-    family, snap, isSpare, pOpts, cpOwner, custom, ownKey, customEffort, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, searchMcpOn, vizOn, turnClient, ownSid,
+    message, sessionId, model, effort, fast, speed, customSpeed, chatPrefs, attachments, source, origin, autoRetry, limitReplay, limitResume, restartResume, netResume, ctx,
+    family, snap, isSpare, pOpts, cpOwner, custom, ownKey, pick, selfPaid, customEffort, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, searchMcpOn, vizOn, turnClient, ownSid,
     permPolicy, turnPerm, allowSkip, wantSuggest, memberCaps, modelFor, billTo, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn,
     turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, pIn, turnInput, effModel, compactAuto: compact.auto, plug, projPolicy, appendText, appendDigest, routed, customFast, engineEnv, seamless,
     servedAcct, usageAcct, engineAcct, effortOpts, pauseOnFlag, sdkSettings, coordTools, warmDigest, warmSig, sigDiff, lateGen, clean,

@@ -24,6 +24,7 @@ const clampR = (n) => Math.max(5, Math.min(120, Math.floor(+n || 30)));
 //   state     'opening' | 'live' | 'offline' | 'exited'
 //   chunks/bytes 滚回缓冲；subs 正在看的 SSE
 const terms = new Map();
+export const hasDeviceTerminal = () => terms.size > 0;
 
 function broadcast(t, ev) {
   for (const res of t.subs) sseWrite(res, ev);

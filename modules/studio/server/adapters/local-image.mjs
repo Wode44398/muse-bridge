@@ -56,7 +56,7 @@ function target() {
 }
 /** 被插件接管时 → { pluginId, pluginName }；没有 = null。 */
 export function localImageManagedBy() { return target().managedBy; }
-export const managedMessage = (who) => `由「${who.pluginName}」插件管理：到 设置 › 插件 › ${who.pluginName} 里改`;
+export const managedMessage = (who) => `由「${who.pluginName}」插件管理：到 设置 › 扩展 › 功能扩展 › ${who.pluginName} 里改`;
 // 本机自带的那套文件齐不齐（venv + 校验过的权重）：被接管时 installed 恒真，这个仍看真实文件（插件迁移时据此决定登不登记）
 const localFilesReady = () => existsSync(PYTHON) && existsSync(path.join(HOME, 'model/.verified.json'));
 const errorText = (data, code) => (typeof data?.error === 'string' ? data.error : typeof data?.error?.message === 'string' ? data.error.message : '') || 'Local image service HTTP ' + code;

@@ -32,7 +32,7 @@ test('全默认：暂停二选一、动态工作流开、不写风格 / 语言 /
   assert.equal(T.turnSettings(admin, {}).suggest, false);
 });
 
-test('快照访客：一律老行为（自动切换、不建议、不下发偏好）', () => {
+test('插件沙箱：一律老行为（自动切换、不建议、不下发偏好）', () => {
   const r = T.turnSettings(snap, { suggest: true, compactFrac: 0.4 });
   assert.equal(r.pauseOnFlag, false);
   assert.deepEqual(r.sdk, {});
@@ -119,10 +119,10 @@ test('输出风格清单：init 后按身份问一次 initializationResult，10 
   assert.equal(calls, 1);
   assert.ok(S.outputStylesFor(user).includes('Team voice'));
   T.refreshOutputStyles(snap, q);
-  assert.equal(calls, 1, '快照访客不问');
+  assert.equal(calls, 1, '插件沙箱不问');
 });
 
-test('限额续跑默认：撞墙处现读设置（停放复用的闭包里改了也生效）；快照访客一律不续', () => {
+test('限额续跑默认：撞墙处现读设置（停放复用的闭包里改了也生效）；插件沙箱一律不续', () => {
   assert.equal(T.autoContinueDefault(admin), true);
   S.setClaudeSettings(admin, { autoContinueOnLimit: false });
   assert.equal(T.autoContinueDefault(admin), false);

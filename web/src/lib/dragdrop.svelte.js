@@ -15,6 +15,7 @@
 //      落地缩进落点、取消飞回原位。
 //   ④ 另一根手指 —— 拖拽期间浏览器不再替我们做任何手势（见下），所以第二根手指的「滚列表」
 //      「点一下」全由这里自己认：JS 驱动的滚动（带惯性）、位移够小就在抬起点补一发 click。
+//      鼠标没有另一根手指：左键拎着时右键顶上，点一下当左键点（lib/dragRightTap.js）；滚轮本来就能滚。
 //
 // ── 为什么必须由我们接管第二根手指（改这里之前先读）──
 // 触摸滚动在 Chrome 里是【整场触摸序列】级别的手势：第一根手指还按着，第二根手指一动，浏览器
@@ -59,6 +60,8 @@
 // 走 document.elementFromPoint + 向上找注册节点，不自己维护矩形表——天然吃 z-index、遮挡与
 // transform 容器；幽灵自身 pointer-events:none 所以不会挡住自己。手指不动时页面照样会变
 // （另一根手指翻页了），所以每 REHIT_MS 主动重算一次落点。
+
+import { createRightTap, swallowRightRelease } from './dragRightTap.js';
 
 export const HOLD_MS = 420;      // 长按起拖门槛
 export const MOVE_TOL = 7;       // 起拖【前】的抖动容忍：必须小于 Chrome 的 touch slop（8px）——
@@ -224,6 +227,7 @@ export function beginDrag(payload, { x, y, pointerId = -1, pointerType = 'touch'
     mode: 'pointer',                 // pointer | touch（拖拽指针被 pointercancel 之后改听触摸事件）
     hover: { key: '', since: 0, fired: false },
     lastTouchEvt: null,
+    rightTap: pointerType === 'mouse' ? createRightTap() : null,
   };
   // 触摸指针的隐式捕获必须松掉：否则源元素一被卸载，浏览器补 pointercancel 打断整场拖拽。
   try { if (pointerId >= 0 && sourceEl?.hasPointerCapture?.(pointerId)) sourceEl.releasePointerCapture(pointerId); } catch {}
@@ -269,6 +273,7 @@ export function beginDrag(payload, { x, y, pointerId = -1, pointerType = 'touch'
   }
   window.addEventListener('touchmove', blockTouch, { passive: false });
   window.addEventListener('contextmenu', blockCtxMenu, true);
+  for (const n of RIGHT_EVENTS) window.addEventListener(n, blockRight, true);
   window.addEventListener('keydown', onKey, true);
   document.addEventListener('visibilitychange', onVisibility);
   document.documentElement.classList.add('dnd-live');
@@ -300,6 +305,14 @@ function blockCtxMenu(e) {
   e.stopPropagation();
 }
 
+// 右键此刻顶替左键（见 onPtrMove）：它自己的按下 / 松开不能再传给页面
+const RIGHT_EVENTS = ['mousedown', 'mouseup', 'auxclick'];
+function blockRight(e) {
+  if (!rec || e.button !== 2) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+
 function onKey(e) {
   if (e.key === 'Escape' && rec) { e.preventDefault(); e.stopPropagation(); cancelDrag(); }
 }
@@ -309,7 +322,10 @@ function onVisibility() { if (document.hidden && rec) cancelDrag(); }
 function onPtrMove(e) {
   if (!rec || !isDragPtr(e) || rec.mode !== 'pointer') return;
   if (e.cancelable) e.preventDefault();
+  // 几个键一起按着时，中途松开左键只有这一发 pointermove（button=0），pointerup 要等所有键都松开才来
+  if (rec.rightTap && e.button === 0 && !(e.buttons & 1)) { release(e.clientX, e.clientY); return; }
   moveTo(e.clientX, e.clientY);
+  rec.rightTap?.track(e.buttons, e.clientX, e.clientY);
 }
 function onPtrUp(e) {
   if (!rec || !isDragPtr(e) || rec.mode !== 'pointer') return;
@@ -523,6 +539,8 @@ function teardown() {
   }
   window.removeEventListener('touchmove', blockTouch);
   window.removeEventListener('contextmenu', blockCtxMenu, true);
+  for (const n of RIGHT_EVENTS) window.removeEventListener(n, blockRight, true);
+  if (r?.rightTap?.held) swallowRightRelease();
   window.removeEventListener('keydown', onKey, true);
   document.removeEventListener('visibilitychange', onVisibility);
   document.documentElement.classList.remove('dnd-live');

@@ -143,7 +143,7 @@
         {#if mode === 'login'}
           <div class="lg-alt">
             {#if isPhone}
-              <button class="lg-alt-b" onclick={scanConnect}><span class="ic" aria-hidden="true">{@html SCAN}</span>{t('扫码连接')}</button>
+              <button class="lg-alt-b" onclick={scanConnect}><span class="ic" aria-hidden="true">{@html SCAN}</span>{t('扫码登录')}</button>
             {:else}
               <button class="lg-alt-b" onclick={() => setMode('qr')}><span class="ic" aria-hidden="true">{@html SCAN}</span>{t('扫码登录')}</button>
             {/if}
@@ -161,7 +161,7 @@
           </div>
         {:else}
           {#if mode === 'token' && isPhone}
-            <div class="lg-alt"><button class="lg-alt-b" onclick={scanConnect}><span class="ic" aria-hidden="true">{@html SCAN}</span>{t('扫码连接')}</button></div>
+            <div class="lg-alt"><button class="lg-alt-b" onclick={scanConnect}><span class="ic" aria-hidden="true">{@html SCAN}</span>{t('扫码登录')}</button></div>
           {/if}
           <button class="lg-link" onclick={() => setMode('login')}>{t('返回登录')}</button>
         {/if}

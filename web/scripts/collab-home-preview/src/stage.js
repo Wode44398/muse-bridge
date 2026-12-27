@@ -5,11 +5,13 @@
 // i18n-ignore-file（开发专用页）
 import { initCollab, collabDebugApi } from '../../../src/lib/collab/hub.svelte.js';
 import { SCENES as QA } from '../../collab-qa/fixtures.mjs';
+import { pageSceneWork, pageScenePaused } from '../../collab-qa/pages.mjs';
 import { playScene, rebase } from '../../collab-qa/player.mjs';
 import { KEY, T0, ws, collabWs, run, recent, member, group, step, overview, ref } from '../../collab-qa/make.mjs';
 
 initCollab();
 export const dbg = collabDebugApi();
+dbg.hub.v = 5;      // 整组操作的入口按服务端版本出
 dbg.freeze(true);   // 真的总线事件与重拉总览都不进来，只认下面喂的
 
 const min = (n) => T0 - n * 60_000;
@@ -26,6 +28,9 @@ const codexShell = () => run('codex', 'm1', { ws: KEY.bb, startedAt: min(9), ste
 
 // 回放台没有的几个摆法
 const MORE = {
+  work: () => pageSceneWork().overview,
+  paused: () => pageScenePaused().overview,
+  pausedbusy: () => pageScenePaused('busy').overview,
   none: () => overview({ workspaces: [MR, TMP] }),
   vacant: () => overview({
     rev: 50, workspaces: [BB, MR, TMP],
@@ -59,6 +64,7 @@ export const SCENES = {
   none: '没有协作空间', idle: '空闲', offline: '没连上', busy: '多个空间运行中', needs: '待处理', vacant: '规划者空缺',
   'seen-head': '头行单行', 'empty-group': '成员都已不在', 'act-names': '活动的名称', many: '十二个成员 · 五个协作空间',
   five: '五个协作空间', cols: '四个空间有活动', gallery: '状态一览',
+  work: '组员状态', paused: '已暂停', pausedbusy: '已暂停 · 规划者运行中',
 };
 
 // —— 服务端替身：从一份总览起步，之后每改一下推一条 collab.runs（同一拍带上工作组，同新服务端）——

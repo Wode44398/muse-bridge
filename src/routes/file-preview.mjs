@@ -1,13 +1,14 @@
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { pipeline } from 'node:stream';
 import {
   createReadStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync,
 } from 'node:fs';
 import { requireReadCtx } from '../runtime/identity.mjs';
+import { boxed, imageSource, plainOutput, toolSpawn, withToolOutput } from '../runtime/member-box.mjs';
 import { DATA_ROOT } from '../runtime/paths.mjs';
 import { mimeType, safeJoin, streamFile } from '../runtime/http-file.mjs';
 import { bad, scopeCtx } from './file-core.mjs';
@@ -53,16 +54,14 @@ function rememberThumbFailure(key) {
 // HDR 源（PQ / HLG）缩完做色调映射，不然缩略图和海报整张发灰（见 video-hdr.mjs）
 async function extractFrame(src, framePng, stat) {
   const hdr = await videoHdr(src, stat);
-  await quickGate(() => runTool(
+  const grab = (seek) => withToolOutput(src, framePng, (to, dir) => quickGate(() => runTool(
     'ffmpeg',
-    ['-y', '-ss', '0.2', '-i', src, '-frames:v', '1', '-vf', withTonemap("scale='min(1280,iw)':-2", hdr), framePng],
-  ));
+    ['-y', ...seek, '-i', src, '-frames:v', '1', '-vf', withTonemap("scale='min(1280,iw)':-2", hdr), to],
+    { file: src, box: { out: dir } },
+  )));
+  await grab(['-ss', '0.2']);
   // 不足 0.2 秒的短片在定位后可能正常退出却没有输出，改取首帧。
-  if (!existsSync(framePng)) {
-    await quickGate(() => runTool('ffmpeg', [
-      '-y', '-i', src, '-frames:v', '1', '-vf', withTonemap("scale='min(1280,iw)':-2", hdr), framePng,
-    ]));
-  }
+  if (!existsSync(framePng)) await grab([]);
   if (!existsSync(framePng)) throw new Error('ffmpeg no frame');
 }
 
@@ -83,18 +82,18 @@ export async function imageThumb(file, stat, isVideo = false, tier = THUMB_TIERS
     let work = null;
     try {
       const sharp = (await import('sharp')).default;
-      let input = file;
+      let input = null;
       if (isVideo) {
         await extractFrame(file, frameTmp, stat);
         input = frameTmp;
       } else if (needsRaster(ext)) {
         work = makeWorkDir();
         input = await rasterize(file, ext, work, { size: tier.size, stat });
-      }
+      } else input = await imageSource(file);
       let options;
       if (/\.svg$/i.test(file)) {
         try {
-          const metadata = await sharp(file).metadata();
+          const metadata = await sharp(input).metadata();
           const side = Math.max(metadata.width || tier.size, metadata.height || tier.size);
           if (side < tier.size) options = { density: Math.min(2400, Math.ceil(72 * tier.size / side)) };
         } catch {}
@@ -163,12 +162,13 @@ async function imageMax(file, stat, ext) {
   if (!ZOOM_EXT.has(ext)) return null;
   const sharp = (await import('sharp')).default;
   let m;
-  try { m = await sharp(file).metadata(); } catch { return null; }
+  let source;
+  try { source = await imageSource(file); m = await sharp(source).metadata(); } catch { return null; }
   const W = m.width || 0, H = m.height || 0;
   if (!W || !H || W * H <= SAFE_PIXELS) return null;
   const L = Math.max(1, Math.floor(Math.max(W, H) * Math.sqrt(SAFE_PIXELS / (W * H))));
   const out = await zoomJob(zoomKey(file, stat, 'max'), async () => ({
-    pipe: sharp(file, { animated: false }).rotate().resize(L, L, { fit: 'inside', withoutEnlargement: true }), alpha: !!m.hasAlpha,
+    pipe: sharp(source, { animated: false }).rotate().resize(L, L, { fit: 'inside', withoutEnlargement: true }), alpha: !!m.hasAlpha,
   }));
   return out ? { file: out, downscaled: W + 'x' + H } : null;
 }
@@ -191,14 +191,15 @@ async function imageRegion(file, stat, ext, q, wq) {
   if (tw > 2048) return null;   // 一块输出宽上限（前端一块 1024 设备像素）
   const sharp = (await import('sharp')).default;
   return zoomJob(zoomKey(file, stat, `r${x}_${y}_${w}_${h}_${tw}`), async () => {
-    const m = await sharp(file).metadata();
+    const source = await imageSource(file);
+    const m = await sharp(source).metadata();
     const o = m.orientation || 1, W = m.width || 0, H = m.height || 0;
     const dW = o >= 5 ? H : W, dH = o >= 5 ? W : H;
     const x0 = Math.min(x, dW), y0 = Math.min(y, dH), x1 = Math.min(x + w, dW), y1 = Math.min(y + h, dH);
     if (x1 - x0 < 1 || y1 - y0 < 1) return { pipe: null };
     const outW = Math.max(1, Math.round((tw * (x1 - x0)) / w));
     // extract 写在 rotate 前 = 先在原始坐标上裁、再按 EXIF 转正（与「整图转正后再裁」逐像素一致）
-    let pipe = sharp(file, { animated: false }).extract(rawRect(o, W, H, x0, y0, x1, y1)).rotate();
+    let pipe = sharp(source, { animated: false }).extract(rawRect(o, W, H, x0, y0, x1, y1)).rotate();
     if (outW < x1 - x0) pipe = pipe.resize({ width: outW });
     return { pipe, alpha: !!m.hasAlpha };
   });
@@ -366,14 +367,15 @@ async function convertOffice(src, outPdf) {
   sweepOfficeLeftovers();
   const tag = crypto.randomBytes(6).toString('hex');
   const tmp = path.join(OFFICE_CACHE, 'tmp-' + tag);
-  const profile = path.join(os.tmpdir(), 'lo-prof-' + tag);
+  // 进沙箱的只写得了这一次的输出目录，临时用户配置也放那里
+  const profile = boxed(src) ? path.join(tmp, 'profile') : path.join(os.tmpdir(), 'lo-prof-' + tag);
   mkdirSync(tmp, { recursive: true });
   try {
     await new Promise((resolve, reject) => {
-      const child = spawn(soffice, [
+      const child = toolSpawn(src, soffice, [
         '--headless', '--norestore', '--nolockcheck', '--nologo', '--nodefault', '--convert-to', 'pdf',
         '--outdir', tmp, src, '-env:UserInstallation=' + pathToFileURL(profile).href,
-      ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
+      ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' }, { out: tmp, programs: [path.dirname(path.dirname(soffice))] });
       trackOfficeChild(child);
       let errorOutput = '';
       let settled = false;
@@ -392,7 +394,7 @@ async function convertOffice(src, outPdf) {
       child.on('close', (code) => finish(code === 0 ? null : new Error(`soffice exit ${code} ${errorOutput.slice(0, 160)}`)));
     });
     const produced = path.join(tmp, path.basename(src, path.extname(src)) + '.pdf');
-    if (!existsSync(produced)) throw new Error('未生成 PDF');
+    if (!plainOutput(produced)) throw new Error('未生成 PDF');
     renameSync(produced, outPdf);
   } finally {
     rmQuiet(tmp);

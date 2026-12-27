@@ -27,12 +27,15 @@ const extraAllow = [];
 for (const rel of ['node_modules', '../node_modules']) {
   try { const real = realpathSync(path.join(WEB, rel)); if (real !== path.join(WEB, rel)) extraAllow.push(real); } catch {}
 }
+// 要登录的实例：后端拿写请求的 Origin 和 Host 比对，不一样就当跨站拒掉。代理不改写 Host，两头都是浏览器地址栏里的这个地址；
+// 外部登录的回调地址也按 Host 拼，跳完才回得到这里
+const proxy = a.auth ? Object.fromEntries(['/api', '/healthz', '/agent'].map((p) => [p, { target: process.env.BRIDGE_API, changeOrigin: false }])) : null;
 const { createServer } = await import('vite');
 const server = await createServer({
   configFile: path.join(WEB, 'scripts', 'studio-qa', 'vite.qa.mjs'),
   root: WEB,
   clearScreen: false,
-  server: { port, strictPort: true, host: '127.0.0.1', open: false, ...(extraAllow.length ? { fs: { allow: extraAllow } } : {}) },
+  server: { port, strictPort: true, host: '127.0.0.1', open: false, ...(proxy ? { proxy } : {}), ...(extraAllow.length ? { fs: { allow: extraAllow } } : {}) },
 });
 if (extraAllow.length) console.log('[preview-qa] fs.allow 补上 junction 真实路径：' + extraAllow.join('、'));
 await server.listen();

@@ -15,7 +15,7 @@
 // 不依赖任何项目方服务：会合点（S1-10）是第二批的事。
 //
 // 不含任何凭据：公钥本来就是公开的，私钥只在服务端数据根里；id 只是随机串。
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DATA_ROOT } from './paths.mjs';
@@ -129,13 +129,20 @@ export function createServerAddress(o = {}) {
     return { ok: true, id: me.id, alg: 'ES256', v: 2, host: h, sig: sig.toString('base64url') };
   }
 
+  /** 这份 hello 签名是不是本机签的、且绑的就是这个 Host（检查公网线路时，服务器从外面取回自己的 hello 来验）。 */
+  function verifyHello(nonce, host, sig) {
+    const me = load();
+    try { return cryptoVerify('sha256', Buffer.from(helloMessage(nonce, me.id, host)), { key: createPublicKey(me.priv), dsaEncoding: 'ieee-p1363' }, Buffer.from(String(sig || ''), 'base64url')); }
+    catch { return false; }
+  }
+
   /**
    * 给已登录设备的地址快照。
    * @param {object} p
    * @param {string} p.publicOrigin  当前公网地址（运行态 PUBLIC_ORIGIN）
    * @param {string} [p.mode]        公网访问方式（off / quick / token / manual；外部托管时按 off）
    * @param {string[]} [p.lan]       局域网候选（http://ip:port）；只给管理员（暴露内网拓扑）
-   * @param {string[]} [p.alt]       备用公网线路（config 的 publicAltOrigins）：同一台服务器的另外几个固定公网地址
+   * @param {string[]} [p.alt]       备用公网线路（config 的 publicAltOrigins()）：同一台服务器的另外几个固定公网地址
    */
   function snapshot({ publicOrigin = '', mode = '', lan = null, alt = null } = {}) {
     const me = load();
@@ -169,7 +176,7 @@ export function createServerAddress(o = {}) {
     return { type: 'server.address', id: me.id, publicOrigin: next ? '' : o, ...(next ? { next: o } : {}), kind: classifyOrigin(o, mode), at: Date.now() };
   }
 
-  return { load, hello, snapshot, noteOrigin, fingerprint, file: FILE, _reset: () => { ident = null; lastPublished = ''; } };
+  return { load, hello, verifyHello, snapshot, noteOrigin, fingerprint, file: FILE, _reset: () => { ident = null; lastPublished = ''; } };
 }
 
 // —— 单例 ————————————————————————————————————————————————————————————————————

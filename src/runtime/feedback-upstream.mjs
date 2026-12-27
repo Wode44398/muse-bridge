@@ -2,7 +2,8 @@
 //
 // 默认什么都不往外发（开源首发前提 2.4 / 审查 D8：主动同意）。要发出去得同时满足三件事：
 //   ① 这台服务器配了中继地址：环境变量 BRIDGE_FEEDBACK_RELAY > config.feedbackRelay > 构建期渠道（程序根 bridge-build.json
-//      的 feedbackRelay，官方安装包由打包脚本写入）；源码里没有默认值，自己编译 / fork 的版本没配就整条通道不存在。
+//      的 feedbackRelay：Windows 安装包由打包脚本写，Linux 与 Docker 由 scripts/server/channel.mjs 写）；服务端代码里没有默认值，
+//      没写也没配就整条通道不存在。
 //   ② 开服管理员在设置的反馈页里主动打开「把用户反馈同时发给 bridge 开发者」（config.feedbackUpstream === true，默认关）。
 //   （去向文案「bridge 开发者」是本体默认；发行版可在 config.json 的 distro.feedback 声明别的去向，见 config/distro.mjs，state() 的 dest 带给界面）
 //   ③ 提交反馈的人在提交页上自己勾了「这条也发给 bridge 开发者」（默认不勾；POST /api/feedback 的 shareWithDeveloper）。
@@ -29,7 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, existsSync, openSync, readSync, closeSync, utimesSync } from 'node:fs';
-import { CONFIG_PATH, VAULT, PUBLIC_ORIGIN, PV_PUBLIC_DOMAIN } from '../config/index.mjs';
+import { CONFIG_PATH, VAULT, PV_PUBLIC_DOMAIN, knownPublicOrigins } from '../config/index.mjs';
 import { APP_VERSION_NAME, APP_VERSION_CODE } from '../config/versions.mjs';
 import { DATA_ROOT, PROGRAM_ROOT } from './paths.mjs';
 import { DISTRO, relayDistro } from '../config/distro.mjs';
@@ -137,9 +138,12 @@ function writeAtomic(file, text) {
 }
 const writeJsonAtomic = (file, obj) => writeAtomic(file, JSON.stringify(obj));
 
-const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
-function defaultLiterals() {
-  return [hostOf(PUBLIC_ORIGIN), PV_PUBLIC_DOMAIN, PV_PUBLIC_DOMAIN && 'www.' + PV_PUBLIC_DOMAIN, os.hostname()].filter(Boolean);
+// 分享地址可能漏写了协议
+const hostOf = (u) => { try { return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : 'http://' + u).hostname; } catch { return ''; } };
+/** 正文里要抹掉的名字：全部公网线路（含停用的）与分享地址的主机名、预览子域、本机主机名。长的在前：先抹短的会留下长的那截前缀。 */
+export function defaultLiterals() {
+  const all = [...knownPublicOrigins().map(hostOf), PV_PUBLIC_DOMAIN, PV_PUBLIC_DOMAIN && 'www.' + PV_PUBLIC_DOMAIN, os.hostname()];
+  return [...new Set(all.filter(Boolean))].sort((a, b) => b.length - a.length);
 }
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 占位符不用尖括号：中继的路径脱敏遇到 < 就停，C:\Users\<redacted>\a.txt 会剩半截路径；[redacted] 会被整段吃成 <path>

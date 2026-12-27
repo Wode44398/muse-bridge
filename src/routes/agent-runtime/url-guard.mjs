@@ -1,5 +1,5 @@
 // dimensio 经内部接口驱动的浏览器能去哪（runBrowserAction 的 urlDenied，动作前后都验，越界即刻退回空白页）。
-// bridge 自己的非快照浏览器对去处不设限；dimensio 本地那套有两道（harness 的 controlPlaneUrlBlock / fileUrlBlock），
+// bridge 自己的浏览器对去处不设限；dimensio 本地那套有两道（harness 的 controlPlaneUrlBlock / fileUrlBlock），
 // 转到这边不能丢——实例那边在转发前仍先拦一遍，这里是 bridge 侧的同一道闸（页面自己跳过去的，只有这边看得见）：
 //   · 控制面：回环地址上 bridge 自己、各个 dimensio 实例、harness 开发页、桌面壳（调试端口 + broker）的端口，外加实例报来的端口
 //     （只能加、不能减）。浏览器开着主机的持久配置档，这些页面上挂着已登录的界面与令牌；

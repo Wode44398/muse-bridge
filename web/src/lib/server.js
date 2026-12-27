@@ -36,11 +36,11 @@
 //     都通时另一条明显更快才换（lib/lines.js pickLine），差不多不来回跳。
 //   · 运行中当前线路断了：离线重探里备用线路也在候选里（candidates），验签通过即换过去；有备用线路时第一次重探提前到 0.8 秒。
 //   · base 停在备用线路上时，服务器报来的主地址不会把它改写回去（baseFollowsPublic）。
+//   · 正在用的线路被管理员停用或删除：记成 book.left，下一次比线路时换到清单里先验签通过的那条；都不通就先留着，以后每次再试。
 //   只在 base 本来就是这几条线路之一时才管；用户自己填的局域网 / 别的域名不动。
 
 import { storeGet, storeSet } from './store.js';
 import { withShare } from './share.js';
-import { withCsnap } from './csnap.js';
 import { pickLine } from './lines.js';
 
 const KEY = 'bridge-server';
@@ -91,6 +91,7 @@ function switchBase(next, why) {
   if (!next || next === old) return;
   writeBase(next);
   book.recent = pushRecent(book.recent, old);
+  if (book.left === old) delete book.left;
   saveBook();
   try { console.info('[address] 服务器地址 ' + (old || '(同源)') + ' → ' + next + '（' + why + '）'); } catch {}
   for (const cb of [...baseListeners]) { try { cb(next, old); } catch {} }
@@ -98,8 +99,8 @@ function switchBase(next, why) {
 }
 
 // path 形如 '/api/chat'。在线同源时 base='' → 原样相对路径；LAN 探活在线时优先 LAN。
-// withShare（/w/ 只读分享 ?st=）与 withCsnap（/c/ 聊天快照 ?ct=）互斥，各自非命中即原样返回。
-export function apiUrl(path) { return (lanAlive && lanBase ? lanBase : base) + withCsnap(withShare(path)); }
+// withShare：/w/ 只读分享补 ?st=，非命中原样返回。
+export function apiUrl(path) { return (lanAlive && lanBase ? lanBase : base) + withShare(path); }
 
 // —— 媒体走哪条线（<img> / <video> / <audio> 的 src）——
 // 在家局域网直连时，页面里的 fetch 经 LAN 是通的，但媒体元素经 LAN 加载可能整批失败、请求根本到不了服务端
@@ -155,15 +156,15 @@ export function lanMediaState() { return { lanMedia: lanMediaFor === lanBase ? l
 
 /** 媒体元素用的地址：同 apiUrl，但只有这台设备实测过「媒体经 LAN 能加载」才走 LAN，否则走隧道 / 同源。 */
 export function mediaUrl(path) {
-  if (lanProxyOn()) return lanProxyBase() + withCsnap(withShare(path));
+  if (lanProxyOn()) return lanProxyBase() + withShare(path);
   const viaLan = lanAlive && lanBase && lanMediaFor === lanBase && lanMedia === true;
-  return (viaLan ? lanBase : base) + withCsnap(withShare(path));
+  return (viaLan ? lanBase : base) + withShare(path);
 }
 
 /** 原字节地址（预览里的原图、视频、要 fetch 的正文）：有局域网代理时走代理（<img>/<video> 与 fetch 都能用），
     否则同 apiUrl。下载不要用它——原生下载器拿不到 appassets 地址（见 realUrl）。 */
 export function contentUrl(path) {
-  return lanProxyOn() ? lanProxyBase() + withCsnap(withShare(path)) : apiUrl(path);
+  return lanProxyOn() ? lanProxyBase() + withShare(path) : apiUrl(path);
 }
 
 // —— 嵌进页面的网页（HTML 预览的站点挂载 iframe）走哪条线 ——
@@ -274,7 +275,8 @@ export function isOffline() {
 }
 
 // —— 地址簿 ——————————————————————————————————————————————————————————————————
-// { id, pub:{kty,crv,x,y}, fp, publicOrigin, kind:'temporary'|'fixed'|'none', next, lan:[], alt:[], recent:[], at }
+// { id, pub:{kty,crv,x,y}, fp, publicOrigin, kind:'temporary'|'fixed'|'none', next, lan:[], alt:[], recent:[], left, at }
+// left = 正在用、但已被移出线路清单的地址
 function loadBook() {
   try { const b = JSON.parse(storeGet(BOOK_KEY) || 'null'); if (b && typeof b === 'object') return b; } catch {}
   return {};
@@ -308,6 +310,7 @@ export function serverBook() { return { ...book, base, lanBase, lanAlive }; }
 // base 跟的是不是这台服务器的公网地址（是 → 公网地址变了就跟着改写；不是 → 用户自己填的局域网 / 别的域名，不动）
 function baseFollowsPublic(prevPublic) {
   if (!base) return false;
+  if (book.left === base) return false;   // 换到哪条由 raceLines 验过再定
   // base 停在这台服务器的备用线路上（多线路时自己选过去的）：主地址没变也好、变了也好，都不把它改写回主地址
   if (Array.isArray(book.alt) && book.alt.includes(base)) return false;
   if (base === prevPublic) return true;
@@ -335,13 +338,14 @@ function chaseNext() {
 
 /**
  * 记下服务器告诉我们的地址信息（server-info 的 address，或总线 server.address 推送）。
- * a = { id, pub?, fp?, publicOrigin?, next?, kind?, lan?, recent? }
+ * a = { id, pub?, fp?, publicOrigin?, next?, kind?, lan?, alt?, recent? }
  */
 export function adoptServerAddress(a) {
   if (!a || typeof a !== 'object' || !a.id) return;
   // 换了一台服务器（用户手动改了地址 / 扫了别的码）：旧地址簿作废
   if (book.id && book.id !== a.id) book = {};
   const prevPublic = book.publicOrigin || '';
+  const prevLines = publicLines();
   book.id = a.id;
   if (a.pub && a.pub.x && a.pub.y) book.pub = { kty: 'EC', crv: 'P-256', x: String(a.pub.x), y: String(a.pub.y) };
   if (a.fp) book.fp = String(a.fp);
@@ -358,6 +362,10 @@ export function adoptServerAddress(a) {
     if (book.next === pub) book.next = '';
   }
   if (next && next !== book.publicOrigin) book.next = next;
+  // 只看备用线路：主地址换了由下面的 baseFollowsPublic 处理
+  const listed = publicLines(), using = originInUse();
+  if (using && using !== prevPublic && prevLines.includes(using) && !listed.includes(using)) book.left = using;
+  else if (book.left && listed.includes(book.left)) delete book.left;
   book.at = Date.now();
   saveBook();
   if (!isOffline()) return;
@@ -366,7 +374,10 @@ export function adoptServerAddress(a) {
   if (pub && pub !== base && baseFollowsPublic(prevPublic)) switchBase(pub, '服务器的公网地址变了');   // i18n-ignore（只进日志）
   if (book.next) chaseNext();
   // 刚学到（或换了）备用线路：马上比一次
-  if ((book.alt || []).join('|') !== prevAlt) raceLines();
+  if ((book.alt || []).join('|') !== prevAlt || leaving()) {
+    const old = racing;   // 正在比的那一轮拿的是旧清单，等它完了再比一次
+    if (old) old.done.then(() => raceLines()); else raceLines();
+  }
 }
 
 // —— 验明正身 ——————————————————————————————————————————————————————————————————
@@ -473,13 +484,35 @@ function nativeStatus(url, ms) {
 // 页面自己的请求走不通才是真相，可能是明文 / 混合内容之类页面才有的限制）。
 async function probeDetailed(b, ms = 1500, refine = false) {
   const r = await timedFetch(b + '/healthz', ms);
-  if (r) return { ok: !!r.ok, status: r.status };
+  if (r) return { ok: !!r.ok, status: r.status, ...(r.ok ? {} : { fleet: await fleetAnswer(r) }) };
   if (refine && isOffline()) {
     const s = await nativeStatus(b + '/healthz', ms);
     if (s >= 400) return { ok: false, status: s };
   }
   return { ok: false, status: 0 };
 }
+
+// 平台托管的实例停着时，由平台在同一个地址上代答 { fleet:true, state, portal }。和隧道的错误页不同，这时服务器是好的，只是实例没在运行。
+// 读正文要限时：timedFetch 只管到响应头，反代给了头却一直不结束正文的话，探活会永远停在这一步。
+async function fleetAnswer(r) {
+  if (r.status !== 503 || !/json/.test(r.headers.get('content-type') || '')) return null;
+  let t;
+  try {
+    const d = await Promise.race([r.json(), new Promise((_, no) => { t = setTimeout(() => no(new Error('timeout')), 1500); })]);
+    return d && d.fleet === true && typeof d.state === 'string' ? d : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+/** 事件流收到非 2xx 时问一句：是不是平台代答的「实例没在运行」。是就进入离线态并回 true；自己部署的服务器恒为 false，照旧只重试。 */
+export async function noteFleetDown(res) {
+  if (!await fleetAnswer(res)) return false;
+  confirmReachability(res.status);
+  return true;
+}
+let onFleet = null;
+/** 订阅「托管实例没在运行」：cb({ state, portal, auto } | null)，每次探活都回报，恢复时给 null（见 lib/fleetWake.svelte.js）。 */
+export function setFleetListener(cb) { onFleet = cb; }
+/** 刚触发了启动：把重探节奏拨回最快档。 */
+export function probeSoon() { if (serverDown) { downDelay = 0; scheduleProbe(); } }
 
 let probing = false;
 export async function probeLan() {
@@ -502,7 +535,7 @@ export async function initRoute() {
 
 // —— 多条公网线路 ——————————————————————————————————————————————————————————————
 let lineStats = {};            // origin → { ok, ms, at }（最近一次实测）
-let racing = null;             // { early: Promise }：正在比
+let racing = null;             // { early, done: Promise }：正在比
 let lastRaceAt = 0;
 const lineListeners = new Set();
 const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
@@ -517,15 +550,19 @@ function publicLines() {
   return out;
 }
 
+/** 此刻请求走的公网地址：离线壳是 base；网页 / 桌面壳是页面自己的地址。 */
+function originInUse() { try { return base || location.origin; } catch { return base; } }
+/** base 停在一条已被移出清单的线路上。 */
+const leaving = () => !!base && book.left === base;
+
 /**
  * 设置页用：各条线路与最近一次实测。
- * current：此刻请求走的那条——离线壳是 base；网页 / 桌面壳是页面自己的地址。
+ * current：此刻请求走的那条。
  * auto：线路是不是由这里自动选（离线壳、且 base 是这几条线路之一）；否则只显示、不换。
  */
 export function lineState() {
   const lines = publicLines();
-  let current = base;
-  if (!current) { try { current = location.origin; } catch {} }
+  const current = originInUse();
   return {
     current,
     auto: isOffline() && lines.length > 1 && lines.includes(base),
@@ -541,16 +578,19 @@ function emitLines() { for (const cb of [...lineListeners]) { try { cb(); } catc
  * 把几条公网线路各测一次（hello 验签 + 计时），按结果决定换不换。
  * 返回的 Promise 在「可以放心用当前线路了」时就兑现，不必等最慢的那条测完：
  *   当前线路应答了；或另一条先通、当前线路 400ms 后还没应答 → 当场换过去。
- * 全部测完后再按 pickLine 复核一次（明显更快才换）。只有离线壳、且 base 是这几条线路之一时才会换；
+ * 全部测完后再按 pickLine 复核一次（明显更快才换）。只有离线壳、且 base 是这几条线路之一（或刚被移出清单）时才会换；
  * 网页 / 桌面壳只测不换（页面开在哪个地址上就走哪条，换线路要重新打开）。只有一条线路时什么都不做。
  */
 export function raceLines() {
   const lines = publicLines();
-  if (lines.length < 2) return Promise.resolve();
+  const left = leaving();
+  if (lines.length < (left && isOffline() ? 1 : 2)) return Promise.resolve();
   if (racing) return racing.early;
   lastRaceAt = Date.now();
   const start = base;
-  const canSwitch = () => isOffline() && base === start && lines.includes(start);
+  const canSwitch = () => isOffline() && base === start && (left || lines.includes(start));
+  // 比的这几秒里清单可能变了：不换到刚被移出去的那条
+  const go = (to, why) => { if (canSwitch() && publicLines().includes(to)) switchBase(to, why); };
   let release;
   const early = new Promise((r) => { release = r; });
   const seen = {};
@@ -561,16 +601,17 @@ export function raceLines() {
     const s = { ok, ms: ok ? Math.max(1, Math.round(nowMs() - t0)) : 0, at: Date.now() };
     lineStats[o] = s; seen[o] = s;
     emitLines();
+    if (left) { if (ok) { go(o, '原线路已被停用或删除'); release(); } return; }   // i18n-ignore（只进日志）
     if (!lines.includes(start)) return;
     if (o === start) {
       if (ok) { clearTimeout(graceT); release(); }
-      else if (firstAlt) { if (canSwitch()) switchBase(firstAlt, '当前线路连不上，换到另一条线路'); release(); }   // i18n-ignore（只进日志）
+      else if (firstAlt) { go(firstAlt, '当前线路连不上，换到另一条线路'); release(); }   // i18n-ignore（只进日志）
     } else if (ok && !firstAlt) {
       firstAlt = o;
-      if (seen[start] && !seen[start].ok) { if (canSwitch()) switchBase(o, '当前线路连不上，换到另一条线路'); release(); }   // i18n-ignore（只进日志）
+      if (seen[start] && !seen[start].ok) { go(o, '当前线路连不上，换到另一条线路'); release(); }   // i18n-ignore（只进日志）
       else if (!seen[start]) {
         graceT = setTimeout(() => {
-          if (!seen[start] && canSwitch()) switchBase(o, '当前线路迟迟没应答，换到另一条线路');   // i18n-ignore（只进日志）
+          if (!seen[start]) go(o, '当前线路迟迟没应答，换到另一条线路');   // i18n-ignore（只进日志）
           release();
         }, 400);
       }
@@ -579,11 +620,11 @@ export function raceLines() {
   racing = { early };
   // 这次只测不换（网页 / 桌面壳，或 base 是用户自己填的别的地址）：不让调用方等
   if (!canSwitch()) release();
-  Promise.all(lines.map(one)).then(() => {
+  racing.done = Promise.all(lines.map(one)).then(() => {
     clearTimeout(graceT);
-    if (canSwitch()) {
+    if (canSwitch() && !left) {
       const to = pickLine(lines, lineStats, base);
-      if (to) switchBase(to, '另一条线路明显更快');   // i18n-ignore（只进日志）
+      if (to) go(to, '另一条线路明显更快');   // i18n-ignore（只进日志）
     }
   }).finally(() => { racing = null; release(); emitLines(); });
   return early;
@@ -623,6 +664,7 @@ export function onServerRecovered(cb) { recoverListeners.add(cb); return () => r
  *   'network'          这台设备自己没网
  *   'address'          Cloudflare 说找不到这条隧道（530 / 1033），而服务器用的是临时地址——多半是地址换了
  *   'computer'         隧道 / 反代在，电脑那头没应答（固定地址的 530、502、504）：睡眠、关机或退出了客户端
+ *   'fleet'            服务器在，但平台托管的这个实例没在运行（具体状态见 setFleetListener）
  *   'unreachable-temp' 连不上，且用的是临时地址（可能是网络，也可能是地址换了）
  *   'unreachable'      连不上，说不清是哪边
  * 'address' / 'unreachable-temp' 另有 '-manual' 版：这台设备回家连同一个 Wi-Fi 也不会自己找回来——
@@ -631,6 +673,7 @@ export function onServerRecovered(cb) { recoverListeners.add(cb); return () => r
  */
 export function offlineWhy() {
   try { if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'network'; } catch {}
+  if (lastFail.kind === 'fleet') return 'fleet';
   const route = (lanAlive && lanBase) ? lanBase : (base || (typeof location !== 'undefined' ? location.origin : ''));
   const temp = book.kind === 'temporary' || isTemporaryOrigin(route);
   const heal = isOffline() && !!(lanBase || (Array.isArray(book.lan) && book.lan.length));
@@ -681,6 +724,7 @@ function setServerDown(v) {
   }
   serverDown = v;
   if (!v) lastFail = { kind: '', status: 0 };
+  if (!v && onFleet) onFleet(null);
   if (v) downSince = lastOkAt || 0;
   emitReach();
   if (!v) for (const cb of [...recoverListeners]) { try { cb(); } catch {} }
@@ -752,7 +796,9 @@ async function probeServer() {
     }
   }
   if (await tryCandidates(tried)) { setServerDown(false); return; }
+  if (r.fleet) lastFail = { kind: 'fleet', status: r.status };
   setServerDown(true);
+  if (onFleet) onFleet(r.fleet || null);
 }
 
 // 网关类 5xx 的二次确认。隧道/反代在源站（电脑）挂掉时【不会让 fetch reject】，而是

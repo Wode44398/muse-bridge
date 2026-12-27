@@ -52,7 +52,7 @@ export const codexSource = {
     }
     return [...best.values()];
   },
-  summarize: (file, cand, state) => summarizeCodex(file, state),
+  summarize: (file, cand, state) => summarizeCodex(file, state, cand.side),
 };
 
 const isSubagentSource = (src) => !!src && typeof src === 'object' && 'subagent' in src;
@@ -69,7 +69,8 @@ function convert(u) {
 }
 const isZero = (u) => !nonNeg(u?.input_tokens) && !nonNeg(u?.output_tokens);
 
-export async function summarizeCodex(file, state) {
+// side(会话, 型号, 毫秒)：见 claude.mjs
+export async function summarizeCodex(file, state, side = null) {
   const data = state?.data || {};
   const book = cellBook();
   for (const c of data.sum?.c || []) book.add(...c);
@@ -78,10 +79,11 @@ export async function summarizeCodex(file, state) {
     recordSinceCount = false, sawRecord = false, prevTotal = null } = data;
   const turnModel = new Map(data.turnModel);
   const responses = new Set(data.responses);
-  const add = (hour, m, u) => {
+  const add = (hour, m, u, at) => {
     const [i, cr, cw, o] = convert(u);
-    book.add(hour, m, i, cr, cw, o, 1);
-    if (!sub) book.start(hour, m);
+    const who = side && ownId ? side(ownId, '', Date.parse(at)) : '';
+    book.add(hour, m, i, cr, cw, o, 1, who);
+    if (!sub) book.start(hour, m, who);
   };
   const reader = file.endsWith('.zst') ? forEachLineZstd : forEachLine;
   const visit = (text) => {
@@ -110,7 +112,7 @@ export async function summarizeCodex(file, state) {
       sawRecord = true;
       const hour = hourOf(r.timestamp);
       if (hour == null || !p.usage) return;
-      add(hour, (p.turn_id && turnModel.get(p.turn_id)) || model || 'unknown', p.usage);
+      add(hour, (p.turn_id && turnModel.get(p.turn_id)) || model || 'unknown', p.usage, r.timestamp);
       return;
     }
     if (r.type === 'event_msg' && p.type === 'token_count') {
@@ -126,7 +128,7 @@ export async function summarizeCodex(file, state) {
       if (forked && !sawRecord && ms - metaMs < FORK_REPLAY_MS) return;
       const hour = hourOf(ms);
       if (hour == null) return;
-      add(hour, model || 'unknown', info.last_token_usage);
+      add(hour, model || 'unknown', info.last_token_usage, r.timestamp);
     }
   };
   if (state) await readTail(file, state, visit);

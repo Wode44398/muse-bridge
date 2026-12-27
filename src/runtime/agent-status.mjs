@@ -18,10 +18,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { CONFIG_PATH, config, VERTEX_PROJECT, GEMINI_API_KEY } from '../config/index.mjs';
-import { AGENTS, AGENT_IDS, AGENT_BY_ID, RETIRED_AGENTS } from '../config/agents.mjs';
+import { AGENTS, AGENT_IDS, AGENT_BY_ID, BOX_DEFAULT_AGENTS, RETIRED_AGENTS, newAccountAgents } from '../config/agents.mjs';
+import { fleetAllows } from '../config/fleet.mjs';
 import { busPublishAll } from './bus.mjs';
 import { agentModuleRunnable, getModule, moduleOfAgent, moduleOffered, moduleStatus } from '../modules/registry.mjs';
 import { vertexCredentials } from './vertex-credentials.mjs';
+import { boxAgents } from './member-box/settings.mjs';
+import { boxApplies } from './member-box/state.mjs';
 
 // ── 开关 ────────────────────────────────────────────────────────────────────
 // 老开关里的 gemini（2026-11-04 Gemini 对话下线）：studio 没单独设过时按它来——关过 Gemini 的服务器，Media Studio 也先关着
@@ -35,7 +38,11 @@ function normSwitches(raw) {
 }
 let switches = normSwitches(config.agents);
 
-export function agentSwitches() { return { ...switches }; }
+export function agentSwitches() {
+  const effective = { ...switches };
+  for (const id of AGENT_IDS) if (!fleetAllows(id)) effective[id] = false;
+  return effective;
+}
 
 function persist() {
   let raw = {};
@@ -46,6 +53,7 @@ function persist() {
 
 export function setAgentSwitch(id, on) {
   if (!AGENT_BY_ID[id]) return { error: '未知 agent：' + id };
+  if (!fleetAllows(id)) return { error: '托管平台未开放此分页。' };
   switches = { ...switches, [id]: !!on };
   persist();
   invalidateProbes();
@@ -121,7 +129,7 @@ function probes() {
   if (probeCache && Date.now() - probeCache.at < PROBE_TTL) return probeCache;
   const runnable = {}, authed = {};
   for (const id of AGENT_IDS) {
-    try { runnable[id] = !!runnableOf(id); } catch { runnable[id] = false; }
+    try { runnable[id] = fleetAllows(id) && !!runnableOf(id); } catch { runnable[id] = false; }
     try { authed[id] = runnable[id] && !!AUTHED[id](); } catch { authed[id] = false; }
   }
   probeCache = { at: Date.now(), runnable, authed };
@@ -147,15 +155,23 @@ function notRunnableNote(id) {
   return NOT_RUNNABLE_NOTE[id] || '此服务器上不可用';
 }
 
+/** 这台服务器此刻另外默认给成员的几家：开着成员沙箱、而且在沙箱里已经放开的，成员能登录自己的账号来用。 */
+export const boxDefaults = () => (boxApplies() ? BOX_DEFAULT_AGENTS.filter((id) => boxAgents().includes(id)) : []);
+
 // 给设置「Agent」页（管理员）的完整视图。
-export function agentStatusList() {
+export function agentStatusList(platform = process.platform) {
   const p = probes();
+  const member = newAccountAgents(platform), service = newAccountAgents(platform, true);
   // 这一版不提供其扩展的 agent（公开版的 Codex）不列
-  return AGENTS.filter((a) => { const m = moduleOfAgent(a.id); return !m || moduleOffered(m); }).map((a) => ({
+  return AGENTS.filter((a) => { const m = moduleOfAgent(a.id); return fleetAllows(a.id) && (!m || moduleOffered(m)); }).map((a) => ({
     id: a.id,
     label: a.label,
     multiUser: a.multiUser,
-    fullTrust: a.fullTrust === true,
+    // 给「能不能勾给成员」用：开着沙箱时普通档也勾得上，除非这一家还没接进沙箱（boxClosed）
+    fullTrust: a.fullTrust === true && !boxApplies(),
+    boxClosed: boxApplies() && !boxAgents().includes(a.id),
+    // 新建账号默认就有：'all' 谁都有 | 'box' 只给成员（沿用旧取值，已装的客户端认它） | 'service' 只给服务账号 | '' 要逐人勾
+    given: service.includes(a.id) ? (member.includes(a.id) ? 'all' : 'service') : member.includes(a.id) || boxDefaults().includes(a.id) ? 'box' : '',
     switch: switches[a.id] !== false,
     runnable: !!p.runnable[a.id],
     authed: !!p.authed[a.id],

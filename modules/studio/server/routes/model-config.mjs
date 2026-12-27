@@ -16,7 +16,7 @@ export function registerModelConfigRoutes(router, { guard, body, run }) {
   router.on('GET', '/api/studio/model-config', async (req, res, url) => {
     const g = guard(req, res); if (!g) return;
     const pid = url.searchParams.get('provider');
-    run(res, () => (pid ? { configs: providerConfigs(g.owner, pid) } : { config: configView(g.owner, url.searchParams.get('key')) }));
+    run(res, () => (pid ? { configs: providerConfigs(g.keys, pid) } : { config: configView(g.keys, url.searchParams.get('key')) }));
   });
 
   router.on('POST', '/api/studio/model-config', async (req, res) => {
@@ -24,7 +24,7 @@ export function registerModelConfigRoutes(router, { guard, body, run }) {
     const b = await body(req, res, 64 * 1024); if (!b) return;
     run(res, () => {
       const by = g.ctx.agentCaller ? 'agent' : 'user';
-      const { view, warnings } = writeConfig(g.owner, b, { by });
+      const { view, warnings } = writeConfig(g.keys, b, { by });
       busPublish(g.owner, { type: 'studio.catalog' });
       return { config: view, warnings };
     });
@@ -33,7 +33,7 @@ export function registerModelConfigRoutes(router, { guard, body, run }) {
   router.on('POST', '/api/studio/model-trial', async (req, res) => {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res, 256 * 1024); if (!b) return;
-    run(res, () => trial(g.ctx, g.owner, b));
+    run(res, () => trial(g.ctx, g.keys, b));
   });
 
   router.on('GET', '/api/studio/model-trial', async (req, res, url) => {

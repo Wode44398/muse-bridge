@@ -44,7 +44,7 @@ const AGENT_TASK_TYPES = new Set(['local_agent', 'remote_agent', 'in_process_tea
 // autoServed(name) → { model, effort }：auto:<档> 的 agent 补上 bridge 改写请求时的真实落点（工作流面板显示真实模型与档位）。
 // wf = { dir(): <会话>/subagents | '', cache: Map }：点名模型的 agent（不是 auto:<档>）档位只在它自己的转录里，
 // 运行中也读出来（按 agent 缓存，见 annotateWorkflowEfforts），不用等收轮后历史重建才显示。
-export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf) {
+export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf, ctx = null) {
   const subDir = () => {
     try { return wf ? wf.dir() || '' : ''; } catch { return ''; /* 拿不到会话目录就只补 auto agent */ }
   };
@@ -160,7 +160,7 @@ export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf) {
       at,
     };
     if (tt === 'local_workflow' || (!tt && /^Dynamic workflow\b/.test(ev.summary))) {
-      const o = readWorkflowOutput(msg.output_file);
+      const o = readWorkflowOutput(msg.output_file, ctx);
       if (o) {
         if (o.progress) ev.progress = wfp(o.progress);
         if (o.result != null) ev.result = o.result;

@@ -14,7 +14,7 @@
   //     那条 Claude 会话正在干活时菜单里出「停止」（还是原来那个 api.stop）。
   //   · 没卡、也对不上链接（用户明说的 user_asked、带 proposal_id 的那次、offer 留在这里做 / 没作答）：普通工具行。
   // 先后：工具行（前）→ 派出卡 → 提议卡 → 工具行（后）。还要用户点的离输入框近；全部开始之后提议卡自己消失，派出卡留在原位不跳。
-  // 快照访客只看不点。界面文案无官方中文，按调研报告建议译法。
+  // 界面文案无官方中文，按调研报告建议译法。
   import { untrack } from 'svelte';
   import ToolRow from './ToolRow.svelte';
   import { collab, proposalForTool, autoStartForTool, spawnedForTool, loadProposals, answerOffer, startProposals, dismissProposal, sessionById, sessionTitle, projectSession } from '../../lib/sessionFamily.svelte.js';
@@ -29,7 +29,6 @@
   import { session, ui } from '../../lib/state.svelte.js';
   import { approvalWaiting } from '../../lib/permissions.svelte.js';
   import { api } from '../../lib/api.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { openSettingsFromChat, canOpenSettingsFromChat } from '../../lib/settingsNav.svelte.js';
   import { pushBackLayer } from '../../lib/nav.js';
   import { glyph } from '../../lib/claudeIcons.js';
@@ -101,7 +100,7 @@
   }));
   const outCard = $derived(outItem(outRows));
   const dark = $derived(ui.theme !== 'light');
-  const openOwn = (id) => { if (id && !IS_CSNAP) openSession(id); };
+  const openOwn = (id) => { if (id) openSession(id); };
   // 行上的菜单（长按 / 右键一行）：这条 Claude 会话正在干活时只有一项「停止」——没有可做的就不开
   // 开没开（menuOn）与「哪一条、从哪一点长出来」（menuId / menuAt）分开存：关菜单只拨 menuOn，后两样留着——
   // 退场过渡的参数在出场那一刻重新求值、模板在退场期间也还在读，清掉了就读到 null（照侧栏 at: () => pc.menuAt 的写法）
@@ -110,7 +109,7 @@
   let menuAt = $state.raw({ left: 0, top: 0, width: 0, height: 0 });   // 视口里按住的那一点
   const stopping = $state({});
   function outMenu(target, at) {
-    if (IS_CSNAP || !target || !target.mine || !target.sessionId || !busyOf('claude', target.sessionId)) return;
+    if (!target || !target.mine || !target.sessionId || !busyOf('claude', target.sessionId)) return;
     menuId = target.sessionId;
     menuAt = { left: at?.x ?? 0, top: at?.y ?? 0, width: 0, height: 0 };
     menuOn = true;
@@ -163,14 +162,14 @@
   // —— offer 卡的快捷键（官方：卡在视口里、输入框没弹层时接管 esc / cmd+enter，出现 400ms 后才生效）——
   let visible = $state(false);
   $effect(() => {
-    if (!root || !offerPending || IS_CSNAP || typeof IntersectionObserver === 'undefined') return;
+    if (!root || !offerPending || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((es) => { visible = es.some((e) => e.isIntersecting); }, { threshold: 0.4 });
     io.observe(root);
     return () => { io.disconnect(); visible = false; };
   });
   $effect(() => {
     const p = offerPending;
-    if (!p || !visible || IS_CSNAP) return;
+    if (!p || !visible) return;
     let armed = false;
     const arm = setTimeout(() => { armed = true; }, 400);
     const onKey = (e) => {
@@ -199,7 +198,7 @@
 
 {#if outCard}
   <!-- 派出卡：开成了的会话，每行的状态是活的；点了进那条会话（别家的进那一家的分页） -->
-  <div class="ssc-out"><RelayCard item={outCard} agent="claude" sessionId={session.id || ''} {dark} onopen={openOwn} onmenu={IS_CSNAP ? null : outMenu} /></div>
+  <div class="ssc-out"><RelayCard item={outCard} agent="claude" sessionId={session.id || ''} {dark} onopen={openOwn} onmenu={outMenu} /></div>
 {/if}
 
 {#if cards.length}
@@ -207,7 +206,7 @@
     <div class="ssc-card">
       <div class="ssc-head">
         <span class="ssc-h">{head}</span>
-        {#if startableIds.length >= 2 && !IS_CSNAP}
+        {#if startableIds.length >= 2}
           <button type="button" class="ghost sm push" disabled={groupBusy} onclick={startAll}>{t('全部开始')}</button>
         {/if}
       </div>
@@ -226,7 +225,7 @@
                 {#if p.status === 'start_failed'}<span class="ssc-err" title={tr(p.reason || '')}>{t('启动失败')}{#if p.reason}：{tr(p.reason)}{/if}</span>
                 {:else if p.error}<span class="ssc-err">{tr(p.error)}</span>{/if}
               </div>
-              {#if p.kind === 'own' && !IS_CSNAP}
+              {#if p.kind === 'own'}
                 <button type="button" class="ssc-x" aria-label={t('忽略建议「{title}」', { title: p.title })} title={t('忽略')} disabled={p.busy} onclick={() => dismissProposal(p.id)}>
                   <span class="gi" aria-hidden="true">{glyph('X')}</span>
                 </button>
@@ -235,44 +234,42 @@
             {#if pop && pop.kind === 'brief' && pop.id === p.id}
               <div class="ssc-pop brief sel-text" role="dialog" aria-label={p.title}>{p.prompt}</div>
             {/if}
-            {#if !IS_CSNAP}
-              <div class="ssc-btns">
-                {#if p.kind === 'offer'}
-                  <div class="lead">
-                    <button type="button" class="ghost sm ssc-poptrig" aria-haspopup="menu" aria-expanded={pop?.kind === 'mute' && pop.id === p.id} disabled={p.busy} onclick={() => togglePop('mute', p.id)}>
-                      {t('不再询问')}<span class="gi car" aria-hidden="true">{glyph('CaretDown')}</span>
-                    </button>
-                    {#if pop && pop.kind === 'mute' && pop.id === p.id}
-                      <div class="ssc-pop menu" role="menu">
-                        <button type="button" role="menuitem" onclick={() => mute(p, 'always_new')}>{t('始终新建会话')}</button>
-                        <button type="button" role="menuitem" onclick={() => mute(p, 'always_here')}>{t('始终在此处理')}</button>
-                        {#if canOpenSettingsFromChat}
-                          <div class="sep" role="separator"></div>
-                          <button type="button" role="menuitem" onclick={() => mute(p, 'settings')}>{t('设置')}</button>
-                        {/if}
+            <div class="ssc-btns">
+              {#if p.kind === 'offer'}
+                <div class="lead">
+                  <button type="button" class="ghost sm ssc-poptrig" aria-haspopup="menu" aria-expanded={pop?.kind === 'mute' && pop.id === p.id} disabled={p.busy} onclick={() => togglePop('mute', p.id)}>
+                    {t('不再询问')}<span class="gi car" aria-hidden="true">{glyph('CaretDown')}</span>
+                  </button>
+                  {#if pop && pop.kind === 'mute' && pop.id === p.id}
+                    <div class="ssc-pop menu" role="menu">
+                      <button type="button" role="menuitem" onclick={() => mute(p, 'always_new')}>{t('始终新建会话')}</button>
+                      <button type="button" role="menuitem" onclick={() => mute(p, 'always_here')}>{t('始终在此处理')}</button>
+                      {#if canOpenSettingsFromChat}
+                        <div class="sep" role="separator"></div>
+                        <button type="button" role="menuitem" onclick={() => mute(p, 'settings')}>{t('设置')}</button>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+                <button type="button" class="ghost" disabled={p.busy} onclick={() => answerOffer(p, 'here')}>{t('在此处理')}<kbd>esc</kbd></button>
+                <button type="button" class="primary" disabled={p.busy} onclick={() => answerOffer(p, 'new_session')}>{t('新会话')}<kbd>{isMac ? '⌘' : 'ctrl'}↵</kbd></button>
+              {:else}
+                <div class="lead">
+                  {#if p.context !== 'fork'}
+                    <button type="button" class="ghost sm ssc-poptrig" aria-expanded={pop?.kind === 'opts' && pop.id === p.id} onclick={() => togglePop('opts', p.id)}>{t('选项')}</button>
+                    {#if pop && pop.kind === 'opts' && pop.id === p.id}
+                      <div class="ssc-pop opts" role="dialog" aria-label={t('选项')}>
+                        <label class="opt">
+                          <input type="checkbox" checked={typeof wtPick[p.id] === 'boolean' ? wtPick[p.id] : p.useWorktree === true} onchange={(ev) => (wtPick[p.id] = ev.currentTarget.checked)} />
+                          <span>{t('使用独立 worktree')}</span>
+                        </label>
                       </div>
                     {/if}
-                  </div>
-                  <button type="button" class="ghost" disabled={p.busy} onclick={() => answerOffer(p, 'here')}>{t('在此处理')}<kbd>esc</kbd></button>
-                  <button type="button" class="primary" disabled={p.busy} onclick={() => answerOffer(p, 'new_session')}>{t('新会话')}<kbd>{isMac ? '⌘' : 'ctrl'}↵</kbd></button>
-                {:else}
-                  <div class="lead">
-                    {#if p.context !== 'fork'}
-                      <button type="button" class="ghost sm ssc-poptrig" aria-expanded={pop?.kind === 'opts' && pop.id === p.id} onclick={() => togglePop('opts', p.id)}>{t('选项')}</button>
-                      {#if pop && pop.kind === 'opts' && pop.id === p.id}
-                        <div class="ssc-pop opts" role="dialog" aria-label={t('选项')}>
-                          <label class="opt">
-                            <input type="checkbox" checked={typeof wtPick[p.id] === 'boolean' ? wtPick[p.id] : p.useWorktree === true} onchange={(ev) => (wtPick[p.id] = ev.currentTarget.checked)} />
-                            <span>{t('使用独立 worktree')}</span>
-                          </label>
-                        </div>
-                      {/if}
-                    {/if}
-                  </div>
-                  <button type="button" class="primary" disabled={p.busy || groupBusy} onclick={() => start(p)}>{p.status === 'start_failed' ? t('重试') : t('开始')}</button>
-                {/if}
-              </div>
-            {/if}
+                  {/if}
+                </div>
+                <button type="button" class="primary" disabled={p.busy || groupBusy} onclick={() => start(p)}>{p.status === 'start_failed' ? t('重试') : t('开始')}</button>
+              {/if}
+            </div>
           {:else if p.status === 'accepted' || p.status === 'starting'}
             <!-- 进行中：offer 选了新会话、等 Claude 补任务说明 / 正在派生 -->
             <div class="ssc-line">

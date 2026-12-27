@@ -15,6 +15,7 @@ import { policyFor } from '../runtime/dispatch-policy.mjs';
 import { dispatchScopes } from '../runtime/claude-turn-settings.mjs';
 import { busPublish } from '../runtime/bus.mjs';
 import { findGenBySession } from '../runtime/gen.mjs';
+import { cancelNetResume } from '../runtime/net-resume.mjs';
 import * as claudeProjects from '../claude-projects.mjs';
 import { childrenOf, familyLink, wakeSoon, sessionTitleOf, defuseEnvelopes, envelopeNonce, agentOf } from '../runtime/session-family.mjs';
 import { getDriver, driverAvailable, labelOf } from '../collab/drivers.mjs';
@@ -101,6 +102,7 @@ async function stopAll(ctx, sid) {
   for (const id of [sid, ...childrenOf(ctx, sid).map((c) => c.id)]) {
     const agent = id === sid ? 'claude' : agentOf(ctx, id);
     if (agent !== 'claude') { foreign.push(stopForeign(ctx, agent, id)); continue; }
+    cancelNetResume(ctx.key, id);   // 在等网络恢复的也别再自己开跑
     const g = findGenBySession(ctx.key, id);
     if (!g || g.done) continue;
     try { if (typeof g.hardStop === 'function') g.hardStop(); else g.abort.abort(); n++; } catch {}

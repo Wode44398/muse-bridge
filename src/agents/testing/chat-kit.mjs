@@ -123,7 +123,7 @@ export const chatArgs = (ctx, message, extra = {}) => ({
   origin: { kind: 'web', browser: 'Chrome', os: 'Windows' },
   // note：在跑台账只留请求体里正文以外的部分，靠它认出台账里记的是哪一条请求
   limitReplay: { headers: { 'user-agent': 'char-test' }, url: '/api/chat', body: { message, model: MODEL, effort: 'high', note: message } },
-  limitResume: false, restartResume: 0, globalMax: undefined, ctx, family: null, permissionMode: undefined, shape: undefined,
+  limitResume: false, restartResume: 0, ctx, family: null, permissionMode: undefined, shape: undefined,
   ...extra,
 });
 

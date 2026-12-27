@@ -4,18 +4,21 @@
   //   参数：给选项型参数补取值、改默认值；额外请求体：垫在请求里的一层 JSON；
   //   预演与试跑：用当前草稿（不用先保存）拼请求看 / 真发一次看每一步的原始请求与响应。
   // 配置按「Studio 服务 id/模型 id」另存，模型中心同步模型清单不会冲掉。纯逻辑在 mediaAdv.js（有单测）。
-  import { onMount } from 'svelte';
+  import { getContext, onMount } from 'svelte';
   import HsSheet from './HsSheet.svelte';
   import HsSeg from './HsSeg.svelte';
+  import Pick from '../../look/Pick.svelte';
   import { G, svg } from './HsKit.js';
   import { baseParams, mediaDraft, mediaPayload, mediaProblem } from './mediaAdv.js';
   import { mediaConfigGet, mediaConfigSet, mediaTrial, mediaTrialResult } from '../../lib/modelHub.svelte.js';
-  import { uiConfirm } from '../../lib/dialogs.js';
+  import { hubConfirm } from './confirm.svelte.js';
+  import HubAsk from './HubAsk.svelte';
   import { showToast } from '../../lib/toast.svelte.js';
   import { t, tc, tr } from '../../lib/i18n.js';
 
   // svc：模型中心服务视图（media.providerId = 托管到 Studio 的服务 id）；model：服务视图里这个模型
   let { svc, model, narrow = false, onclosed, onsaved } = $props();
+  const look = getContext('hub-look');   // 新设置外壳里打开的：下拉换成多孔桥那一种
 
   // svelte-ignore state_referenced_locally
   const key = `${svc?.media?.providerId || ''}/${model?.id || ''}`;
@@ -70,12 +73,17 @@
   }
   const cardDefault = (s) => (s.default === undefined || s.default === '' ? t('不发送') : String((s.options || []).find((o) => o.value === s.default)?.label ?? s.default));
 
+  /** 新外壳的下拉：选项同下面的 <select> */
+  const defaultsOf = (s, mine) => (s.type === 'bool'
+    ? [{ value: '', label: t('默认 · {v}', { v: s.default === undefined ? t('不发送') : s.default ? tc('开关', '开启') : tc('开关', '关闭') }) }, { value: 'true', label: tc('开关', '开启') }, { value: 'false', label: tc('开关', '关闭') }]
+    : [{ value: '', label: t('默认 · {v}', { v: cardDefault(s) }) }, ...(s.options || []).map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) })), ...mine.map((v) => ({ value: v, label: v }))]);
+
   // —— 配方 ——
   const modeOpts = $derived([{ value: 'dialect', label: t('按服务方言') }, { value: 'recipe', label: t('调用配方') }]);
   async function useExample(id) {
     const ex = (cfg?.examples || []).find((x) => x.id === id);
     if (!ex) return;
-    if (draft.recipe.trim() && !(await uiConfirm(t('用示例替换当前配方？'), { okLabel: t('替换') }))) return;
+    if (draft.recipe.trim() && !(await hubConfirm(t('用示例替换当前配方？'), { okLabel: t('替换') }))) return;
     draft.recipe = JSON.stringify(ex.recipe, null, 2);
   }
   // Tab 插两个空格（不跳出编辑框）；Shift+Tab 照常跳走
@@ -103,8 +111,8 @@
   }
   async function trial() {
     if (running || problem) return;
-    const ok = await uiConfirm(t('发送一次真实请求进行试运行？'), {
-      okLabel: t('试运行'), detail: t('将按此模型的价格计费，视频按秒计费。使用当前草稿，无需先保存；结果将保存到 Media Studio 的作品中。'),
+    const ok = await hubConfirm(t('发送一次真实请求进行试运行？'), {
+      at: 'media-trial', okLabel: t('试运行'), detail: t('将按此模型的价格计费，视频按秒计费。使用当前草稿，无需先保存；结果将保存到 Media Studio 的作品中。'),
     });
     if (!ok || !alive) return;
     running = 'real'; out = null;
@@ -148,7 +156,7 @@
   }
   async function clearAll() {
     if (saving) return;
-    if (!(await uiConfirm(t('清除此模型的全部调用配置？'), { danger: true, okLabel: t('清除'), detail: t('补充的参数、额外请求体和调用配方将被删除，并恢复按服务方言调用。') }))) return;
+    if (!(await hubConfirm(t('清除此模型的全部调用配置？'), { danger: true, okLabel: t('清除'), detail: t('补充的参数、额外请求体和调用配方将被删除，并恢复按服务方言调用。') }))) return;
     saving = true; err = '';
     try {
       const r = await mediaConfigSet({ key, over: null, recipe: null });
@@ -160,7 +168,7 @@
   }
   async function onclose() {
     if (!dirty || saving) return !saving;
-    return uiConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
+    return hubConfirm(t('放弃未保存的更改？'), { danger: true, okLabel: t('放弃') });
   }
 </script>
 
@@ -172,7 +180,7 @@
   <button type="button" class="btn primary" class:busy={saving} disabled={!dirty || !!problem || saving} onclick={save}>{t('保存')}</button>
 {/snippet}
 
-<HsSheet bind:this={sheet} title={t('{model} 的调用配置', { model: model.label || model.id })} sub={`${svc.name} · ${model.id}`} {narrow} {onclose} {onclosed} {foot} width={720}>
+<HsSheet bind:this={sheet} title={t('{model} 的调用配置', { model: model.label || model.id })} sub={`${svc.name} · ${model.id}`} page={{ title: model.label || model.id, sub: [t('调用配置'), svc.name, model.id].join(' · ') }} {narrow} {onclose} {onclosed} {foot} width={720}>
   {#if !cfg}
     <div class="wait" role="status">
       {#if loadErr}<span class="ferr2">{loadErr}</span><button type="button" class="btn" onclick={load}>{t('重试')}</button>
@@ -195,10 +203,10 @@
               <span class="edt">{t('配方')}<code>JSON</code></span>
               <span class="spx"></span>
               {#if cfg.examples?.length}
-                <select class="sel sm" aria-label={t('从示例开始')} value="" onchange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; useExample(v); }}>
+                {#if look?.()}<Pick label={t('从示例开始')} text={t('从示例开始…')} options={cfg.examples.map((ex) => ({ value: ex.id, label: tr(ex.title) }))} value="" onchange={useExample} />{:else}<select class="sel sm" aria-label={t('从示例开始')} value="" onchange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; useExample(v); }}>
                   <option value="" disabled>{t('从示例开始…')}</option>
                   {#each cfg.examples as ex (ex.id)}<option value={ex.id}>{tr(ex.title)}</option>{/each}
-                </select>
+                </select>{/if}
               {/if}
             </div>
             <textarea class="code" rows="16" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" bind:value={draft.recipe} onkeydown={onTab} aria-label={t('配方')}></textarea>
@@ -238,7 +246,9 @@
                 {/if}
               </div>
               <div class="ctl">
-                {#if s.type === 'enum'}
+                {#if look?.() && (s.type === 'enum' || s.type === 'bool')}
+                  <Pick label={t('{name} 的默认值', { name: tr(s.label || s.key) })} options={defaultsOf(s, mine)} value={draft.defaults[s.key] ?? ''} onchange={(v) => (draft.defaults[s.key] = v)} />
+                {:else if s.type === 'enum'}
                   <select class="sel" bind:value={draft.defaults[s.key]} aria-label={t('{name} 的默认值', { name: tr(s.label || s.key) })}>
                     <option value="">{t('默认 · {v}', { v: cardDefault(s) })}</option>
                     {#each s.options || [] as o (String(o.value))}<option value={String(o.value)}>{o.label ?? o.value}</option>{/each}
@@ -279,6 +289,7 @@
           <button type="button" class="btn" disabled={!!running || !!problem} class:busy={running === 'dry'} onclick={preview}>{t('预演')}</button>
           <button type="button" class="btn" disabled={!!running || !!problem} class:busy={running === 'real'} onclick={trial}>{t('试运行…')}</button>
         </div>
+        <HubAsk at="media-trial" />
         <p class="hint">{t('均使用当前草稿，无需先保存。预演仅生成请求供查看，不产生费用；试运行将发送真实请求并计费，同时记录每一步的原始请求与响应。需要输入素材的模型请在 Media Studio 中测试。')}</p>
 
         {#if out?.kind === 'err'}

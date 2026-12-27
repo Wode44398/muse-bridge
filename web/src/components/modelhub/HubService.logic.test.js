@@ -38,7 +38,7 @@ writeFileSync(join(dir, 'bal.js'), 'export const bal = {}; export const loadBala
   + 'export const itemMain = () => ""; export const itemParts = () => ""; export const isLow = () => false;');
 writeFileSync(join(dir, 'misc.js'), [
   'export const pushBackLayer = () => () => {};',
-  'export const uiConfirm = (...a) => globalThis.__hs.confirm(...a);',
+  'export const hubConfirm = (...a) => globalThis.__hs.confirm(...a);', 'export const layered = () => false;', 'export const provideHead = () => {};',
   'export const activeRequest = () => null;',
   'export const showToast = (...a) => { globalThis.__hs.toasts.push(a); };',
   'export const isNativeDesktop = () => false;',
@@ -64,12 +64,15 @@ const MAP = {
   '../../lib/claudeProviders.svelte.js': href(dir, 'cp.svelte.js'),
   '../../../../src/model-knowledge/brands.mjs': href(webRoot, '..', 'src', 'model-knowledge', 'brands.mjs'),
   '../../lib/nav.js': href(dir, 'misc.js'),
-  '../../lib/dialogs.js': href(dir, 'misc.js'),
+  './confirm.svelte.js': href(dir, 'misc.js'),
+  './head.js': href(dir, 'misc.js'),
+  '../../look/layers.js': href(dir, 'misc.js'),
   '../../lib/dialogState.svelte.js': href(dir, 'misc.js'),
   '../../lib/toast.svelte.js': href(dir, 'misc.js'),
   '../../lib/motion.js': href(webRoot, 'src', 'lib', 'motion.js'),
   '../../lib/morphFrom.js': href(webRoot, 'src', 'lib', 'morphFrom.js'),
   '../../lib/i18n.js': href(webRoot, 'src', 'lib', 'i18n.js'),
+  '../../lib/ownKeys.js': href(webRoot, 'src', 'lib', 'ownKeys.js'),
 };
 const fixImports = (code) => code.replace(/from\s+['"]([^'"]+)['"]/g, (m, s) => {
   if (MAP[s]) return `from '${MAP[s]}'`;

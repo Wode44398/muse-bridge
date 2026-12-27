@@ -75,7 +75,8 @@ export function reparentChildren(ctx, fromSid, to, { ids, except, moveInbox = tr
     addLink(ctx, id, {
       parent: toSid, parentTitle: toTitle, title: o.title || '', name: o.name || '', kind: o.kind,
       ...(agent !== 'claude' ? { agent } : {}), ...(toAgent !== 'claude' ? { parentAgent: toAgent } : {}),
-      ...(o.call ? { call: o.call } : {}), ...(o.depth ? { depth: o.depth } : {}), prevParent: fromSid,
+      ...(o.call ? { call: o.call } : {}), ...(o.depth ? { depth: o.depth } : {}),
+      ...(o.joined ? { joined: true } : {}), ...(o.report ? { report: o.report } : {}), prevParent: fromSid,
     });
     adopted.push(id);
   }

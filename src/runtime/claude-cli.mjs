@@ -583,10 +583,10 @@ export function notReadyError(st) {
   } else if (st.error) {
     // 错误卡片发给任何人、任何一端：只有管理员看得到设置里的状态块，装 / 指定也只能在跑服务端的那台电脑上做
     title = 'Claude Code 运行组件尚未就绪';
-    hint = `${st.error}。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务端的电脑上安装 Claude Code。`;
+    hint = `${st.error}。管理员可在「设置 › Claude」中重试，或在运行 Bridge 服务器的电脑上安装 Claude Code。`;
   } else {
     title = 'Claude Code 运行组件尚未就绪';
-    hint = `需要 Claude Code ${st.want || ''}：管理员可在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。`.replace('Claude Code ：', 'Claude Code：');
+    hint = `需要 Claude Code ${st.want || ''}：管理员可在运行 Bridge 服务器的电脑上安装，或在服务器的 config.json 中通过 claudeCliPath 指定路径。`.replace('Claude Code ：', 'Claude Code：');
   }
   const e = new Error(title + ' — ' + hint);
   e.code = 'CLAUDE_CLI_NOT_READY';

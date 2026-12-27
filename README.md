@@ -23,7 +23,7 @@ Muse does the whole deployment for you. Send it one message and it downloads the
 - **Each provider's own web search.** Search uses the built-in search of whichever model the conversation is using, falls back to the next configured provider, and uses DuckDuckGo only as a last resort.
 - **Survives VM restarts.** Muse restarts its VMs from time to time. A watchdog brings the service back within 60 seconds, and Muse tells you if the temporary URL changed.
 - **Update prompts.** When a new version ships, Muse tells you what changed in a sentence or two and asks whether to update. It switches over only when nobody is chatting, and rolls back automatically if the new version fails to start.
-- **Multi-user if you want it.** Invite codes let friends sign up. Every account gets its own directory, and you can decide per person which agents they can use and how much. By default the admin sees only members’ chat titles, times and usage; reading chats needs the member’s own consent.
+- **Multi-user if you want it.** Invite codes let friends sign up. Every account gets its own directory, and you can decide per person which agents they can use and how much. By default the admin sees only members’ chat titles, times and usage; reading chats needs the member’s own consent. On new installs your Claude subscription is not shared with other accounts by default (personal subscriptions are for your own use only); you decide in the admin console whether to share it.
 
 ## Get started
 

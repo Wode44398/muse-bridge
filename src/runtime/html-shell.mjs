@@ -1,6 +1,6 @@
 // HTML 壳的发行版注入：</head> 前插 window.__DISTRO__（config/distro.mjs，前端启动前就要读），壳里写死的品牌（<title> 等）
 // 换成发行版的；PWA 清单的名字同样跟着发行版走。
-// 覆盖的壳：/、/index.html、/app、/app/index.html、/app/quick.html、/app/solo.html、/w/…、/c/…。
+// 覆盖的壳：/、/index.html、/app、/app/index.html、/app/quick.html、/app/solo.html、/w/…。
 // 原版视觉资源（字体、玻璃图层、动画、模块）在前端源码 web/src/visuals/，构建时由 vite 收进产物，服务端不再另发、壳里也不再插标签。
 // 必须挂在 registerStaticRoutes 之前（/app/* 由它先看一眼）。
 
@@ -54,7 +54,7 @@ export function registerHtmlShell(router, { appDir = APP_DIR } = {}) {
   router.use(async (req, res, url) => {
     if (req.method !== 'GET') return;
     const p = url.pathname;
-    if (SHELL_EXACT.has(p) || ((p.startsWith('/w/') || p.startsWith('/c/')) && p.length > 3)) { injectInto(res); return; }
+    if (SHELL_EXACT.has(p) || (p.startsWith('/w/') && p.length > 3)) { injectInto(res); return; }
     if (SHELL_FILES.has(p)) {
       // 这三个壳本来走 /app/ 静态（可能被压缩）：这里直接读出来插好再发，no-cache 每次都拿到当前发行版声明。
       let html;

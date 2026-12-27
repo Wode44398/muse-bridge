@@ -42,9 +42,15 @@ comp(MH + 'AgentStack.svelte', '<script>let { agents = [], size = 16, quiet = fa
 comp('web/src/components/settings/SToggle.svelte', '<script>let { checked = false, label = "" } = $props();</script><i class="stg" data-on={checked} data-label={label}></i>');
 put('web/src/lib/toast.svelte.js', 'export const showToast = () => {};');
 put('web/src/lib/lastKnown.js', 'export const recall = () => undefined; export const remember = () => {}; export const forget = () => {};');
+put('web/src/lib/bus.js', 'export const busOn = () => () => {};');
+put('web/src/lib/latestRead.js', readFileSync(join(WEB, 'src', 'lib', 'latestRead.js'), 'utf8'));
 put('web/src/lib/api.js', 'export const api = { get: async () => ({}), post: async () => ({}) };');
 put('web/src/lib/state.svelte.js', 'export const me = { kind: "admin" };');
+put('web/src/lib/whoChange.svelte.js', 'export const onWhoChange = () => {};');
 put('web/src/lib/claudeProviders.svelte.js', 'export const cp = { ok: true, canShare: false }; export const loadProviders = () => {}; export const canUseCustomApi = () => true; export const cpSummaryText = () => "";');
+comp(MH + 'HubHead.svelte', '');
+comp(MH + 'HubAsk.svelte', '');
+put(MH + 'confirm.svelte.js', 'export const hubConfirm = async () => false;');
 comp(MH + 'VertexCredentials.svelte', '<i class="vxc-stub"></i>');
 comp(MH + 'BuiltinModels.svelte', '<script>let { models = [], on = $bindable({}) } = $props();</script><i class="bm-stub" data-n={models.length}></i>');
 put('web/src/lib/settingsNav.svelte.js', 'export const openSettingsFromChat = () => true;');

@@ -1,0 +1,622 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {},
+ "完全信任成员的网页": {
+  "agents/dimensio | agent:dimensio": [
+   "[common] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.common：panel AgentCommon",
+   "[models] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.hub：link → shared/models",
+   "[all] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.pages：panel AgentPages"
+  ],
+  "agents/dimensio/new ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.permissionMode：choice",
+   "dimensio.access：choice",
+   "dimensio.workspace：text"
+  ],
+  "agents/dimensio/chat ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.promptSuggestions：toggle",
+   "dimensio.aiTitles：toggle",
+   "dimensio.inlineVisualizations：toggle",
+   "dimensio.jobNotify：toggle",
+   "[context]",
+   "dimensio.cacheExpiry：choice",
+   "dimensio.idleCompactMinTokens：number ? dimensio.cacheExpiry = \"compact\"",
+   "dimensio.deferTools：toggle"
+  ],
+  "agents/dimensio/subagent ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioDispatch.on：toggle ? dimensio.ready",
+   "dimensioDispatch.open：link → agents/dimensio/dispatch ? 看目标页"
+  ],
+  "agents/dimensio/dispatch ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.ready": [
+   "[main]",
+   "dimensioDispatch.policy：panel Dispatch",
+   "dimensioDispatch.policy › dimensioDispatch.source",
+   "dimensioDispatch.policy › dimensioDispatch.scope",
+   "dimensioDispatch.policy › dimensioDispatch.strategy ? 非（dimensioDispatch.follow）",
+   "dimensioDispatch.policy › dimensioDispatch.tiers",
+   "dimensioDispatch.policy › dimensioDispatch.chart",
+   "dimensioDispatch.policy › dimensioDispatch.note"
+  ],
+  "agents/dimensio/sessions ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.collab.newSessionPolicy：choice",
+   "dimensio.collab.inbound：choice",
+   "dimensio.collab.maxAutoTurns：number",
+   "[tidy]",
+   "dimensio.autoArchiveDays：choice",
+   "dimensio.quickRetention：choice",
+   "[notify] ? dimensio.notifyOff",
+   "dimensio.notify：action dimensio.restoreNotify"
+  ],
+  "agents/dimensio/memory ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.memory": [
+   "[main]",
+   "dimensio.openMemory：link → dimensio.openMemory",
+   "dimensio.memoryDream：toggle"
+  ],
+  "agents/dimensio/tools ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.extras：link → shared/skills",
+   "[view]",
+   "dimensio.workspace.view：toggle",
+   "dimensio.workspace.draft：toggle",
+   "dimensio.workspace.terminal：choice"
+  ],
+  "agents/dimensio/safety ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[away]",
+   "dimensio.awayDecision：choice",
+   "[allow]",
+   "dimensio.allow：list dimensio.rules.allow",
+   "dimensio.allowNew：panel dimensio/AddRule",
+   "dimensio.allowNew › dimensio.allowAdd",
+   "[ask]",
+   "dimensio.ask：list dimensio.rules.ask",
+   "dimensio.askNew：panel dimensio/AddRule",
+   "dimensio.askNew › dimensio.askAdd",
+   "[deny]",
+   "dimensio.deny：list dimensio.rules.deny",
+   "dimensio.denyNew：panel dimensio/AddRule",
+   "dimensio.denyNew › dimensio.denyAdd"
+  ],
+  "agents/dimensio/device ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioLocal.feedDetail：toggle"
+  ],
+  "agents/dimensio/advanced ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[runtime]",
+   "dimensio.build：status",
+   "[diagnostics] ? dimensio.diagnostics",
+   "dimensio.sessions：list dimensio.diagnostics"
+  ]
+ },
+ "管理员的手机": {
+  "agents/dimensio | agent:dimensio": [
+   "[setup] | who:admin",
+   "dimensioSetup.install：action agents.install.dimensio ? agents.need.dimensio = \"install\" 且 agents.remote.dimensio",
+   "dimensioSetup.upload：link → plugins/manage@pages ? agents.need.dimensio = \"install\" 且 非（agents.remote.dimensio）",
+   "dimensioSetup.login：link → shared/models ? agents.need.dimensio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.common：panel AgentCommon",
+   "[models] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.hub：link → shared/models",
+   "[all] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.pages：panel AgentPages"
+  ],
+  "agents/dimensio/new ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.permissionMode：choice",
+   "dimensio.access：choice",
+   "dimensio.workspace：text"
+  ],
+  "agents/dimensio/chat ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.promptSuggestions：toggle",
+   "dimensio.aiTitles：toggle",
+   "dimensio.inlineVisualizations：toggle",
+   "dimensio.jobNotify：toggle",
+   "[context]",
+   "dimensio.cacheExpiry：choice",
+   "dimensio.idleCompactMinTokens：number ? dimensio.cacheExpiry = \"compact\"",
+   "dimensio.deferTools：toggle"
+  ],
+  "agents/dimensio/subagent ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioDispatch.on：toggle ? dimensio.ready",
+   "dimensioDispatch.open：link → agents/dimensio/dispatch ? 看目标页"
+  ],
+  "agents/dimensio/dispatch ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.ready": [
+   "[main]",
+   "dimensioDispatch.policy：panel Dispatch",
+   "dimensioDispatch.policy › dimensioDispatch.source",
+   "dimensioDispatch.policy › dimensioDispatch.scope",
+   "dimensioDispatch.policy › dimensioDispatch.strategy ? 非（dimensioDispatch.follow）",
+   "dimensioDispatch.policy › dimensioDispatch.tiers",
+   "dimensioDispatch.policy › dimensioDispatch.chart",
+   "dimensioDispatch.policy › dimensioDispatch.note"
+  ],
+  "agents/dimensio/sessions ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.collab.newSessionPolicy：choice",
+   "dimensio.collab.inbound：choice",
+   "dimensio.collab.maxAutoTurns：number",
+   "[tidy]",
+   "dimensio.autoArchiveDays：choice",
+   "dimensio.quickRetention：choice",
+   "[git]",
+   "dimensio.autoFixPullRequests：toggle",
+   "dimensio.attribution：choice",
+   "dimensio.branchPrefix：text",
+   "[notify] ? dimensio.notifyOff",
+   "dimensio.notify：action dimensio.restoreNotify"
+  ],
+  "agents/dimensio/memory ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.memory": [
+   "[main]",
+   "dimensio.openMemory：link → dimensio.openMemory",
+   "dimensio.memoryDream：toggle"
+  ],
+  "agents/dimensio/tools ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.extras：link → shared/skills",
+   "[view]",
+   "dimensio.workspace.view：toggle",
+   "dimensio.workspace.draft：toggle",
+   "dimensio.workspace.terminal：choice"
+  ],
+  "agents/dimensio/safety ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[away]",
+   "dimensio.awayDecision：choice",
+   "[allow]",
+   "dimensio.allow：list dimensio.rules.allow",
+   "dimensio.allowNew：panel dimensio/AddRule",
+   "dimensio.allowNew › dimensio.allowAdd",
+   "[ask]",
+   "dimensio.ask：list dimensio.rules.ask",
+   "dimensio.askNew：panel dimensio/AddRule",
+   "dimensio.askNew › dimensio.askAdd",
+   "[deny]",
+   "dimensio.deny：list dimensio.rules.deny",
+   "dimensio.denyNew：panel dimensio/AddRule",
+   "dimensio.denyNew › dimensio.denyAdd"
+  ],
+  "agents/dimensio/device ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioLocal.feedDetail：toggle"
+  ],
+  "agents/dimensio/advanced ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[runtime]",
+   "dimensio.runtime：panel AgentRuntime | who:admin",
+   "dimensio.runtime › dimensioRuntime.current",
+   "dimensio.runtime › dimensioRuntime.latest",
+   "dimensio.build：status",
+   "[diagnostics] ? dimensio.diagnostics",
+   "dimensio.sessions：list dimensio.diagnostics",
+   "[debug]",
+   "dimensio.debugMode：toggle"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "agents/dimensio | agent:dimensio": [
+   "[setup] | who:admin",
+   "dimensioSetup.install：action agents.install.dimensio ? agents.need.dimensio = \"install\" 且 agents.remote.dimensio",
+   "dimensioSetup.upload：link → plugins/manage@pages ? agents.need.dimensio = \"install\" 且 非（agents.remote.dimensio）",
+   "dimensioSetup.login：link → shared/models ? agents.need.dimensio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.common：panel AgentCommon",
+   "[models] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.hub：link → shared/models",
+   "[all] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.pages：panel AgentPages"
+  ],
+  "agents/dimensio/new ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.permissionMode：choice",
+   "dimensio.access：choice",
+   "dimensio.workspace：text"
+  ],
+  "agents/dimensio/chat ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.promptSuggestions：toggle",
+   "dimensio.aiTitles：toggle",
+   "dimensio.inlineVisualizations：toggle",
+   "dimensio.jobNotify：toggle",
+   "[context]",
+   "dimensio.cacheExpiry：choice",
+   "dimensio.idleCompactMinTokens：number ? dimensio.cacheExpiry = \"compact\"",
+   "dimensio.deferTools：toggle"
+  ],
+  "agents/dimensio/subagent ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioDispatch.on：toggle ? dimensio.ready",
+   "dimensioDispatch.open：link → agents/dimensio/dispatch ? 看目标页"
+  ],
+  "agents/dimensio/dispatch ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.ready": [
+   "[main]",
+   "dimensioDispatch.policy：panel Dispatch",
+   "dimensioDispatch.policy › dimensioDispatch.source",
+   "dimensioDispatch.policy › dimensioDispatch.scope",
+   "dimensioDispatch.policy › dimensioDispatch.strategy ? 非（dimensioDispatch.follow）",
+   "dimensioDispatch.policy › dimensioDispatch.tiers",
+   "dimensioDispatch.policy › dimensioDispatch.chart",
+   "dimensioDispatch.policy › dimensioDispatch.note"
+  ],
+  "agents/dimensio/sessions ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.collab.newSessionPolicy：choice",
+   "dimensio.collab.inbound：choice",
+   "dimensio.collab.maxAutoTurns：number",
+   "[tidy]",
+   "dimensio.autoArchiveDays：choice",
+   "dimensio.quickRetention：choice",
+   "[git]",
+   "dimensio.autoFixPullRequests：toggle",
+   "dimensio.attribution：choice",
+   "dimensio.branchPrefix：text",
+   "[notify] ? dimensio.notifyOff",
+   "dimensio.notify：action dimensio.restoreNotify"
+  ],
+  "agents/dimensio/memory ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.memory": [
+   "[main]",
+   "dimensio.openMemory：link → dimensio.openMemory",
+   "dimensio.memoryDream：toggle"
+  ],
+  "agents/dimensio/tools ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.extras：link → shared/skills",
+   "[view]",
+   "dimensio.workspace.view：toggle",
+   "dimensio.workspace.draft：toggle",
+   "dimensio.workspace.terminal：choice"
+  ],
+  "agents/dimensio/safety ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[away]",
+   "dimensio.awayDecision：choice",
+   "[allow]",
+   "dimensio.allow：list dimensio.rules.allow",
+   "dimensio.allowNew：panel dimensio/AddRule",
+   "dimensio.allowNew › dimensio.allowAdd",
+   "[ask]",
+   "dimensio.ask：list dimensio.rules.ask",
+   "dimensio.askNew：panel dimensio/AddRule",
+   "dimensio.askNew › dimensio.askAdd",
+   "[deny]",
+   "dimensio.deny：list dimensio.rules.deny",
+   "dimensio.denyNew：panel dimensio/AddRule",
+   "dimensio.denyNew › dimensio.denyAdd"
+  ],
+  "agents/dimensio/device ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioLocal.feedDetail：toggle"
+  ],
+  "agents/dimensio/advanced ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[runtime]",
+   "dimensio.runtime：panel AgentRuntime | who:admin",
+   "dimensio.runtime › dimensioRuntime.current",
+   "dimensio.runtime › dimensioRuntime.latest",
+   "dimensio.build：status",
+   "[diagnostics] ? dimensio.diagnostics",
+   "dimensio.sessions：list dimensio.diagnostics",
+   "[debug]",
+   "dimensio.debugMode：toggle"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "agents/dimensio | agent:dimensio": [
+   "[setup] | who:admin",
+   "dimensioSetup.install：action agents.install.dimensio ? agents.need.dimensio = \"install\" 且 agents.remote.dimensio",
+   "dimensioSetup.upload：link → plugins/manage@pages ? agents.need.dimensio = \"install\" 且 非（agents.remote.dimensio）",
+   "dimensioSetup.login：link → shared/models ? agents.need.dimensio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.common：panel AgentCommon",
+   "[models] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.hub：link → shared/models",
+   "[all] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.pages：panel AgentPages"
+  ],
+  "agents/dimensio/new ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.permissionMode：choice",
+   "dimensio.access：choice",
+   "dimensio.workspace：text"
+  ],
+  "agents/dimensio/chat ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.promptSuggestions：toggle",
+   "dimensio.aiTitles：toggle",
+   "dimensio.inlineVisualizations：toggle",
+   "dimensio.jobNotify：toggle",
+   "[context]",
+   "dimensio.cacheExpiry：choice",
+   "dimensio.idleCompactMinTokens：number ? dimensio.cacheExpiry = \"compact\"",
+   "dimensio.deferTools：toggle"
+  ],
+  "agents/dimensio/subagent ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioDispatch.on：toggle ? dimensio.ready",
+   "dimensioDispatch.open：link → agents/dimensio/dispatch ? 看目标页"
+  ],
+  "agents/dimensio/dispatch ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.ready": [
+   "[main]",
+   "dimensioDispatch.policy：panel Dispatch",
+   "dimensioDispatch.policy › dimensioDispatch.source",
+   "dimensioDispatch.policy › dimensioDispatch.scope",
+   "dimensioDispatch.policy › dimensioDispatch.strategy ? 非（dimensioDispatch.follow）",
+   "dimensioDispatch.policy › dimensioDispatch.tiers",
+   "dimensioDispatch.policy › dimensioDispatch.chart",
+   "dimensioDispatch.policy › dimensioDispatch.note"
+  ],
+  "agents/dimensio/sessions ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.collab.newSessionPolicy：choice",
+   "dimensio.collab.inbound：choice",
+   "dimensio.collab.maxAutoTurns：number",
+   "[tidy]",
+   "dimensio.autoArchiveDays：choice",
+   "dimensio.quickRetention：choice",
+   "[git]",
+   "dimensio.autoFixPullRequests：toggle",
+   "dimensio.attribution：choice",
+   "dimensio.branchPrefix：text",
+   "[notify] ? dimensio.notifyOff",
+   "dimensio.notify：action dimensio.restoreNotify"
+  ],
+  "agents/dimensio/memory ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.memory": [
+   "[main]",
+   "dimensio.openMemory：link → dimensio.openMemory",
+   "dimensio.memoryDream：toggle"
+  ],
+  "agents/dimensio/tools ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.extras：link → shared/skills",
+   "[view]",
+   "dimensio.workspace.view：toggle",
+   "dimensio.workspace.draft：toggle",
+   "dimensio.workspace.terminal：choice"
+  ],
+  "agents/dimensio/safety ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[away]",
+   "dimensio.awayDecision：choice",
+   "[allow]",
+   "dimensio.allow：list dimensio.rules.allow",
+   "dimensio.allowNew：panel dimensio/AddRule",
+   "dimensio.allowNew › dimensio.allowAdd",
+   "[ask]",
+   "dimensio.ask：list dimensio.rules.ask",
+   "dimensio.askNew：panel dimensio/AddRule",
+   "dimensio.askNew › dimensio.askAdd",
+   "[deny]",
+   "dimensio.deny：list dimensio.rules.deny",
+   "dimensio.denyNew：panel dimensio/AddRule",
+   "dimensio.denyNew › dimensio.denyAdd"
+  ],
+  "agents/dimensio/device ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioLocal.feedDetail：toggle"
+  ],
+  "agents/dimensio/advanced ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[runtime]",
+   "dimensio.runtime：panel AgentRuntime | who:admin",
+   "dimensio.runtime › dimensioRuntime.current",
+   "dimensio.runtime › dimensioRuntime.latest",
+   "dimensio.build：status",
+   "[diagnostics] ? dimensio.diagnostics",
+   "dimensio.sessions：list dimensio.diagnostics",
+   "[debug]",
+   "dimensio.debugMode：toggle"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "agents/dimensio | agent:dimensio": [
+   "[setup] | who:admin",
+   "dimensioSetup.install：action agents.install.dimensio ? agents.need.dimensio = \"install\" 且 agents.remote.dimensio",
+   "dimensioSetup.upload：link → plugins/manage@pages ? agents.need.dimensio = \"install\" 且 非（agents.remote.dimensio）",
+   "dimensioSetup.login：link → shared/models ? agents.need.dimensio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.common：panel AgentCommon",
+   "[models] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.hub：link → shared/models",
+   "[all] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.pages：panel AgentPages"
+  ],
+  "agents/dimensio/new ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.permissionMode：choice",
+   "dimensio.access：choice",
+   "dimensio.workspace：text"
+  ],
+  "agents/dimensio/chat ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.promptSuggestions：toggle",
+   "dimensio.aiTitles：toggle",
+   "dimensio.inlineVisualizations：toggle",
+   "dimensio.jobNotify：toggle",
+   "[context]",
+   "dimensio.cacheExpiry：choice",
+   "dimensio.idleCompactMinTokens：number ? dimensio.cacheExpiry = \"compact\"",
+   "dimensio.deferTools：toggle"
+  ],
+  "agents/dimensio/subagent ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioDispatch.on：toggle ? dimensio.ready",
+   "dimensioDispatch.open：link → agents/dimensio/dispatch ? 看目标页"
+  ],
+  "agents/dimensio/dispatch ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.ready": [
+   "[main]",
+   "dimensioDispatch.policy：panel Dispatch",
+   "dimensioDispatch.policy › dimensioDispatch.source",
+   "dimensioDispatch.policy › dimensioDispatch.scope",
+   "dimensioDispatch.policy › dimensioDispatch.strategy ? 非（dimensioDispatch.follow）",
+   "dimensioDispatch.policy › dimensioDispatch.tiers",
+   "dimensioDispatch.policy › dimensioDispatch.chart",
+   "dimensioDispatch.policy › dimensioDispatch.note"
+  ],
+  "agents/dimensio/sessions ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.collab.newSessionPolicy：choice",
+   "dimensio.collab.inbound：choice",
+   "dimensio.collab.maxAutoTurns：number",
+   "[tidy]",
+   "dimensio.autoArchiveDays：choice",
+   "dimensio.quickRetention：choice",
+   "[git]",
+   "dimensio.autoFixPullRequests：toggle",
+   "dimensio.attribution：choice",
+   "dimensio.branchPrefix：text",
+   "[notify] ? dimensio.notifyOff",
+   "dimensio.notify：action dimensio.restoreNotify"
+  ],
+  "agents/dimensio/memory ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.memory": [
+   "[main]",
+   "dimensio.openMemory：link → dimensio.openMemory",
+   "dimensio.memoryDream：toggle"
+  ],
+  "agents/dimensio/tools ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.extras：link → shared/skills",
+   "[view]",
+   "dimensio.workspace.view：toggle",
+   "dimensio.workspace.draft：toggle",
+   "dimensio.workspace.terminal：choice"
+  ],
+  "agents/dimensio/safety ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[away]",
+   "dimensio.awayDecision：choice",
+   "[allow]",
+   "dimensio.allow：list dimensio.rules.allow",
+   "dimensio.allowNew：panel dimensio/AddRule",
+   "dimensio.allowNew › dimensio.allowAdd",
+   "[ask]",
+   "dimensio.ask：list dimensio.rules.ask",
+   "dimensio.askNew：panel dimensio/AddRule",
+   "dimensio.askNew › dimensio.askAdd",
+   "[deny]",
+   "dimensio.deny：list dimensio.rules.deny",
+   "dimensio.denyNew：panel dimensio/AddRule",
+   "dimensio.denyNew › dimensio.denyAdd"
+  ],
+  "agents/dimensio/device ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioLocal.feedDetail：toggle"
+  ],
+  "agents/dimensio/advanced ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[runtime]",
+   "dimensio.runtime：panel AgentRuntime | who:admin",
+   "dimensio.runtime › dimensioRuntime.current",
+   "dimensio.runtime › dimensioRuntime.latest",
+   "dimensio.build：status",
+   "[diagnostics] ? dimensio.diagnostics",
+   "dimensio.sessions：list dimensio.diagnostics",
+   "[debug]",
+   "dimensio.debugMode：toggle"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "agents/dimensio | agent:dimensio": [
+   "[setup] | who:admin",
+   "dimensioSetup.install：action agents.install.dimensio ? agents.need.dimensio = \"install\" 且 agents.remote.dimensio",
+   "dimensioSetup.upload：link → plugins/manage@pages ? agents.need.dimensio = \"install\" 且 非（agents.remote.dimensio）",
+   "dimensioSetup.login：link → shared/models ? agents.need.dimensio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.common：panel AgentCommon",
+   "[models] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.hub：link → shared/models",
+   "[all] ? agents.need.dimensio 属于 [\"\",\"login\"]",
+   "dimensio.pages：panel AgentPages"
+  ],
+  "agents/dimensio/new ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.permissionMode：choice",
+   "dimensio.access：choice",
+   "dimensio.workspace：text"
+  ],
+  "agents/dimensio/chat ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.promptSuggestions：toggle",
+   "dimensio.aiTitles：toggle",
+   "dimensio.inlineVisualizations：toggle",
+   "dimensio.jobNotify：toggle",
+   "[context]",
+   "dimensio.cacheExpiry：choice",
+   "dimensio.idleCompactMinTokens：number ? dimensio.cacheExpiry = \"compact\"",
+   "dimensio.deferTools：toggle"
+  ],
+  "agents/dimensio/subagent ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioDispatch.on：toggle ? dimensio.ready",
+   "dimensioDispatch.open：link → agents/dimensio/dispatch ? 看目标页"
+  ],
+  "agents/dimensio/dispatch ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.ready": [
+   "[main]",
+   "dimensioDispatch.policy：panel Dispatch",
+   "dimensioDispatch.policy › dimensioDispatch.source",
+   "dimensioDispatch.policy › dimensioDispatch.scope",
+   "dimensioDispatch.policy › dimensioDispatch.strategy ? 非（dimensioDispatch.follow）",
+   "dimensioDispatch.policy › dimensioDispatch.tiers",
+   "dimensioDispatch.policy › dimensioDispatch.chart",
+   "dimensioDispatch.policy › dimensioDispatch.note"
+  ],
+  "agents/dimensio/sessions ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.collab.newSessionPolicy：choice",
+   "dimensio.collab.inbound：choice",
+   "dimensio.collab.maxAutoTurns：number",
+   "[tidy]",
+   "dimensio.autoArchiveDays：choice",
+   "dimensio.quickRetention：choice",
+   "[git]",
+   "dimensio.autoFixPullRequests：toggle",
+   "dimensio.attribution：choice",
+   "dimensio.branchPrefix：text",
+   "[notify] ? dimensio.notifyOff",
+   "dimensio.notify：action dimensio.restoreNotify"
+  ],
+  "agents/dimensio/memory ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"] 且 dimensio.memory": [
+   "[main]",
+   "dimensio.openMemory：link → dimensio.openMemory",
+   "dimensio.memoryDream：toggle"
+  ],
+  "agents/dimensio/tools ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensio.extras：link → shared/skills",
+   "[view]",
+   "dimensio.workspace.view：toggle",
+   "dimensio.workspace.draft：toggle",
+   "dimensio.workspace.terminal：choice"
+  ],
+  "agents/dimensio/safety ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[away]",
+   "dimensio.awayDecision：choice",
+   "[allow]",
+   "dimensio.allow：list dimensio.rules.allow",
+   "dimensio.allowNew：panel dimensio/AddRule",
+   "dimensio.allowNew › dimensio.allowAdd",
+   "[ask]",
+   "dimensio.ask：list dimensio.rules.ask",
+   "dimensio.askNew：panel dimensio/AddRule",
+   "dimensio.askNew › dimensio.askAdd",
+   "[deny]",
+   "dimensio.deny：list dimensio.rules.deny",
+   "dimensio.denyNew：panel dimensio/AddRule",
+   "dimensio.denyNew › dimensio.denyAdd"
+  ],
+  "agents/dimensio/device ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "dimensioLocal.feedDetail：toggle"
+  ],
+  "agents/dimensio/advanced ? agent:dimensio 且 agents.need.dimensio 属于 [\"\",\"login\"]": [
+   "[runtime]",
+   "dimensio.runtime：panel AgentRuntime | who:admin",
+   "dimensio.runtime › dimensioRuntime.current",
+   "dimensio.runtime › dimensioRuntime.latest",
+   "dimensio.build：status",
+   "[diagnostics] ? dimensio.diagnostics",
+   "dimensio.sessions：list dimensio.diagnostics",
+   "[debug]",
+   "dimensio.debugMode：toggle"
+  ]
+ },
+ "只开一个分页的管理员": {}
+}

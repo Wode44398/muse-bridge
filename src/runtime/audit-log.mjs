@@ -7,7 +7,7 @@
 //       每一轮用了多少：{ t, actor, scope, billedTo, workspace, accountId, model, tokens, cost, source }
 //       现在的 usage.json 只按人、按天累计，管理员不记账；这份事件流是将来按组 / 按号 / 按模型分摊的底账。
 //       billedTo = 这一轮记到谁的账上（owner 键，quota.billingUser 的结果；管理员自己的轮为空）。它和 scope 不总相同：
-//       快照访客那一轮的 scope 是 'c:<令牌>'（数据和池归那个快照），账却记给铸快照的人。按人分摊一律按 billedTo 汇总。
+//       按人分摊一律按 billedTo 汇总。
 //
 // 放 _system：服务进程独占，不在任何人的工作空间里（agent 的工具围栏够不着）。
 // 只记元数据：不记对话内容、令牌、密码、文件内容。meta 只收 SAFE_META 里的键，值截短。
@@ -42,12 +42,13 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 //   额度策略（/api/admin/policy，S2-6）：maxParallelPerUser / maxRoutinesPerUser = 每人并发与定时任务数，
 //   member = 成员的高消耗功能开关（{ fast, ultracode, … } 布尔），preset = 「改用推荐值」；days = 邀请码有效天数；
 //   visibility = 会话可见性（预留，runtime/session-visibility.mjs）。都是数字 / 布尔 / 枚举，不涉密。
+//   lineOrigin = 公网线路的地址（登录凭据也从那里过，事后要查得出加的是哪条；只有协议、主机名与端口）。
 //   接口加了新的可改字段要同步进这里：白名单外的键会被静默丢掉，审计就只剩一个动作名。
 const SAFE_META = new Set([
-  'agent', 'sessionId', 'qid', 'what', 'tier', 'role', 'disabled', 'snapshot', 'service', 'purge',
+  'agent', 'sessionId', 'qid', 'what', 'tier', 'role', 'disabled', 'service', 'purge',
   'quota', 'agents', 'id', 'all', 'register', 'maxUserTurns', 'timezone', 'enabled', 'returnToPrimary',
   'seamless', 'delta', 'kind', 'count', 'mode', 'ack', 'newName', 'multiUser', 'hidden',
-  'maxParallelPerUser', 'maxRoutinesPerUser', 'member', 'preset', 'days', 'visibility',
+  'maxParallelPerUser', 'maxRoutinesPerUser', 'member', 'preset', 'days', 'visibility', 'lineOrigin',
 ]);
 // 邀请码这类「本身就是凭据」的值不进文件，只留哈希前缀（codeHash）：发码与作废那两条对得上，看不出码是什么。
 const hashHint = (s) => createHash('sha256').update(String(s)).digest('hex').slice(0, 10);
@@ -102,7 +103,7 @@ export function appendAudit({ actor, action, target = '', scope = '', via = '', 
 
 // 落一条用量事件（每轮收尾一次）。tokens / cost 是这一轮的增量，不是会话累计值。
 // billedTo：记到谁的账上（owner 键）。调用方按 quota.billingUser(ctx) 给：billTo ? ownerKey('user', billTo) : ''。
-// 不要拿 scope 代替——快照轮的 scope 是快照令牌，计费人是铸造者。
+// 不要拿 scope 代替。
 export function appendUsageEvent({ actor, scope, billedTo = '', workspace = '', accountId = '', model = '', tokens = 0, cost = 0, source = '' } = {}) {
   const e = {
     t: new Date().toISOString(), actor: str(actor, 120), scope: str(scope || actor, 120), billedTo: str(billedTo, 120), workspace: str(workspace, 400),
@@ -114,8 +115,10 @@ export function appendUsageEvent({ actor, scope, billedTo = '', workspace = '', 
 // 一轮收尾时的写法（agents/claude.mjs、runtime/routines-runner.mjs 在记 usage.json 的同一处调）：
 // actor / scope 从 ctx 取，billTo 是 quota.billingUser(ctx) 的结果（账号 id；空 = 不记账的轮）。永不抛。
 // 今天只在计费的轮上调（与 usage.json 同一口径）；管理员自己的轮要等能按轮取到准确的花费增量再补。
-export function noteTurnUsage(ctx, { billTo = '', accountId = '', model = '', tokens = 0, cost = 0, source = '' } = {}) {
+// own = 花的是成员自己的账号或 Key：只记是谁、多少 token，账号、服务、型号、工作目录一概不写（这份记录是服主的，界面写明了只给总量）。
+export function noteTurnUsage(ctx, { billTo = '', accountId = '', model = '', tokens = 0, cost = 0, source = '', own = false } = {}) {
   try {
+    if (own) return appendUsageEvent({ actor: actorOf(ctx), scope: scopeOf(ctx), tokens, source: 'own' });
     return appendUsageEvent({
       actor: actorOf(ctx), scope: scopeOf(ctx), billedTo: billTo ? ownerKey('user', billTo) : '',
       workspace: (ctx && ctx.cwd) || '', accountId, model, tokens, cost, source,

@@ -9,6 +9,7 @@ import { computeUsageStats, getUsageStats, _resetUsageStatsForTest } from './ind
 import { watchUsage } from './watch.mjs';
 import { DB_NAME } from './ledger.mjs';
 import { HOUR_MS } from './cells.mjs';
+import { summarizeDimensioRecord } from './dimensio.mjs';
 
 const roots = [];
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
@@ -237,6 +238,13 @@ test('dimensio：有分桶的按小时、分桶之前的余量落在 updatedAt�
   assert.deepEqual(byHour[-20], [0, 0, 0, 0, 0, 1], '带旧账的会话按 createdAt 计');
   assert.equal(out.sources.dimensio.approxRequests, 4);
   assert.ok(out.caps.cacheWrite.includes('dimensio'));
+});
+
+test('dimensio 的成员记录：同一个型号花自己的和花服务器的分两格，没记来源的另算', () => {
+  const row = (src, input) => ({ provider: 'kimi', model: 'k3', task: 'main', input, output: 1, cacheRead: 0, cacheWrite: 0, calls: 1, hours: { [H - 1]: [input, 1, 0, 0, 1] }, ...(src ? { src } : {}) });
+  const s = summarizeDimensioRecord({ createdAt: (H - 2) * HOUR_MS, updatedAt: H * HOUR_MS, usage: { a: row('own', 10), b: row('shared', 20), c: row('', 40) } });
+  assert.deepEqual(s.c.map((c) => [c[2], c[7]]).sort(), [[10, 'o'], [20, 's'], [40, undefined]]);
+  assert.deepEqual(s.s, [H - 1, 'k3', 'o']);
 });
 
 test('Media Studio：图按张、视频按秒（没量出时长看参数）、尾帧图不算、语音按秒、音乐按首', async () => {

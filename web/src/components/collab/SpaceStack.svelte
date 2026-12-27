@@ -175,8 +175,8 @@
       use:longPress={{ disabled: !onspacemenu, onTrigger: (i) => onspacemenu?.(sp.id, i) }}>
       <span class="sn">{sp.name}</span>
       <button type="button" class="less" data-lp-ignore onclick={() => onfan?.(sp.id, false)} aria-label={t('收起「{name}」', { name: sp.name })}>
-        <!-- 玻璃画在里面这一层：它自己按平滑圆角裁一次（墨层在里面），键本身不裁，焦点环才画得出来 -->
-        <i class="lessg" use:glass={{ radius: 14, clip: 'host', z: 30, ink: 'less' }} aria-hidden="true"></i>
+        <!-- 玻璃画在里面这一层（不接事件，手指按的是外面的键） -->
+        <i class="lessg" use:glass={{ radius: 14, z: 30, ink: 'less', touch: 'parent', calm }} aria-hidden="true"></i>
         <span>{t('收起')}</span>
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5 9 7.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
       </button>
@@ -184,10 +184,10 @@
   {/if}
   <div class="pile" class:fanned bind:clientHeight={ph}>
     {#if !fanned}
-      <i class="peek p2" class:on={peeks >= 2} style:clip-path={peekClip.p2} in:fade={{ duration: d(160), delay: d(collapseSpring().dur * 0.4) }}
-        use:glass={{ radius: CARD.radius * 0.9, off: peeks < 2, z: 0, ink: 'peek' }} aria-hidden="true"></i>
-      <i class="peek p1" class:on={peeks >= 1} style:clip-path={peekClip.p1} in:fade={{ duration: d(160), delay: d(collapseSpring().dur * 0.4) }}
-        use:glass={{ radius: CARD.radius * 0.95, off: peeks < 1, z: 1, ink: 'peek' }} aria-hidden="true"></i>
+      <i class="peek p2" class:on={peeks >= 2} style:--pkc={peekClip.p2} in:fade={{ duration: d(160), delay: d(collapseSpring().dur * 0.4) }}
+        use:glass={{ radius: CARD.radius * 0.9, off: peeks < 2, z: 0, ink: 'peek', deep: 1, flow: 0 }} aria-hidden="true"></i>
+      <i class="peek p1" class:on={peeks >= 1} style:--pkc={peekClip.p1} in:fade={{ duration: d(160), delay: d(collapseSpring().dur * 0.4) }}
+        use:glass={{ radius: CARD.radius * 0.95, off: peeks < 1, z: 1, ink: 'peek', deep: .55, flow: 0 }} aria-hidden="true"></i>
     {/if}
     {#each groups as G, i (G.id)}
       <div class="slot" class:back={!fanned && i > 0} class:lift={hiddenG === G.id} data-g={G.id} style:--i={i}
@@ -215,9 +215,10 @@
   .less > .lessg { position: absolute; inset: 0; z-index: -1; isolation: isolate; border-radius: inherit; pointer-events: none; }
   .less svg { width: 12px; height: 12px; color: var(--i-label2); }
   .less:active { transform: scale(.92); transition-duration: .09s; }
+  :global(.stk .less:has(> .lessg[data-jelly]):active) { transform: none; }
+  :global(.stk .less > .lessg[data-jelly]::after), :global(.stk .peek[data-jelly]::after) { display: none !important; }
   .less:focus-visible { outline: 2px solid var(--i-label2); outline-offset: 2px; }
-  /* 「收起」也盖墨层（小，整颗取顶部的浓度），白字才托得住。画在玻璃那一层的 ::after：排在玻璃画布（第一个子元素）后面才盖得住它，
-     和画布一起被这一层的平滑圆角裁一次（不各裁各的，圆角上才不漏出一圈锯齿状的高光） */
+  /* 退路（没有 WebGPU）：「收起」也盖墨层（小，整颗取顶部的浓度），白字才托得住 */
   .lessg::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
                background: rgba(0, 0, 0, calc(var(--ink-top, 0) * .85)); }
 
@@ -230,10 +231,12 @@
   /* 展开：每个目标一块，排成一列，块距 10（Kavsoft Interactive Toasts 的 VStack spacing） */
   .pile.fanned { display: flex; flex-direction: column; gap: 10px; }
 
-  .peek { position: absolute; z-index: 0; isolation: isolate; pointer-events: none; opacity: 0;
+  .peek { position: absolute; z-index: 0; isolation: isolate; pointer-events: none; opacity: 0; clip-path: var(--pkc, none);
           -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7);
           box-shadow: inset 0 -.5px 0 var(--nc-peek-rim), inset .5px 0 0 var(--nc-peek-rim), inset -.5px 0 0 var(--nc-peek-rim); }
   .peek.on { opacity: 1; }
+  /* 果冻玻璃是不透明的，前面的块自然盖住后面的：不用抠掉被盖住的那一截，前面那块的影子才落得到卡边上 */
+  :global(.stk .peek[data-jelly]) { clip-path: none; }
   /* 卡边露的是后面那块的底边：墨层取拐点 → 底部那一段 */
   .peek::after { content: ''; position: absolute; inset: 0; pointer-events: none;
                  background: linear-gradient(to bottom, rgba(0, 0, 0, var(--ink-knee-a, 0)), rgba(0, 0, 0, var(--ink-bot, 0))); }
@@ -241,12 +244,8 @@
   .pile { --r1: calc(var(--r0, 22px) * .95); }
   .p1 { left: var(--in1); right: var(--in1); bottom: -10px; height: calc(var(--r0, 22px) + 10px); background: var(--nc-peek1); }
   .p2 { left: var(--in2); right: var(--in2); bottom: -20px; height: calc(var(--r1) + 10px); background: var(--nc-peek2); }
-  /* 玻璃画上了：底与磨砂交给玻璃画布（整条全局：data-glass 是脚本加的） */
-  :global(.stk .peek[data-glass='1']), :global(.stk .less:has(> .lessg[data-glass='1'])) { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
-  :global(.stk .less > .lessg[data-glass='1']) { clip-path: var(--sq-clip, none); }
-  :global(.stk .less > .lessg[data-glass='1']::after) { border-radius: 0; }
+  /* 玻璃画上了：底、磨砂、墨层都交给玻璃画布（整条全局：data-glass 是脚本加的） */
+  :global(.stk .peek[data-jelly]), :global(.stk .less:has(> .lessg[data-jelly])) { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
   /* 边光画上了（暗色主页，glass/rim.js）：退路上那几道 CSS 描边不要了 */
   :global(.stk .peek:not([data-glass='1']):has(> .gl-rim[data-on='1'])), :global(.stk .less:has(> .lessg:not([data-glass='1']) > .gl-rim[data-on='1'])) { box-shadow: none; }
-  /* 原生画玻璃时墨层在原生那边 */
-  :global(.nhg .stk .peek[data-glass='1']::after), :global(.nhg .stk .less > .lessg[data-glass='1']::after) { display: none; }
 </style>

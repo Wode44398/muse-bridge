@@ -114,7 +114,7 @@ export const PERMISSIONS = Object.freeze({
   sandbox: '在插件专属的隔离工作空间中运行 Claude（使用服务器的 Claude 额度）',
   'claude.tools': '为 Claude 添加工具与提示词',
   files: '读写账号或沙箱工作空间中的文件',
-  share: '生成公开链接（只读工作空间 / 快照对话页）',
+  share: '生成公开链接（只读工作空间）',
   process: '在服务器上启动外部程序',
   webhook: '接收外部推送（开放回调地址）',
   network: '访问外部网络服务',

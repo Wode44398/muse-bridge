@@ -101,7 +101,7 @@ function schedulePersist() {
   persistTimer.unref?.();
 }
 
-function groupInfo(displayName = '', bucketId = '') {
+export function groupInfo(displayName = '', bucketId = '') {
   const s = String(displayName || '').trim();
   const bid = String(bucketId || '').toLowerCase();
   if (bid.startsWith('gemini') || /^gemini/i.test(s)) return { group: 'Gemini', groupKey: 'gemini' };
@@ -146,8 +146,9 @@ function pickBucket(buckets, groupKey, win) {
   return { ...b };
 }
 
-export function formatEntry(acct, raw) {
-  const buckets = Array.isArray(raw?.buckets) ? raw.buckets.map((b) => {
+/** 额度桶 → 界面用的样子：过了重置点的按清零算，两组各两个窗口单独挑出来。 */
+export function bucketsView(raw) {
+  const buckets = Array.isArray(raw) ? raw.map((b) => {
     if (b.resetAt && b.resetAt <= Date.now()) return { ...b, usedPct: 0, resetAt: null };
     return { ...b };
   }) : [];
@@ -157,12 +158,18 @@ export function formatEntry(acct, raw) {
     gemini_weekly: pickBucket(buckets, 'gemini', 'weekly'),
     tp_5h: pickBucket(buckets, '3p', '5h'),
     tp_weekly: pickBucket(buckets, '3p', 'weekly'),
+  };
+}
+export function formatEntry(acct, raw) {
+  return {
+    ...bucketsView(raw?.buckets),
     plan: effectivePlan(acct),
     tierName: acct?.tierName || '',
     email: acct?.email || '',
     at: Number(raw?.at) || 0,
     error: raw?.error || null,
     stale: !!raw?.stale,
+    ...(raw?.denied ? { denied: true } : {}),   // 没有权限或登录已失效：带着的额度是以前读到的，不能当成还能用
   };
 }
 
@@ -217,7 +224,7 @@ export function accountQuotaSnapshot(accountId) {
 async function probeViaDirectCcpa(acct, { forceRefreshToken = false } = {}) {
   const tokRes = await getAccessToken(acct.id, { forceRefresh: forceRefreshToken });
   if (!tokRes.token) {
-    return { buckets: null, error: tokRes.error || 'unavailable', needFallback: acct.source === 'local' };
+    return { buckets: null, error: tokRes.error || 'unavailable', denied: tokRes.code === 'invalid_grant', needFallback: acct.source === 'local' };
   }
 
   let project = acct.project || '';
@@ -249,7 +256,9 @@ async function probeViaDirectCcpa(acct, { forceRefreshToken = false } = {}) {
     const msg = r.status === 401 ? '登录凭据已失效，请重新授权'
       : r.status === 403 ? '该账号暂无 Antigravity 访问权限'
       : `查询额度失败（HTTP ${r.status}）`;
-    return { buckets: null, error: msg, rawError: txt.slice(0, 200) };
+    // 本机账号的令牌是从宿主进程截来的，闲置久了自然过期，说明不了登录失效：改去问宿主进程
+    const stale = r.status === 401 && acct.source === 'local';
+    return { buckets: null, error: msg, denied: !stale && (r.status === 401 || r.status === 403), needFallback: stale, rawError: txt.slice(0, 200) };
   }
   const json = await r.json().catch(() => null);
   const buckets = normalizeQuotaSummary(json);
@@ -266,6 +275,7 @@ export async function fetchAccountQuota(accountId, { force = false, maxAgeMs = S
     return formatEntry(acct, cached);
   }
 
+  const whyDenied = cached?.denied ? cached.error : '';   // 已经知道用不了的，这一次超时、断网不改原因
   let p = inflightByAcct.get(acct.id);
   if (!p) {
     p = (async () => {
@@ -293,12 +303,15 @@ export async function fetchAccountQuota(accountId, { force = false, maxAgeMs = S
           return formatEntry(getAccountInternal(acct.id) || acct, byAccount[acct.id]);
         }
         const errMsg = res.error === 'unavailable' ? '尚未获取本机登录状态，发送消息或启动进程后将自动读取' : res.error;
+        // 记进缓存，读到新额度时整条换掉才算恢复：只加在这一次的返回上，下一次超时或读缓存就又成了「还能用」
+        // 查询途中换了登录或存进了新额度的，不拿查询开始前那份盖回去
+        if (res.denied && cached?.buckets?.length && byAccount[acct.id] === cached) { byAccount[acct.id] = { ...cached, denied: true, error: errMsg }; schedulePersist(); }
         if (!cached?.buckets?.length) {
-          byAccount[acct.id] = { buckets: [], at: Date.now(), error: errMsg };
+          byAccount[acct.id] = { buckets: [], at: Date.now(), error: errMsg, ...(res.denied ? { denied: true } : {}) };
         }
-        return formatEntry(acct, { ...(cached || {}), error: errMsg, stale: !!cached?.buckets?.length });
+        return formatEntry(acct, { ...(cached || {}), ...(res.denied ? { denied: true } : {}), error: res.denied ? errMsg : whyDenied || errMsg, stale: !!cached?.buckets?.length });
       } catch (err) {
-        const msg = err?.message || String(err);
+        const msg = whyDenied || err?.message || String(err);
         return formatEntry(acct, { ...(cached || {}), error: msg, stale: !!cached?.buckets?.length });
       }
     })().finally(() => {

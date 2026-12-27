@@ -61,6 +61,6 @@ export default {
   '长按卡片': 'Press and hold a card',
   '预览摘要': 'Peek at the summary',
   // —— 服务端下发与运行时拼接的文案 ——
-  '快照访客无法查看记忆': 'Snapshot visitors can’t view memory',
+  '此身份无法查看记忆': 'Memory isn’t available for this account',
   'touch::双击空白处': 'Double-tap empty space',
 };

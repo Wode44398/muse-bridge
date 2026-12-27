@@ -26,7 +26,9 @@
     if (!home || !space) return '';
     return (home.key && space.key && home.key === space.key) || (home.path && space.path && home.path === space.path) ? '' : home.name;
   });
-  const label = $derived(!st ? '' : st.total
+  const label = $derived(!st ? '' : st.total && st.paused
+    ? t('工作组：{goal}，已暂停，已回报 {done} 项，共 {total} 项', { goal: st.goal, done: st.done, total: st.total })
+    : st.total
     ? t('工作组：{goal}，已回报 {done} 项，共 {total} 项', { goal: st.goal, done: st.done, total: st.total })
     : st.goal || t('工作组'));
 </script>
@@ -35,7 +37,7 @@
   <button type="button" class="chip co-page" class:dark class:on={open} bind:this={el} aria-haspopup="dialog" aria-expanded={open} aria-label={label}
     onclick={() => ontoggle?.(!open)}>
     {#if st.total}
-      <Mark ringOnly segs={st.segs} size={14} />{#if far}<span class="far">{far}</span>{/if}<span class="num">{st.done}/{st.total}</span>
+      {#if st.paused}<Glyph k="pause" size={14} />{:else}<Mark ringOnly segs={st.segs} size={14} />{/if}{#if far}<span class="far">{far}</span>{/if}<span class="num">{st.done}/{st.total}</span>
     {:else}
       {#if icon}{@render icon()}{:else}<Glyph k="team" size={14} />{/if}<span>{tc('芯片', '协作')}</span>
     {/if}

@@ -12,7 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sseWrite } from './sse.mjs';
-import { bufferTaskProgress, bufferLatestRate } from './gen-fold.mjs';
+import { bufferTaskProgress, bufferLatestRate, bufferCodexEvent } from './gen-fold.mjs';
 
 // ---- gens: in-flight generations PER caller (admin or each user) ----
 // Keyed so concurrent callers don't supersede each other. Key is 'admin' for the
@@ -199,7 +199,7 @@ export function genEmit(gen, obj) {
   const canMergeMid = obj?.type !== 'mid-message' || (
     !obj.replace && !obj.questions && !last?.questions && (last?.delivery || null) === (obj.delivery || null) && (last?.phase || null) === (obj.phase || null)
   );
-  if (bufferTaskProgress(gen, obj) || bufferLatestRate(gen, obj)) {
+  if (bufferTaskProgress(gen, obj) || bufferLatestRate(gen, obj) || bufferCodexEvent(gen, obj)) {
     // 已折进缓冲；直播照发原始事件
   } else if (obj && MERGEABLE.has(obj.type) && canMergeMid && last && last.type === obj.type &&
       (last.itemId || null) === (obj.itemId || null) &&

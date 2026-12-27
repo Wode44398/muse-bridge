@@ -10,9 +10,11 @@
   import { fade } from 'svelte/transition';
   import BrandLogo from './BrandLogo.svelte';
   import HsSeg from './HsSeg.svelte';
+  import HubAsk from './HubAsk.svelte';
   import SToggle from '../settings/SToggle.svelte';
   import { G, svg, normUrl, urlOk, hostOf, isLocal, tailText, ago, edgeFade, cleanKey, pasteKey, connMoved } from './HsKit.js';
-  import { hubPost, hubAsk, PROTO_NAME, lineNote } from '../../lib/modelHub.svelte.js';
+  import { hub, hubPost, hubAsk, PROTO_NAME, lineNote } from '../../lib/modelHub.svelte.js';
+  import { keyNote } from '../../lib/ownKeys.js';
   import { bal, loadBalance, lineBalance, itemMain, itemParts, isLow } from '../../lib/modelHubBalance.svelte.js';
   import { cp, loadProviders, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
   import { providerOf, FEATURED_PROVIDERS } from '../../../../src/model-knowledge/brands.mjs';
@@ -283,6 +285,7 @@
     </div>
     <label class="fl" for="hs-key">{t('API Key')}</label>
     {@render keyField(d.key, (v) => { d.key = v; }, 'hs-key')}
+    {#if hub.member}<p class="hint own">{keyNote(hub.own)}</p>{/if}
     {@render msgs()}
     <div class="acts">
       <button type="submit" class="btn primary go" class:busy={detecting} disabled={!canDetect}>
@@ -450,6 +453,7 @@
       {/if}
       <button type="button" class="tbtn danger" onclick={() => ondelete?.()}>{t('删除服务')}</button>
     </div>
+    <HubAsk at="delete-service" />
     {#if narrow && edDirty}
       <div class="savebar" transition:fade={{ duration: DUR.micro }}>{@render saveBtns()}</div>
     {/if}
@@ -588,6 +592,7 @@
 
   .foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 2px; }
   .hint { font-size: 12.5px; color: var(--st-muted); }
+  .hint.own { margin: 10px 2px 0; line-height: 1.55; }
   .spx { flex: 1; }
   /* 宽屏的「放弃 / 保存连接」：一直占着位置，没改动时看不见也点不到（inert）；只过渡 opacity，卡片高度不变 */
   .sv { display: flex; gap: 10px; opacity: 0; visibility: hidden;

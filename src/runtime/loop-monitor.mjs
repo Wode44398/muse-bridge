@@ -29,6 +29,13 @@ export function trackRequest(req, res) {
   res.once('close', done);
 }
 
+// 只回答是否有匹配的在途请求，避免调用方拿到完整路径或创建第二套请求计数器。
+export function hasInflightRequest(match) {
+  if (!installed) return null;
+  for (const r of inflight) if (match(r.path, r.method)) return true;
+  return false;
+}
+
 export function installLoopMonitor() {
   if (installed) return;
   installed = true;

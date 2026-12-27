@@ -191,7 +191,7 @@ test('接管：「本机部署」的 start / stop / settings 回 409（先于读
       await r[action](admin, res);
       assert.equal(res.code, 409, action);
       const body = JSON.parse(res.body);
-      assert.equal(body.error, '由「本机模型」插件管理：到 设置 › 插件 › 本机模型 里改');
+      assert.equal(body.error, '由「本机模型」插件管理：到 设置 › 扩展 › 功能扩展 › 本机模型 里改');
       assert.deepEqual(body.managedBy, MANAGED);
     }
     const res = response();

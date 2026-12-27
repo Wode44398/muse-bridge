@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { plainOutput, toolSpawn } from '../runtime/member-box.mjs';
 import { DATA_ROOT } from '../runtime/paths.mjs';
 
 export const HEIF_EXT = new Set(['heic', 'heif', 'avif']);
@@ -57,12 +58,13 @@ function killTree(child) {
   }
 }
 
-// 跑一个外部程序：退出码 0 才算成功；超时连进程树一起收；程序不存在记进 missingTools，下次直接跳过
-export function runTool(cmd, args, { timeout = TIMEOUT.quick, tool = cmd } = {}) {
+// 跑一个外部程序：退出码 0 才算成功；超时连进程树一起收；程序不存在记进 missingTools，下次直接跳过。
+// file = 处理的是哪个文件（成员的在他的沙箱里跑），box = 沙箱里另外要用到的 { out, readable, programs }
+export function runTool(cmd, args, { file, box, timeout = TIMEOUT.quick, tool = cmd }) {
   if (missingTools.has(tool)) return Promise.reject(new Error(tool + ' missing'));
   return new Promise((resolve, reject) => {
     let child;
-    try { child = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }); }
+    try { child = toolSpawn(file, cmd, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }, box); }
     catch (error) { reject(error); return; }
     let done = false;
     const timer = setTimeout(() => {
@@ -112,12 +114,12 @@ export function dropWorkDir(dir) {
 }
 
 const firstPng = (dir) => {
-  const hit = readdirSync(dir).find((name) => /\.png$/i.test(name));
+  const hit = readdirSync(dir).find((name) => /\.png$/i.test(name) && plainOutput(path.join(dir, name)));
   return hit ? path.join(dir, hit) : null;
 };
 
-// LibreOffice 把文档（或 PDF）首页导出成 PNG；每次一个临时用户配置目录，跑完随工作目录一起删
-async function sofficePng(file, work) {
+// LibreOffice 把文档（或 PDF）首页导出成 PNG；每次一个临时用户配置目录，跑完随工作目录一起删。src = 这份东西是从哪个文件来的
+async function sofficePng(file, work, src = file) {
   const bin = soffice();
   if (!bin) throw new Error('soffice missing');
   const out = path.join(work, 'lo');
@@ -126,28 +128,29 @@ async function sofficePng(file, work) {
   await officeGate(() => runTool(bin, [
     '--headless', '--norestore', '--nolockcheck', '--convert-to', 'png',
     '--outdir', out, file, '-env:UserInstallation=' + profile,
-  ], { timeout: TIMEOUT.office, tool: 'soffice' }));
+  ], { file: src, box: { out: work, readable: [file], programs: [path.dirname(path.dirname(bin))] }, timeout: TIMEOUT.office, tool: 'soffice' }));
   const png = firstPng(out);
   if (!png) throw new Error('soffice no output');
   return png;
 }
 
-async function pdfFirstPage(pdf, work, size) {
+async function pdfFirstPage(pdf, work, size, src = pdf) {
   const prefix = path.join(work, 'page');
+  const opt = { file: src, box: { out: work, readable: [pdf] } };
   try {
     await quickGate(() => runTool('pdftoppm', [
       '-f', '1', '-l', '1', '-png', '-scale-to', String(Math.max(64, size)), '-singlefile', pdf, prefix,
-    ]));
-    if (existsSync(prefix + '.png')) return prefix + '.png';
+    ], opt));
+    if (plainOutput(prefix + '.png')) return prefix + '.png';
   } catch {}
   try {
     const out = path.join(work, 'mu.png');
-    await quickGate(() => runTool('mutool', ['draw', '-o', out, '-w', String(size), '-h', String(size), '-r', '144', pdf, '1']));
-    if (existsSync(out)) return out;
+    await quickGate(() => runTool('mutool', ['draw', '-o', out, '-w', String(size), '-h', String(size), '-r', '144', pdf, '1'], opt));
+    if (plainOutput(out)) return out;
   } catch {}
   // 只有两样都没装才请 LibreOffice；装了却失败的（加密、损坏）换 soffice 也是白等好几秒
   if (!missingTools.has('pdftoppm') || !missingTools.has('mutool')) throw new Error('pdf render failed');
-  return sofficePng(pdf, work);
+  return sofficePng(pdf, work, src);
 }
 
 // office-cache 的 PDF 与 file-preview.mjs 的 handleOfficePdf 同一套键（路径|mtime|大小）；
@@ -161,8 +164,8 @@ function cachedOfficePdf(file, stat) {
 
 async function ffmpegPng(file, work, args) {
   const out = path.join(work, 'ff.png');
-  await quickGate(() => runTool('ffmpeg', ['-v', 'error', '-y', '-i', file, ...args, out]));
-  if (!existsSync(out)) throw new Error('ffmpeg no output');
+  await quickGate(() => runTool('ffmpeg', ['-v', 'error', '-y', '-i', file, ...args, out], { file, box: { out: work } }));
+  if (!plainOutput(out)) throw new Error('ffmpeg no output');
   return out;
 }
 
@@ -172,7 +175,7 @@ export async function rasterize(file, ext, work, { size = 320, stat = null } = {
   if (OFFICE_THUMB_EXT.has(ext)) {
     const pdf = cachedOfficePdf(file, stat);
     if (pdf) {
-      try { return await pdfFirstPage(pdf, work, size); } catch {}
+      try { return await pdfFirstPage(pdf, work, size, file); } catch {}
     }
     return sofficePng(file, work);
   }

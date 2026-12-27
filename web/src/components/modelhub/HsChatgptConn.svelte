@@ -16,7 +16,8 @@
   import { cgAccounts, accountNeed, accountNote, accountName, linesPatch, usageUrlOf } from './chatgptKit.js';
   import { hubPost, loadHub } from '../../lib/modelHub.svelte.js';
   import { cp, loadProviders, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
-  import { uiConfirm } from '../../lib/dialogs.js';
+  import { hubConfirm } from './confirm.svelte.js';
+  import HubAsk from './HubAsk.svelte';
   import { showToast } from '../../lib/toast.svelte.js';
   import { DUR } from '../../lib/motion.js';
   import { t, tr } from '../../lib/i18n.js';
@@ -111,8 +112,8 @@
   const toggleAccount = (a, on) => patchLines({ toggle: a.lineId, on }, a.lineId);
   async function removeAccount(a) {
     if (busy || accounts.length <= 1) return;
-    const ok = await uiConfirm(t('移除账号「{name}」？', { name: a.email || a.label || t('ChatGPT 账号') }), {
-      danger: true, okLabel: t('移除'), detail: t('该账号的登录凭据将一并失效，再次使用需重新登录。'),
+    const ok = await hubConfirm(t('移除账号「{name}」？', { name: a.email || a.label || t('ChatGPT 账号') }), {
+      at: 'account:' + a.lineId, danger: true, okLabel: t('移除'), detail: t('该账号的登录凭据将一并失效，再次使用需重新登录。'),
     });
     if (!ok) return;
     if (await patchLines({ remove: a.lineId }, a.lineId)) {
@@ -180,6 +181,7 @@
             <button type="button" class="ib" disabled={accounts.length <= 1 || !!busy} aria-label={t('移除')}
               title={accounts.length <= 1 ? t('至少需保留一个账号。如需移除，请删除此服务。') : t('移除')} onclick={() => removeAccount(a)}>{@html svg(G.trash)}</button>
           </div>
+          <HubAsk at={'account:' + a.lineId} />
           {#if loginFor === a.lineId}
             <div class="relog" transition:fade={{ duration: DUR.quick }}>
               <HsChatgptLogin mode="relogin" compact {narrow} serviceId={svc.id} lineId={a.lineId} email={a.email || ''}
@@ -232,6 +234,7 @@
       {/if}
       <button type="button" class="tbtn danger" onclick={() => ondelete?.()}>{t('删除服务')}</button>
     </div>
+    <HubAsk at="delete-service" />
     {#if narrow && edDirty}
       <div class="savebar" transition:fade={{ duration: DUR.micro }}>{@render saveBtns()}</div>
     {/if}

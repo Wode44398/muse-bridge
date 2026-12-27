@@ -33,12 +33,14 @@ const seconds = (...vals) => {
   return 0;
 };
 
+// 成员的作品记着花的是谁的（jobs.mjs 的 paidBy）；以前的没有这一项
+const PAID = Object.freeze({ own: 'o', shared: 's' });
 export function summarizeSidecar(rec, mtimeMs) {
   if (!rec || typeof rec !== 'object') return null;
   const hour = hourOf(rec.created) ?? (mtimeMs ? hourOf(mtimeMs) : null);
   if (hour == null) return null;
   const ext = String(rec.ext || '').toLowerCase();
-  const row = [hour, 0, 0, 0, 0];
+  const row = [hour, 0, 0, 0, 0, ...(PAID[rec.paidBy] ? [PAID[rec.paidBy]] : [])];
   switch (rec.kind) {
     case 'image': row[1] = 1; break;
     case 'video':

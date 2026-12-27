@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 模拟 apk 离线壳 + 局域网直连，检查 Media Studio 的媒体（图 / 视频 / 音频）能不能加载出来。
 //   node web/scripts/studio-qa/lanshell.mjs --app <构建好的 public/app> --api http://127.0.0.1:<隔离实例端口> --config <实例的 config.json> --out <目录> [--mode lan|tunnel] [--tag 名字]
-//     [--lan-ip <本机虚拟网卡 IP>] [--break]（一半作品的媒体请求强制连不上，看失败态）[--settings]（量设置页体量）
+//     [--lan-ip <本机虚拟网卡 IP>] [--break]（一半作品的媒体请求强制连不上，看失败态）[--settings]（量设置页体量）[--shell new|old]（用哪一套设置外壳，不写就是缺省的那一套）
 //
 // 怎么模拟（2026-11-06，维护者在家 Wi-Fi 下「最近的图像」全是灰块）：
 //   · 页面来源 https://appassets.androidplatform.net（离线壳的本地源，isOffline() 认它）：本地 HTTPS 服务出静态前端；
@@ -119,7 +119,7 @@ try {
       const st = document.createElement('style'); st.textContent = '*,*::before,*::after{animation-duration:0s!important;transition-duration:0s!important}'; (document.head || de).appendChild(st); };
     ap(); if (!d) document.addEventListener('readystatechange', ap);
   })();` });
-  await pg.send('Page.navigate', { url: 'https://appassets.androidplatform.net/app/index.html' });
+  await pg.send('Page.navigate', { url: 'https://appassets.androidplatform.net/app/index.html' + (args.shell ? `?settings=${args.shell}` : '') });
   // 等首页
   await pg.eval(`(async () => { for (let i = 0; i < 300; i++) { if (document.readyState === 'complete' && !document.documentElement.hasAttribute('data-boot') && [...document.querySelectorAll('img')].some((x) => x.src.includes('/icons/studio-') && x.getBoundingClientRect().width > 0)) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`, { timeout: 40000 });
   if (MODE === 'lan') {
@@ -164,33 +164,37 @@ try {
   const closeFocus = async () => { for (const type of ['keyDown', 'keyUp']) await pg.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(900); };
   if (args.settings) {
     // —— 设置 › Media Studio 的体量：条目数、说明小字总字数、手机主页面高度（几屏）；服务编辑器各区说明字数 ——
+    // 新旧两套设置外壳都量得了，看这台实例此刻用哪一套（新外壳的一行带 data-row，旧外壳的正文在 .sst 里）；要指定就加 --shell new|old。
     // 「说明小字」= 行下面的副文（.r-sub / .r-dsub / .ts）、分组脚注（.gfoot / .dgfoot）、导入卡里的说明（.iwhat / .why / .ivc p）、
     // 头图副标题（.hero-sub）、段落（p）；值（.r-d、行尾状态）不算。修前修后同一口径。
     const shot = async (n) => { const r = await pg.send('Page.captureScreenshot', { format: 'jpeg', quality: 72 }); writeFileSync(path.join(OUT, `${TAG}-${n}.jpg`), Buffer.from(r.data, 'base64')); };
-    await pg.eval(`(async () => { const bs = document.querySelectorAll('.studio-root .sd-cbar-r .sd-ib'); bs[bs.length - 1].click(); for (let i = 0; i < 80; i++) { const s = document.querySelector('.pg.top .sst'); if (s && s.querySelectorAll('button').length > 3) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`, { timeout: 15000 });
+    await pg.eval(`(async () => { const bs = document.querySelectorAll('.studio-root .sd-cbar-r .sd-ib'); bs[bs.length - 1].click(); for (let i = 0; i < 80; i++) { const s = document.querySelector('.pg.top .sst'); if (s && s.querySelectorAll('button').length > 3) return true; if (document.querySelectorAll('.ss .pg.top [data-row^="studio."]').length > 1) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`, { timeout: 15000 });
     await sleep(1500);
-    const EXPL = '.r-sub, .r-dsub, .gfoot, .iwhat, .why, .hero-sub, .ivc p, .ts, p';
+    const fresh = await pg.eval(`!!document.querySelector('.ss .pg.top')`);
+    const PAGE = fresh ? '.ss .pg.top .scroll' : '.pg.top .pg-body', SCROLL = fresh ? PAGE : '.pg.top .pg-scroll';
+    const EXPL = '.lk-sb, .lk-hint, .r-sub, .r-dsub, .gfoot, .iwhat, .why, .hero-sub, .ivc p, .ts, p';
     const measure = (rootSel) => pg.eval(`(() => {
       const root = document.querySelector(${JSON.stringify(rootSel)}); if (!root) return null;
-      const sc = root.closest('.pg-scroll') || root;
+      const sc = root.closest('.pg-scroll') || root;   // 新外壳里正文自己就是滚动的那一层
       const seen = new Set(); let chars = 0; const samples = [];
       for (const e of root.querySelectorAll(${JSON.stringify(EXPL)})) {
         if ([...seen].some((s) => s.contains(e))) continue; seen.add(e);
         const tx = (e.textContent || '').replace(/\\s+/g, ''); if (!tx) continue;
         chars += [...tx].length; if (samples.length < 40) samples.push(tx.slice(0, 30));
       }
-      const rows = root.querySelectorAll('.r, .it, .drow, .row').length;
+      const rows = root.querySelectorAll('.lk-it, .r, .it, .drow, .row').length;
       return { rows, chars, samples, screens: +(sc.scrollHeight / sc.clientHeight).toFixed(2), scrollH: sc.scrollHeight, viewH: sc.clientHeight };
     })()`);
-    result.settings = { main: await measure('.pg.top .pg-body') };
+    result.settings = { shell: fresh ? 'new' : 'old', main: await measure(PAGE) };
     process.stdout.write(`  ${TAG} 设置主页面：条目 ${result.settings.main?.rows}，说明小字 ${result.settings.main?.chars} 字，高 ${result.settings.main?.screens} 屏\n`);
     const sh = result.settings.main?.screens || 1;
     for (let k = 0; k < Math.ceil(sh); k++) {
-      await pg.eval(`(() => { const s = document.querySelector('.pg.top .pg-scroll'); s.scrollTop = ${k} * s.clientHeight * 0.9; return 1; })()`);
+      await pg.eval(`(() => { const s = document.querySelector(${JSON.stringify(SCROLL)}); s.scrollTop = ${k} * s.clientHeight * 0.9; return 1; })()`);
       await sleep(400); await shot('settings-' + (k + 1));
     }
-    // 服务编辑器：点第一个服务
-    const opened = await pg.eval(`(async () => { const b = [...document.querySelectorAll('.pg.top .sst button.r')].find((x) => /Google Vertex AI/.test(x.textContent)); if (!b) return false; b.click(); for (let i = 0; i < 60; i++) { if (document.querySelector('.sst-layer .ed')) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`, { timeout: 10000 });
+    // 服务编辑器：点第一个服务。新外壳里服务在「媒体服务」一页，先从首页底下的「全部设置」走进去
+    if (fresh) await pg.eval(`(async () => { [...document.querySelectorAll('.ss .pg.top [data-row="studio.pages"] .lk-hb')].find((b) => /媒体服务|Media providers/.test(b.getAttribute('aria-label') || ''))?.click(); for (let i = 0; i < 40 && !document.querySelector('.ss .pg.top [data-row^="studio.service:"]'); i++) await new Promise((r) => setTimeout(r, 100)); return 1; })()`);
+    const opened = await pg.eval(`(async () => { const b = document.querySelector('.ss .pg.top [data-row^="studio.service:"] .lk-hb') || [...document.querySelectorAll('.pg.top .sst button.r')].find((x) => /Google Vertex AI/.test(x.textContent)); if (!b) return false; b.click(); for (let i = 0; i < 60; i++) { if (document.querySelector('.sst-layer .ed')) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })()`, { timeout: 10000 });
     if (opened) {
       await sleep(1200);
       result.settings.editor = {};

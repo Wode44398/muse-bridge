@@ -1,0 +1,316 @@
+{
+ "pages": [
+  "shared/access",
+  "shared/access-log",
+  "shared/access-app-log"
+ ],
+ "replies": {
+  "GET /api/agent-keys": {
+   "shape": {
+    "keys": [
+     {
+      "id": "string",
+      "label": "string",
+      "created": "number",
+      "seen": "number",
+      "expiresAt": "number"
+     }
+    ],
+    "origin": "string",
+    "agentUrl": "string",
+    "manualUrl": "string"
+   },
+   "body": {
+    "keys": [
+     {
+      "id": "k1",
+      "label": "工作站的脚本",
+      "created": 1797800000000,
+      "seen": 1797970000000,
+      "expiresAt": 1805700000000
+     },
+     {
+      "id": "k2",
+      "label": "家里的 Codex",
+      "created": 1797800000000,
+      "seen": 0,
+      "expiresAt": 1805700000000
+     }
+    ],
+    "origin": "https://bridge.example.com",
+    "agentUrl": "https://bridge.example.com/agent",
+    "manualUrl": "https://bridge.example.com/agent/manual"
+   }
+  },
+  "GET /api/connector": {
+   "shape": {
+    "url": "string",
+    "settings": {
+     "enabled": "boolean",
+     "allowFull": "boolean",
+     "confirm": "string",
+     "windowMin": "number",
+     "defaultDevice": "string"
+    },
+    "choices": {
+     "confirm": [
+      "string"
+     ],
+     "windowMin": [
+      "number"
+     ]
+    },
+    "canManage": "boolean",
+    "devices": [
+     {
+      "id": "string",
+      "name": "string",
+      "online": "boolean",
+      "sameMachine": "boolean"
+     }
+    ],
+    "grants": [
+     {
+      "id": "string",
+      "owner": "string",
+      "clientId": "string",
+      "clientName": "string",
+      "clientHost": "string",
+      "redirectHost": "string",
+      "scope": "string",
+      "via": "string",
+      "createdAt": "number",
+      "lastUsedAt": "number",
+      "device": "string",
+      "windows": [
+       {
+        "key": "string",
+        "until": "number"
+       }
+      ]
+     }
+    ],
+    "clients": [
+     {
+      "id": "string",
+      "name": "string",
+      "owner": "string",
+      "redirectUris": [
+       "string"
+      ],
+      "hasSecret": "boolean",
+      "createdAt": "number",
+      "lastUsedAt": "number",
+      "grants": "number"
+     }
+    ]
+   },
+   "body": {
+    "url": "https://bridge.example.com/mcp",
+    "settings": {
+     "enabled": true,
+     "allowFull": false,
+     "confirm": "bridge",
+     "windowMin": 30,
+     "defaultDevice": ""
+    },
+    "choices": {
+     "confirm": [
+      "bridge",
+      "client",
+      "none"
+     ],
+     "windowMin": [
+      0,
+      10,
+      30,
+      120
+     ]
+    },
+    "canManage": true,
+    "devices": [
+     {
+      "id": "d1",
+      "name": "书房电脑",
+      "online": true,
+      "sameMachine": true
+     },
+     {
+      "id": "d3",
+      "name": "办公室电脑",
+      "online": false,
+      "sameMachine": false
+     }
+    ],
+    "grants": [
+     {
+      "id": "g1",
+      "owner": "admin",
+      "clientId": "c-g1",
+      "clientName": "Claude",
+      "clientHost": "claude.ai",
+      "redirectHost": "claude.ai",
+      "scope": "full",
+      "via": "oauth",
+      "createdAt": 1797800000000,
+      "lastUsedAt": 1797974000000,
+      "device": "",
+      "windows": [
+       {
+        "key": "server_shell",
+        "until": 4102444800000
+       },
+       {
+        "key": "files_write",
+        "until": 4102444800000
+       }
+      ]
+     },
+     {
+      "id": "g2",
+      "owner": "u:river-ab12",
+      "clientId": "c-g2",
+      "clientName": "示例助手",
+      "clientHost": "assistant.example.com",
+      "redirectHost": "assistant.example.com",
+      "scope": "bridge",
+      "via": "oauth",
+      "createdAt": 1797800000000,
+      "lastUsedAt": 0,
+      "device": "",
+      "windows": []
+     }
+    ],
+    "clients": [
+     {
+      "id": "bcl_example-one",
+      "name": "示例应用",
+      "owner": "admin",
+      "redirectUris": [
+       "https://app.example.com/callback"
+      ],
+      "hasSecret": true,
+      "createdAt": 1797800000000,
+      "lastUsedAt": 0,
+      "grants": 1
+     },
+     {
+      "id": "bcl_example-two",
+      "name": "测试脚本",
+      "owner": "admin",
+      "redirectUris": [],
+      "hasSecret": false,
+      "createdAt": 1797800000000,
+      "lastUsedAt": 0,
+      "grants": 0
+     }
+    ]
+   },
+   "amended": "实例里没有登记过电脑，也没有授权过的应用：devices 对着 src/connector/routes.mjs 的 connectorStatus()，grants 对着 src/connector/grants.mjs 的 pubGrant() 加 approvals.mjs 的 windowsOf()"
+  },
+  "GET /api/connector/audit": {
+   "shape": {
+    "calls": [
+     {
+      "at": "number",
+      "owner": "string",
+      "grant": "string",
+      "client": "string",
+      "tool": "string",
+      "summary": "string",
+      "result": "string",
+      "ms": "number",
+      "note?": "string"
+     }
+    ]
+   },
+   "body": {
+    "calls": [
+     {
+      "at": 1797974000000,
+      "owner": "admin",
+      "grant": "g1",
+      "client": "claude.ai",
+      "tool": "server_shell",
+      "summary": "npm run build",
+      "result": "ok",
+      "ms": 4210
+     },
+     {
+      "at": 1797973400000,
+      "owner": "admin",
+      "grant": "g1",
+      "client": "claude.ai",
+      "tool": "files_write",
+      "summary": "D:\\示例\\官网改版\\src\\pages\\很长的一个文件名用来看放不下的时候怎么显示\\index.html",
+      "result": "denied",
+      "ms": 0
+     },
+     {
+      "at": 1797972000000,
+      "owner": "admin",
+      "grant": "g2",
+      "client": "assistant.example.com",
+      "tool": "bridge_call",
+      "summary": "claude.sessions",
+      "result": "ok",
+      "ms": 120
+     },
+     {
+      "at": 1797890000000,
+      "owner": "admin",
+      "grant": "g1",
+      "client": "claude.ai",
+      "tool": "device_act",
+      "summary": "点击 书房电脑",
+      "result": "expired",
+      "ms": 120000
+     },
+     {
+      "at": 1797880000000,
+      "owner": "admin",
+      "grant": "g1",
+      "client": "claude.ai",
+      "tool": "files_read",
+      "summary": "D:\\示例\\资料库\\说明.md",
+      "result": "error",
+      "ms": 15
+     }
+    ]
+   },
+   "amended": "实例里没有调用过：字段对着 src/connector/audit.mjs 的 recordCall()"
+  }
+ },
+ "writes": {
+  "connector.enabled": {
+   "request": "POST /api/connector/settings",
+   "body": {
+    "enabled": "$next"
+   }
+  },
+  "connector.allowFull": {
+   "request": "POST /api/connector/settings",
+   "body": {
+    "allowFull": "$next"
+   }
+  },
+  "connector.confirm": {
+   "request": "POST /api/connector/settings",
+   "body": {
+    "confirm": "$next"
+   }
+  },
+  "connector.windowMin": {
+   "request": "POST /api/connector/settings",
+   "body": {
+    "windowMin": "$next"
+   }
+  },
+  "connector.defaultDevice": {
+   "request": "POST /api/connector/settings",
+   "body": {
+    "defaultDevice": "$next"
+   }
+  }
+ }
+}

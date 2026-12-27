@@ -1,0 +1,31 @@
+{
+ "pages": ["me/account", "me/grants", "me/devices", "me/device", "me/forward-new"],
+ "replies": {
+  "GET /api/devices": {
+   "unrecorded": "实例里没有登记过电脑，录到的名册是空的。每台的字段对着 src/runtime/devices.mjs 的 publicDevice()，外层对着 src/routes/devices.mjs 的 GET /api/devices",
+   "body": { "enabled": true, "devices": [
+    { "id": "d1", "name": "书房电脑", "owner": "admin", "kind": "desktop", "platform": "win32", "hostname": "STUDY-PC", "createdAt": "2026-10-02T08:00:00.000Z", "lastSeenAt": "2026-12-22T09:00:00.000Z", "lastOnlineAt": "2026-12-22T01:10:00.000Z", "lastOfflineAt": "", "revoked": false, "sameMachine": true, "online": true, "since": 1766365800000, "inflight": 0, "lastOp": "", "lastOpAt": 0, "client": { "version": "12.7.1", "os": "Windows 11", "user": "", "tier": "control", "caps": ["http"], "shell": "desktop", "update": true } },
+    { "id": "d2", "name": "客厅笔记本", "owner": "admin", "kind": "desktop", "platform": "win32", "hostname": "LIVING-PC", "createdAt": "2026-10-05T08:00:00.000Z", "lastSeenAt": "2026-12-22T09:00:00.000Z", "lastOnlineAt": "2026-12-22T02:10:00.000Z", "lastOfflineAt": "", "revoked": false, "sameMachine": false, "online": true, "since": 1766369400000, "inflight": 0, "lastOp": "", "lastOpAt": 0, "client": { "version": "12.7.1", "os": "Windows 11", "user": "", "tier": "observe", "caps": ["http"], "shell": "desktop", "update": true } },
+    { "id": "d3", "name": "办公室电脑", "owner": "admin", "kind": "desktop", "platform": "win32", "hostname": "OFFICE-PC", "createdAt": "2026-10-09T08:00:00.000Z", "lastSeenAt": "2026-12-19T10:22:00.000Z", "lastOnlineAt": "2026-12-19T10:22:00.000Z", "lastOfflineAt": "2026-12-19T18:00:00.000Z", "revoked": false, "sameMachine": false, "online": false, "since": 0, "inflight": 0, "lastOp": "", "lastOpAt": 0, "client": { "version": "12.6.0", "os": "Windows 11", "user": "", "tier": "control", "caps": ["http"], "shell": "desktop", "update": true } },
+    { "id": "d4", "name": "旧笔记本", "owner": "admin", "kind": "legacy", "platform": "win32", "hostname": "", "createdAt": "2026-08-01T08:00:00.000Z", "lastSeenAt": "2026-09-02T10:22:00.000Z", "lastOnlineAt": "", "lastOfflineAt": "", "revoked": true, "sameMachine": false, "online": false, "since": 0, "inflight": 0, "lastOp": "", "lastOpAt": 0, "client": null }
+   ] }
+  },
+  "GET /api/devices/forwards": {
+   "unrecorded": "实例里没有转发。每条对着 src/runtime/device-forward.mjs 的 publicForward()，外层对着 src/routes/devices.mjs 的 GET /api/devices/forwards",
+   "body": { "previewDomain": true, "forwards": [
+    { "token": "tok-one", "deviceId": "d1", "deviceName": "书房电脑", "port": 5173, "label": "开发预览", "createdAt": "2026-12-20T08:00:00.000Z", "urls": { "path": "/fwd/tok-one/", "preview": "https://pv-5173.example.com" } },
+    { "token": "tok-two", "deviceId": "d3", "deviceName": "办公室电脑", "port": 8080, "label": "设计稿", "createdAt": "2026-12-18T08:00:00.000Z", "urls": { "path": "/fwd/tok-two/", "preview": "https://pv-8080.example.com" } }
+   ] }
+  },
+  "GET /api/plugins/grants": {
+   "unrecorded": "实例里没有声明页面权限的插件。对着 src/plugins/page-grants.mjs 的名单核对",
+   "body": { "plugins": [
+    { "plugin": "sketch-board", "pluginName": "示例画板", "declared": [{ "id": "page.files", "label": "读写你选择的文件" }, { "id": "page.clipboard", "label": "读取剪贴板" }], "granted": { "page.files": "2026-12-18T10:20:00.000Z" } },
+    { "plugin": "timer", "pluginName": "示例计时器", "declared": [{ "id": "page.notify", "label": "发送通知" }], "granted": { "page.notify": "2026-12-21T03:00:00.000Z" } }
+   ] }
+  }
+ },
+ "writes": {
+  "devices.name": { "request": "POST /api/devices/action", "body": { "id": "d1", "action": "rename", "name": "$next" }, "reply": { "ok": true } }
+ }
+}

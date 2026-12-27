@@ -8,6 +8,7 @@ import { createChatWorkspace, chatWorkspace } from '../projectless.mjs';
 import { codexChatEntry, projectOf } from './codex/chat-entry.mjs';
 import { codexMemoryProjectId } from '../tools/groups/project.mjs';
 import { runCodexChat } from './codex.mjs';
+import { prewarmNewThread, _resetSparesForTest } from './codex/spare.mjs';
 import { getAppServer } from '../runtime/instances.mjs';
 import * as codexHist from '../codex-history.mjs';
 import { _setRegistryFileForTest } from '../pool/accounts.mjs';
@@ -149,4 +150,32 @@ test('成员的无项目目录限制在本人工作区，不能通过会话信�
   const folder = createChatWorkspace(member);
   assert.equal(path.dirname(path.dirname(path.dirname(folder.path))), ctx.cwd);
   assert.throws(() => chatWorkspace(member, {workspacePath:path.dirname(ctx.cwd)}), {status:409});
+});
+
+test('接手备用线程：开跑前占着进程，轮一开始就放掉（不然插话和 shell 会被当成停在提问上）', async (t) => {
+  const { calls, chat, ctx, server, dir } = setup(t);
+  t.after(() => { delete server.loadThread; server.loadedThreads.delete(THREAD); server.holds.clear(); _resetSparesForTest(); });
+  server.loadThread = async () => { server.loadedThreads.add(THREAD); return THREAD; };
+  const cwd = path.dirname(dir);
+  const spare = await prewarmNewThread(ctx, { cwd, model: 'gpt-test', account: 'local' });
+  assert.equal(spare.threadId, THREAD);
+  const held = [];
+  await chat((o) => {
+    held.push(server.holds.has(THREAD));
+    o.onSession(THREAD);
+    o.onTurnStarted('turn-1');
+    held.push(server.holds.has(THREAD));
+    return { text: '好的', threadId: THREAD, status: 'completed', isError: false, errorMsg: '', usage: null };
+  });
+  assert.equal(calls[0].threadId, THREAD);
+  assert.deepEqual(held, [true, false]);
+});
+
+test('接手备用线程后没开跑就失败：占位也放掉', async (t) => {
+  const { chat, ctx, server, dir } = setup(t);
+  t.after(() => { delete server.loadThread; server.loadedThreads.delete(THREAD); server.holds.clear(); _resetSparesForTest(); });
+  server.loadThread = async () => { server.loadedThreads.add(THREAD); return THREAD; };
+  await prewarmNewThread(ctx, { cwd: path.dirname(dir), model: 'gpt-test', account: 'local' });
+  await chat(() => { throw new Error('boom'); });
+  assert.equal(server.holds.has(THREAD), false);
 });

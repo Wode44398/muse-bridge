@@ -2,6 +2,9 @@ import { billingUser, quotaBlock } from '@bridge/core/runtime/quota.mjs';
 import { ownsThread, threadAccount } from '../ownership.mjs';
 import * as pool from '../pool/index.mjs';
 import { HUB_ID } from '../hub/provider.mjs';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
+import { isOwnId } from '../member/seats.mjs';
+import { staysPut } from '../member/place.mjs';
 import { readJsonBody, replyJson } from './common.mjs';
 
 // 只允许固定的预测任务。上下文留在原线程，不让客户端传提示词或另选账号。
@@ -43,11 +46,11 @@ export function registerPrediction(router, codexCtx, genFor) {
     const empty = () => replyJson(res, 200, { suggestion: '' });
     if (typeof sessionId !== 'string' || !sessionId || typeof turnId !== 'string' || !turnId) return empty();
     const gen = genFor(ctx, sessionId);
-    if (!gen?.done || gen.turnId !== turnId || gen.events.at(-1)?.type !== 'done' || gen.family || gen.planMode) return empty();
+    if (!gen?.done || (gen.rootTurnId || gen.turnId) !== turnId || gen.events.at(-1)?.type !== 'done' || gen.family || gen.planMode) return empty();
     const accountId = gen.accountId;
     if (!accountId || accountId === HUB_ID || !ownsThread(ctx, sessionId) ||
-        (threadAccount(sessionId) || pool.LOCAL_ID) !== accountId || pool.accountFrozen(accountId)) return empty();
-    const user = billingUser(ctx);
+        (threadAccount(sessionId) || pool.LOCAL_ID) !== accountId || (boxed(ctx) ? !staysPut(ctx, sessionId) : pool.accountFrozen(accountId))) return empty();
+    const user = isOwnId(accountId) ? '' : billingUser(ctx);
     if (user && quotaBlock(user)) return empty();
     try {
       const { server } = pool.useThreadServer(ctx, { accountId });

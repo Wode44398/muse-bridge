@@ -8,7 +8,6 @@ import { newConversation } from '../chat.svelte.js';
 import { isStarred, toggleStar, titleFor, renameSession, forgetSession } from '../library.svelte.js';
 import { cacheSessions, removeCachedMessages } from '../cache.js';
 import { pointer } from '../layout.svelte.js';
-import { IS_CSNAP } from '../csnap.js';
 import { t, tr } from '../i18n.js';
 import { arch, setArchivedIds, archiveProject, closeArchivedView, dropArchivedRow, markArchivedSeen } from '../sessionArchive.svelte.js';
 import { pushBackLayer } from '../nav.js';
@@ -17,6 +16,8 @@ import { reportUi } from '../uiReport.js';
 import { runPluginUi, pluginUi, workspaceMenuItems } from '../pluginUi.svelte.js';   // 插件的会话动作（ctx.ui.sessionAction）；估菜单有几行
 import { isNewChatKey } from '../quickChat.js';
 import { palette, openPalette } from '../palette.svelte.js';
+import { inGroup } from '../collab/pages.svelte.js';
+import { canAct } from '../collab/groupActs.svelte.js';
 import { spaceSwitch, runSpaceSwitch } from '../collab/spaceSwitch.svelte.js';   // 项目菜单里的「设为 / 取消协作空间」（四个分页共用的判断）
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
@@ -77,7 +78,7 @@ export function createSessionActions(pc) {
 
   // 开着的会话报给服务端（视图上报 /api/ui/state 的 claudeOpen）：自动归档跳过有人正开着的会话（官方 on_screen）
   $effect(() => {
-    if (!pc.who || IS_CSNAP) return;
+    if (!pc.who) return;
     const open = ui.screen === 'claude' ? [session.id, pc.splitOn ? pc.paneId : null].filter(Boolean) : [];
     untrack(() => reportUi({ claudeOpen: open }));
   });
@@ -87,7 +88,7 @@ export function createSessionActions(pc) {
   const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
   function onSearchKey(e) {
     // defaultPrevented：工作台里的编辑器（md 编辑器 Ctrl+K 插链接）已经接住了，不抢
-    if (e.defaultPrevented || ui.screen !== 'claude' || ui.settingsOpen || IS_CSNAP || !pc.who) return;
+    if (e.defaultPrevented || ui.screen !== 'claude' || ui.settingsOpen || !pc.who) return;
     // 新对话（官方同款）：网页 Ctrl/⌘+Shift+O；桌面壳另认 Ctrl/⌘+N（lib/quickChat.js 的 isNewChatKey）
     if (isNewChatKey(e, { desktop: pc.IS_DESKTOP_SHELL })) {
       e.preventDefault();
@@ -109,9 +110,9 @@ export function createSessionActions(pc) {
     if (kind === 'archived') rows = 2;
     else if (kind === 'project') {
       const p = pc.projects.find((x) => x.id === id);
-      extra = !IS_CSNAP && p?.path ? workspaceMenuItems('claude', { path: p.path }).length : 0;
+      extra = p?.path ? workspaceMenuItems('claude', { path: p.path }).length : 0;
       rows = 3 + (projectSwitch(p) ? 1 : 0);
-    } else extra = IS_CSNAP ? 0 : pluginUi.sessionActions.length;
+    } else extra = pluginUi.sessionActions.length + (canAct() && (inGroup('claude', id) || pc.spaceOfProject.get(pc.sessions.find((x) => x.id === id)?.projectId)) ? 2 : 0);   // 协作空间里的多一两项工作组操作
     return Math.min(292, (rows + extra) * (pointer.fine ? 32 : 40) + 10 + (extra ? 18 : 0));
   }
   function openMenu(e, kind, id) {
@@ -143,14 +144,13 @@ export function createSessionActions(pc) {
   // 那是「拿起拖动」的手势，菜单由原地松手补出（sideDnd 的 onStay），不抢。事件带 pointerType 就按它认
   // （触屏笔记本、接了鼠标的平板都对），不带（键盘菜单键 / 老内核）才退回看主指针。
   function rowCtx(e, kind, id) {
-    if (IS_CSNAP) return;
     if (e.pointerType ? e.pointerType !== 'mouse' : !pointer.fine) return;
     openMenu(e, kind, id);
   }
   const menuProject = () => pc.projects.find((x) => x.id === (menuFor && menuFor.id)) || null;
   // 项目菜单里的协作空间开关：这个项目此刻是「设为 / 取消 / 加入」哪一种（响应式，跟着总览变）。
-  // 快照页、临时对话桶、协作没开：没有这一项（回 null）
-  const projectSwitch = (p) => (!IS_CSNAP && p && p.path && !p.quick ? spaceSwitch('claude', { id: p.id, path: p.path, name: tr(p.name || '') }) : null);
+  // 临时对话桶、协作没开：没有这一项（回 null）
+  const projectSwitch = (p) => (p && p.path && !p.quick ? spaceSwitch('claude', { id: p.id, path: p.path, name: tr(p.name || '') }) : null);
   // 点下去：取消之前的确认框在 runSpaceSwitch 里；成了项目行尾的「和谁共用」随总览出现 / 消失，这里不另报；被服务端拒绝说一句原因
   async function doSpaceSwitch(p) {
     closeMenu();

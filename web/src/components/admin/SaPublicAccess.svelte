@@ -59,7 +59,7 @@
     if (k === 'token') { if (tokenIn.trim()) body.token = tokenIn.trim(); body.url = urlIn.trim(); }
     if (k === 'manual') body.url = urlIn.trim();
     if (k === 'token' && !body.token && !pa?.hasToken) { saToast(t('请先粘贴隧道令牌'), true); return; }
-    if (k === 'manual' && !body.url) { saToast(t('请先填写对外地址'), true); return; }
+    if (k === 'manual' && !body.url) { saToast(t('请先填写公网地址'), true); return; }
     const cur = pa?.mode || 'off';
     if (k === 'off' && cur !== 'off') {
       if (!(await saConfirm(t('关闭公网访问？'), t('关闭后，仅可在此服务器上或同一局域网内访问；通过此地址连接的手机与网页将断开。'), { yes: tc('public-access-confirm', '关闭'), danger: true }))) return;
@@ -104,9 +104,9 @@
     off: pa?.managedBy
       ? t('此服务器的外网访问由{label}管理，此处不开启隧道，也不显示或管理其状态。', { label: tr(pa.managedBy.label) })
       : '',
-    quick: t('无需注册即可获得 https://….trycloudflare.com 地址，仅适合试用：服务端或隧道每次重启都会更换地址，已连接的手机 App 将自动更新，网页与分享链接需手动修改；Cloudflare 不保证其可用性。长期使用请改用自有域名。'),
+    quick: t('无需注册即可获得 https://….trycloudflare.com 地址，仅适合试用：服务器或隧道每次重启都会更换地址，已连接的手机 App 将自动更新，网页与分享链接需手动修改；Cloudflare 不保证其可用性。长期使用请改用自有域名。'),
     token: t('使用托管在 Cloudflare 的域名，地址固定。在 Cloudflare 控制台 Zero Trust → Networks → Tunnels 中新建隧道，将令牌粘贴到下方；再为该隧道添加 Public Hostname，服务填写 http://localhost:{port}。', { port }),
-    manual: t('适用于已通过 Nginx、Caddy 等反向代理将域名转发到此服务器 {port} 端口的情况（需支持长连接）。此处仅记录对外地址，用于生成分享链接和扫码登录，并定期检查可访问性。', { port }),
+    manual: t('适用于已通过 Nginx、Caddy 等反向代理将域名转发到此服务器 {port} 端口的情况（需支持长连接）。此处仅记录公网地址，用于生成分享链接和扫码登录，并定期检查可访问性。', { port }),
   });
   const actLabel = $derived(sel === 'off' ? t('关闭公网访问') : sel === 'quick' ? t('开启临时地址') : sel === 'token' ? t('保存并连接') : t('保存'));
   const showAct = $derived(sel !== (pa?.mode || 'off') || sel === 'token' || sel === 'manual');
@@ -130,7 +130,7 @@
     <div class="sa-rows">
       {#if pa.url}
         <div class="sa-row">
-          <span class="sa-row-tx">{t('对外地址')}<small class="sa-mono sel-text">{pa.url}</small></span>
+          <span class="sa-row-tx">{t('公网地址')}<small class="sa-mono sel-text">{pa.url}</small></span>
           <button class="sa-btn sm ghost" onclick={() => copy(pa.url)}>{t('复制')}</button>
           <a class="sa-btn sm ghost" href={pa.url} target="_blank" rel="noopener noreferrer">{t('打开')}</a>
         </div>
@@ -162,10 +162,10 @@
           <label class="sa-lab" for="pa-token">{t('隧道令牌')}</label>
           <input id="pa-token" class="sa-in sa-mono tok" type="password" autocomplete="off" spellcheck="false" bind:value={tokenIn}
             placeholder={pa.hasToken ? t('已保存，如需更换请重新粘贴') : t('以 eyJ 开头的令牌，也可粘贴完整安装命令')} />
-          <label class="sa-lab" for="pa-url">{t('对外地址（可选，连接后自动识别）')}</label>
+          <label class="sa-lab" for="pa-url">{t('公网地址（可选，连接后自动识别）')}</label>
           <input id="pa-url" class="sa-in sa-mono" type="url" autocomplete="off" spellcheck="false" bind:value={urlIn} placeholder="https://bridge.example.com" />
         {:else if editing && sel === 'manual'}
-          <label class="sa-lab" for="pa-url2">{t('对外地址')}</label>
+          <label class="sa-lab" for="pa-url2">{t('公网地址')}</label>
           <input id="pa-url2" class="sa-in sa-mono" type="url" autocomplete="off" spellcheck="false" bind:value={urlIn} placeholder="https://bridge.example.com" />
         {/if}
 

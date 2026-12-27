@@ -1,0 +1,253 @@
+{
+ "未登录的网页": {
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ]
+ },
+ "成员的手机": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ]
+ },
+ "完全信任成员的网页": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "about.get：link → tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ],
+  "tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any": [
+   "[files] | on:web",
+   "get.desktop：status download.desktop",
+   "get.desktop › get：download.getDesktop ? download.desktop",
+   "get.desktop › page：download.openDesktop ? 非（download.desktop） 且 download.desktopPage",
+   "get.android：status download.android",
+   "get.android › get：download.getAndroid ? download.android",
+   "get.android › page：download.openAndroid ? 非（download.android） 且 download.androidPage",
+   "[scan] ? download.qr",
+   "get.qr：panel AppQr"
+  ]
+ },
+ "管理员的手机": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "about.get：link → tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ],
+  "tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any": [
+   "[scan] ? download.qr",
+   "get.qr：panel AppQr"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "about.get：link → tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ],
+  "tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any": [
+   "[scan] ? download.qr",
+   "get.qr：panel AppQr"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "about.get：link → tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ],
+  "tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any": [
+   "[files] | on:web",
+   "get.desktop：status download.desktop",
+   "get.desktop › get：download.getDesktop ? download.desktop",
+   "get.desktop › page：download.openDesktop ? 非（download.desktop） 且 download.desktopPage",
+   "get.android：status download.android",
+   "get.android › get：download.getAndroid ? download.android",
+   "get.android › page：download.openAndroid ? 非（download.android） 且 download.androidPage",
+   "[scan] ? download.qr",
+   "get.qr：panel AppQr"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "about.get：link → tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ],
+  "tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any": [
+   "[files] | on:web",
+   "get.desktop：status download.desktop",
+   "get.desktop › get：download.getDesktop ? download.desktop",
+   "get.desktop › page：download.openDesktop ? 非（download.desktop） 且 download.desktopPage",
+   "get.android：status download.android",
+   "get.android › get：download.getAndroid ? download.android",
+   "get.android › page：download.openAndroid ? 非（download.android） 且 download.androidPage",
+   "[scan] ? download.qr",
+   "get.qr：panel AppQr"
+  ]
+ },
+ "只开一个分页的管理员": {
+  "tail/feedback | 非（who:guest） 且 plugin:feedback": [
+   "[form]",
+   "feedback.main：panel Feedback",
+   "feedback.main › feedback.files"
+  ],
+  "tail/about": [
+   "[version]",
+   "about.version：status about.product",
+   "about.build：status",
+   "about.client：status",
+   "about.server：status",
+   "[more]",
+   "about.changelog：link → tail/changelog",
+   "about.get：link → tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any",
+   "[shell]",
+   "general.oldShell：action"
+  ],
+  "tail/changelog": [
+   "[list]",
+   "changelog.list：panel Changelog"
+  ],
+  "tail/get ? 非（who:guest） 且 on:web/desktop 且 download.any": [
+   "[files] | on:web",
+   "get.desktop：status download.desktop",
+   "get.desktop › get：download.getDesktop ? download.desktop",
+   "get.desktop › page：download.openDesktop ? 非（download.desktop） 且 download.desktopPage",
+   "get.android：status download.android",
+   "get.android › get：download.getAndroid ? download.android",
+   "get.android › page：download.openAndroid ? 非（download.android） 且 download.androidPage",
+   "[scan] ? download.qr",
+   "get.qr：panel AppQr"
+  ]
+ }
+}

@@ -11,10 +11,10 @@
   import { kindText, capsText, SUB_TEXT, subDone } from './community.js';
   import { copyText as copyToClipboard } from '../../../lib/clipboard.js';
 
-  let { plugin, name = '', toast = () => {}, confirm = async () => true, onBack = () => {} } = $props();
+  let { plugin, name = '', toast = () => {}, confirm = async () => true, onBack = () => {}, look = false } = $props();   // look：新设置外壳里是单独一页，名字与返回归页头
 
   const errMsg = (e) => tr((e?.body && typeof e.body === 'object' ? e.body.error : typeof e?.body === 'string' ? e.body : '') || e?.message || String(e));
-  $effect(() => pushBackLayer(() => onBack()));
+  $effect(() => (look ? undefined : pushBackLayer(() => onBack())));
   let alive = true;
   onDestroy(() => { alive = false; stopDevice(); clearTimeout(subTimer); });
 
@@ -168,13 +168,13 @@
 </script>
 
 <div class="pp-detail">
-  <div class="cz-crumb"><button class="cz-back" onclick={onBack}>{@html ic('back', 2)}<span>{name}</span></button></div>
+  {#if !look}<div class="cz-crumb"><button class="cz-back" onclick={onBack}>{@html ic('back', 2)}<span>{name}</span></button></div>
   <div class="cz-dh">
     <div class="cz-dh-tx">
       <h2>{t('发布到社区')}</h2>
       <p>{name}{plugin.version ? ' · v' + plugin.version : ''} · {plugin.id}</p>
     </div>
-  </div>
+  </div>{/if}
 
   <!-- 一、账号 -->
   <div class="cz-sec">{t('GitHub 账号')}</div>

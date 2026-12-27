@@ -29,6 +29,9 @@ export const MODULE_ENTRIES = {
     'src/components/dock/DimensioCardSkin.js'],
 };
 
+// 设置页里归某个扩展的适配层与面板（web/src/settings/ext/<家>/）：核心用 glob 逐个动态引，每一个都是入口。
+const SETTINGS_EXT = /^src\/settings\/ext\/([a-z]+)\//;
+
 // public/ 下原样拷贝、属于某个扩展的目录。
 export const MODULE_PUBLIC_DIRS = {};
 
@@ -56,6 +59,8 @@ export function bridgeModuleChunks({ webRoot }) {
         if (!c.facadeModuleId) continue;
         const r = rel(c.facadeModuleId);
         for (const [id, list] of Object.entries(MODULE_ENTRIES)) if (list.includes(r)) entryOf.set(c.fileName, id);
+        const mine = SETTINGS_EXT.exec(r)?.[1];
+        if (mine && MODULE_ENTRIES[mine]) entryOf.set(c.fileName, mine);
       }
       const walk = (starts, stop) => {
         const seen = new Set();
@@ -109,7 +114,7 @@ export function bridgeModuleChunks({ webRoot }) {
         for (const mid of byFile.get(f)?.moduleIds || []) {
           const r = rel(mid);
           for (const [id, pats] of Object.entries(MODULE_SOURCES)) {
-            if (pats.some((p) => p.test(r))) (leaks[id] ||= new Set()).add(r);
+            if (pats.some((p) => p.test(r)) || SETTINGS_EXT.exec(r)?.[1] === id) (leaks[id] ||= new Set()).add(r);
           }
         }
       }

@@ -15,7 +15,7 @@ process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 
 const mb = await import('./runtime/member-boundary.mjs');
 const { claudeEngineEnv } = await import('./runtime/claude-account.mjs');
-const { NATIVE_ROOT, ROOT } = await import('./config/index.mjs');
+const { NATIVE_ROOT } = await import('./config/index.mjs');
 
 const SRC = {
   PATH: '/usr/bin', SystemRoot: 'C:\\Windows', LANG: 'zh_CN.UTF-8', HTTPS_PROXY: 'http://127.0.0.1:7890', NO_PROXY: 'localhost',
@@ -282,17 +282,17 @@ test('git 天花板：成员环境里 git 不往上找到宿主仓库，成员�
   assert.equal(path.resolve(own.out), path.resolve(path.join(users, 'alice')), '成员自己的仓库照常');
 });
 
-test('git 天花板：默认是用户根与快照桶总目录，并进部署者已有的设置；终端、服务端 git、CLI 都带', () => {
-  const want = [path.resolve(NATIVE_ROOT), path.resolve(path.join(ROOT, 'chat-snapshots'))];
+test('git 天花板：默认是用户根，并进部署者已有的设置；终端、服务端 git、CLI 都带', () => {
+  const want = [path.resolve(NATIVE_ROOT)];
   assert.deepEqual(mb.memberGitCeilings(), want);
   const env = mb.memberProcessEnv({ PATH: 'p', GIT_CEILING_DIRECTORIES: '/already' }, { shell: false });
   assert.deepEqual(env.GIT_CEILING_DIRECTORIES.split(path.delimiter), ['/already', ...want]);
   assert.ok(mb.terminalEnv(path.join(NATIVE_ROOT, 'dora'), { PATH: 'p' }).GIT_CEILING_DIRECTORIES.includes(want[0]));
-  assert.ok(mb.memberGitEnv({ PATH: 'p' }).GIT_CEILING_DIRECTORIES.includes(want[1]));
+  assert.ok(mb.memberGitEnv({ PATH: 'p' }).GIT_CEILING_DIRECTORIES.includes(want[0]));
   const dataDir = path.join(NATIVE_ROOT, 'hana', '.bridge');
   mkdirSync(dataDir, { recursive: true });
   const cli = claudeEngineEnv({ kind: 'user', sandbox: true, shell: false, configDir: path.join(dataDir, 'claude'), dataDir });
-  assert.ok(String(cli.GIT_CEILING_DIRECTORIES || '').split(path.delimiter).includes(want[1]), '快照访客与普通档成员的 CLI 也带');
+  assert.ok(String(cli.GIT_CEILING_DIRECTORIES || '').split(path.delimiter).includes(want[0]), '普通档成员与插件沙箱的 CLI 也带');
   assert.equal(mb.terminalEnv(path.join(tmp, 'workspace'), { PATH: 'p' }, { owner: 'admin' }).GIT_CEILING_DIRECTORIES, undefined, '主机的照旧');
 });
 
@@ -309,8 +309,7 @@ test('服务端替工作目录跑 git（gitInvocation）：成员目录加覆盖
   assert.equal(d.env.X_EXTRA, '1');
   const s = mb.gitInvocation(member, ['status', '--porcelain'], base);
   assert.deepEqual(s.args.slice(n), ['status', '--porcelain'], 'status 不加 diff 开关');
-  const snapDir = path.join(ROOT, 'chat-snapshots', 'tok', 'w');
-  assert.equal(mb.gitInvocation(snapDir, ['log', '-1'], base).args.slice(n).join(' '), 'log --no-ext-diff --no-textconv -1', '快照桶也算');
+  assert.equal(mb.gitInvocation(member, ['log', '-1'], base).args.slice(n).join(' '), 'log --no-ext-diff --no-textconv -1');
   const host = mb.gitInvocation(path.join(tmp, 'workspace'), ['-c', 'core.quotepath=false', 'diff'], base);
   assert.deepEqual(host.args, ['-c', 'core.quotepath=false', 'diff']);
   assert.equal(host.env.GITHUB_TOKEN, 'gh-secret', '主机的照旧');
@@ -331,7 +330,7 @@ test('文件接口这一侧：没有命令行的身份不许往 .git 写（目�
   assert.equal(protectedTarget(root, path.join(root, 'proj', '.gitignore'), member), false, '.gitignore 不算');
   assert.equal(protectedTarget(root, path.join(root, 'proj', 'a.git'), member), false);
   assert.equal(gitGuarded(null), true, '没有 ctx 按保守默认');
-  assert.equal(gitGuarded({ kind: 'snap', sandbox: true, shell: false }), true, '快照访客');
+  assert.equal(gitGuarded({ kind: 'snap', sandbox: true, shell: false }), true, '插件沙箱');
 });
 
 // —— 第 5 期复核：写保护按段名判，Windows 的 8.3 短名与数据流写法字面上对不上 .bridge / .git，原来能绕过 ——

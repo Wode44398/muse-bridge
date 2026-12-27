@@ -3,7 +3,7 @@ The Bridge 服务端更新（Windows 版，配合 install-windows.ps1 装的计�
 对照 scripts/server/update.sh（Linux + systemd）。
 
   powershell -ExecutionPolicy Bypass -File scripts\server\update.ps1              更新完立即重启（在跑的对话会被打断，记录保留）
-  powershell -ExecutionPolicy Bypass -File scripts\server\update.ps1 -NoRestart   只更新不重启：再到控制台「服务控制」点「空闲时重启」，
+  powershell -ExecutionPolicy Bypass -File scripts\server\update.ps1 -NoRestart   只更新不重启：再到「服务器管理 › 运行与网络」点「空闲时重启」，
                                                                                   等所有人的对话跑完再换新代码（控制台「检查并更新」就是这样调的）
 参数
   -Force      代码没变也重装全部依赖、重建前端、重启（修复安装）
@@ -19,7 +19,7 @@ The Bridge 服务端更新（Windows 版，配合 install-windows.ps1 装的计�
   · 代码没变、该装的都在，就直接收工（update.sh 不带 --no-restart 时仍会重装重启）；要那个效果加 -Force。
   · 重启：写 <数据根>\bridge-service.restart，启动器收掉服务端整棵进程树、立即重新拉起（等同 systemctl restart）。
 
-最后一行 BRIDGE_UPDATE_RESULT=updated|unchanged <提交> 给控制台看（「服务控制 → 更新」据此决定要不要接着重启），与 update.sh 一致。
+最后一行 BRIDGE_UPDATE_RESULT=updated|unchanged <提交> 给控制台看（「服务器管理 › 运行与网络」据此决定要不要接着重启），与 update.sh 一致。
 私有仓库：运行服务的账号要能 git pull 不用交互（凭据管理器里存好凭据，或用带令牌的 https 远端 / 部署密钥）。
 #>
 param(
@@ -61,7 +61,7 @@ try {
   $launcher = Get-BridgeLauncher $Data
   $svcUp = [bool]$launcher
   $port = Get-BridgePort $Data
-  if ($svcUp) { Say "服务在跑：启动器 pid $($launcher.pid)，服务端 pid $($launcher.child)（数据根 $Data）" }
+  if ($svcUp) { Say "服务在跑：启动器 pid $($launcher.pid)，服务器 pid $($launcher.child)（数据根 $Data）" }
   else { Say "服务没在跑（数据根 $Data 上没有活着的启动器）" }
 
   # ── 拉代码：先 fetch 看清要变什么，再快进（等同 git pull --ff-only）────────────────
@@ -103,7 +103,7 @@ try {
   # 服务没被启动器托管、端口上却有东西在跑（别的方式起的 / 手动 npm start）：它锁着 node_modules，装运行时依赖会把依赖弄残
   if (-not $svcUp -and @($needDeps | Where-Object { $_.Runtime }).Count -and (Test-BridgePortListening $port)) {
     throw ("端口 $port 上有服务在跑，但这个数据根上没有 bridge-service 启动器（别的方式起的？手动 npm start？）。" +
-      'Windows 上服务端开着时 node_modules 被占用，装依赖会删到一半失败——先停掉它再更新；如果它就是计划任务托管的，用 -DataRoot 指明数据根')
+      'Windows 上服务器开着时 node_modules 被占用，装依赖会删到一半失败——先停掉它再更新；如果它就是计划任务托管的，用 -DataRoot 指明数据根')
   }
 
   if ($upstream -ne $before) {
@@ -130,7 +130,7 @@ try {
     try { $prev = @((Get-Content -LiteralPath $depsFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).dirs) } catch { }
     $dirs = @(@($prev) + $deferred | Where-Object { $_ } | Select-Object -Unique)
     Write-BridgeTextNoBom $depsFile (ConvertTo-Json -InputObject @{ dirs = $dirs; head = $after; at = (Get-Date).ToString('o') } -Compress)
-    Say ("{0} 的依赖有变化：服务端开着时 node_modules 被占用，交给启动器在下次拉起服务端之前装（{1}）" -f ($deferred -join '、'), $depsFile)
+    Say ("{0} 的依赖有变化：服务器开着时 node_modules 被占用，交给启动器在下次拉起服务器之前装（{1}）" -f ($deferred -join '、'), $depsFile)
   }
 
   # ── 前端 ────────────────────────────────────────────────────────────────────────
@@ -149,7 +149,7 @@ try {
   $depsNote = ''
   if ($deferred.Count) { $depsNote = '（根目录 / harness 的依赖会在重启时由启动器装好）' }
   if ($NoRestart) {
-    if ($svcUp) { Say "没有重启：到控制台「服务控制」点「空闲时重启」，或 New-Item -ItemType File -Force '$(Join-Path $Data 'bridge-service.restart')'$depsNote" }
+    if ($svcUp) { Say "没有重启：到「服务器管理 › 运行与网络」点「空闲时重启」，或 New-Item -ItemType File -Force '$(Join-Path $Data 'bridge-service.restart')'$depsNote" }
     else { Say "服务没在跑：Start-ScheduledTask -TaskName $TaskName 启动" }
   } elseif ($result -eq 'unchanged' -and -not $deferred.Count) {
     Say '代码没变（只补了缺的依赖 / 构建），不用重启'
@@ -157,7 +157,7 @@ try {
     $oldChild = $launcher.child
     Write-BridgeTextNoBom (Join-Path $Data 'bridge-service.restart') ''
     if ($inService) {
-      Say "已请求重启$depsNote：本脚本跑在服务端进程树里，会跟着被收掉；新进程起来后看 $(Join-Path $Data 'server.out.log')"
+      Say "已请求重启$depsNote：本脚本跑在服务器进程树里，会跟着被收掉；新进程起来后看 $(Join-Path $Data 'server.out.log')"
     } else {
       Say "已请求重启$depsNote，等启动器换上新进程…"
       $limit = 120
@@ -170,7 +170,7 @@ try {
         $rec = Read-BridgeServicePid $Data
         if ($rec -and $rec.child -and $rec.child -ne $oldChild -and $rec.state -eq 'running' -and (Test-BridgeHealth $port)) { $ok = $true; break }
       }
-      if ($ok) { Say "已重启：服务端 pid $($rec.child)，http://127.0.0.1:$port/healthz 正常" }
+      if ($ok) { Say "已重启：服务器 pid $($rec.child)，http://127.0.0.1:$port/healthz 正常" }
       else { Warn "$limit 秒内没等到新进程健康，看日志：$(Join-Path $Data 'server.out.log')" }
     }
   } else {

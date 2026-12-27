@@ -199,7 +199,7 @@ test('同机接口：只认本机直连的实例凭据、只给 dimensio；成�
   assert.deepEqual([r2.json.policy.enabled, r2.json.policy.follow, r2.json.policy.readOnly], [false, false, false]);
 });
 
-test('快照访客：dimensio 那份只读、不去实例上算落点（别借管理员的实例看到它能用的型号），写 403', async () => {
+test('插件沙箱：dimensio 那份只读、不去实例上算落点（别借管理员的实例看到它能用的型号），写 403', async () => {
   const SNAP = { kind: 'snap', user: null, token: 'tok-dispatch-dim', dir: path.join(tmp, 'snap') };
   mkdirSync(SNAP.dir, { recursive: true });
   const n = calls.preview.length;

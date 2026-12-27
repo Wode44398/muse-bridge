@@ -2,7 +2,7 @@
 // 杀进程（apk 原生存储，见 store.js）都不丢；切回来原样还给你。会话之间互不继承。
 //
 // 键：会话 id；还没发第一条的新对话共用一份 'new'（新对话不是会话，选项目芯片换归属时
-// 草稿跟着走）。快照访客页另起命名空间，同一台设备上的不同登录身份也各自隔离。
+// 草稿跟着走）。同一台设备上的不同登录身份也各自隔离。
 //
 // 草稿的主人是本模块而不是某个 Composer：Claude 页有两个输入栏实例（空态 hero / 聊天态）交叉
 // 淡入，过渡期两个同时在场。所以文字由用户正在打字的那个实例经 noteComposerText 上报，
@@ -20,7 +20,6 @@ import { session, compose, me } from './state.svelte.js';
 import { storeGet, storeSet } from './store.js';
 import { mediaUrl } from './server.js';
 import { getToken } from './api.js';
-import { IS_CSNAP, CSNAP_TOKEN } from './csnap.js';
 
 const PREFIX = 'bridge-cdraft:';
 const INDEX = 'bridge-cdraft-index';
@@ -34,7 +33,7 @@ const PARK_TTL = 30 * 60 * 1000;          // 切走时还在上传的附件，�
 // text 始终 = 当前会话此刻的草稿（打字时也跟着改），新挂载的输入栏按它初始化
 export const draftText = $state({ text: '', nonce: 0 });
 
-const ns = () => (IS_CSNAP ? 'csnap:' + CSNAP_TOKEN + ':' : (me.user || '') + ':');
+const ns = () => (me.user || '') + ':';
 const keyNow = () => session.id || 'new';
 const storeKey = (k) => PREFIX + ns() + k;
 

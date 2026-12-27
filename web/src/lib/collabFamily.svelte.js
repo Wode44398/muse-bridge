@@ -51,6 +51,9 @@ function onBus(ev) {
   if (ev?.type === 'family') reloadAll();
 }
 
+/** 本机刚改过父子关系（入组 / 退组）：服务端不为它发 family 事件，马上重拉在盯的几家。 */
+export function refreshFamily() { reloadAll(0); }
+
 /** 分页起来时调（可重复调）：拉一次这一家的父子关系，之后跟着总线更新。 */
 export function watchFamily(agent) {
   if (typeof window === 'undefined' || !agent) return;

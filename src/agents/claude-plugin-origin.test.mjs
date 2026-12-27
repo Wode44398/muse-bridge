@@ -76,7 +76,7 @@ async function openTurn(h, ctx, { internal }) {
   }, CONTROL);
   const parsed = { message: '帮我看看', agent: 'claude', pluginOrigin: ORIGIN };
   const req = { headers: {}, ...(internal ? { [INTERNAL_IDENTITY]: { kind: ctx.kind === 'user' ? 'user' : 'admin' } } : {}) };
-  const pluginOrigin = pluginOriginFor(req, parsed, { sessionId: undefined, isSnap: false });
+  const pluginOrigin = pluginOriginFor(req, parsed, { sessionId: undefined });
   const call = h.chat(chatArgs(ctx, parsed.message, { ...(pluginOrigin ? { pluginOrigin } : {}) }));
   await h.at(cli, 'user#2');
   await h.releaseWarm(ctx.key, sid);

@@ -8,7 +8,7 @@
   import { openAuthPage } from '../lib/mcpAuth.svelte.js';
   import { t } from '../lib/i18n.js';
 
-  let { account, skin = 'ios' } = $props();   // skin: 'ios' 手机设置 | 'dsk' 桌面设置 | 'sa' 控制台
+  let { account, skin = 'ios', expiry = null } = $props();   // expiry(卡)：到期怎么写，不给用 grantExpiry； skin: 'ios' 手机设置 | 'dsk' 桌面设置 | 'sa' 控制台 | 'look' 新设置外壳
 
   const view = $derived(ags.resets[account.id] || null);
   const live = $derived(liveGrants(view));
@@ -18,6 +18,7 @@
   let confirmId = $state('');   // 正在二次确认的那张卡
   let busy = $state('');        // 'login' | 'use' | 'refresh' | 'clear'
   let err = $state('');
+  let leaving = $state(false);  // look：移除登录前先问一句
   let done = $state('');        // 刚用掉一张卡后的结果句
 
   async function startLogin() {
@@ -50,10 +51,12 @@
     busy = ''; confirmId = '';
     if (r.error) { err = r.error; return; }
     const names = (r.cleared || []).length ? grantClears({ clears: r.cleared }) : grantClears(g);
-    done = t('已清零 {what} 的用量', { what: names.join(' · ') });
+    done = t('已清零 {what} 的用量', { what: names.join(t('、')) });
   }
   async function logout() {
     if (busy) return;
+    if (skin === 'look' && !leaving) { leaving = true; return; }
+    leaving = false;
     busy = 'clear'; err = ''; done = '';
     const r = await resetsLoginClear(account.id);
     busy = '';
@@ -71,7 +74,7 @@
   const whyNot = (g) => (g.requiresLimit && !view?.atLimit ? t('达到用量上限后可用') : view?.cooldownUntil > Date.now() ? t('刚使用过重置卡，冷却中') : t('暂不可用'));
 </script>
 
-<div class="rc {skin}">
+<div class="rc {skin === 'look' ? 'lks' : skin}">
   {#if !view}
     <p class="rc-note">{ags.resetsBusy ? t('正在读取…') : t('尚未获取重置卡信息。')}</p>
   {:else if view.needLogin}
@@ -94,13 +97,13 @@
     {/if}
   {:else}
     {#each live as g (g.id)}
-      <div class="rc-card">
+      <div class="rc-card" class:asking={confirmId === g.id} class:plain={confirmId !== g.id && g.usable}>
         <div class="rc-head">
           <span class="rc-name">{grantTitle(g)}</span>
           {#if g.left > 1}<span class="rc-n">× {g.left}</span>{/if}
-          <span class="rc-exp">{grantExpiry(g)}</span>
+          <span class="rc-exp">{(expiry || grantExpiry)(g)}</span>
         </div>
-        <p class="rc-meta">{t('清零 {what} 的用量', { what: grantClears(g).join(' · ') })}{#if usedNow(g)}<span class="rc-used">{t('当前已用 {used}', { used: usedNow(g) })}</span>{/if}</p>
+        <p class="rc-meta">{t('清零 {what} 的用量', { what: grantClears(g).join(t('、')) })}{#if usedNow(g)}<span class="rc-used">{t('当前已用 {used}', { used: usedNow(g) })}</span>{/if}</p>
         {#if g.label}<p class="rc-src">{g.label}</p>{/if}
         {#if confirmId === g.id}
           <p class="rc-ask">{view.atLimit ? t('立即使用此重置卡？此操作无法撤销。') : t('此账号尚未达到用量上限。仍要立即使用？此操作无法撤销。')}</p>
@@ -122,7 +125,8 @@
     {#if view.error}<p class="rc-err">{view.error}</p>{/if}
     <div class="rc-foot">
       <span class="rc-who">{who}</span>
-      <button class="rc-link" type="button" disabled={!!busy} onclick={refresh}>{busy === 'refresh' ? t('正在刷新…') : t('刷新')}</button>
+      {#if !leaving}<button class="rc-link" type="button" disabled={!!busy} onclick={refresh}>{busy === 'refresh' ? t('正在刷新…') : t('刷新')}</button>{/if}
+      {#if leaving}<span class="rc-ask">{t('移除后需重新登录才能查看和使用重置卡。')}</span><button class="rc-link" type="button" onclick={() => (leaving = false)}>{t('取消')}</button>{/if}
       {#if view.login?.source !== 'local'}<button class="rc-link" type="button" disabled={!!busy} onclick={logout}>{t('移除登录')}</button>{/if}
     </div>
   {/if}
@@ -140,6 +144,29 @@
   .rc.sa { --rc-ink: var(--sa-tx); --rc-ink2: var(--sa-tx2); --rc-ink3: var(--sa-tx3); --rc-line: var(--sa-hair); --rc-fill: var(--sa-fill);
     --rc-accent: var(--sa-accent); --rc-on-accent: var(--sa-on-accent, #fff); --rc-red: var(--sa-red); --rc-ok: var(--sa-green, var(--sa-tx));
     --rc-fs: 13.5px; --rc-fs2: 12px; --rc-pad: 0; --rc-btn-h: 28px; --rc-r: 9px; }
+  /* 新设置外壳：没有卡片，一张卡一段、上边一道细线；「使用」撤不回来，确认时才是红底 */
+  .rc.lks { --rc-ink: var(--lk-ink); --rc-ink2: var(--lk-ink2); --rc-ink3: var(--lk-ink3); --rc-line: var(--lk-line); --rc-fill: transparent;
+    --rc-accent: var(--lk-ink); --rc-on-accent: var(--lk-on); --rc-red: var(--lk-red); --rc-ok: var(--lk-ink2);
+    --rc-fs: 14px; --rc-fs2: 13px; --rc-pad: 0; --rc-btn-h: 34px; --rc-r: 0px; gap: 0; border-top: 1px solid var(--lk-line); }
+  .rc.lks > :global(*) { padding: 12px 0; }
+  .rc.lks > :global(* + *) { border-top: 1px solid var(--lk-line); }
+  .rc.lks .rc-name { font-weight: 500; }
+  .rc.lks .rc-btn { font-weight: 500; font-size: 14px; }
+  .rc.lks .rc-card.asking .rc-btn.primary { background: var(--lk-red); }
+  .rc.lks .rc-ask { margin: 0 !important; }
+  /* 平时「使用」在卡的右下，和字同一段；用不了要写原因、正在问的时候才另起一行 */
+  .rc.lks .rc-card.plain { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+  .rc.lks .rc-card.plain > * { grid-column: 1; }
+  .rc.lks .rc-card > .rc-head { grid-column: 1 / -1 !important; }
+  .rc.lks .rc-card.plain > .rc-acts { grid-column: 2; grid-row: 2 / span 2; align-self: end; margin: 0; }
+  .rc.lks .rc-foot .rc-ask { flex: 1 1 100%; }
+  .rc.lks > .rc-note + .rc-acts, .rc.lks > .rc-note + .rc-login { border-top: 0; padding-top: 0; }
+  .rc.lks .rc-link { text-underline-offset: 4px; }
+  .rc.lks .rc-in { border-radius: 0; padding: 0; background: none; box-shadow: inset 0 -1px 0 var(--lk-line); }
+  .rc.lks .rc-in:focus { box-shadow: inset 0 -1.5px 0 var(--lk-ink); }
+  .rc.lks .rc-step b { box-shadow: none; width: 12px; text-align: left; font-size: inherit; line-height: inherit; }
+  :global(.look.phone) .rc.lks { --rc-fs: 16px; --rc-fs2: 14px; --rc-btn-h: 40px; }
+  :global(.look.phone) .rc.lks .rc-in { font-size: 16px; }
 
   .rc { display: flex; flex-direction: column; gap: 10px; padding: var(--rc-pad); color: var(--rc-ink); font-size: var(--rc-fs); line-height: 1.45; text-align: left; }
   .rc p { margin: 0; }

@@ -10,7 +10,6 @@
 import { untrack } from 'svelte';
 import { api } from './api.js';
 import { busOn } from './bus.js';
-import { IS_CSNAP } from './csnap.js';
 import { isNativeDesktop, desktopOpenExternal } from './nativeDesktop.js';
 import { storeGet, storeSet } from './store.js';
 import { showToast } from './toast.svelte.js';
@@ -25,7 +24,7 @@ export const prViewOf = (sid) => (sid && prState.bySession[sid]) || null;
 
 /** 拉一次。refresh = 让服务端跳过缓存（卡片上的刷新键、刚建完 PR）。 */
 export async function loadPr(sid, { refresh = false } = {}) {
-  if (!sid || IS_CSNAP) return null;
+  if (!sid) return null;
   if (inflight.has(sid) && !refresh) return untrack(() => prViewOf(sid));
   inflight.add(sid);
   try {
@@ -80,7 +79,7 @@ function schedule(sid) {
 }
 /** 组件里 `$effect(() => watchPr(sid))` 即可：这里整段 untrack，effect 只依赖调用方读的 sid。 */
 export function watchPr(sid) {
-  if (!sid || IS_CSNAP) return () => {};
+  if (!sid) return () => {};
   let w = watchers.get(sid);
   if (!w) { w = { n: 0, timer: 0 }; watchers.set(sid, w); untrack(() => loadPr(sid)).then(() => schedule(sid)); }
   w.n += 1;

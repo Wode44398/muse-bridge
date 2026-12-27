@@ -30,7 +30,12 @@
   import { hub, hubPost, hubAsk, hubGet, loadHub, KINDS, KIND_NAME, AGENT_NAME, PROTO_NAME, mediaConfigList, openHubSheet } from '../../lib/modelHub.svelte.js';
   import { providerOf, vendorOf, vendorInfo } from '../../../../src/model-knowledge/brands.mjs';
   import { pushBackLayer } from '../../lib/nav.js';
-  import { uiConfirm } from '../../lib/dialogs.js';
+  import { hubConfirm } from './confirm.svelte.js';
+  import HubBar from './HubBar.svelte';
+  import HubHead from './HubHead.svelte';
+  import { provideHead } from './head.js';
+  import Fab from '../../look/Fab.svelte';
+  import { layered } from '../../look/layers.js';
   import { activeRequest } from '../../lib/dialogState.svelte.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { DUR, bezier, reduced } from '../../lib/motion.js';
@@ -38,7 +43,7 @@
   import { t, tr } from '../../lib/i18n.js';
 
   // sheet: { type:'service', add:true, from? } | { type:'service', id }（from：起点矩形，入场从它长出来）
-  let { sheet, onClose } = $props();
+  let { sheet, onClose, look = false } = $props();   // look：从新设置外壳里打开，样子见 ./look.css
 
   const mq = new MediaQuery('(max-width: 699px)', false);   // 断点与 HubOverlays 一致
   const narrow = $derived(mq.current);
@@ -161,7 +166,7 @@
         if (!studioOn) why = t('此服务器未安装 Media Studio');
         else if (!media || !(media.kinds || []).includes(k)) why = t('Media Studio 不支持此服务的{kind}模型', { kind: tr(KIND_NAME[k]) });
       } else if (!dimOn && (noGemini || block) && !(agyOn && !block)) {
-        why = [noGemini ? t('Gemini 接口不支持') : blockText(block), t('dimensio 未启用')].join(t('、'));
+        why = [noGemini ? t('Gemini 接口不支持') : blockText(block), hub.member ? '' : t('dimensio 未启用')].filter(Boolean).join(t('、'));
       }
     }
     // 搜索按关键字包含：id、显示名、模型厂（原名 + 当前语言的名字 + 键）
@@ -272,7 +277,7 @@
       return;
     }
     const names = r.agents.map((a) => AGENT_NAME[a] || a).join(t('、'));
-    const ok = await uiConfirm(t('删除手动添加的「{model}」？', { model: r.label || r.id }), {
+    const ok = await hubConfirm(t('删除手动添加的「{model}」？', { model: r.label || r.id }), {
       danger: true, okLabel: t('删除'),
       detail: r.agents.length ? t('该模型已添加到 {list}，将一并移除。', { list: names }) : '',
     });
@@ -341,7 +346,8 @@
   // —— 勾选 → 去向 ——
   // 勾选跨搜索保留（搜一下、勾几个、再搜别的接着勾），所以按整栏算，不只算眼前筛出来的
   const selRows = $derived(rowsKind.filter((r) => r.can && picked.has(r.id)));
-  const destIds = $derived(kind === 'text' ? ['claude', 'dimensio', ...(codexOn ? ['codex'] : []), ...(agyOn ? ['agy'] : [])] : ['studio']);
+  // 成员没有的去向不摆出来：灰着的片点不亮，理由也不是他能处理的
+  const destIds = $derived(kind === 'text' ? ['claude', ...(hub.member && !dimOn ? [] : ['dimensio']), ...(codexOn ? ['codex'] : []), ...(agyOn ? ['agy'] : [])] : ['studio']);
   // 勾中的模型去向是否一致：'' 没勾；'c:<去向>' 一致；'*' 不一致
   const initSig = $derived.by(() => {
     if (!selRows.length) return '';
@@ -444,6 +450,11 @@
     }
     return '';
   });
+
+  // 新外壳、手机：页名在正文里跟着滚，返回和连接设置浮在左右两角
+  const page = $derived(narrow && look);
+  let y = $state(0), stuck = $state(false);   // stuck：种类那一排停在顶上了
+  provideHead({ get on() { return page; }, get title() { return title; }, get sub() { return summary; }, get logo() { return logo; }, get logoName() { return logoName; } });
 
   // —— 打开 / 读取 ——
   const keyOfSheet = (s) => (s?.add ? 'add' : s?.id || '');
@@ -750,7 +761,7 @@
     let ok = false;
     try {
       // 问句是标题、后果是下面的小字（对话框的两级）
-      ok = await uiConfirm(t('删除「{name}」？', { name }), { detail: t('已添加到各处的模型将一并移除。'), danger: true, okLabel: t('删除') });
+      ok = await hubConfirm(t('删除「{name}」？', { name }), { detail: t('已添加到各处的模型将一并移除。'), danger: true, okLabel: t('删除'), at: 'delete-service' });
     } finally {
       if (g === gen) asking = false;
     }
@@ -782,7 +793,7 @@
       asking = true;
       let ok = false;
       try {
-        ok = await uiConfirm(ask, { danger: true, okLabel: t('放弃') });
+        ok = await hubConfirm(ask, { danger: true, okLabel: t('放弃') });
       } finally {
         if (g === gen) asking = false;
       }
@@ -902,7 +913,7 @@
   $effect(() => {
     if (closing) return;
     const onKey = (e) => {
-      if (e.defaultPrevented || e.isComposing || activeRequest()) return;
+      if (e.defaultPrevented || e.isComposing || activeRequest() || layered()) return;
       if (e.key === 'Escape') { e.preventDefault(); back(); return; }
       if (!canConn) return;
       const typing = typingIn(e.target);
@@ -954,11 +965,14 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-<div class="hs" class:narrow class:ov-scrim={!narrow} class:closing role="presentation" onpointerdown={scrimDown} onclick={scrimClick}>
+<div class="hs" class:hbl={look} class:look class:phone={look && narrow} class:narrow class:ov-scrim={!narrow} class:closing role="presentation" onpointerdown={scrimDown} onclick={scrimClick}>
   <!-- sheet.from：从发起它的那块小面板（dimensio 型号菜单）原地长出来，见 lib/morphFrom.js -->
   <div class="panel" class:ov-panel={!narrow} class:push={narrow} class:closing bind:this={panel} use:morphFrom={sheet?.from}
-    role="dialog" aria-modal="true" aria-label={title || t('模型中心')} tabindex="-1">
-    {#if narrow}
+    role="dialog" aria-modal="true" aria-label={title || t('模型中心')} tabindex="-1" style:--lk-m={page ? Math.min(1, y / 40) : null}>
+    {#if page}
+      <HubBar {title} {y} onback={() => guardedClose()} right={connPanel ? gear : null} />
+      {#snippet gear()}<Fab icon="gear" label={t('连接设置')} primary={connOpen} aria-expanded={connOpen} aria-controls="hs-conn" onclick={toggleConn} />{/snippet}
+    {:else if narrow}
       <header class="top">
         <button type="button" class="hbtn" aria-label={t('返回')} title={t('返回')} onclick={() => guardedClose()}>{@html svg(G.back, 1.8)}</button>
         <button type="button" class="mid" disabled={!connPanel} aria-expanded={connPanel ? connOpen : undefined}
@@ -1004,7 +1018,8 @@
       </header>
     {/if}
 
-    <div class="body" bind:this={bodyEl} style:--stickh="{stickH}px" style:--barh="{barUp ? barH : 0}px">
+    <div class="body" class:stuck data-lk-scroll onscroll={(e) => { y = e.currentTarget.scrollTop; stuck = page && !!anchorEl && anchorEl.nextElementSibling.getBoundingClientRect().top > anchorEl.getBoundingClientRect().bottom + 1; }} bind:this={bodyEl} style:--stickh="{stickH}px" style:--barh="{barUp ? barH : 0}px">
+      <HubHead />
       {#if sid && !svc}
         <div class="msg" role={missing || hub.err ? 'alert' : 'status'}>
           {#if missing}
@@ -1023,7 +1038,7 @@
             {#if via === 'chatgpt'}
               <HsChatgptLogin mode="new" {narrow} ondone={useChatgpt} onback={() => { via = ''; keepFocus(); }} />
             {:else}
-              <HsConn mode="first" bind:d {narrow} {detecting} {detErr} ondetect={detect} onchatgpt={pickChatgpt}
+              <HsConn mode="first" bind:d {narrow} {detecting} {detErr} ondetect={detect} onchatgpt={hub.member ? undefined : pickChatgpt}
                 onvertex={hub.vertex ? pickVertex : undefined} vertexOn={!!hub.vertex?.configured} />
             {/if}
           </div>
@@ -1068,7 +1083,7 @@
             </div>
           {/if}
           <HsList {rows} {picked} onpick={pick} busy={listBusy} {filtered} onclearfilters={clearFilters} {revealKey} {narrow}
-            listId="hs-list" label={tr(KIND_NAME[kind])} onmanual={addManual} {manualOk} {pinN} oncache={openCache} onadv={openAdv} ondel={delManual} onrename={renameModel} />
+            listId="hs-list" label={tr(KIND_NAME[kind])} onmanual={addManual} {manualOk} {pinN} oncache={look ? undefined : openCache} onadv={openAdv} ondel={delManual} onrename={renameModel} />
           {#if cacheMenu}<DpMenu at={cacheMenu.at} title={cacheMenu.title} items={cacheMenu.items} onClose={() => (cacheMenu = null)} />{/if}
           <!-- 操作条升起时给列表底部让出同样高的空间：最后几行能滚到操作条上面 -->
           <div class="barpad" style:height="{barUp ? barH : 0}px"></div>

@@ -325,3 +325,36 @@ export function pageScenePrefix() {
   return { ...base, label: '成员标题同开头', overview: swap(base.overview), groups: swap(base.groups), pages: swap(base.pages), feeds: swap(base.feeds),
     calls: (agent, sessionId) => swap(base.calls(agent, sessionId)) };
 }
+
+/**
+ * 组员那一行的几种说法放在一个组里：在等的后台任务（多于一项）、请规划者决定、有答复还没回应、断网等恢复、后台停滞、已回应的已回报。
+ * 最后那名组员是本来就开着、后来加入进来的（via: 'joined'）。
+ */
+export function pageSceneWork() {
+  const base = pageScene('run');
+  const mk = (agent, n, title, o = {}) => member(agent, 'q' + n, { title, name: 'q' + n, callId: 'call_0000000' + n, call: { state: 'running', endedAt: 0, result: '' }, ...o });
+  const members = [
+    { ...mk('claude', 1, '主循环与碰撞的回归测试', { live: 'background' }), tasks: ['node scripts/regress.mjs --suite collision --seeds 200', '录像票 #41', '导出对比图'], answer: { at: min(4), text: '碰撞部分已通过，正在补跑其余种子', kind: 'progress' }, todo: false },
+    { ...mk('codex', 2, '面粉颗粒的渲染方案', { live: 'idle', reported: true, call: { state: 'done', endedAt: min(3), result: '两种方案都可行' } }), answer: { at: min(3), text: '两种方案都可行：A 快一倍，B 边缘更细。请选定一种。', kind: 'ask' }, todo: true },
+    { ...mk('agy', 3, '湿润表面的高光调整', { live: 'idle', reported: true, call: { state: 'done', endedAt: min(9), result: '已交付' } }), answer: { at: min(9), text: '请合并 2e2ab580', kind: 'deliver' }, todo: true },
+    { ...mk('claude', 4, '材质库整理', { live: 'idle', call: { state: 'failed', endedAt: min(6), result: '403' } }), offline: true },
+    { ...mk('codex', 5, '显卡队列的占用排查', { live: 'background' }), tasks: ['等待录像票'] },
+    { ...mk('dimensio', 6, '补全界面文案词条', { live: 'idle', reported: true, call: { state: 'done', endedAt: min(30), result: '新增 14 个词条键' } }), answer: { at: min(30), text: '新增 14 个词条键', kind: 'deliver' }, todo: false },
+    { ...mk('claude', 7, '引擎主线', { live: 'background', via: 'joined' }), tasks: ['cargo build --release'], answer: { at: min(2), text: '接口已冻结', kind: 'deliver' }, todo: true },
+  ];
+  const g = group(GID, KEY.bb, { agent: 'claude', id: 'p1' }, members, { goal: GOAL, createdAt: min(90), lastAt: min(2) });
+  const bg = (n, agent, o) => ({ ...run(agent, 'q' + n, { ws: KEY.bb, title: members[n - 1].title, startedAt: min(40), state: 'background', bg: 1, ...o }), ...o });
+  const runs = [bg(1, 'claude', { bg: 4, bgSince: min(4) }), bg(5, 'codex', { bgSince: min(50), bgStalled: true }), bg(7, 'claude', { bgSince: min(2) })];
+  return { ...base, label: '组员状态', overview: { ...base.overview, runs, groups: [g] }, groups: [g] };
+}
+/** 全组暂停之后：两名组员因暂停停下，一名暂停之前就失败了，一名已回报。planner 'busy' = 规划者自己来停的，它这一轮还在跑。 */
+export function pageScenePaused(planner = '') {
+  const base = pageScene('need');
+  const stop = (m, o) => ({ ...m, live: 'idle', reported: false, call: { state: 'stopped', endedAt: min(5), result: '' }, ...o });
+  const src = base.groups[0];
+  const members = [stop(src.members[0]), stop(src.members[1], { call: { state: 'failed', endedAt: min(20), result: '额度已用尽' } }), src.members[2],
+    stop(member('claude', 'q8', { title: '引擎主线', via: 'joined' }))];
+  const g = { ...group(GID, KEY.bb, { agent: 'claude', id: 'p1' }, members, { goal: GOAL, createdAt: min(60), lastAt: min(5) }), paused: true, pausedAt: min(5) - 1000, active: planner === 'busy' };
+  const runs = planner === 'busy' ? [run('claude', 'p1', { ws: KEY.bb, title: GOAL, startedAt: min(6), step: step('tool', '', T0, { act: 'plan' }) })] : [];
+  return { ...base, label: planner === 'busy' ? '已暂停 · 规划者运行中' : '已暂停', overview: { ...base.overview, runs, groups: [g] }, groups: [g] };
+}

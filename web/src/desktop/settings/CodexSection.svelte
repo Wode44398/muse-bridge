@@ -285,6 +285,14 @@
         <DSwitch checked={bh.askUser !== false} onchange={(v) => saveBehavior('exp', 'askUser', v)} />
       </span>
     </div>
+    <div class="drow cr" class:hl={fl('cx-askwait')}>
+      <span class="cr-tx">
+        <span class="cr-t">{t('提问后等待回答')}</span>
+      </span>
+      <span class="cr-tr">
+        <DSwitch checked={bh.askWait !== false} onchange={(v) => saveBehavior('exp', 'askWait', v)} />
+      </span>
+    </div>
     <div class="drow cr" class:hl={fl('cx-goals')}>
       <span class="cr-tx">
         <span class="cr-t">{t('目标')}</span>

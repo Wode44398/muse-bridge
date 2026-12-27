@@ -130,3 +130,18 @@ test('自定义媒体网关的音乐模型（#8）：模型中心视图能加音
   assert.deepEqual(a.warnings, []);
   assert.ok(P.getProvider(sp.id, 'admin').models.some((m) => m.id === 'lyria-3-pro'));
 });
+
+test('成员：托管服务在他自己那份模型中心里，set 加的模型也进他那一份，主机的不动', async () => {
+  const users = await import('../users.mjs'), { userIdentity } = await import('../runtime/identity.mjs'), { memberHub } = await import('../runtime/model-hub/members.mjs');
+  const { _forceBoxForTest } = await import('../runtime/member-box.mjs');
+  await users.createUser('alice', 'pw-alice-123', 'user'); users.setAgents('alice', ['claude', 'studio']);
+  const id = userIdentity('alice'), ctx = contextFor(id), hub = memberHub(ctx.key), host = H.listHubServices().map((s) => s.models.length);
+  _forceBoxForTest(true);
+  try {
+    const { service } = hub.createHubFromDetect({ kind: 'openai', baseUrl: 'http://8.8.8.8/v1', key: 'k-alice-0001', catalog: [{ id: 'img-a', kind: 'image' }], assign: [{ id: 'img-a', agents: ['studio'] }] });
+    const r = await callOp(ctx, 'studio_config.set', { model: `${service.media.providerId}/img-b`, kind: 'image', over: { extra: { watermark: false } } }, { ...env, identity: id });
+    assert.equal(r.added, true);
+    assert.deepEqual(hub.getHubService(service.id).models.map((m) => m.id).sort(), ['img-a', 'img-b']);
+    assert.deepEqual(H.listHubServices().map((s) => s.models.length), host);
+  } finally { _forceBoxForTest(false); }
+});

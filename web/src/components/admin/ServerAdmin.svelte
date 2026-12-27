@@ -16,7 +16,7 @@
   import { pushBackLayer } from '../../lib/nav.js';
   import { SI, agentMark } from '../../lib/settingsIcons.js';
   import { t, tc, tr } from '../../lib/i18n.js';
-  import { sa, loadOverview, loadLimits, loadActive, loadUsers, loadAccounts, loadDevs, loadPublicAccess, watchPublicAccess, pageVisible, liveGens, saToastState, saConfirmState, saConfirmSettle } from '../../lib/serverAdmin.svelte.js';
+  import { sa, loadOverview, loadLimits, loadActive, loadUsers, loadAccounts, loadDevs, loadPublicAccess, watchPublicAccess, pageVisible, liveGens } from '../../lib/serverAdmin.svelte.js';
   import { visibleClaudeAccounts } from '../../lib/agentSettings.svelte.js';
   import GlassButton from '../ios27/GlassButton.svelte';
   import SaOverview from './SaOverview.svelte';
@@ -58,23 +58,22 @@
   }
   // 宽屏没有栈：从手机宽度拉宽时把栈收掉，再窄回来从根列表开始
   $effect(() => { if (!compact && pushed) { pushed = false; popping = false; } });
-  // 系统返回（安卓 / 浏览器）逐级关：确认弹窗 → 子页 → 整页
+  // 系统返回（安卓 / 浏览器）逐级关：子页 → 整页（确认弹窗自己登记返回层，先退它）
   function back() {
-    if (saConfirmState.open) { saConfirmSettle(false); return; }
     if (compact && pushed) { pop(); return; }
     close();
   }
   $effect(() => pushBackLayer(back));
   function onKey(e) { if (e.key === 'Escape') back(); }
 
-  // 打开即拉全量一轮；随后 overview 30s、活跃 3.5s（总览/活跃页时）、limits 20s——页面在后台（切走标签 / 最小化）
+  // 打开即拉全量一轮；随后 overview 30s、活跃 3.5s（总览 / 活跃 / 会话页时）、limits 20s——页面在后台（切走标签 / 最小化）
   // 时一律不拉，回到前台补一轮。overview 在 Windows 主机上要跑 admin.ps1 status（冷起 PowerShell + WMI，3–6 秒），
   // 以前 8 秒一次几乎首尾相接（FR3 / S9）；服务端那头另有单飞 + 30 秒缓存。活跃 agent 有 3.5 秒的 loadActive 盖着。
   // 公网访问的状态变化走总线推（快速隧道换了地址也能马上看到）。
   $effect(() => {
     loadOverview(); loadLimits(); loadUsers(); loadAccounts(); loadActive(); loadDevs(); loadPublicAccess();
     const t1 = setInterval(() => { if (pageVisible()) loadOverview(); }, 30000);
-    const t2 = setInterval(() => { if (pageVisible() && (sa.page === 'overview' || sa.page === 'active')) loadActive(); }, 3500);
+    const t2 = setInterval(() => { if (pageVisible() && ['overview', 'active', 'sessions'].includes(sa.page)) loadActive(); }, 3500);
     const t3 = setInterval(() => { if (pageVisible()) loadLimits(); }, 20000);
     const onVis = () => { if (pageVisible()) { loadOverview(); loadLimits(); } };
     document.addEventListener('visibilitychange', onVis);
@@ -85,7 +84,7 @@
   // 手动刷新：核心数据 + 页面本地数据（页面 $effect 监听 sa.tick；设备页自己随 tick 重拉，这里不再重复拉）
   function refresh() {
     loadOverview(); loadLimits(); loadPublicAccess();
-    if (sa.page === 'active' || sa.page === 'overview') loadActive();
+    if (['overview', 'active', 'sessions'].includes(sa.page)) loadActive();
     if (sa.page === 'users') loadUsers();
     if (sa.page === 'accounts') loadAccounts();
     sa.tick = (sa.tick || 0) + 1;
@@ -116,16 +115,17 @@
   const LABEL = $derived({
     overview: t('总览'),
     active: t('活跃进程'),
-    users: sa.multiUser ? tc('admin', '用户') : tc('admin', '服务账号'),
+    // 页名不随多用户开关变：开关本身就在这一页，还没开的人要照着文档里的「用户」找过来
+    users: tc('admin', '用户'),
     policy: t('额度与注册'),
     sessions: t('用户会话'),
     routines: t('定时任务'),
     media: t('媒体'),
     accounts: tc('admin', 'Claude 账号'),
     // 设备：远程管理也能进（接口走管理员身份，不要求本机直连）
-    devices: t('设备'),
+    devices: t('全部成员设备'),
     // 服务控制任何形态都有：Windows 主机多一套 admin.ps1（进程 / 隧道 / 自启），Linux / Docker 靠守护进程重启
-    control: t('服务控制'),
+    control: t('运行与网络'),
   });
   const GROUPS = $derived([
     { label: t('状态'), keys: ['overview', 'active'] },
@@ -154,7 +154,7 @@
   const sub = $derived({
     overview: host.name || '',
     active: t('{n} 个运行中', { n: liveGens(sa.gens).length }),
-    users: t('{n} 个账号', { n: sa.users.length }),
+    users: sa.usersAt ? t('{n} 个账号', { n: sa.users.length }) : '',
     accounts: activeAcct ? t('当前：{label}', { label: tr(activeAcct.label) }) : '',
     devices: sa.devs?.error ? t('无法读取设备列表') : sa.devs ? t('{a} 台设备 · {b} 台在线', { a: devList.length, b: devOnline }) : '',
   }[sa.page] || '');
@@ -189,7 +189,7 @@
     <!-- 手机：根列表 —— 这台服务器的状态卡 + 分组导航 -->
     <section class="pg" class:under={pushed && !popping} inert={pushed}>
       <div class="pg-scroll" onscroll={(e) => (rootY = e.currentTarget.scrollTop)}>
-        <h1 class="lt">{t('服务端控制台')}</h1>
+        <h1 class="lt">{t('服务器管理')}</h1>
         <div class="pg-body">
           <div class="sa-card hostcard">
             <div class="host-h">
@@ -202,7 +202,7 @@
             </div>
             <div class="host-stats">
               <button type="button" class="hs" onclick={() => push('active')}><b>{liveN}</b><small>{t('活跃 agent')}</small></button>
-              <button type="button" class="hs" onclick={() => push('users')}><b>{sa.users.length}</b><small>{tc('admin', '用户')}</small></button>
+              <button type="button" class="hs" onclick={() => push('users')}><b>{sa.usersAt ? sa.users.length : '—'}</b><small>{tc('admin', '用户')}</small></button>
               <button type="button" class="hs" onclick={() => push('devices')}><b>{devOnline}</b><small>{t('设备在线')}</small></button>
             </div>
           </div>
@@ -225,8 +225,8 @@
       </div>
       <div class="fade" class:on={rootY > 2}></div>
       <div class="bar">
-        <GlassButton symbol="chevron.backward" weight={600} aria={t('关闭控制台')} onclick={close} />
-        <span class="bar-title" class:on={rootY > 40}>{t('服务端控制台')}</span>
+        <GlassButton symbol="chevron.backward" weight={600} aria={t('关闭服务器管理')} onclick={close} />
+        <span class="bar-title" class:on={rootY > 40}>{t('服务器管理')}</span>
         {@render refreshBtn()}
       </div>
     </section>
@@ -254,7 +254,7 @@
         <div class="rail-h">
           <span class="sa-chip">{@html svg('control')}</span>
           <span class="rail-id">
-            <b>{t('服务端控制台')}</b>
+            <b>{t('服务器管理')}</b>
             <small class="sa-trunc"><span class="sa-dot" class:ok={sa.ok} class:bad={!sa.ok}></span>{host.name || '…'}</small>
           </span>
         </div>
@@ -280,7 +280,7 @@
             {#if sub}<span class="tsub sa-trunc">{sub}</span>{/if}
           </div>
           <button class="sa-cbtn" onclick={refresh} aria-label={t('刷新')} title={t('刷新')}>{@html svg('refresh', 1.8)}</button>
-          <button class="sa-cbtn" onclick={close} aria-label={t('关闭控制台')} title={t('关闭')}>{@html svg('close', 1.8)}</button>
+          <button class="sa-cbtn" onclick={close} aria-label={t('关闭服务器管理')} title={t('关闭')}>{@html svg('close', 1.8)}</button>
         </header>
         <div class="body" class:fill={sa.page === 'sessions'}>
           <div class="body-in">{@render pageBody()}</div>
@@ -288,22 +288,6 @@
       </main>
     </div>
   {/if}
-
-  <!-- 全局确认弹窗 -->
-  {#if saConfirmState.open}
-    <button class="sa-mask" aria-label={t('取消')} onclick={() => saConfirmSettle(false)}></button>
-    <div class="sa-modal">
-      <h3>{saConfirmState.title}</h3>
-      {#if saConfirmState.desc}<p>{saConfirmState.desc}</p>{/if}
-      <div class="acts">
-        <button class="sa-btn" onclick={() => saConfirmSettle(false)}>{t('取消')}</button>
-        <button class="sa-btn {saConfirmState.danger ? 'dgr' : 'pri'}" onclick={() => saConfirmSettle(true)}>{saConfirmState.yes}</button>
-      </div>
-    </div>
-  {/if}
-
-  <!-- toast（调用方可能直接塞服务端报错原文，显示处再过一道 tr()） -->
-  <div class="sa-toast" class:on={saToastState.on} class:err={saToastState.err}>{tr(saToastState.msg)}</div>
 </div>
 
 <style>
@@ -356,7 +340,7 @@
   .host-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .host-tx b { font-size: 16px; line-height: 22px; font-weight: 600; }
   .host-tx small { font-size: 12.5px; color: var(--sa-tx2); }
-  .host-stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--sa-sep); }
+  .host-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--sa-sep); }
   .hs { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 16px 14px; border: 0; background: none; color: inherit; font: inherit;
     text-align: left; cursor: pointer; transition: background-color 260ms ease; -webkit-tap-highlight-color: transparent; }
   .hs + .hs { border-left: 1px solid var(--sa-sep); }
@@ -419,6 +403,4 @@
     .ttl { flex-direction: column; align-items: flex-start; gap: 0; }
     .big { font-size: 24px; line-height: 30px; }
   }
-  /* 英文 toast 常比中文长一倍多：允许折行、限宽在视口内（中文仍单行不变） */
-  .sa-toast:lang(en) { white-space: normal; width: max-content; max-width: calc(100vw - 32px); text-align: center; }
 </style>

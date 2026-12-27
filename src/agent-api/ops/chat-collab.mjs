@@ -177,6 +177,8 @@ async function waitCall(ctx, { agent, sid, callId, how, seconds, signal }, deps)
         // 后台跑完自动续的那一轮收尾时内核补一条后续回执，最终结果靠它（G-核 K5）
         let bg = false;
         try { bg = getDriver(agent)?.state?.(ctx, sid) === 'background'; } catch {}
+        // Claude 目标答完了这一段、整轮还挂着等后台：同样只是阶段结果
+        if (!bg && agent === 'claude') { const g = findGenBySession(ctx.key, sid); bg = !!(g && !g.done && g.familyAnswered?.has(callId)); }
         const fin = await finalOf(ctx, { agent, sid, callId, c }, deps);
         if (bg) return { ...fin, background: true, note: '对方本体这一轮说完了，后台还在跑；这是阶段结果，最终结果会以回执送到（不用一直等）' };
         updateCall(ctx, callId, { state: 'collected' });

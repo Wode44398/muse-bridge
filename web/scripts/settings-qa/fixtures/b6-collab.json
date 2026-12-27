@@ -1,0 +1,891 @@
+{
+ "pages": [
+  "shared/collab",
+  "shared/collab-space",
+  "shared/collab-hint"
+ ],
+ "replies": {
+  "GET /api/collab/spaces": {
+   "shape": {
+    "spaces": [
+     {
+      "path": "string",
+      "key": "string",
+      "since": "number",
+      "askFirst": "boolean",
+      "debug": "boolean",
+      "agents": {
+       "any": [
+        "null",
+        [
+         "string"
+        ]
+       ]
+      },
+      "memoryDir": "string",
+      "memorySource": "string",
+      "limits": {
+       "any": [
+        "null",
+        {
+         "maxLive?": "number",
+         "maxChildren?": "number",
+         "maxStreak?": "number",
+         "maxDepth?": "number"
+        }
+       ]
+      }
+     }
+    ],
+    "defaults": {
+     "maxLive": "number",
+     "maxChildren": "number",
+     "maxStreak": "number",
+     "maxDepth": "number"
+    },
+    "range": {
+     "maxLive": [
+      "number"
+     ],
+     "maxChildren": [
+      "number"
+     ],
+     "maxStreak": [
+      "number"
+     ],
+     "maxDepth": [
+      "number"
+     ]
+    },
+    "builtin": {
+     "maxLive": "number",
+     "maxChildren": "number",
+     "maxStreak": "number",
+     "maxDepth": "number"
+    },
+    "global": {
+     "any": [
+      "null",
+      {
+       "maxLive?": "number",
+       "maxChildren?": "number",
+       "maxStreak?": "number",
+       "maxDepth?": "number"
+      }
+     ]
+    }
+   },
+   "body": {
+    "spaces": [
+     {
+      "path": "D:\\工作\\项目 #1：设计",
+      "key": "d:/工作/项目 #1：设计",
+      "since": 1797800000000,
+      "askFirst": true,
+      "debug": false,
+      "agents": [
+       "claude",
+       "codex"
+      ],
+      "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+      "memorySource": "pinned",
+      "limits": {
+       "maxLive": 4
+      }
+     },
+     {
+      "path": "D:\\示例\\官网改版",
+      "key": "d:/示例/官网改版",
+      "since": 1797800000000,
+      "askFirst": false,
+      "debug": false,
+      "agents": null,
+      "memoryDir": "D:\\示例\\官网改版\\memory",
+      "memorySource": "workspace",
+      "limits": null
+     },
+     {
+      "path": "D:\\示例\\资料库",
+      "key": "d:/示例/资料库",
+      "since": 1797800000000,
+      "askFirst": false,
+      "debug": true,
+      "agents": [
+       "claude"
+      ],
+      "memoryDir": "",
+      "memorySource": "conflict",
+      "limits": null
+     }
+    ],
+    "defaults": {
+     "maxLive": 8,
+     "maxChildren": 0,
+     "maxStreak": 0,
+     "maxDepth": 0
+    },
+    "range": {
+     "maxLive": [
+      1,
+      24
+     ],
+     "maxChildren": [
+      1,
+      20
+     ],
+     "maxStreak": [
+      1,
+      20
+     ],
+     "maxDepth": [
+      1,
+      5
+     ]
+    },
+    "builtin": {
+     "maxLive": 0,
+     "maxChildren": 0,
+     "maxStreak": 0,
+     "maxDepth": 0
+    },
+    "global": {
+     "maxLive": 8
+    }
+   },
+   "amended": "实例里的空间没有单独改过参与名单与上限，也没有存全局上限；改过以后的字段照 src/collab/spaces.mjs 的 cleanSpace()、checkLimits()"
+  },
+  "GET /api/collab/agents": {
+   "shape": {
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "hint": "string",
+      "hintBy": "string",
+      "models": [
+       {
+        "id": "string",
+        "label": "string",
+        "default?": "boolean",
+        "efforts?": [
+         "string"
+        ]
+       }
+      ],
+      "efforts": [
+       {
+        "id": "string",
+        "label": "string"
+       }
+      ],
+      "auto": {
+       "mode": "string",
+       "note": "string",
+       "tiers": {
+        "top": {
+         "effort": "string"
+        },
+        "hard": {
+         "effort": "string"
+        },
+        "normal": {
+         "effort": "string"
+        },
+        "light": {
+         "effort": "string"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "body": {
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude",
+      "hint": "解读需求、宏观规划、前端与审美",
+      "hintBy": "default",
+      "models": [
+       {
+        "id": "model-a",
+        "label": "Model A"
+       }
+      ],
+      "efforts": [
+       {
+        "id": "high",
+        "label": "High"
+       }
+      ],
+      "auto": {
+       "mode": "default",
+       "note": "",
+       "tiers": {
+        "top": {
+         "effort": "high"
+        },
+        "hard": {
+         "effort": "high"
+        },
+        "normal": {
+         "effort": "high"
+        },
+        "light": {
+         "effort": "high"
+        }
+       }
+      }
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "hint": "代码审查、后端与接口设计",
+      "hintBy": "user",
+      "models": [
+       {
+        "id": "model-a",
+        "label": "Model A"
+       }
+      ],
+      "efforts": [
+       {
+        "id": "high",
+        "label": "High"
+       }
+      ],
+      "auto": {
+       "mode": "default",
+       "note": "",
+       "tiers": {
+        "top": {
+         "effort": "high"
+        },
+        "hard": {
+         "effort": "high"
+        },
+        "normal": {
+         "effort": "high"
+        },
+        "light": {
+         "effort": "high"
+        }
+       }
+      }
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "hint": "原生多模态、文笔、世界知识",
+      "hintBy": "default",
+      "models": [
+       {
+        "id": "model-a",
+        "label": "Model A"
+       }
+      ],
+      "efforts": [
+       {
+        "id": "high",
+        "label": "High"
+       }
+      ],
+      "auto": {
+       "mode": "default",
+       "note": "",
+       "tiers": {
+        "top": {
+         "effort": "high"
+        },
+        "hard": {
+         "effort": "high"
+        },
+        "normal": {
+         "effort": "high"
+        },
+        "light": {
+         "effort": "high"
+        }
+       }
+      }
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "hint": "",
+      "hintBy": "default",
+      "models": [
+       {
+        "id": "model-a",
+        "label": "Model A"
+       }
+      ],
+      "efforts": [
+       {
+        "id": "high",
+        "label": "High"
+       }
+      ],
+      "auto": {
+       "mode": "default",
+       "note": "",
+       "tiers": {
+        "top": {
+         "effort": "high"
+        },
+        "hard": {
+         "effort": "high"
+        },
+        "normal": {
+         "effort": "high"
+        },
+        "light": {
+         "effort": "high"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  "GET /api/collab/overview": {
+   "shape": {
+    "rev": "number",
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "hint": "string"
+     }
+    ],
+    "workspaces": [
+     {
+      "key": "string",
+      "path": "string",
+      "name": "string",
+      "temp": "boolean",
+      "collab": {
+       "any": [
+        "null",
+        {
+         "since": "number",
+         "askFirst": "boolean",
+         "debug": "boolean",
+         "agents": {
+          "any": [
+           "null",
+           [
+            "string"
+           ]
+          ]
+         },
+         "memory": {
+          "dir": "string",
+          "source": "string",
+          "latest": "null",
+          "errors": "null"
+         }
+        }
+       ]
+      },
+      "projects": {}
+     }
+    ],
+    "runs": [],
+    "recent": [],
+    "groups": [],
+    "groupsAllRev": "number"
+   },
+   "body": {
+    "rev": 1797800000000,
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude",
+      "hint": "解读需求、宏观规划、前端与审美"
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "hint": "代码审查、后端与接口设计"
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "hint": "原生多模态、文笔、世界知识"
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "hint": ""
+     }
+    ],
+    "workspaces": [
+     {
+      "key": "d:/工作/项目 #1：设计",
+      "path": "D:\\工作\\项目 #1：设计",
+      "name": "项目 #1：设计",
+      "temp": false,
+      "collab": {
+       "since": 1797800000000,
+       "askFirst": true,
+       "debug": false,
+       "agents": [
+        "claude",
+        "codex"
+       ],
+       "memory": {
+        "dir": "D:\\工作\\项目 #1：设计\\memory",
+        "source": "pinned",
+        "latest": null,
+        "errors": null
+       }
+      },
+      "projects": {}
+     },
+     {
+      "key": "d:/示例/官网改版",
+      "path": "D:\\示例\\官网改版",
+      "name": "官网改版",
+      "temp": false,
+      "collab": {
+       "since": 1797800000000,
+       "askFirst": false,
+       "debug": false,
+       "agents": null,
+       "memory": {
+        "dir": "D:\\示例\\官网改版\\memory",
+        "source": "workspace",
+        "latest": null,
+        "errors": null
+       }
+      },
+      "projects": {}
+     },
+     {
+      "key": "d:/示例/资料库",
+      "path": "D:\\示例\\资料库",
+      "name": "资料库",
+      "temp": false,
+      "collab": {
+       "since": 1797800000000,
+       "askFirst": false,
+       "debug": true,
+       "agents": [
+        "claude"
+       ],
+       "memory": {
+        "dir": "",
+        "source": "conflict",
+        "latest": null,
+        "errors": null
+       }
+      },
+      "projects": {}
+     },
+     {
+      "key": "d:/示例/草稿",
+      "path": "D:\\示例\\草稿",
+      "name": "草稿",
+      "temp": false,
+      "collab": null,
+      "projects": {}
+     }
+    ],
+    "runs": [],
+    "recent": [],
+    "groups": [],
+    "groupsAllRev": 1797800000000
+   },
+   "amended": "实例里的空间没有单独改过参与名单与上限，也没有存全局上限；改过以后的字段照 src/collab/spaces.mjs 的 cleanSpace()、checkLimits()；没开协作的工作空间 collab 为 null，照 src/collab/service.mjs"
+  },
+  "GET /api/collab/memory": {
+   "shape": {
+    "on": "boolean",
+    "reason": "string"
+   },
+   "body": {
+    "on": false,
+    "reason": "pending"
+   }
+  }
+ },
+ "writes": {
+  "collab.maxLive": {
+   "request": "POST /api/collab/limits",
+   "body": {
+    "limits": null
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "global": {
+     "maxLive": 8
+    },
+    "defaults": {
+     "maxLive": 8,
+     "maxChildren": 0,
+     "maxStreak": 0,
+     "maxDepth": 0
+    }
+   }
+  },
+  "collab.maxChildren": {
+   "request": "POST /api/collab/limits",
+   "body": {
+    "limits": {
+     "maxLive": 8,
+     "maxChildren": "$next"
+    }
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "global": {
+     "maxLive": 8
+    },
+    "defaults": {
+     "maxLive": 8,
+     "maxChildren": 0,
+     "maxStreak": 0,
+     "maxDepth": 0
+    }
+   }
+  },
+  "collab.maxStreak": {
+   "request": "POST /api/collab/limits",
+   "body": {
+    "limits": {
+     "maxLive": 8,
+     "maxStreak": "$next"
+    }
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "global": {
+     "maxLive": 8
+    },
+    "defaults": {
+     "maxLive": 8,
+     "maxChildren": 0,
+     "maxStreak": 0,
+     "maxDepth": 0
+    }
+   }
+  },
+  "collab.maxDepth": {
+   "request": "POST /api/collab/limits",
+   "body": {
+    "limits": {
+     "maxLive": 8,
+     "maxDepth": "$next"
+    }
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "global": {
+     "maxLive": 8
+    },
+    "defaults": {
+     "maxLive": 8,
+     "maxChildren": 0,
+     "maxStreak": 0,
+     "maxDepth": 0
+    }
+   }
+  },
+  "space.ask": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "askFirst": "$next"
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.debug": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "debug": "$next"
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.agents:claude": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "agents": [
+     "codex"
+    ]
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.agents:codex": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "agents": [
+     "claude"
+    ]
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.agents:agy": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "agents": [
+     "claude",
+     "codex",
+     "agy"
+    ]
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.agents:dimensio": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "agents": [
+     "claude",
+     "codex",
+     "dimensio"
+    ]
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.maxLive": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "limits": null
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.maxChildren": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "limits": {
+     "maxLive": 4,
+     "maxChildren": "$next"
+    }
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.maxStreak": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "limits": {
+     "maxLive": 4,
+     "maxStreak": "$next"
+    }
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  },
+  "space.maxDepth": {
+   "request": "POST /api/collab/space",
+   "body": {
+    "path": "D:\\工作\\项目 #1：设计",
+    "on": true,
+    "limits": {
+     "maxLive": 4,
+     "maxDepth": "$next"
+    }
+   },
+   "reply": {
+    "ok": true,
+    "changed": true,
+    "space": {
+     "path": "D:\\工作\\项目 #1：设计",
+     "since": 1797800000000,
+     "askFirst": true,
+     "debug": false,
+     "agents": [
+      "claude",
+      "codex"
+     ],
+     "memoryDir": "D:\\工作\\项目 #1：设计\\memory",
+     "memorySource": "pinned",
+     "limits": {
+      "maxLive": 4
+     }
+    }
+   }
+  }
+ }
+}

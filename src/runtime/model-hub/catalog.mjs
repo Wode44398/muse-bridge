@@ -26,20 +26,6 @@ const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 const str = (v, max) => (typeof v === 'string' ? v.replace(/[\r\n\t]+/g, ' ').trim().slice(0, max) : '');
 const posInt = (v, lo, hi) => (Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v) : undefined);
 
-// 目录放在注册表的数据目录下：registry 启动时注入（测试换数据根时跟着走，这里不自己猜路径）
-let rootOf = () => '';
-// 读目录时按服务补派生条目（registry 注入：只有它知道服务的上游）；(sid, models) → models
-let decorate = (_sid, models) => models;
-export function setCatalogDecorator(fn) { decorate = typeof fn === 'function' ? fn : (_sid, models) => models; }
-export function setCatalogRoot(fn) { rootOf = typeof fn === 'function' ? fn : () => ''; cache.clear(); }
-const fileOf = (sid) => {
-  if (!SID_RE.test(String(sid))) throw bad('服务 ID 无效');   // 防路径穿越：id 直接拼进文件名
-  return path.join(rootOf(), 'catalog', sid + '.json');
-};
-
-const cache = new Map();   // 服务 id → { at, models, media }
-export function _resetCatalogCacheForTests() { cache.clear(); }
-
 /** 一条目录项的规范化（读盘、识别结果、手动添加都过这里）；不合法回 null。 */
 export function cleanCatalogModel(m, dfltSource = 'api') {
   const o = m && typeof m === 'object' ? m : { id: m };
@@ -102,124 +88,139 @@ function cleanList(list, dfltSource) {
   return out;
 }
 
-/** 读一个服务的目录 → { at, models, media }（没有文件 = 空目录；models 含派生条目）。返回的条目是缓存，别改。 */
-export function readCatalog(sid) {
-  let v = cache.get(sid);
-  if (!v) {
-    const raw = readJson(fileOf(sid), null);
-    v = { at: Number.isFinite(raw?.at) ? raw.at : 0, models: cleanList(raw?.models, 'api'), media: cleanMedia(raw?.media) };
+/**
+ * 一份目录：root() = 放在哪个数据目录下，decorate(服务 id, 模型) = 读的时候按服务补派生条目（只有注册表知道服务的上游）。
+ * 模型中心每个人一份，目录跟着它走（registry.mjs createHub）。
+ */
+export function createCatalog({ root, decorate = (_sid, models) => models }) {
+  const cache = new Map();   // 服务 id → { at, models, media }
+  const reset = () => cache.clear();
+  const fileOf = (sid) => {
+    if (!SID_RE.test(String(sid))) throw bad('服务 ID 无效');   // 防路径穿越：id 直接拼进文件名
+    return path.join(root(), 'catalog', sid + '.json');
+  };
+
+  /** 读一个服务的目录 → { at, models, media }（没有文件 = 空目录；models 含派生条目）。返回的条目是缓存，别改。 */
+  function readCatalog(sid) {
+    let v = cache.get(sid);
+    if (!v) {
+      const raw = readJson(fileOf(sid), null);
+      v = { at: Number.isFinite(raw?.at) ? raw.at : 0, models: cleanList(raw?.models, 'api'), media: cleanMedia(raw?.media) };
+      cache.set(sid, v);
+    }
+    let models = v.models;
+    try { models = decorate(sid, v.models) || v.models; } catch (e) { console.error('[model-hub] 目录派生条目算不出来：', e?.message || e); }
+    return models === v.models ? v : { ...v, models };
+  }
+
+  /** 整份写目录（新建服务时把识别结果落盘用）。 */
+  function writeCatalog(sid, { at = Date.now(), models = [], media = null } = {}) {
+    const v = { at, models: cleanList(models, 'api'), media: cleanMedia(media) };
+    writeJson(fileOf(sid), { at: v.at, models: v.models, ...(v.media ? { media: v.media } : {}) }, 0);
     cache.set(sid, v);
+    return v;
   }
-  let models = v.models;
-  try { models = decorate(sid, v.models) || v.models; } catch (e) { console.error('[model-hub] 目录派生条目算不出来：', e?.message || e); }
-  return models === v.models ? v : { ...v, models };
-}
 
-/** 整份写目录（新建服务时把识别结果落盘用）。 */
-export function writeCatalog(sid, { at = Date.now(), models = [], media = null } = {}) {
-  const v = { at, models: cleanList(models, 'api'), media: cleanMedia(media) };
-  writeJson(fileOf(sid), { at: v.at, models: v.models, ...(v.media ? { media: v.media } : {}) }, 0);
-  cache.set(sid, v);
-  return v;
-}
-
-/**
- * 重新识别后合并：同 id 以新识别的为准（种类、上下文跟着上游走）；旧目录里有、这次没识别到的，只留手动加的
- * （上游下架的模型不该一直挂在目录里，用户手动敲的 ID 上游本来就不列，不能因为重识别就丢）。
- * media 不传 = 保留原来的。
- */
-export function mergeCatalog(sid, models, { at = Date.now(), media } = {}) {
-  const cur = readCatalog(sid);
-  // 识别结果不带 Pro 探测结论：同 id 的沿用旧的（重识别后 registry 会再探一遍更新）
-  const oldPro = new Map(cur.models.filter((m) => m.pro).map((m) => [m.id, m.pro]));
-  const fresh = cleanList(models, 'api').map((m) => (!m.pro && oldPro.has(m.id) ? { ...m, pro: oldPro.get(m.id) } : m));
-  const ids = new Set(fresh.map((m) => m.id));
-  const manual = cur.models.filter((m) => m.source === 'manual' && !ids.has(m.id));
-  // 超上限时先让手动加的留下（那是用户亲手敲的），新识别的截尾
-  const room = Math.max(0, CATALOG_MAX - manual.length);
-  return writeCatalog(sid, { at, models: [...fresh.slice(0, room), ...manual], media: media === undefined ? cur.media : media });
-}
-
-/**
- * 手动加一个模型 ID 进目录（上游列不出、或者用户知道一个目录里没有的新模型）→ 规范化后的目录项。
- * kind 必填其一：text / image / video / voice / music（other 加了也用不了）；不给按名字认，认不出算文本。
- * 已在目录里的同 id 改成手动项（以用户给的种类、显示名为准），重识别时也不会被冲掉。
- */
-export function addCatalogModel(sid, model, { protocol = 'openai' } = {}) {
-  const o = model && typeof model === 'object' ? model : {};
-  const id = str(o.id, 200);
-  if (!MODEL_ID_RE.test(id)) throw bad(id ? `模型 ID「${id.slice(0, 40)}」无效，不能包含空白字符` : '请填写模型 ID');
-  let kind = o.kind;
-  if (kind === 'speech') kind = 'voice';
-  if (kind !== undefined && kind !== null && kind !== '' && !MODALITIES.includes(kind)) throw bad('种类仅支持文本、图像、视频、配音、音乐');
-  if (!kind) { kind = classifyModality(id); if (kind === 'other') kind = 'text'; }
-  const cur = readCatalog(sid);
-  const old = cur.models.find((m) => m.id === id);
-  // 派生的 Pro 型号已经在目录里：手动再加一遍会把它变成「上游真有的型号」，网关就不再替它开 Pro 模式
-  if (old && old.source === 'variant') return old;
-  // 文本模型按型号表补上下文 / 识图（只收表里查得到的，兜底默认值不写进目录，免得界面上显示一个瞎猜的数）
-  let caps = {};
-  if (kind === 'text') {
-    const g = guessModel(id, { protocol });
-    caps = {
-      ...(['table', 'public'].includes(g.source.contextWindow) ? { contextWindow: g.contextWindow } : {}),
-      ...(['table', 'public'].includes(g.source.maxOutput) ? { maxOutput: g.maxOutput } : {}),
-      ...(g.source.vision !== 'default' && g.source.vision !== 'inherit' ? { vision: g.vision } : {}),
-    };
+  /**
+   * 重新识别后合并：同 id 以新识别的为准（种类、上下文跟着上游走）；旧目录里有、这次没识别到的，只留手动加的
+   * （上游下架的模型不该一直挂在目录里，用户手动敲的 ID 上游本来就不列，不能因为重识别就丢）。
+   * media 不传 = 保留原来的。
+   */
+  function mergeCatalog(sid, models, { at = Date.now(), media } = {}) {
+    const cur = readCatalog(sid);
+    // 识别结果不带 Pro 探测结论：同 id 的沿用旧的（重识别后 registry 会再探一遍更新）
+    const oldPro = new Map(cur.models.filter((m) => m.pro).map((m) => [m.id, m.pro]));
+    const fresh = cleanList(models, 'api').map((m) => (!m.pro && oldPro.has(m.id) ? { ...m, pro: oldPro.get(m.id) } : m));
+    const ids = new Set(fresh.map((m) => m.id));
+    const manual = cur.models.filter((m) => m.source === 'manual' && !ids.has(m.id));
+    // 超上限时先让手动加的留下（那是用户亲手敲的），新识别的截尾
+    const room = Math.max(0, CATALOG_MAX - manual.length);
+    return writeCatalog(sid, { at, models: [...fresh.slice(0, room), ...manual], media: media === undefined ? cur.media : media });
   }
-  const entry = cleanCatalogModel({ ...(old && old.kind === kind ? old : {}), ...caps, id, kind, label: str(o.label, 80) || old?.label || id, vendor: vendorOf(id) || '', source: 'manual' }, 'manual');
-  const rest = cur.models.filter((m) => m.id !== id);
-  if (rest.length >= CATALOG_MAX) throw bad(`目录最多可包含 ${CATALOG_MAX} 个模型`);
-  writeCatalog(sid, { at: cur.at || Date.now(), models: [...rest, entry], media: cur.media });
-  return entry;
-}
 
-/** 探测结论写回目录里的一条（maxOutput / vision 有才覆盖，probe 整块换）→ 新条目；目录里没有这条 = null。 */
-export function patchCatalogProbe(sid, id, result) {
-  const cur = readCatalog(sid);
-  const old = cur.models.find((m) => m.id === id);
-  if (!old) return null;
-  const entry = cleanCatalogModel({ ...old, ...probeCaps(result), probe: { ...result, at: Date.now() } }, old.source);
-  writeCatalog(sid, { at: cur.at || Date.now(), models: cur.models.map((m) => (m.id === id ? entry : m)), media: cur.media });
-  return entry;
-}
+  /**
+   * 手动加一个模型 ID 进目录（上游列不出、或者用户知道一个目录里没有的新模型）→ 规范化后的目录项。
+   * kind 必填其一：text / image / video / voice / music（other 加了也用不了）；不给按名字认，认不出算文本。
+   * 已在目录里的同 id 改成手动项（以用户给的种类、显示名为准），重识别时也不会被冲掉。
+   */
+  function addCatalogModel(sid, model, { protocol = 'openai' } = {}) {
+    const o = model && typeof model === 'object' ? model : {};
+    const id = str(o.id, 200);
+    if (!MODEL_ID_RE.test(id)) throw bad(id ? `模型 ID「${id.slice(0, 40)}」无效，不能包含空白字符` : '请填写模型 ID');
+    let kind = o.kind;
+    if (kind === 'speech') kind = 'voice';
+    if (kind !== undefined && kind !== null && kind !== '' && !MODALITIES.includes(kind)) throw bad('种类仅支持文本、图像、视频、配音、音乐');
+    if (!kind) { kind = classifyModality(id); if (kind === 'other') kind = 'text'; }
+    const cur = readCatalog(sid);
+    const old = cur.models.find((m) => m.id === id);
+    // 派生的 Pro 型号已经在目录里：手动再加一遍会把它变成「上游真有的型号」，网关就不再替它开 Pro 模式
+    if (old && old.source === 'variant') return old;
+    // 文本模型按型号表补上下文 / 识图（只收表里查得到的，兜底默认值不写进目录，免得界面上显示一个瞎猜的数）
+    let caps = {};
+    if (kind === 'text') {
+      const g = guessModel(id, { protocol });
+      caps = {
+        ...(['table', 'public'].includes(g.source.contextWindow) ? { contextWindow: g.contextWindow } : {}),
+        ...(['table', 'public'].includes(g.source.maxOutput) ? { maxOutput: g.maxOutput } : {}),
+        ...(g.source.vision !== 'default' && g.source.vision !== 'inherit' ? { vision: g.vision } : {}),
+      };
+    }
+    const entry = cleanCatalogModel({ ...(old && old.kind === kind ? old : {}), ...caps, id, kind, label: str(o.label, 80) || old?.label || id, vendor: vendorOf(id) || '', source: 'manual' }, 'manual');
+    const rest = cur.models.filter((m) => m.id !== id);
+    if (rest.length >= CATALOG_MAX) throw bad(`目录最多可包含 ${CATALOG_MAX} 个模型`);
+    writeCatalog(sid, { at: cur.at || Date.now(), models: [...rest, entry], media: cur.media });
+    return entry;
+  }
 
-/**
- * Pro 探测结论写回目录：results = [[型号 id, ok]]（目录里没有的跳过）→ 结论跟原来认定的不一样的型号 id
- *（没探过的按名字规则算原来的认定，见 pro-mode.mjs 的 proCapable；guess(id) 由调用方给）。
- */
-export function patchCatalogPro(sid, results, { at = Date.now(), guess = () => false } = {}) {
-  const cur = readCatalog(sid);
-  const map = new Map((Array.isArray(results) ? results : []).filter((r) => Array.isArray(r) && typeof r[1] === 'boolean'));
-  if (!map.size) return [];
-  const flipped = [];
-  let touched = false;
-  const models = cur.models.filter((m) => m.source !== 'variant').map((m) => {
-    if (!map.has(m.id)) return m;
-    const ok = map.get(m.id);
-    if ((m.pro ? m.pro.ok : !!guess(m.id)) !== ok) flipped.push(m.id);
-    touched = true;
-    return { ...m, pro: { at, ok } };
-  });
-  if (touched) writeCatalog(sid, { at: cur.at || at, models, media: cur.media });
-  return flipped;
-}
+  /** 探测结论写回目录里的一条（maxOutput / vision 有才覆盖，probe 整块换）→ 新条目；目录里没有这条 = null。 */
+  function patchCatalogProbe(sid, id, result) {
+    const cur = readCatalog(sid);
+    const old = cur.models.find((m) => m.id === id);
+    if (!old) return null;
+    const entry = cleanCatalogModel({ ...old, ...probeCaps(result), probe: { ...result, at: Date.now() } }, old.source);
+    writeCatalog(sid, { at: cur.at || Date.now(), models: cur.models.map((m) => (m.id === id ? entry : m)), media: cur.media });
+    return entry;
+  }
 
-/** 删掉目录里的一条（手动添加的，registry.catalogRemoveModel 先查过来源）。没有这条 = 什么都不做。 */
-export function removeCatalogModel(sid, id) {
-  const cur = readCatalog(sid);
-  if (!cur.models.some((m) => m.id === id)) return cur;
-  return writeCatalog(sid, { at: cur.at, models: cur.models.filter((m) => m.id !== id), media: cur.media });
-}
+  /**
+   * Pro 探测结论写回目录：results = [[型号 id, ok]]（目录里没有的跳过）→ 结论跟原来认定的不一样的型号 id
+   *（没探过的按名字规则算原来的认定，见 pro-mode.mjs 的 proCapable；guess(id) 由调用方给）。
+   */
+  function patchCatalogPro(sid, results, { at = Date.now(), guess = () => false } = {}) {
+    const cur = readCatalog(sid);
+    const map = new Map((Array.isArray(results) ? results : []).filter((r) => Array.isArray(r) && typeof r[1] === 'boolean'));
+    if (!map.size) return [];
+    const flipped = [];
+    let touched = false;
+    const models = cur.models.filter((m) => m.source !== 'variant').map((m) => {
+      if (!map.has(m.id)) return m;
+      const ok = map.get(m.id);
+      if ((m.pro ? m.pro.ok : !!guess(m.id)) !== ok) flipped.push(m.id);
+      touched = true;
+      return { ...m, pro: { at, ok } };
+    });
+    if (touched) writeCatalog(sid, { at: cur.at || at, models, media: cur.media });
+    return flipped;
+  }
 
-/** 删服务时一起删目录。 */
-export function removeCatalog(sid) {
-  cache.delete(sid);
-  try { rmSync(fileOf(sid), { force: true }); } catch (e) { console.error('[model-hub] 目录文件删不掉：', e?.message || e); }
-}
+  /** 删掉目录里的一条（手动添加的，registry.catalogRemoveModel 先查过来源）。没有这条 = 什么都不做。 */
+  function removeCatalogModel(sid, id) {
+    const cur = readCatalog(sid);
+    if (!cur.models.some((m) => m.id === id)) return cur;
+    return writeCatalog(sid, { at: cur.at, models: cur.models.filter((m) => m.id !== id), media: cur.media });
+  }
 
-/** 总览用的摘要：{ size, at, media }。 */
-export function catalogMeta(sid) {
-  try { const c = readCatalog(sid); return { size: c.models.length, at: c.at, media: c.media }; }
-  catch { return { size: 0, at: 0, media: null }; }
+  /** 删服务时一起删目录。 */
+  function removeCatalog(sid) {
+    cache.delete(sid);
+    try { rmSync(fileOf(sid), { force: true }); } catch (e) { console.error('[model-hub] 目录文件删不掉：', e?.message || e); }
+  }
+
+  /** 总览用的摘要：{ size, at, media }。 */
+  function catalogMeta(sid) {
+    try { const c = readCatalog(sid); return { size: c.models.length, at: c.at, media: c.media }; }
+    catch { return { size: 0, at: 0, media: null }; }
+  }
+
+  return { reset, readCatalog, writeCatalog, mergeCatalog, addCatalogModel, patchCatalogProbe, patchCatalogPro, removeCatalogModel, removeCatalog, catalogMeta };
 }

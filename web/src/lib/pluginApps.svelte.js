@@ -48,7 +48,7 @@ export const appContexts = $state({});
  * 声明式应用（kind:'view'）在手机 App 里也走主界面分页：它不跑第三方代码，积木由 bridge 自己的组件画（AppView），没有要隔离的东西。
  * 回 true = 打开了（或交给了原生页）；false = 没登录 / 应用不在了 / 签票失败。
  */
-export async function openApp(appOrKey, { from = null, radius = 30, context = null } = {}) {
+export async function openApp(appOrKey, { from = null, radius = 30, context = null, signal = null } = {}) {
   if (me.kind === 'none') { ui.loginOpen = true; return false; }
   const key = typeof appOrKey === 'string' ? appOrKey : appOrKey ? (appOrKey.key || appKey(appOrKey)) : '';
   // 以最新下发的为准（传进来的可能是旧快照）；列表里没有但调用方给了完整的项（还没加载完的冷启动）就先用它
@@ -57,7 +57,7 @@ export async function openApp(appOrKey, { from = null, radius = 30, context = nu
   if (!app) { showToast(t('此应用已不可用')); return false; }
   const kind = app.kind || 'page';
   if (inAndroidApp() && kind === 'page') {
-    try { await openPluginStandalone(app.plugin, { which: 'app', app: app.id, title: app.title || '', context }); return true; }
+    try { return (await openPluginStandalone(app.plugin, { which: 'app', app: app.id, title: app.title || '', context, signal })) !== false; }
     catch (e) { showToast(tr(e?.body?.error || e?.message || '') || t('无法打开插件页面'), 'err'); return false; }
   }
   if (context) appContexts[key] = context;

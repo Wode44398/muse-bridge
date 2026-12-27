@@ -1,0 +1,1756 @@
+{
+ "pages": [
+  "server/members",
+  "server/member",
+  "server/quota",
+  "server/activity",
+  "server/session"
+ ],
+ "replies": {
+  "GET /api/admin/users": {
+   "shape": {
+    "users": [
+     {
+      "id": "string",
+      "name": "string",
+      "created": "number",
+      "disabled": "boolean",
+      "tier": "string",
+      "trustPending": "boolean",
+      "trustAck": {
+       "any": [
+        "null",
+        "number"
+       ]
+      },
+      "renamedFrom": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "agents": [
+       "string"
+      ],
+      "service": "boolean",
+      "quota": {
+       "any": [
+        {
+         "dayTurns?": "number",
+         "weekTurns?": "number",
+         "any?": [
+          {
+           "dayTurns": "number"
+          },
+          "null"
+         ]
+        },
+        "null"
+       ]
+      },
+      "usage": {
+       "tokens": "number",
+       "calls": "number",
+       "costUsd": "number"
+      },
+      "quotaNow": {
+       "limits": {
+        "dayTurns?": "number",
+        "weekTurns?": "number",
+        "dayCostUsd?": "number",
+        "weekCostUsd?": "number",
+        "dayMedia?": "number",
+        "dayVideo?": "number"
+       },
+       "today": {
+        "turns": "number",
+        "costUsd": "number",
+        "tokens": "number",
+        "media": "number",
+        "video": "number"
+       },
+       "week": {
+        "turns": "number",
+        "costUsd": "number",
+        "tokens": "number",
+        "media": "number",
+        "video": "number"
+       },
+       "timezone": "string",
+       "features": {
+        "fast": "boolean",
+        "ultracode": "boolean",
+        "ctx1m": "boolean",
+        "media": "boolean",
+        "video": "boolean"
+       }
+      },
+      "adminAccess": {
+       "view": "boolean",
+       "assist": "boolean",
+       "device": "boolean",
+       "at?": "number",
+       "service?": "boolean"
+      }
+     }
+    ],
+    "invites": [
+     {
+      "code": "string",
+      "used": "boolean",
+      "usedBy": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "created": "number",
+      "tier": "string",
+      "expiresAt": {
+       "any": [
+        "number",
+        "null"
+       ]
+      },
+      "expired": "boolean",
+      "legacyFull": "boolean"
+     }
+    ],
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "multiUser": "boolean",
+      "fullTrust": "boolean",
+      "switch": "boolean",
+      "runnable": "boolean",
+      "authed": "boolean",
+      "enabled": "boolean",
+      "note": "string",
+      "module": {
+       "any": [
+        {
+         "id": "string",
+         "label": "string",
+         "agents": [
+          "string"
+         ],
+         "installed": "boolean",
+         "loaded": "boolean",
+         "source": {
+          "any": [
+           "string",
+           "null"
+          ]
+         },
+         "dir": {
+          "any": [
+           "string",
+           "null"
+          ]
+         },
+         "version": "string",
+         "error": "null"
+        },
+        "null"
+       ]
+      }
+     }
+    ],
+    "multiUser": "boolean",
+    "registrationOpen": "boolean",
+    "access": {
+     "multiUser": "boolean",
+     "next": "boolean",
+     "pendingRestart": "boolean",
+     "saved": "boolean",
+     "deploy": {
+      "profile": "string",
+      "label": "string",
+      "labelEn": "string"
+     },
+     "isolation": {
+      "level": "string",
+      "label": "string",
+      "labelEn": "string",
+      "platform": "string",
+      "container": "boolean",
+      "fullTrustIsolated": "boolean",
+      "issuable": [
+       "string"
+      ]
+     },
+     "trustPending": [
+      {
+       "id": "string",
+       "name": "string"
+      }
+     ],
+     "supervisor": "null",
+     "managed": "null"
+    }
+   },
+   "amended": "录到的两个成员没有自定义额度、没有待确认、没有旧邀请码；这几样的字段见 src/users.mjs 的 listUsers()、listInvites()",
+   "body": {
+    "users": [
+     {
+      "id": "river-ab12",
+      "name": "river",
+      "created": 1795327200000,
+      "disabled": false,
+      "tier": "user",
+      "trustPending": false,
+      "trustAck": null,
+      "renamedFrom": null,
+      "agents": [
+       "claude",
+       "studio",
+       "dimensio"
+      ],
+      "service": false,
+      "quota": {
+       "dayTurns": 100,
+       "weekTurns": 500
+      },
+      "usage": {
+       "tokens": 4218000,
+       "calls": 12,
+       "costUsd": 96.12
+      },
+      "quotaNow": {
+       "limits": {
+        "dayTurns": 100,
+        "weekTurns": 500,
+        "dayCostUsd": 20,
+        "weekCostUsd": 80,
+        "dayMedia": 20,
+        "dayVideo": 2
+       },
+       "today": {
+        "turns": 34,
+        "costUsd": 4.2,
+        "tokens": 306000,
+        "media": 0,
+        "video": 0
+       },
+       "week": {
+        "turns": 212,
+        "costUsd": 26.4,
+        "tokens": 1908000,
+        "media": 0,
+        "video": 0
+       },
+       "timezone": "Asia/Shanghai",
+       "features": {
+        "fast": false,
+        "ultracode": false,
+        "ctx1m": false,
+        "media": true,
+        "video": false
+       }
+      },
+      "adminAccess": {
+       "view": true,
+       "assist": true,
+       "device": false
+      }
+     },
+     {
+      "id": "stone-cd34",
+      "name": "stone",
+      "created": 1795327200000,
+      "disabled": false,
+      "tier": "pro",
+      "trustPending": false,
+      "trustAck": null,
+      "renamedFrom": null,
+      "agents": [
+       "claude",
+       "studio",
+       "codex",
+       "agy",
+       "dimensio"
+      ],
+      "service": false,
+      "quota": null,
+      "usage": {
+       "tokens": 9120400,
+       "calls": 12,
+       "costUsd": 214.6
+      },
+      "quotaNow": {
+       "limits": {
+        "dayTurns": 100,
+        "weekTurns": 500,
+        "dayCostUsd": 20,
+        "weekCostUsd": 80,
+        "dayMedia": 20,
+        "dayVideo": 2
+       },
+       "today": {
+        "turns": 62,
+        "costUsd": 9.05,
+        "tokens": 558000,
+        "media": 0,
+        "video": 0
+       },
+       "week": {
+        "turns": 471,
+        "costUsd": 58.7,
+        "tokens": 4239000,
+        "media": 0,
+        "video": 0
+       },
+       "timezone": "Asia/Shanghai",
+       "features": {
+        "fast": false,
+        "ultracode": false,
+        "ctx1m": false,
+        "media": true,
+        "video": false
+       }
+      },
+      "adminAccess": {
+       "view": true,
+       "assist": false,
+       "device": false
+      }
+     },
+     {
+      "id": "north-ef56",
+      "name": "north",
+      "created": 1795327200000,
+      "disabled": false,
+      "tier": "pro",
+      "trustPending": true,
+      "trustAck": null,
+      "renamedFrom": "beifang",
+      "agents": [
+       "claude",
+       "studio"
+      ],
+      "service": false,
+      "quota": null,
+      "usage": {
+       "tokens": 610200,
+       "calls": 12,
+       "costUsd": 12.4
+      },
+      "quotaNow": {
+       "limits": {
+        "dayTurns": 100,
+        "weekTurns": 500,
+        "dayCostUsd": 20,
+        "weekCostUsd": 80,
+        "dayMedia": 20,
+        "dayVideo": 2
+       },
+       "today": {
+        "turns": 8,
+        "costUsd": 0.62,
+        "tokens": 72000,
+        "media": 0,
+        "video": 0
+       },
+       "week": {
+        "turns": 57,
+        "costUsd": 5.1,
+        "tokens": 513000,
+        "media": 0,
+        "video": 0
+       },
+       "timezone": "Asia/Shanghai",
+       "features": {
+        "fast": false,
+        "ultracode": false,
+        "ctx1m": false,
+        "media": true,
+        "video": false
+       }
+      },
+      "adminAccess": {
+       "view": false,
+       "assist": false,
+       "device": false
+      }
+     },
+     {
+      "id": "pine-0a1b",
+      "name": "pine-tree-long-user-name",
+      "created": 1795327200000,
+      "disabled": false,
+      "tier": "user",
+      "trustPending": false,
+      "trustAck": null,
+      "renamedFrom": null,
+      "agents": [
+       "claude",
+       "studio"
+      ],
+      "service": false,
+      "quota": null,
+      "usage": {
+       "tokens": 2100000,
+       "calls": 12,
+       "costUsd": 48.3
+      },
+      "quotaNow": {
+       "limits": {
+        "dayTurns": 100,
+        "weekTurns": 500,
+        "dayCostUsd": 20,
+        "weekCostUsd": 80,
+        "dayMedia": 20,
+        "dayVideo": 2
+       },
+       "today": {
+        "turns": 100,
+        "costUsd": 11.2,
+        "tokens": 900000,
+        "media": 0,
+        "video": 0
+       },
+       "week": {
+        "turns": 260,
+        "costUsd": 31,
+        "tokens": 2340000,
+        "media": 0,
+        "video": 0
+       },
+       "timezone": "Asia/Shanghai",
+       "features": {
+        "fast": false,
+        "ultracode": false,
+        "ctx1m": false,
+        "media": true,
+        "video": false
+       }
+      },
+      "adminAccess": {
+       "view": false,
+       "assist": false,
+       "device": false
+      }
+     },
+     {
+      "id": "dusk-78aa",
+      "name": "dusk",
+      "created": 1795327200000,
+      "disabled": true,
+      "tier": "user",
+      "trustPending": false,
+      "trustAck": null,
+      "renamedFrom": null,
+      "agents": [
+       "claude",
+       "studio"
+      ],
+      "service": false,
+      "quota": null,
+      "usage": {
+       "tokens": 88000,
+       "calls": 12,
+       "costUsd": 1.9
+      },
+      "quotaNow": {
+       "limits": {
+        "dayTurns": 100,
+        "weekTurns": 500,
+        "dayCostUsd": 20,
+        "weekCostUsd": 80,
+        "dayMedia": 20,
+        "dayVideo": 2
+       },
+       "today": {
+        "turns": 0,
+        "costUsd": 0,
+        "tokens": 0,
+        "media": 0,
+        "video": 0
+       },
+       "week": {
+        "turns": 0,
+        "costUsd": 0,
+        "tokens": 0,
+        "media": 0,
+        "video": 0
+       },
+       "timezone": "Asia/Shanghai",
+       "features": {
+        "fast": false,
+        "ultracode": false,
+        "ctx1m": false,
+        "media": true,
+        "video": false
+       }
+      },
+      "adminAccess": {
+       "view": false,
+       "assist": false,
+       "device": false
+      }
+     },
+     {
+      "id": "qqbot-9c2d",
+      "name": "qqbot",
+      "created": 1795327200000,
+      "disabled": false,
+      "tier": "user",
+      "trustPending": false,
+      "trustAck": null,
+      "renamedFrom": null,
+      "agents": [
+       "claude"
+      ],
+      "service": true,
+      "quota": null,
+      "usage": {
+       "tokens": 12800000,
+       "calls": 12,
+       "costUsd": 180.25
+      },
+      "quotaNow": {
+       "limits": {},
+       "today": {
+        "turns": 87,
+        "costUsd": 3.3,
+        "tokens": 783000,
+        "media": 0,
+        "video": 0
+       },
+       "week": {
+        "turns": 604,
+        "costUsd": 21.7,
+        "tokens": 5436000,
+        "media": 0,
+        "video": 0
+       },
+       "timezone": "Asia/Shanghai",
+       "features": {
+        "fast": false,
+        "ultracode": false,
+        "ctx1m": false,
+        "media": true,
+        "video": false
+       }
+      },
+      "adminAccess": {
+       "view": true,
+       "assist": true,
+       "device": true
+      }
+     }
+    ],
+    "invites": [
+     {
+      "code": "nR7c2kQx0mTe",
+      "used": false,
+      "usedBy": null,
+      "created": 1797746400000,
+      "tier": "user",
+      "expiresAt": 1832479200000,
+      "expired": false,
+      "legacyFull": false
+     },
+     {
+      "code": "Yw3bLp9sVdA1",
+      "used": false,
+      "usedBy": null,
+      "created": 1780639200000,
+      "tier": "pro",
+      "expiresAt": null,
+      "expired": false,
+      "legacyFull": true
+     },
+     {
+      "code": "aB5tGm8zKfH2",
+      "used": true,
+      "usedBy": "river",
+      "created": 1795327200000,
+      "tier": "user",
+      "expiresAt": 1795932000000,
+      "expired": false,
+      "legacyFull": false
+     },
+     {
+      "code": "cD6uJn4xLgR3",
+      "used": false,
+      "usedBy": null,
+      "created": 1794463200000,
+      "tier": "user",
+      "expiresAt": 1795068000000,
+      "expired": true,
+      "legacyFull": false
+     }
+    ],
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude Code",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": {
+       "id": "studio",
+       "label": "Media Studio",
+       "agents": [
+        "studio"
+       ],
+       "installed": true,
+       "loaded": true,
+       "source": "builtin",
+       "dir": "C:\\\\示例",
+       "version": "dev",
+       "error": null
+      }
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "multiUser": true,
+      "fullTrust": true,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": {
+       "id": "codex",
+       "label": "Codex",
+       "agents": [
+        "codex"
+       ],
+       "installed": true,
+       "loaded": true,
+       "source": "builtin",
+       "dir": "C:\\\\示例",
+       "version": "dev",
+       "error": null
+      }
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "multiUser": true,
+      "fullTrust": true,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": {
+       "id": "agy",
+       "label": "Antigravity",
+       "agents": [
+        "agy"
+       ],
+       "installed": true,
+       "loaded": true,
+       "source": "builtin",
+       "dir": "C:\\\\示例",
+       "version": "dev",
+       "error": null
+      }
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": false,
+      "runnable": true,
+      "authed": true,
+      "enabled": false,
+      "note": "",
+      "module": {
+       "id": "dimensio",
+       "label": "dimensio",
+       "agents": [
+        "dimensio"
+       ],
+       "installed": true,
+       "loaded": true,
+       "source": "builtin",
+       "dir": "C:\\\\示例",
+       "version": "dev",
+       "error": null
+      }
+     }
+    ],
+    "multiUser": true,
+    "registrationOpen": true,
+    "access": {
+     "multiUser": true,
+     "next": true,
+     "pendingRestart": false,
+     "saved": true,
+     "deploy": {
+      "profile": "desktop",
+      "label": "本机桌面",
+      "labelEn": "desktop"
+     },
+     "isolation": {
+      "level": "L1",
+      "label": "逻辑隔离",
+      "labelEn": "Logical isolation",
+      "platform": "win32",
+      "container": false,
+      "fullTrustIsolated": false,
+      "issuable": [
+       "user"
+      ]
+     },
+     "trustPending": [
+      {
+       "id": "north-ef56",
+       "name": "north"
+      }
+     ],
+     "supervisor": null,
+     "managed": null
+    }
+   }
+  },
+  "GET /api/admin/access": {
+   "shape": {
+    "multiUser": "boolean",
+    "next": "boolean",
+    "pendingRestart": "boolean",
+    "saved": "boolean",
+    "deploy": {
+     "profile": "string",
+     "label": "string",
+     "labelEn": "string"
+    },
+    "isolation": {
+     "level": "string",
+     "label": "string",
+     "labelEn": "string",
+     "platform": "string",
+     "container": "boolean",
+     "fullTrustIsolated": "boolean",
+     "issuable": [
+      "string"
+     ]
+    },
+    "trustPending": [
+     {
+      "id": "string",
+      "name": "string"
+     }
+    ],
+    "supervisor": "null",
+    "managed": "null"
+   },
+   "amended": "trustPending 录到的是空数组，字段见 src/routes/admin-accounts.mjs 的 accessState()",
+   "body": {
+    "multiUser": true,
+    "next": true,
+    "pendingRestart": false,
+    "saved": true,
+    "deploy": {
+     "profile": "desktop",
+     "label": "本机桌面",
+     "labelEn": "desktop"
+    },
+    "isolation": {
+     "level": "L1",
+     "label": "逻辑隔离",
+     "labelEn": "Logical isolation",
+     "platform": "win32",
+     "container": false,
+     "fullTrustIsolated": false,
+     "issuable": [
+      "user"
+     ]
+    },
+    "trustPending": [
+     {
+      "id": "north-ef56",
+      "name": "north"
+     }
+    ],
+    "supervisor": null,
+    "managed": null
+   }
+  },
+  "GET /api/admin/active": {
+   "shape": {
+    "gens": [
+     {
+      "key": "string",
+      "sessionId": "string",
+      "userText": "string",
+      "startedAt": "number",
+      "elapsedMs": "number",
+      "done": "boolean",
+      "subscribers": "number",
+      "events": "number",
+      "hidden?": "boolean"
+     }
+    ],
+    "agy": {
+     "enabled": "boolean",
+     "installed": "boolean",
+     "running": "boolean",
+     "state": "string",
+     "pid": "number",
+     "uptimeSec": "number",
+     "activeTurns": "number",
+     "mountedSessions": "number",
+     "stoppedAfterCrashes": "boolean",
+     "tenants": {
+      "count": "number",
+      "busy": "number",
+      "max": "number"
+     }
+    }
+   },
+   "amended": "录制时没有进行中的对话，gens 的字段见 src/runtime/gen.mjs 的 listGens() 与 src/routes/admin.mjs 的 gensForAdmin()",
+   "body": {
+    "gens": [
+     {
+      "key": "u:river-ab12",
+      "sessionId": "11111111-1111-4111-8111-111111111111",
+      "userText": "整理十二月发布说明",
+      "startedAt": 1797977387014,
+      "elapsedMs": 120000,
+      "done": false,
+      "subscribers": 1,
+      "events": 40
+     },
+     {
+      "key": "codex:admin",
+      "sessionId": "a1b2c3d4-0000-4000-8000-000000000001",
+      "userText": "修复安卓端返回手势在折叠屏上的偏移",
+      "startedAt": 1797976727014,
+      "elapsedMs": 780000,
+      "done": false,
+      "subscribers": 1,
+      "events": 40
+     },
+     {
+      "key": "u:north-ef56",
+      "sessionId": "a1b2c3d4-0000-4000-8000-000000000002",
+      "userText": "",
+      "startedAt": 1797975167014,
+      "elapsedMs": 2340000,
+      "done": false,
+      "subscribers": 1,
+      "events": 40,
+      "hidden": true
+     }
+    ],
+    "agy": {
+     "enabled": true,
+     "installed": true,
+     "running": true,
+     "state": "running",
+     "pid": 4312,
+     "uptimeSec": 7320,
+     "activeTurns": 1,
+     "mountedSessions": 3,
+     "stoppedAfterCrashes": false,
+     "tenants": {
+      "count": 0,
+      "busy": 0,
+      "max": 8
+     }
+    }
+   }
+  },
+  "GET /api/admin/user/sessions": {
+   "shape": {
+    "user": "string",
+    "sessions": [
+     {
+      "id": "string",
+      "mtime": "number",
+      "size": "number",
+      "title": "string"
+     }
+    ]
+   },
+   "body": {
+    "user": "river-ab12",
+    "sessions": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "mtime": 1797919200000,
+      "size": 5280,
+      "title": "整理十二月发布说明"
+     },
+     {
+      "id": "11111111-1111-4111-8111-111111111112",
+      "mtime": 1797901200000,
+      "size": 5280,
+      "title": "核对备份恢复流程，并把每一步需要的权限与前置条件列成清单"
+     },
+     {
+      "id": "11111111-1111-4111-8111-111111111113",
+      "mtime": 1797811200000,
+      "size": 5280,
+      "title": "无标题"
+     }
+    ]
+   }
+  },
+  "GET /api/admin/user/session": {
+   "shape": {
+    "user": "string",
+    "id": "string",
+    "messages": [
+     {
+      "role": "string",
+      "text": "string",
+      "ts": "number",
+      "uuid?": "string",
+      "segments?": [
+       {
+        "kind": "string",
+        "md": "string"
+       }
+      ]
+     }
+    ]
+   },
+   "body": {
+    "user": "river-ab12",
+    "id": "11111111-1111-4111-8111-111111111111",
+    "messages": [
+     {
+      "role": "user",
+      "text": "整理十二月的发布说明，按影响范围分组。",
+      "ts": 1797919200000,
+      "uuid": "a1"
+     },
+     {
+      "role": "assistant",
+      "segments": [
+       {
+        "kind": "text",
+        "md": "示例"
+       }
+      ],
+      "ts": 1797919200000,
+      "text": "已按影响范围分为三组：\n\n1. 对话与会话\n2. 设置与成员\n3. 文件与预览\n\n每组先列变更，再列需要留意的事项。是否需要另写一份英文版？"
+     },
+     {
+      "role": "user",
+      "text": "【管理员代发】需要，术语与上一版保持一致。",
+      "ts": 1797919200000,
+      "uuid": "a3"
+     }
+    ]
+   }
+  },
+  "GET /api/sessions": {
+   "shape": {
+    "sessions": [
+     {
+      "id": "string",
+      "mtime": "number",
+      "size": "number",
+      "projectId": "string",
+      "title": "string",
+      "thinking": "boolean",
+      "pending": "boolean",
+      "origin": "string"
+     }
+    ],
+    "active": "null",
+    "actives": [],
+    "pending": [],
+    "prefsLast": "null",
+    "library": {
+     "rev": "number",
+     "stars": [],
+     "titles": {}
+    },
+    "cutoff": "number",
+    "quickExpires": {},
+    "quickPolicy": {
+     "ttlDays": "number",
+     "warnDays": "number",
+     "trashDays": "number",
+     "mode": "string"
+    },
+    "quickRecycled": "number",
+    "archivedCount": "number",
+    "projectCounts": {
+     "*": "number"
+    },
+    "archiveRev": "number",
+    "more": "boolean"
+   },
+   "body": {
+    "sessions": [
+     {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "mtime": 1797915600000,
+      "size": 5280,
+      "title": "核对迁移清单",
+      "projectId": "p-example",
+      "thinking": false,
+      "pending": false,
+      "origin": "desktop"
+     }
+    ],
+    "active": null,
+    "actives": [],
+    "pending": [],
+    "prefsLast": null,
+    "library": {
+     "rev": 0,
+     "stars": [],
+     "titles": {}
+    },
+    "cutoff": 0,
+    "quickExpires": {},
+    "quickPolicy": {
+     "ttlDays": 30,
+     "warnDays": 3,
+     "trashDays": 30,
+     "mode": "ttl"
+    },
+    "quickRecycled": 0,
+    "archivedCount": 0,
+    "projectCounts": {
+     "p-example": 1
+    },
+    "archiveRev": 0,
+    "more": false
+   }
+  },
+  "GET /api/admin/user/routines": {
+   "shape": {
+    "user": "string",
+    "routines": [
+     {
+      "id": "string",
+      "name": "string",
+      "description": "string",
+      "prompt": "string",
+      "agent": "string",
+      "provider": "null",
+      "model": "null",
+      "effort": "null",
+      "search": "boolean",
+      "cwd": "null",
+      "worktree": "boolean",
+      "branch": "null",
+      "permissionMode": "null",
+      "fast": "boolean",
+      "sessionMode": "string",
+      "notify": "boolean",
+      "shape": "null",
+      "schedule": {
+       "type": "string",
+       "hour": "number",
+       "minute": "number",
+       "days?": [
+        "number"
+       ]
+      },
+      "enabled": "boolean",
+      "createdAt": "number",
+      "lastRun": {
+       "any": [
+        "null",
+        "number"
+       ]
+      },
+      "lastStatus": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "lastSessionId": "null",
+      "lastPreview": "null",
+      "runs": [],
+      "nextRun": {
+       "any": [
+        "number",
+        "null"
+       ]
+      },
+      "threadSessionId": "null"
+     }
+    ]
+   },
+   "amended": "录到的那条没有运行过，也只有每天一种频率；字段见 src/routines.mjs",
+   "body": {
+    "user": "river-ab12",
+    "routines": [
+     {
+      "id": "r-1",
+      "name": "每日摘要",
+      "description": "",
+      "prompt": "汇总昨日更新并写入周报草稿。",
+      "agent": "claude",
+      "provider": null,
+      "model": null,
+      "effort": null,
+      "search": false,
+      "cwd": null,
+      "worktree": false,
+      "branch": null,
+      "permissionMode": null,
+      "fast": false,
+      "sessionMode": "new",
+      "notify": false,
+      "shape": null,
+      "schedule": {
+       "type": "daily",
+       "hour": 9,
+       "minute": 0
+      },
+      "enabled": true,
+      "createdAt": 1795327200000,
+      "lastRun": 1797919200000,
+      "lastStatus": "running",
+      "lastSessionId": null,
+      "lastPreview": null,
+      "runs": [],
+      "nextRun": 1797987600000,
+      "threadSessionId": null
+     },
+     {
+      "id": "r-2",
+      "name": "依赖更新检查",
+      "description": "",
+      "prompt": "汇总昨日更新并写入周报草稿。",
+      "agent": "claude",
+      "provider": null,
+      "model": null,
+      "effort": null,
+      "search": false,
+      "cwd": null,
+      "worktree": false,
+      "branch": null,
+      "permissionMode": null,
+      "fast": false,
+      "sessionMode": "new",
+      "notify": false,
+      "shape": null,
+      "schedule": {
+       "type": "weekly",
+       "hour": 10,
+       "minute": 30,
+       "days": [
+        1,
+        3,
+        5
+       ]
+      },
+      "enabled": true,
+      "createdAt": 1795327200000,
+      "lastRun": 1797901200000,
+      "lastStatus": "error",
+      "lastSessionId": null,
+      "lastPreview": null,
+      "runs": [],
+      "nextRun": 1797987600000,
+      "threadSessionId": null
+     },
+     {
+      "id": "r-3",
+      "name": "清理临时文件",
+      "description": "",
+      "prompt": "汇总昨日更新并写入周报草稿。",
+      "agent": "claude",
+      "provider": null,
+      "model": null,
+      "effort": null,
+      "search": false,
+      "cwd": null,
+      "worktree": false,
+      "branch": null,
+      "permissionMode": null,
+      "fast": false,
+      "sessionMode": "new",
+      "notify": false,
+      "shape": null,
+      "schedule": {
+       "type": "daily",
+       "hour": 9,
+       "minute": 0
+      },
+      "enabled": false,
+      "createdAt": 1795327200000,
+      "lastRun": null,
+      "lastStatus": null,
+      "lastSessionId": null,
+      "lastPreview": null,
+      "runs": [],
+      "nextRun": null,
+      "threadSessionId": null
+     }
+    ]
+   }
+  },
+  "GET /api/routines": {
+   "shape": {
+    "routines": [
+     {
+      "id": "string",
+      "name": "string",
+      "description": "string",
+      "prompt": "string",
+      "agent": "string",
+      "provider": "null",
+      "model": "null",
+      "effort": "null",
+      "search": "boolean",
+      "cwd": "null",
+      "worktree": "boolean",
+      "branch": "null",
+      "permissionMode": "null",
+      "fast": "boolean",
+      "sessionMode": "string",
+      "notify": "boolean",
+      "shape": "null",
+      "schedule": {
+       "type": "string",
+       "hour": "number",
+       "minute": "number",
+       "days?": [
+        "number"
+       ]
+      },
+      "enabled": "boolean",
+      "createdAt": "number",
+      "lastRun": {
+       "any": [
+        "null",
+        "number"
+       ]
+      },
+      "lastStatus": {
+       "any": [
+        "null",
+        "string"
+       ]
+      },
+      "lastSessionId": "null",
+      "lastPreview": "null",
+      "runs": [],
+      "nextRun": {
+       "any": [
+        "number",
+        "null"
+       ]
+      },
+      "threadSessionId": "null"
+     }
+    ],
+    "running": [],
+    "live": {},
+    "home": "string",
+    "permissionModes": [
+     "string"
+    ],
+    "tz": {
+     "name": "string",
+     "offset": "number"
+    },
+    "engines": [
+     "string"
+    ],
+    "dimModes": []
+   },
+   "amended": "录到的那条没有运行过，也只有每天一种频率；字段见 src/routines.mjs",
+   "body": {
+    "routines": [
+     {
+      "id": "r-1",
+      "name": "每日摘要",
+      "description": "",
+      "prompt": "汇总昨日更新并写入周报草稿。",
+      "agent": "claude",
+      "provider": null,
+      "model": null,
+      "effort": null,
+      "search": false,
+      "cwd": null,
+      "worktree": false,
+      "branch": null,
+      "permissionMode": null,
+      "fast": false,
+      "sessionMode": "new",
+      "notify": false,
+      "shape": null,
+      "schedule": {
+       "type": "daily",
+       "hour": 9,
+       "minute": 0
+      },
+      "enabled": true,
+      "createdAt": 1795327200000,
+      "lastRun": 1797919200000,
+      "lastStatus": "running",
+      "lastSessionId": null,
+      "lastPreview": null,
+      "runs": [],
+      "nextRun": 1797987600000,
+      "threadSessionId": null
+     },
+     {
+      "id": "r-2",
+      "name": "依赖更新检查",
+      "description": "",
+      "prompt": "汇总昨日更新并写入周报草稿。",
+      "agent": "claude",
+      "provider": null,
+      "model": null,
+      "effort": null,
+      "search": false,
+      "cwd": null,
+      "worktree": false,
+      "branch": null,
+      "permissionMode": null,
+      "fast": false,
+      "sessionMode": "new",
+      "notify": false,
+      "shape": null,
+      "schedule": {
+       "type": "weekly",
+       "hour": 10,
+       "minute": 30,
+       "days": [
+        1,
+        3,
+        5
+       ]
+      },
+      "enabled": true,
+      "createdAt": 1795327200000,
+      "lastRun": 1797901200000,
+      "lastStatus": "error",
+      "lastSessionId": null,
+      "lastPreview": null,
+      "runs": [],
+      "nextRun": 1797987600000,
+      "threadSessionId": null
+     },
+     {
+      "id": "r-3",
+      "name": "清理临时文件",
+      "description": "",
+      "prompt": "汇总昨日更新并写入周报草稿。",
+      "agent": "claude",
+      "provider": null,
+      "model": null,
+      "effort": null,
+      "search": false,
+      "cwd": null,
+      "worktree": false,
+      "branch": null,
+      "permissionMode": null,
+      "fast": false,
+      "sessionMode": "new",
+      "notify": false,
+      "shape": null,
+      "schedule": {
+       "type": "daily",
+       "hour": 9,
+       "minute": 0
+      },
+      "enabled": false,
+      "createdAt": 1795327200000,
+      "lastRun": null,
+      "lastStatus": null,
+      "lastSessionId": null,
+      "lastPreview": null,
+      "runs": [],
+      "nextRun": null,
+      "threadSessionId": null
+     }
+    ],
+    "running": [],
+    "live": {},
+    "home": "C:\\示例",
+    "permissionModes": [
+     "default",
+     "acceptEdits",
+     "plan",
+     "auto"
+    ],
+    "tz": {
+     "name": "America/New_York",
+     "offset": -300
+    },
+    "engines": [
+     "claude"
+    ],
+    "dimModes": []
+   }
+  },
+  "GET /api/admin/overview": {
+   "shape": {
+    "service": {
+     "unavailable?": "boolean",
+     "tunnel": {
+      "url": "null",
+      "running?": "boolean",
+      "pid?": "number",
+      "uptimeSec?": "number"
+     },
+     "server?": {
+      "running": "boolean",
+      "pid": "number",
+      "uptimeSec": "number"
+     },
+     "autostart?": {
+      "server": "boolean",
+      "tunnel": "boolean",
+      "watchdog": "boolean"
+     },
+     "autostartTask?": "boolean",
+     "phonePort?": "number"
+    },
+    "host": {
+     "name": "string",
+     "lan": [
+      "string"
+     ]
+    },
+    "phonePort": "number",
+    "gens": [
+     {
+      "key": "string",
+      "sessionId": "string",
+      "userText": "string",
+      "startedAt": "number",
+      "elapsedMs": "number",
+      "done": "boolean",
+      "subscribers": "number",
+      "events": "number",
+      "hidden?": "boolean"
+     }
+    ],
+    "agy": {
+     "enabled": "boolean",
+     "installed": "boolean",
+     "running": "boolean",
+     "state": "string",
+     "pid": "number",
+     "uptimeSec": "number",
+     "activeTurns": "number",
+     "mountedSessions": "number",
+     "stoppedAfterCrashes": "boolean",
+     "tenants": {
+      "count": "number",
+      "busy": "number",
+      "max": "number"
+     }
+    },
+    "routinesRunning": [
+     "string"
+    ],
+    "userCount": "number",
+    "publicAccess": {
+     "mode": "string",
+     "status": "string",
+     "url": "string",
+     "hint": "string",
+     "managedBy": {
+      "any": [
+       {
+        "kind": "string",
+        "label": "string",
+        "locked": "boolean"
+       },
+       "null"
+      ]
+     },
+     "lastProbe": {
+      "at": "number",
+      "ok": "boolean",
+      "ms": "number",
+      "error": "string"
+     },
+     "available": "boolean"
+    }
+   },
+   "body": {
+    "service": {
+     "server": {
+      "running": true,
+      "pid": 4242,
+      "uptimeSec": 533100
+     },
+     "tunnel": {
+      "running": true,
+      "pid": 4243,
+      "uptimeSec": 5000,
+      "url": null
+     },
+     "autostart": {
+      "server": true,
+      "tunnel": true,
+      "watchdog": true
+     },
+     "autostartTask": true,
+     "phonePort": 8787
+    },
+    "host": {
+     "name": "example-host",
+     "lan": [
+      "192.0.2.20"
+     ]
+    },
+    "phonePort": 8787,
+    "gens": [
+     {
+      "key": "u:river-ab12",
+      "sessionId": "11111111-1111-4111-8111-111111111111",
+      "userText": "整理十二月发布说明",
+      "startedAt": 1797977387014,
+      "elapsedMs": 120000,
+      "done": false,
+      "subscribers": 1,
+      "events": 40
+     },
+     {
+      "key": "codex:admin",
+      "sessionId": "a1b2c3d4-0000-4000-8000-000000000001",
+      "userText": "修复安卓端返回手势在折叠屏上的偏移",
+      "startedAt": 1797976727014,
+      "elapsedMs": 780000,
+      "done": false,
+      "subscribers": 1,
+      "events": 40
+     },
+     {
+      "key": "u:north-ef56",
+      "sessionId": "a1b2c3d4-0000-4000-8000-000000000002",
+      "userText": "",
+      "startedAt": 1797975167014,
+      "elapsedMs": 2340000,
+      "done": false,
+      "subscribers": 1,
+      "events": 40,
+      "hidden": true
+     }
+    ],
+    "agy": {
+     "enabled": true,
+     "installed": true,
+     "running": true,
+     "state": "running",
+     "pid": 4312,
+     "uptimeSec": 7320,
+     "activeTurns": 1,
+     "mountedSessions": 3,
+     "stoppedAfterCrashes": false,
+     "tenants": {
+      "count": 0,
+      "busy": 0,
+      "max": 8
+     }
+    },
+    "routinesRunning": [
+     "r-1",
+     "5f0c2a91-0000-4000-8000-000000000009"
+    ],
+    "userCount": 6,
+    "publicAccess": {
+     "mode": "manual",
+     "status": "running",
+     "url": "https://bridge.example.com",
+     "hint": "",
+     "managedBy": null,
+     "lastProbe": {
+      "at": 1,
+      "ok": true,
+      "ms": 22,
+      "error": ""
+     },
+     "available": true
+    }
+   },
+   "amended": "形状沿用 b10-server 录的；routinesRunning 是任务编号，见 src/runtime/routines-runner.mjs"
+  },
+  "GET /api/admin/user/media": {
+   "unrecorded": "实例里没有生成过媒体，字段见 src/vertex-media.mjs 的 list()",
+   "body": {
+    "user": "river-ab12",
+    "kind": "image",
+    "media": [
+     {
+      "id": "m1",
+      "ext": "png",
+      "kind": "image",
+      "title": "石桥与晨雾",
+      "model": "example",
+      "mtime": 1797919200000
+     },
+     {
+      "id": "m2",
+      "ext": "png",
+      "kind": "image",
+      "title": "河岸线稿",
+      "model": "example",
+      "mtime": 1797832800000
+     },
+     {
+      "id": "m3",
+      "ext": "png",
+      "kind": "image",
+      "title": "（无提示词）",
+      "model": "example",
+      "mtime": 1797746400000
+     }
+    ]
+   }
+  },
+  "GET /api/vertex/images": {
+   "unrecorded": "同上",
+   "body": {
+    "videos": [
+     {
+      "id": "m1",
+      "ext": "png",
+      "kind": "image",
+      "title": "石桥与晨雾",
+      "model": "example",
+      "mtime": 1797919200000
+     },
+     {
+      "id": "m2",
+      "ext": "png",
+      "kind": "image",
+      "title": "河岸线稿",
+      "model": "example",
+      "mtime": 1797832800000
+     },
+     {
+      "id": "m3",
+      "ext": "png",
+      "kind": "image",
+      "title": "（无提示词）",
+      "model": "example",
+      "mtime": 1797746400000
+     }
+    ],
+    "media": [
+     {
+      "id": "m1",
+      "ext": "png",
+      "kind": "image",
+      "title": "石桥与晨雾",
+      "model": "example",
+      "mtime": 1797919200000
+     },
+     {
+      "id": "m2",
+      "ext": "png",
+      "kind": "image",
+      "title": "河岸线稿",
+      "model": "example",
+      "mtime": 1797832800000
+     },
+     {
+      "id": "m3",
+      "ext": "png",
+      "kind": "image",
+      "title": "（无提示词）",
+      "model": "example",
+      "mtime": 1797746400000
+     }
+    ]
+   }
+  }
+ },
+ "writes": {
+  "members.multi": {
+   "request": "POST /api/admin/access",
+   "body": {
+    "multiUser": "$next"
+   },
+   "reply": {
+    "ok": true,
+    "multiUser": true,
+    "next": false,
+    "pendingRestart": false,
+    "saved": true,
+    "deploy": {
+     "profile": "desktop",
+     "label": "本机桌面",
+     "labelEn": "desktop"
+    },
+    "isolation": {
+     "level": "L1",
+     "label": "逻辑隔离",
+     "labelEn": "Logical isolation",
+     "platform": "win32",
+     "container": false,
+     "fullTrustIsolated": false,
+     "issuable": [
+      "user"
+     ]
+    },
+    "trustPending": [
+     {
+      "id": "north-ef56",
+      "name": "north"
+     }
+    ],
+    "supervisor": null,
+    "managed": null
+   }
+  },
+  "member.enabled": {
+   "request": "POST /api/admin/user/disable",
+   "body": {
+    "name": "river-ab12",
+    "disabled": true
+   }
+  },
+  "member.tier": {
+   "request": "POST /api/admin/user/tier",
+   "body": {
+    "name": "river-ab12",
+    "tier": "$next",
+    "ack": true
+   }
+  },
+  "member.service": {
+   "request": "POST /api/admin/user/service",
+   "body": {
+    "name": "river-ab12",
+    "service": "$next"
+   }
+  },
+  "member.name": {
+   "request": "POST /api/admin/user/rename",
+   "body": {
+    "name": "river-ab12",
+    "newName": "$next"
+   },
+   "reply": {
+    "ok": true,
+    "id": "river-ab12",
+    "name": "qa-check"
+   }
+  }
+ }
+}

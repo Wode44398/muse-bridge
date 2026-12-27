@@ -117,14 +117,16 @@
   // 演出台快进的工作流：在跑那段按倍数加上（lib/stage.js；平时是 0）
   const secs = $derived(running && t0 ? Math.max(0, Math.floor((now - t0 + stageToolsBoost(tools, now)) / 1000)) : 0);
   const fmtSecs = (n) => (n < 60 ? tc('时长', '{n} 秒', { n }) : tr('{m} 分 {s} 秒', { m: Math.floor(n / 60), s: n % 60 }));
-  const hasTrail = $derived(shots.length > 0 || agents > 0 || secs >= 2);
+  // 只有一行时不出计数：那一行就是这个子 agent，数字恒为 1，白占型号的宽度
+  const showAgents = $derived(agents > 0 && runs.length > 1);
+  const hasTrail = $derived(shots.length > 0 || showAgents || secs >= 2);
 </script>
 
 {#snippet trail()}
   {#if hasTrail}
     <span class="trail">
       {#if secs >= 2}<span class="secs">{fmtSecs(secs)}</span>{/if}
-      {#if agents > 0}<span class="agents">{tr('{n} 个子 agent', { n: agents })}</span>{/if}
+      {#if showAgents}<span class="agents">{tr('{n} 个子 agent', { n: agents })}</span>{/if}
       <ToolThumbs {shots} />
     </span>
   {/if}

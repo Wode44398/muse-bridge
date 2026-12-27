@@ -5,7 +5,6 @@
 
 import { untrack } from 'svelte';
 import { ui, session } from '../state.svelte.js';
-import { IS_CSNAP } from '../csnap.js';
 import { pluginUi } from '../pluginUi.svelte.js';
 import { openApp, appKey as appKeyOf } from '../pluginApps.svelte.js';
 import { inAndroidApp } from '../pluginPanels.svelte.js';
@@ -13,7 +12,7 @@ import { dockContext } from '../dock.svelte.js';
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
 export function createSideApps(pc) {
-  const sideApps = $derived(IS_CSNAP ? [] : pluginUi.apps.filter((a) => a && a.pin === 'sidebar'));
+  const sideApps = $derived(pluginUi.apps.filter((a) => a && a.pin === 'sidebar'));
   let sideApp = $state(null);   // 正开着的应用键；null = 没开
   let sideIconBad = $state({});  // 应用键 → 图标图片加载失败（退回内置字形）
   function openSideApp(a) {

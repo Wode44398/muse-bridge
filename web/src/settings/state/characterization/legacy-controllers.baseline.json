@@ -1,0 +1,969 @@
+{
+"桌面 · 进页、离开、搜索时取数": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen","qr https://pub.test/download/android"],"changed":{"dlPick":"pub","dlQr":"<svg https://pub.test/download/android>","dlShow":true,"dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"keepOnlineSub":"当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。","rows":{"auto-update":true,"keeponline":true,"lines":true,"pairconnect":true,"public":true,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":true,"srvproc":true},"spLine":"运行中 · PID 42","spPrefs":{"confirmQuit":true,"keepOnline":true,"managed":true,"onBattery":true},"spState":{"health":"up","server":{"pid":42}},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询一次 · 当场","calls":["sp.status"],"changed":{}},
+ {"step":"轮询一次 · 之后","calls":[],"changed":{}},
+ {"step":"窗口在后台时轮询 · 当场","calls":[],"changed":{}},
+ {"step":"窗口在后台时轮询 · 之后","calls":[],"changed":{}},
+ {"step":"客户端推来状态 · 当场","calls":["sp.status"],"changed":{}},
+ {"step":"客户端推来状态 · 之后","calls":[],"changed":{}},
+ {"step":"展开扫码连接 · 当场","calls":[],"changed":{"connectOpen":true}},
+ {"step":"展开扫码连接 · 之后","calls":[],"changed":{}},
+ {"step":"离开这一页 · 当场","calls":["clearInterval","off sp.onHealth","effect lines false"],"changed":{"connectOpen":false}},
+ {"step":"离开这一页 · 之后","calls":[],"changed":{}},
+ {"step":"搜索 · 当场","calls":["srvUpd.load","srvInfo.load","sp.status","sp.prefs"],"changed":{}},
+ {"step":"搜索 · 之后","calls":[],"changed":{}},
+ {"step":"回来 · 当场","calls":["fetch https://bridge.test/api/app/version","sp.status","setInterval 15000","sp.onHealth","effect lines true"],"changed":{}},
+ {"step":"回来 · 之后","calls":[],"changed":{}},
+ {"step":"看更新日志 · 当场","calls":[],"changed":{"logOn":true}},
+ {"step":"看更新日志 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 从别的页打开": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["effect srvAdmin","effect lines false","changelogSeen"],"changed":{}},
+ {"step":"进连接与更新 · 当场","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"进连接与更新 · 之后","calls":["qr https://pub.test/download/android"],"changed":{"dlQr":"<svg https://pub.test/download/android>","dlShow":true,"keepOnlineSub":"当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。","rows":{"auto-update":true,"keeponline":true,"lines":true,"pairconnect":true,"public":true,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":true,"srvproc":true},"spLine":"运行中 · PID 42","spPrefs":{"confirmQuit":true,"keepOnline":true,"managed":true,"onBattery":true},"spState":{"health":"up","server":{"pid":42}}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 未登录": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":false,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true"],"changed":{"keepOnlineSub":"当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。","rows":{"auto-update":true,"keeponline":true,"lines":true,"pairconnect":false,"public":false,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":true,"srvproc":true},"spLine":"运行中 · PID 42","spPrefs":{"confirmQuit":true,"keepOnline":true,"managed":true,"onBattery":true},"spState":{"health":"up","server":{"pid":42}}}},
+ {"step":"登录为成员 · 当场","calls":["srvInfo.load","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":true,"lines":true,"pairconnect":true,"public":true,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"}}},
+ {"step":"登录为成员 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 没有客户端桥": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":false,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":false,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":true,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面 · 旧客户端": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval"],"timersLeft":0}
+],
+"桌面 · 本机服务器无响应": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"keepOnlineSub":"当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。","rows":{"auto-update":true,"keeponline":true,"lines":false,"pairconnect":true,"public":true,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":false,"srvproc":true},"spLine":"进程运行中，但无响应","spPrefs":{"confirmQuit":true,"keepOnline":true,"managed":true,"onBattery":true},"spState":{"health":"unresponsive"},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 本机服务器已停止": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"keepOnlineSub":"当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。","rows":{"auto-update":true,"keeponline":true,"lines":false,"pairconnect":true,"public":true,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":false,"srvproc":true},"spLine":"已停止 · 点击启动","spPrefs":{"confirmQuit":true,"keepOnline":true,"managed":true,"onBattery":true},"spState":{"health":"down"},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 本机服务器运行中没有进程号": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"keepOnlineSub":"当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。","rows":{"auto-update":true,"keeponline":true,"lines":true,"pairconnect":true,"public":true,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":true,"srvproc":true},"spLine":"运行中","spPrefs":{"confirmQuit":true,"keepOnline":true,"managed":true,"onBattery":true},"spState":{"health":"up"},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 退出前确认与保持在线": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"keepOnlineSub":"当前使用电池供电，将照常睡眠；接通电源后恢复保持在线。","rows":{"auto-update":true,"keeponline":true,"lines":true,"pairconnect":true,"public":true,"quitconfirm":true,"server-update":false,"srvaccess":true,"srvadmin":true,"srvproc":true},"spLine":"运行中 · PID 42","spPrefs":{"confirmQuit":true,"keepOnline":true,"managed":true,"onBattery":true},"spState":{"health":"up","server":{"pid":42}},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"关退出前确认 · 当场","calls":["sp.setPrefs {\"confirmQuit\":false}"],"changed":{}},
+ {"step":"关退出前确认 · 之后","calls":[],"changed":{"spPrefs":{"confirmQuit":false,"keepOnline":true,"managed":true,"onBattery":true}}},
+ {"step":"关保持在线 · 当场","calls":["sp.setPrefs {\"keepOnline\":false}"],"changed":{}},
+ {"step":"关保持在线 · 之后","calls":[],"changed":{"keepOnlineSub":"","spPrefs":{"confirmQuit":false,"keepOnline":false,"managed":true,"onBattery":true}}},
+ {"step":"写不进去 · 当场","calls":["sp.setPrefs {\"keepOnline\":true}","sp.setPrefs {\"confirmQuit\":true}"],"changed":{}},
+ {"step":"写不进去 · 之后","calls":[],"changed":{}},
+ {"step":"回空 · 当场","calls":["sp.setPrefs {\"keepOnline\":true}"],"changed":{}},
+ {"step":"回空 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 下载二维码": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen","qr https://pub.test/download/android"],"changed":{"dlPick":"pub","dlQr":"<svg https://pub.test/download/android>","dlShow":true,"dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"改用局域网 · 当场","calls":["qr http://192.168.1.2:8787/download/android"],"changed":{"dlPick":"lan","dlUrl":"http://192.168.1.2:8787/download/android","dlWhich":"lan"}},
+ {"step":"改用局域网 · 之后","calls":[],"changed":{"dlQr":"<svg http://192.168.1.2:8787/download/android>"}},
+ {"step":"改用公网 · 当场","calls":["qr https://pub.test/download/android"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlWhich":"pub"}},
+ {"step":"改用公网 · 之后","calls":[],"changed":{"dlQr":"<svg https://pub.test/download/android>"}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 下载二维码：经局域网打开": [
+ {"step":"建立","calls":["createServerAddress http://192.168.1.2:8787","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"http://192.168.1.2:8787"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen","qr http://192.168.1.2:8787/download/android"],"changed":{"dlQr":"<svg http://192.168.1.2:8787/download/android>","dlShow":true,"dlUrl":"http://192.168.1.2:8787/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 下载二维码：只有局域网": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen","qr http://192.168.1.2:8787/download/android"],"changed":{"dlQr":"<svg http://192.168.1.2:8787/download/android>","dlShow":true,"dlUrl":"http://192.168.1.2:8787/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":""},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":""},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 下载二维码：多用户不出": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":true,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 下载二维码：没有包": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 下载二维码：接口失败": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面 · 下载二维码：出码失败": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","sp.status","setInterval 15000","sp.onHealth","sp.prefs","effect lines true","changelogSeen","qr https://pub.test/download/android"],"changed":{"dlPick":"pub","dlShow":true,"dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"销毁","calls":["clearInterval","off sp.onHealth"],"timersLeft":0}
+],
+"桌面更新 · 打开时 ready": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 打开时 ready 带说明": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 打开时 ready 说明过期": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 打开时 downloading": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0.4,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"正在下载…","upNote":"","upState":"downloading"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{"progress":0.8}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 打开时 waiting-idle": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"等待 2","upNote":"","upState":"waiting"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{"progress":0.8}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 打开时 handing-off": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"正在启动安装程序…","upNote":"","upState":"checking"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 handing-off · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 handing-off · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{"progress":0.8}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 打开时 failed": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"文件被占用","upMsg":"上次更新安装失败，点击重试","upNote":"","upState":"error"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 failed · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 failed · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 打开时 installing": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 installing · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 installing · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 下载途中各种状态": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0.01,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"正在下载…","upNote":"","upState":"downloading"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{"upMsg":"等待 1","upState":"waiting"}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 handing-off · 当场","calls":[],"changed":{"upMsg":"正在启动安装程序…","upState":"checking"}},
+ {"step":"轮询到 handing-off · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 none · 当场","calls":["clearInterval"],"changed":{"upMsg":"下载失败，点击重试","upState":"error"}},
+ {"step":"轮询到 none · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 交接到安装": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"等待 0","upNote":"","upState":"waiting"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"轮询到 handing-off · 当场","calls":[],"changed":{"upMsg":"正在启动安装程序…","upState":"checking"}},
+ {"step":"轮询到 handing-off · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 installing · 当场","calls":["clearInterval"],"changed":{}},
+ {"step":"轮询到 installing · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：有新版": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {\"code\":702}","setInterval 500"],"changed":{"upMsg":"正在下载…","upState":"downloading"}},
+ {"step":"再点一次 · 当场","calls":[],"changed":{}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval"],"timersLeft":0}
+],
+"桌面更新 · 检查：有新版但没带版本": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {}","setInterval 500"],"changed":{"upMsg":"正在下载…","upState":"downloading"}},
+ {"step":"再点一次 · 当场","calls":[],"changed":{}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval"],"timersLeft":0}
+],
+"桌面更新 · 检查：已是最新": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：回空": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：查不到上游": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"暂时无法获取新版本信息","upNote":"服务器无法从 GitHub 获取新版本信息：超时","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upNote":"","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upMsg":"暂时无法获取新版本信息","upNote":"服务器无法从 GitHub 获取新版本信息：超时","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：上游还没查过": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：签名不同": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：服务器没有包": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：比服务器新": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：包名不同": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 检查：抛错": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upErr":"没配对","upMsg":"检查更新失败","upState":"error"}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upErr":"","upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upErr":"没配对","upMsg":"检查更新失败","upState":"error"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 下载：抛错": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {\"code\":702}"],"changed":{"upMsg":"下载失败","upState":"error"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 下载：没有静默下载": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":false,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":false,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":true,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upMsg":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {\"code\":702}"],"changed":{"upMsg":"已开始下载","upState":"done"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 安装：取消": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upMsg":"正在启动安装程序…","upNote":"","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"立即更新","upState":"installable"}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 安装：没装成": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upMsg":"正在启动安装程序…","upNote":"","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upMsg":"立即更新","upNote":"服务器没有应答","upState":"installable"}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 安装：等空闲": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upMsg":"正在启动安装程序…","upNote":"","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["setInterval 500"],"changed":{"upMsg":"等待 3","upState":"waiting"}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{"upMsg":"等待 1"}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval"],"timersLeft":0}
+],
+"桌面更新 · 安装：已启动": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upMsg":"正在启动安装程序…","upNote":"","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["setInterval 500"],"changed":{}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{"upMsg":"等待 1","upState":"waiting"}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval"],"timersLeft":0}
+],
+"桌面更新 · 安装：回空": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"立即更新","upNote":"安装包不见了","upState":"installable"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upMsg":"正在启动安装程序…","upNote":"","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["setInterval 500"],"changed":{}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{"upMsg":"等待 1","upState":"waiting"}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["clearInterval"],"timersLeft":0}
+],
+"手机更新 · 打开时 ready": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 打开时 ready 带说明": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 打开时 ready 说明过期": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 打开时 downloading": [
+ {"step":"建立","calls":["setInterval 500","createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0.4,"stopPoll":"fn","upDetail":"正在下载…","upState":"downloading","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{"progress":0.8}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upDetail":"立即更新","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 打开时 waiting-idle": [
+ {"step":"建立","calls":["setInterval 500","createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"等待 2","upState":"checking","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{"progress":0.8}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upDetail":"立即更新","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 打开时 handing-off": [
+ {"step":"建立","calls":["setInterval 500","createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"正在启动安装程序…","upState":"checking","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 handing-off · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 handing-off · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{"progress":0.8}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upDetail":"立即更新","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 打开时 failed": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 failed · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 failed · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 打开时 installing": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 installing · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 installing · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 downloading · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 下载途中各种状态": [
+ {"step":"建立","calls":["setInterval 500","createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0.01,"stopPoll":"fn","upDetail":"正在下载…","upState":"downloading","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{"upDetail":"等待 1","upState":"checking"}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 handing-off · 当场","calls":[],"changed":{"upDetail":"正在启动安装程序…"}},
+ {"step":"轮询到 handing-off · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 none · 当场","calls":["clearInterval"],"changed":{"upDetail":"下载失败，点击重试","upState":"error"}},
+ {"step":"轮询到 none · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 交接到安装": [
+ {"step":"建立","calls":["setInterval 500","createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"等待 0","upState":"checking","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"轮询到 handing-off · 当场","calls":[],"changed":{"upDetail":"正在启动安装程序…"}},
+ {"step":"轮询到 handing-off · 之后","calls":[],"changed":{}},
+ {"step":"轮询到 installing · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 installing · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":1}
+],
+"手机更新 · 检查：有新版": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {\"code\":702}","setInterval 500"],"changed":{"upDetail":"正在下载…","upState":"downloading"}},
+ {"step":"再点一次 · 当场","calls":[],"changed":{}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":1}
+],
+"手机更新 · 检查：有新版但没带版本": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {}","setInterval 500"],"changed":{"upDetail":"正在下载…","upState":"downloading"}},
+ {"step":"再点一次 · 当场","calls":[],"changed":{}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":1}
+],
+"手机更新 · 检查：已是最新": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：回空": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：查不到上游": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：上游还没查过": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upDetail":"已是最新版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：签名不同": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"签名不同，需卸载后重新安装","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upDetail":"签名不同，需卸载后重新安装","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：服务器没有包": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"服务器暂无可用版本","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upDetail":"服务器暂无可用版本","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：比服务器新": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"App 版本高于服务器","upState":"latest"}},
+ {"step":"再点一次 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"再点一次 · 之后","calls":[],"changed":{"upDetail":"App 版本高于服务器","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：包名不同": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"包名不同，无法覆盖安装","upState":"latest"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 检查：抛错": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"无法连接服务器","upState":"error"}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"无法连接服务器","upState":"error"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 下载：抛错": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {\"code\":702}"],"changed":{"upDetail":"下载失败","upState":"error"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 下载：没有静默下载": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {\"code\":702}"],"changed":{"upDetail":"已转到浏览器下载","upState":"done"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 安装：取消": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upDetail":"正在启动安装程序…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"立即更新","upState":"installable"}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 安装：没装成": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upDetail":"正在启动安装程序…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upDetail":"立即更新","upState":"installable"}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 安装：等空闲": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upDetail":"正在启动安装程序…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["setInterval 500"],"changed":{"upDetail":"等待 3"}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{"upDetail":"等待 1"}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":1}
+],
+"手机更新 · 安装：已启动": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upDetail":"正在启动安装程序…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["setInterval 500"],"changed":{}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{"upDetail":"等待 1"}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":1}
+],
+"手机更新 · 安装：回空": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"立即更新","upState":"installable","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["install undefined"],"changed":{"upDetail":"正在启动安装程序…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":[],"changed":{"upState":"installable"}},
+ {"step":"轮询到 waiting-idle · 当场","calls":[],"changed":{}},
+ {"step":"轮询到 waiting-idle · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 取消等待：撤回": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"等待 0","upNote":"","upState":"waiting"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"取消等待 · 当场","calls":["cancelWait"],"changed":{}},
+ {"step":"取消等待 · 之后","calls":["clearInterval","setInterval 500"],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upMsg":"立即更新","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 取消等待：撤不回": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"等待 0","upNote":"","upState":"waiting"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"取消等待 · 当场","calls":["cancelWait"],"changed":{}},
+ {"step":"取消等待 · 之后","calls":["clearInterval","setInterval 500"],"changed":{"upNote":"已在安装"}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upMsg":"立即更新","upNote":"","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 取消等待：旧客户端": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"等待 0","upNote":"","upState":"waiting"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"取消等待 · 当场","calls":["cancelWait"],"changed":{}},
+ {"step":"取消等待 · 之后","calls":["clearInterval","setInterval 500"],"changed":{}},
+ {"step":"轮询到 ready · 当场","calls":["clearInterval"],"changed":{"progress":1,"upMsg":"立即更新","upState":"installable"}},
+ {"step":"轮询到 ready · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"桌面更新 · 立即安装": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","setInterval 500","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"等待 0","upNote":"","upState":"waiting"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"立即安装 · 当场","calls":["install {\"mode\":\"now\"}"],"changed":{"upMsg":"正在启动安装程序…","upState":"checking"}},
+ {"step":"立即安装 · 之后","calls":["clearInterval","setInterval 500"],"changed":{}},
+ {"step":"销毁","calls":["clearInterval"],"timersLeft":0}
+],
+"桌面更新 · 自动检查开关": [
+ {"step":"建立","calls":["createServerAddress https://bridge.test","createServerUpdate","createServerInfo","createSrvAdminProbe","createLines","lines.watch"],"all":{"addr":{"addrErr":"","addrInput":"https://bridge.test"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","dlPick":"lan","dlQr":"","dlShow":false,"dlUrl":"","dlUrls":{"lan":"","pub":""},"dlWhich":"","installNow":"fn","keepOnlineSub":"","lines":{"multi":false,"watch":"fn"},"logOn":false,"onAutoUp":"fn","onCancelWait":"fn","onConfirmQuit":"fn","onKeepOnline":"fn","onUpdate":"fn","progress":0,"pubCopied":false,"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":false,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"spLine":"正在读取…","spPrefs":null,"spState":null,"srvInfo":null,"srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"upErr":"","upMsg":"检查更新","upNote":"","upState":"idle"}},
+ {"step":"就绪","calls":["srvUpd.load","srvInfo.load","fetch https://bridge.test/api/app/version","effect srvAdmin","effect lines true","changelogSeen"],"changed":{"dlPick":"pub","dlUrl":"https://pub.test/download/android","dlUrls":{"lan":"http://192.168.1.2:8787/download/android","pub":"https://pub.test/download/android"},"rows":{"auto-update":true,"keeponline":false,"lines":true,"pairconnect":true,"public":true,"quitconfirm":false,"server-update":false,"srvaccess":false,"srvadmin":true,"srvproc":false},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"关 · 当场","calls":["autoUpdate false"],"changed":{"autoUp":false}},
+ {"step":"关 · 之后","calls":[],"changed":{}},
+ {"step":"开 · 当场","calls":["autoUpdate true"],"changed":{"autoUp":true}},
+ {"step":"开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 老壳下载到 100": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {}","setInterval 500"],"changed":{"upDetail":"正在下载…","upState":"downloading"}},
+ {"step":"进度 30 · 当场","calls":[],"changed":{"progress":0.3}},
+ {"step":"进度 30 · 之后","calls":[],"changed":{}},
+ {"step":"进度 100 · 当场","calls":["clearInterval"],"changed":{"progress":1,"upDetail":"下载完成，正在安装…","upState":"done"}},
+ {"step":"进度 100 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 老壳下载到 -2": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {}","setInterval 500"],"changed":{"upDetail":"正在下载…","upState":"downloading"}},
+ {"step":"进度 30 · 当场","calls":[],"changed":{"progress":0.3}},
+ {"step":"进度 30 · 之后","calls":[],"changed":{}},
+ {"step":"进度 -2 · 当场","calls":["clearInterval"],"changed":{"upDetail":"下载失败","upState":"error"}},
+ {"step":"进度 -2 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 老壳下载抛错": [
+ {"step":"建立","calls":["createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0,"stopPoll":"fn","upDetail":"","upState":"idle","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"点按钮 · 当场","calls":["check"],"changed":{"upDetail":"正在检查…","upState":"checking"}},
+ {"step":"点按钮 · 之后","calls":["startUpdate {}"],"changed":{"upDetail":"下载失败","upState":"error"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 丢弃与停表": [
+ {"step":"建立","calls":["setInterval 500","createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0.05,"stopPoll":"fn","upDetail":"正在下载…","upState":"downloading","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"丢弃 · 当场","calls":["cancelUpdate","clearInterval"],"changed":{"progress":0,"upDetail":"","upState":"idle"}},
+ {"step":"丢弃 · 之后","calls":[],"changed":{}},
+ {"step":"停表 · 当场","calls":[],"changed":{}},
+ {"step":"停表 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机更新 · 老壳丢不掉": [
+ {"step":"建立","calls":["setInterval 500","createVersionLine"],"all":{"discardUpdate":"fn","onUpClick":"fn","progress":0.05,"stopPoll":"fn","upDetail":"正在下载…","upState":"downloading","verShort":"v7.0（700）"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"丢弃 · 当场","calls":["cancelUpdate"],"changed":{}},
+ {"step":"丢弃 · 之后","calls":[],"changed":{}},
+ {"step":"停表 · 当场","calls":["clearInterval"],"changed":{}},
+ {"step":"停表 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机关于 · android · admin": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":{"code":700,"name":"7.0"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":700,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","changelogSeen","onServerBaseChange"],"changed":{}},
+ {"step":"进关于 · 当场","calls":["fetchLatest","srvInfo.load","srvUpd.load","effect lines true"],"changed":{"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"进关于 · 之后","calls":[],"changed":{}},
+ {"step":"展开扫码 · 当场","calls":[],"changed":{"connectOpen":true}},
+ {"step":"展开扫码 · 之后","calls":[],"changed":{}},
+ {"step":"换了地址 · 当场","calls":[],"changed":{"serverHost":"192.168.1.9:8787"}},
+ {"step":"换了地址 · 之后","calls":[],"changed":{}},
+ {"step":"填地址 · 当场","calls":[],"changed":{"addr":{"addrErr":"","addrInput":"http://192.168.1.9:8787"},"addrOpen":true}},
+ {"step":"填地址 · 之后","calls":[],"changed":{}},
+ {"step":"切自动更新 · 当场","calls":["autoUpdate false"],"changed":{"autoUp":false}},
+ {"step":"切自动更新 · 之后","calls":[],"changed":{}},
+ {"step":"开切换面板 · 当场","calls":[],"changed":{"srvSummary":""}},
+ {"step":"开切换面板 · 之后","calls":[],"changed":{}},
+ {"step":"离开 · 当场","calls":["effect lines false"],"changed":{"connectOpen":false}},
+ {"step":"离开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机关于 · android · user": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":{"code":700,"name":"7.0"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":700,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","changelogSeen","onServerBaseChange"],"changed":{}},
+ {"step":"进关于 · 当场","calls":["fetchLatest","srvInfo.load","effect lines true"],"changed":{"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"}}},
+ {"step":"进关于 · 之后","calls":[],"changed":{}},
+ {"step":"展开扫码 · 当场","calls":[],"changed":{"connectOpen":true}},
+ {"step":"展开扫码 · 之后","calls":[],"changed":{}},
+ {"step":"换了地址 · 当场","calls":[],"changed":{"serverHost":"192.168.1.9:8787"}},
+ {"step":"换了地址 · 之后","calls":[],"changed":{}},
+ {"step":"填地址 · 当场","calls":[],"changed":{"addr":{"addrErr":"","addrInput":"http://192.168.1.9:8787"},"addrOpen":true}},
+ {"step":"填地址 · 之后","calls":[],"changed":{}},
+ {"step":"切自动更新 · 当场","calls":["autoUpdate false"],"changed":{"autoUp":false}},
+ {"step":"切自动更新 · 之后","calls":[],"changed":{}},
+ {"step":"开切换面板 · 当场","calls":[],"changed":{"srvSummary":""}},
+ {"step":"开切换面板 · 之后","calls":[],"changed":{}},
+ {"step":"离开 · 当场","calls":["effect lines false"],"changed":{"connectOpen":false}},
+ {"step":"离开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机关于 · android · none": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":{"code":700,"name":"7.0"},"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":700,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","onServerBaseChange"],"changed":{}},
+ {"step":"进关于 · 当场","calls":["fetchLatest","effect lines true"],"changed":{}},
+ {"step":"进关于 · 之后","calls":[],"changed":{}},
+ {"step":"展开扫码 · 当场","calls":[],"changed":{"connectOpen":true}},
+ {"step":"展开扫码 · 之后","calls":[],"changed":{}},
+ {"step":"换了地址 · 当场","calls":[],"changed":{"serverHost":"192.168.1.9:8787"}},
+ {"step":"换了地址 · 之后","calls":[],"changed":{}},
+ {"step":"填地址 · 当场","calls":[],"changed":{"addr":{"addrErr":"","addrInput":"http://192.168.1.9:8787"},"addrOpen":true}},
+ {"step":"填地址 · 之后","calls":[],"changed":{}},
+ {"step":"切自动更新 · 当场","calls":["autoUpdate false"],"changed":{"autoUp":false}},
+ {"step":"切自动更新 · 之后","calls":[],"changed":{}},
+ {"step":"开切换面板 · 当场","calls":[],"changed":{"srvSummary":""}},
+ {"step":"开切换面板 · 之后","calls":[],"changed":{}},
+ {"step":"离开 · 当场","calls":["effect lines false"],"changed":{"connectOpen":false}},
+ {"step":"离开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机关于 · web · admin": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":null,"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":0,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","changelogSeen","onServerBaseChange"],"changed":{}},
+ {"step":"进关于 · 当场","calls":["fetchLatest","srvInfo.load","srvUpd.load","GET /api/app/desktop","effect lines true"],"changed":{"deskDl":{"loading":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"进关于 · 之后","calls":[],"changed":{"deskDl":{"available":true}}},
+ {"step":"展开扫码 · 当场","calls":[],"changed":{"connectOpen":true}},
+ {"step":"展开扫码 · 之后","calls":[],"changed":{}},
+ {"step":"换了地址 · 当场","calls":[],"changed":{"serverHost":"192.168.1.9:8787"}},
+ {"step":"换了地址 · 之后","calls":[],"changed":{}},
+ {"step":"填地址 · 当场","calls":[],"changed":{"addr":{"addrErr":"","addrInput":"http://192.168.1.9:8787"},"addrOpen":true}},
+ {"step":"填地址 · 之后","calls":[],"changed":{}},
+ {"step":"切自动更新 · 当场","calls":["autoUpdate false"],"changed":{"autoUp":false}},
+ {"step":"切自动更新 · 之后","calls":[],"changed":{}},
+ {"step":"开切换面板 · 当场","calls":[],"changed":{"srvSummary":""}},
+ {"step":"开切换面板 · 之后","calls":[],"changed":{}},
+ {"step":"离开 · 当场","calls":["effect lines false"],"changed":{"connectOpen":false}},
+ {"step":"离开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机关于 · web · user": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":null,"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":0,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","changelogSeen","onServerBaseChange"],"changed":{}},
+ {"step":"进关于 · 当场","calls":["fetchLatest","srvInfo.load","GET /api/app/desktop","effect lines true"],"changed":{"deskDl":{"loading":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"}}},
+ {"step":"进关于 · 之后","calls":[],"changed":{"deskDl":{"available":true}}},
+ {"step":"展开扫码 · 当场","calls":[],"changed":{"connectOpen":true}},
+ {"step":"展开扫码 · 之后","calls":[],"changed":{}},
+ {"step":"换了地址 · 当场","calls":[],"changed":{"serverHost":"192.168.1.9:8787"}},
+ {"step":"换了地址 · 之后","calls":[],"changed":{}},
+ {"step":"填地址 · 当场","calls":[],"changed":{"addr":{"addrErr":"","addrInput":"http://192.168.1.9:8787"},"addrOpen":true}},
+ {"step":"填地址 · 之后","calls":[],"changed":{}},
+ {"step":"切自动更新 · 当场","calls":["autoUpdate false"],"changed":{"autoUp":false}},
+ {"step":"切自动更新 · 之后","calls":[],"changed":{}},
+ {"step":"开切换面板 · 当场","calls":[],"changed":{"srvSummary":""}},
+ {"step":"开切换面板 · 之后","calls":[],"changed":{}},
+ {"step":"离开 · 当场","calls":["effect lines false"],"changed":{"connectOpen":false}},
+ {"step":"离开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机关于 · web · none": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":null,"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":0,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","onServerBaseChange"],"changed":{}},
+ {"step":"进关于 · 当场","calls":["fetchLatest","effect lines true"],"changed":{}},
+ {"step":"进关于 · 之后","calls":[],"changed":{}},
+ {"step":"展开扫码 · 当场","calls":[],"changed":{"connectOpen":true}},
+ {"step":"展开扫码 · 之后","calls":[],"changed":{}},
+ {"step":"换了地址 · 当场","calls":[],"changed":{"serverHost":"192.168.1.9:8787"}},
+ {"step":"换了地址 · 之后","calls":[],"changed":{}},
+ {"step":"填地址 · 当场","calls":[],"changed":{"addr":{"addrErr":"","addrInput":"http://192.168.1.9:8787"},"addrOpen":true}},
+ {"step":"填地址 · 之后","calls":[],"changed":{}},
+ {"step":"切自动更新 · 当场","calls":["autoUpdate false"],"changed":{"autoUp":false}},
+ {"step":"切自动更新 · 之后","calls":[],"changed":{}},
+ {"step":"开切换面板 · 当场","calls":[],"changed":{"srvSummary":""}},
+ {"step":"开切换面板 · 之后","calls":[],"changed":{}},
+ {"step":"离开 · 当场","calls":["effect lines false"],"changed":{"connectOpen":false}},
+ {"step":"离开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机关于 · 桌面包接口失败": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":null,"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":0,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","changelogSeen","onServerBaseChange"],"changed":{}},
+ {"step":"进关于 · 当场","calls":["fetchLatest","srvInfo.load","srvUpd.load","GET /api/app/desktop","effect lines true"],"changed":{"deskDl":{"loading":true},"srvInfo":{"lan":"http://192.168.1.2:8787","multiUser":false,"publicOrigin":"https://pub.test"},"srvUpd":{"load":"fn","st":{"newer":true},"view":{"label":"更新"}},"srvUpdView":{"label":"更新"}}},
+ {"step":"进关于 · 之后","calls":[],"changed":{"deskDl":{"available":false,"failed":true}}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机关于 · 小工具": [
+ {"step":"建立","calls":["createServerInfo","createLines","createServerAddress ","createServerUpdate","lines.watch"],"all":{"aboutFoot":"","addr":{"addrErr":"","addrInput":""},"addrOpen":false,"appInfo":null,"autoUp":true,"connectOpen":false,"copyPublic":"fn","deskDl":null,"fmtDay":"fn","fmtUptime":"fn","installedCode":0,"lines":{"multi":false,"watch":"fn"},"mb":"fn","openAddr":"fn","pubCopied":false,"serverHost":"bridge.test","srvInfo":null,"srvSummary":"服务器甲 · 共 2 台","srvUpd":{"load":"fn","st":null,"view":null},"srvUpdView":null,"toggleAutoUp":"fn","upLatest":null,"watchBase":"fn","watchOpen":"fn","withTok":"fn"}},
+ {"step":"就绪","calls":["effect lines false","changelogSeen","onServerBaseChange"],"changed":{}},
+ {"step":"算几样 · 当场","calls":["https://bridge.test/x?token=tok%20en |  |  · 4.8 MB |  · 477 MB |  | 2026-01-02"],"changed":{}},
+ {"step":"算几样 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":["off onServerBaseChange"],"timersLeft":0}
+],
+"手机反馈 · 写字、附件、勾选、提交、关掉": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"push"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"写字 · 当场","calls":[],"changed":{"fbText":" 你好 "}},
+ {"step":"写字 · 之后","calls":[],"changed":{}},
+ {"step":"加附件 · 当场","calls":["compress a.png"],"changed":{}},
+ {"step":"加附件 · 之后","calls":["upload a.jpg","upload b.mp4"],"changed":{"fbAtts":[{"name":"a.jpg","kind":"image","url":"blob:a.jpg","path":"/up/a.jpg","pending":false,"progress":1},{"name":"b.mp4","kind":"video","url":null,"path":"/up/b.mp4","pending":false,"progress":1}],"fbErr":"仅支持添加图片或视频"}},
+ {"step":"移除一个 · 当场","calls":[],"changed":{"fbAtts":[{"name":"b.mp4","kind":"video","url":null,"path":"/up/b.mp4","pending":false,"progress":1}]}},
+ {"step":"移除一个 · 之后","calls":[],"changed":{}},
+ {"step":"勾选 · 当场","calls":[],"changed":{"fbConsent":true}},
+ {"step":"勾选 · 之后","calls":[],"changed":{}},
+ {"step":"提交 · 当场","calls":["POST /api/feedback {\"text\":\"你好\",\"screen\":\"claude\",\"attachments\":[{\"path\":\"/up/b.mp4\",\"name\":\"b.mp4\",\"kind\":\"video\"}],\"shareWithDeveloper\":true}"],"changed":{"fbBusy":true,"fbErr":""}},
+ {"step":"提交 · 之后","calls":[],"changed":{"fbAtts":[],"fbBusy":false,"fbDone":true,"fbSentUp":"queued","fbText":""}},
+ {"step":"提交 · 当场","calls":[],"changed":{"fbOpen":false}},
+ {"step":"提交 · 之后","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbConsent":false,"fbDone":false,"fbOpen":true,"fbSentUp":""}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 没写内容": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"push"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"提交 · 当场","calls":[],"changed":{"fbErr":"请输入内容或添加图片、视频"}},
+ {"step":"提交 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 附件还在传": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"push"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"加附件 · 当场","calls":["upload b.mp4"],"changed":{"fbAtts":[{"name":"b.mp4","kind":"video","url":null,"path":null,"pending":true,"progress":0.5}]}},
+ {"step":"加附件 · 之后","calls":[],"changed":{}},
+ {"step":"提交 · 当场","calls":[],"changed":{"fbErr":"附件仍在上传，请稍候"}},
+ {"step":"提交 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 附件失败": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"push"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"加附件 · 当场","calls":["upload b.mp4"],"changed":{"fbAtts":[{"name":"b.mp4","kind":"video","url":null,"path":null,"pending":true,"progress":0.5}]}},
+ {"step":"加附件 · 之后","calls":[],"changed":{"fbAtts":[],"fbErr":"b.mp4 上传失败，请检查网络后重试"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 没开转发时勾选不带出去": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"local"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"写字 · 当场","calls":[],"changed":{"fbConsent":true,"fbText":"x"}},
+ {"step":"写字 · 之后","calls":[],"changed":{}},
+ {"step":"提交 · 当场","calls":["POST /api/feedback {\"text\":\"x\",\"screen\":\"claude\",\"attachments\":[],\"shareWithDeveloper\":false}"],"changed":{"fbBusy":true}},
+ {"step":"提交 · 之后","calls":[],"changed":{"fbBusy":false,"fbDone":true,"fbText":""}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 提交失败：服务器拒绝": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"local"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"写字 · 当场","calls":[],"changed":{"fbText":"x"}},
+ {"step":"写字 · 之后","calls":[],"changed":{}},
+ {"step":"提交 · 当场","calls":["POST /api/feedback {\"text\":\"x\",\"screen\":\"claude\",\"attachments\":[],\"shareWithDeveloper\":false}"],"changed":{"fbBusy":true}},
+ {"step":"提交 · 之后","calls":[],"changed":{"fbBusy":false,"fbErr":"提交失败：太长"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 提交失败：抛错": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"local"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"写字 · 当场","calls":[],"changed":{"fbText":"x"}},
+ {"step":"写字 · 之后","calls":[],"changed":{}},
+ {"step":"提交 · 当场","calls":["POST /api/feedback {\"text\":\"x\",\"screen\":\"claude\",\"attachments\":[],\"shareWithDeveloper\":false}"],"changed":{"fbBusy":true}},
+ {"step":"提交 · 之后","calls":[],"changed":{"fbBusy":false,"fbErr":"提交失败：没有权限"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 提交失败：断线": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"local"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"写字 · 当场","calls":[],"changed":{"fbText":"x"}},
+ {"step":"写字 · 之后","calls":[],"changed":{}},
+ {"step":"提交 · 当场","calls":["POST /api/feedback {\"text\":\"x\",\"screen\":\"claude\",\"attachments\":[],\"shareWithDeveloper\":false}"],"changed":{"fbBusy":true}},
+ {"step":"提交 · 之后","calls":[],"changed":{"fbBusy":false,"fbErr":"提交失败：无法连接服务器"}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+],
+"手机反馈 · 去向开关": [
+ {"step":"建立","calls":["createFeedbackUpstream"],"all":{"fbAtts":[],"fbBusy":false,"fbConsent":false,"fbDest":{"to":"开发者"},"fbDone":false,"fbErr":"","fbFileInput":"undefined","fbInboxLine":"","fbOpen":false,"fbSentUp":"","fbText":"","fbUp":null,"fbUpAdminSub":"sub","fbUpBusy":false,"fbUpNote":"note","onFbFiles":"fn","openFeedback":"fn","removeFbAtt":"fn","submitFeedback":"fn","toggleFbUp":"fn"}},
+ {"step":"就绪","calls":[],"changed":{}},
+ {"step":"没读到时点 · 当场","calls":[],"changed":{}},
+ {"step":"没读到时点 · 之后","calls":[],"changed":{}},
+ {"step":"打开 · 当场","calls":["loadFbUp"],"changed":{"fbOpen":true,"fbUp":{"mode":"push"}}},
+ {"step":"打开 · 之后","calls":[],"changed":{}},
+ {"step":"关 · 当场","calls":["setFbUp false"],"changed":{"fbUp":{"mode":"local"}}},
+ {"step":"关 · 之后","calls":[],"changed":{}},
+ {"step":"开 · 当场","calls":["setFbUp true"],"changed":{"fbUp":{"mode":"push"}}},
+ {"step":"开 · 之后","calls":[],"changed":{}},
+ {"step":"没改成 · 当场","calls":["setFbUp false"],"changed":{"fbErr":"修改失败"}},
+ {"step":"没改成 · 之后","calls":[],"changed":{}},
+ {"step":"销毁","calls":[],"timersLeft":0}
+]
+}

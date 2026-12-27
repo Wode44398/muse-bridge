@@ -22,54 +22,17 @@
 //
 // 层怎么接：`$effect(() => { if (open) return pushBackLayer(close); })`——开着才登记，关了 / 卸载了自动注销。
 // 分页里的层会自动只在那一页上算数（见 pushBackLayer），不用自己判断 ui.screen。
-import { getContext, setContext } from 'svelte';
 import { ui, rootScreen } from './state.svelte.js';
 import { isPageWindow } from './windowPage.svelte.js';
 import { preview, closePreview } from './preview.svelte.js';
 import { closePage, switchPage } from './pageMorph.js';
 import { takeScreenReturn, takeNativeReturn } from './screenReturn.svelte.js';
 import { NATIVE_LAYERS } from './screenReturn.js';
-import { createBackStack, PASS } from './nav/stack.js';
+import { stack } from './nav/layers.js';
 
-export { PASS };
-
-// 同一轮同步更新算一拍（容器层据此认出「和我一起登记的」那几层，见 nav/stack.js）
-let beat = 0, beatArmed = false;
-function tick() {
-  if (!beatArmed) { beatArmed = true; queueMicrotask(() => { beat++; beatArmed = false; }); }
-  return beat;
-}
-const stack = createBackStack({ tick });
-
-// —— 分页作用域 ——
-// 分页是保活的：切走只休眠、组件不卸载，里面开着的层还登记着。每个分页外面包一层 NavScope
-// （components/NavScope.svelte）把自己是哪一屏放进组件上下文；它里面的组件登记返回层时自动带上这一屏，
-// 人在别的屏上按返回就不会去关一个看不见的东西。
-const SCOPE = Symbol('nav.scope');
-/** 给 NavScope 用：把「这棵组件树属于哪一屏」放进上下文。screens() 回一个屏名或一组屏名。 */
-export function setNavScope(screens) { setContext(SCOPE, screens); }
-// 组件初始化和 $effect / onMount 执行期间都读得到组件上下文；事件回调、模块顶层读不到（当全局层）
-function scopeHere() {
-  try { const f = getContext(SCOPE); return typeof f === 'function' ? f() : null; } catch { return null; }
-}
-/** 给 NavScope 自检用：此刻（effect 里）认出来的作用域 */
-export function navScopeHere() { return scopeHere(); }
-
-/**
- * 登记一层返回，回注销函数。fn = 这一层的「退一步」：通常是关掉自己；有好几级的（表单的上一步、文件夹的上一级）
- * 自己决定这一下退一格还是收掉。「这一下不归我管」时 return PASS，交给下面那层。
- *
- *   $effect(() => { if (open) return pushBackLayer(close); });
- *
- * opts.screen：只在这一屏上算数。不给 = 自动取所在分页（在 $effect / onMount / 组件初始化里调才认得出，
- *   分页外面的全局浮层认不出就是全局）；明确给 null = 强制全局。
- * opts.name：给这层起名（排查用；preview / settings / login / routines / drawer 这几个名字「原生返回」会认）。
- * opts.container：容器层（工作区、设置这类里面还会再开层的）——和它同一拍登记的内容留在它上面，见 nav/stack.js。
- */
-export function pushBackLayer(fn, opts = {}) {
-  const screen = opts.screen === undefined ? scopeHere() : opts.screen;
-  return stack.push(fn, { screen, name: opts.name, container: !!opts.container });
-}
+// 登记返回层的那一半在 nav/layers.js：共用控件只引它，不必连带整个主应用
+export { PASS } from './nav/stack.js';
+export { navScopeHere, pushBackLayer, setNavScope } from './nav/layers.js';
 
 /** 这一屏上此刻还开着返回层吗（整页右滑退出这类手势先问它：有层开着就不该把整页划走） */
 export function backLayerOpen(screen = ui.screen) { return stack.count(screen) > 0; }

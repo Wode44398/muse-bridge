@@ -12,7 +12,8 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { agyDataDir } from '../acp/binary.mjs';
+import { refreshAgentStatus } from '@bridge/core/runtime/agent-status.mjs';
+import { agyCredentialsPresent, agyDataDir, agyOnboarded } from '../acp/binary.mjs';
 import { getAccountInternal, localAccountId, noteAccountMeta, resetAccountIdentity } from './accounts.mjs';
 import { clearHostAuth, invalidateAccessToken, setHostAuthStaleCheck } from './oauth.mjs';
 import { deleteAccountQuota } from './quota.mjs';
@@ -79,13 +80,13 @@ function peekTokenFile(dataDir) {
 }
 
 let peekOverride = null;
+// 指定了隔离的 agy 目录（测试实例、隔离部署）：那不是这台电脑桌面版的登录，只认目录里的文件凭据
+const isolated = () => !!(String(process.env.AGY_HOME_DIR || '').trim() || String(process.env.AGY_APP_DATA_DIR || '').trim());
 
 /** 此刻本机 agy 登录的是谁：{ email, writtenAt, store } | { missing:true } | null（读不到） */
 export async function peekHostLogin(dataDir = agyDataDir()) {
   if (peekOverride) return peekOverride(dataDir);
-  // 指定了隔离的 agy 目录（测试实例、隔离部署）：那不是这台电脑桌面版的登录，只认目录里的文件凭据
-  const isolated = !!(String(process.env.AGY_HOME_DIR || '').trim() || String(process.env.AGY_APP_DATA_DIR || '').trim());
-  if (process.platform === 'win32' && !isolated) {
+  if (process.platform === 'win32' && !isolated()) {
     const k = await peekWindowsCredential();
     if (k && !k.missing) return k;
     return peekTokenFile(dataDir) || k;
@@ -98,7 +99,8 @@ const listeners = new Set();
 let clientInfo = () => null;   // acp/index.mjs 注入：主进程的 { startedAt, borrowed }
 let lastCheckAt = 0;
 let lastEmail = '';
-let inflight = null;
+let seen = null;               // 最近一次看到的：true 登录着、false 没登录、null 还没看过或看不出来
+let inflight = null, inflightLook = false;
 let handledStamp = '';
 let switchedAt = 0;            // 最近一次换人对应的登录写入时间：主进程早于它起的，手里还是上一任
 
@@ -128,18 +130,34 @@ export function hostLoginEmail() {
 }
 
 /**
+ * 本机 agy 登录着没有（进程还没报上来时用）。凭据文件在就是；不在的看系统钥匙串最近一次的结果。
+ * 刚启动、钥匙串还没看过的那一小会儿，按走没走完过引导估一下：直接答「没登录」，登录着的人每次重启都会先看到一次「未登录」。
+ */
+export function hostSignedIn() {
+  if (agyCredentialsPresent()) return true;
+  return seen ?? (isolated() ? false : agyOnboarded());
+}
+
+/**
  * 查一次本机登录换没换人。45 秒内重复调用直接返回上次结果；同时只跑一个。
  * 回 { email, changed, restart } | null。
+ * look：只看登没登录，不判换没换人。启动时主进程还没起来，借没借号、几点起的都问不出来：
+ * 这时判，会把借来的号的邮箱记到本机账号上，或让刚起来的进程白重启一次。
  */
-export function checkHostLogin({ force = false } = {}) {
-  if (inflight) return inflight;
+export function checkHostLogin({ force = false, look = false } = {}) {
+  if (inflight) return inflightLook && !look ? inflight.then(() => checkHostLogin({ force })) : inflight;
   if (!force && Date.now() - lastCheckAt < CHECK_GAP_MS) return Promise.resolve(lastEmail ? { email: lastEmail, changed: false, restart: false } : null);
-  lastCheckAt = Date.now();
+  if (!look) lastCheckAt = Date.now();
+  inflightLook = look;
   inflight = (async () => {
     const info = clientInfo() || {};
     if (info.borrowed || info.fake) return null;          // 进程用的是借来的槽位号（或测试的假 agent），本机登录与它无关
     const peek = await peekHostLogin();
-    if (!peek || peek.missing || !peek.email) return null;
+    // 只有 Windows 的凭据管理器读得到：macOS、带钥匙串的 Linux 上「文件里没有」不等于没登录
+    const was = seen;
+    if (peek) seen = !peek.missing || (process.platform === 'win32' || isolated() ? false : null);
+    if (seen !== was) refreshAgentStatus();               // 在终端里登录、退出的，各端的分页名单跟着换
+    if (look || !peek || peek.missing || !peek.email) return null;
     lastEmail = peek.email;
     const lid = localAccountId();
     const acct = lid ? getAccountInternal(lid) : null;
@@ -182,6 +200,7 @@ export function _resetHostLoginForTest() {
   clientInfo = () => null;
   lastCheckAt = 0;
   lastEmail = '';
+  seen = null;
   inflight = null;
   handledStamp = '';
   switchedAt = 0;

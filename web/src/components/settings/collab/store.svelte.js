@@ -94,35 +94,41 @@ export function errMsg(e, { load = false } = {}) {
 
 // —— 读 ——
 let spacesSeq = 0, hintsSeq = 0;
+/** 最近发出的那次读：先发的被它顶掉时跟着它走，等的人拿到的才是新的一份（写完重读核对时，总线恰好也要重拉） */
+let spacesRead = Promise.resolve(), hintsRead = Promise.resolve();
 const memSeq = {};
 
 /** 拉协作空间的完整条目（S4）。老服务端（404）：上限与记忆目录那几组不画，开关照常。 */
 export function loadSpaces() {
   const my = ++spacesSeq;
-  return getSpaces().then((r) => {
-    if (my !== spacesSeq) return;
+  const superseded = () => (spacesRead === p ? undefined : spacesRead);   // 被写入的回包顶掉的，屏幕上已经是新的
+  const p = getSpaces().then((r) => {
+    if (my !== spacesSeq) return superseded();
     const c = cleanSpaces(r);
     collabSet.spaces = c.spaces; collabSet.defaults = c.defaults; collabSet.range = c.range;
     collabSet.builtin = c.builtin; collabSet.global = c.global; collabSet.hasGlobal = c.hasGlobal;
     collabSet.noApi = false; collabSet.loadErr = '';
   }, (e) => {
-    if (my !== spacesSeq) return;
+    if (my !== spacesSeq) return superseded();
     if (e && e.status === 404) { collabSet.noApi = true; collabSet.spaces = null; collabSet.loadErr = ''; return; }
     collabSet.loadErr = isGone(e) ? '' : errMsg(e, { load: true });
   });
+  return (spacesRead = p);
 }
 
 /** 拉擅长表。 */
 export function loadHints() {
   const my = ++hintsSeq;
-  return getAgents().then((r) => {
-    if (my !== hintsSeq) return;
+  const superseded = () => (hintsRead === p ? undefined : hintsRead);
+  const p = getAgents().then((r) => {
+    if (my !== hintsSeq) return superseded();
     collabSet.hints = cleanHints(r && r.agents);
     collabSet.hintsErr = '';
   }, (e) => {
-    if (my !== hintsSeq) return;
+    if (my !== hintsSeq) return superseded();
     collabSet.hintsErr = errMsg(e, { load: true });
   });
+  return (hintsRead = p);
 }
 const cleanHints = (list) => (Array.isArray(list) ? list : []).filter((a) => a && typeof a.id === 'string' && a.id)
   .map((a) => ({ id: a.id, label: String(a.label || a.id), hint: String(a.hint || ''), hintBy: a.hintBy === 'user' ? 'user' : String(a.hintBy || 'default') }));
@@ -138,8 +144,8 @@ export const memOf = (path) => collabSet.mem[normPath(path)] || null;
 
 // —— 挂载计数：第一个面板挂上时拉数据、订阅总线；最后一个卸下时退订 ——
 let mounts = 0, offBus = null;
-/** 面板在 $effect 里调，回卸载函数。 */
-export function mountCollabSettings() {
+/** 面板在 $effect 里调，回卸载函数。read 为假：只订阅，这一次的数据由调用方自己取（新外壳的适配层）。 */
+export function mountCollabSettings(read = true) {
   mounts++;
   if (mounts === 1) untrack(() => {
     offBus = busOn((ev) => {
@@ -149,8 +155,7 @@ export function mountCollabSettings() {
       else if (type === 'collab.agents') loadHints();
       else if (type === 'collab.memory' && ev.ws && collabSet.mem[normPath(ev.ws)] !== undefined) loadMemory(ev.ws);
     });
-    loadSpaces();
-    loadHints();
+    if (read) { loadSpaces(); loadHints(); }
     refreshOverview('settings');
   });
   return () => {
@@ -286,16 +291,18 @@ export function resetLimits(row) {
 const gk = (k) => 'g|lim:' + k;
 /** 全局上限有一发排着或在路上（全局那一组的控件都置灰）。 */
 export const globalBusy = () => Object.keys(collabSet.busy).some((k) => k.startsWith('g|'));
+// 回包换进来：defaults（空间里跟随全局的那几项）当场跟着变；随后的 collab.space 事件会再拉一次整份
+function applyGlobal(r) {
+  const c = cleanSpaces({ defaults: r && r.defaults, range: collabSet.range, builtin: collabSet.builtin, global: r && r.global });
+  if (Object.keys(c.defaults).length) collabSet.defaults = c.defaults;
+  collabSet.global = c.global;
+}
 async function writeGlobal(errKey, limits) {
   if (globalBusy()) { bumpReset(errKey); return false; }
   setBusy(errKey, true);
   setErr(errKey, '');
   try {
-    const r = await setGlobalLimits(limits);
-    // 回包换进来：defaults（空间里跟随全局的那几项）当场跟着变；随后的 collab.space 事件会再拉一次整份
-    const c = cleanSpaces({ defaults: r && r.defaults, range: collabSet.range, builtin: collabSet.builtin, global: r && r.global });
-    if (Object.keys(c.defaults).length) collabSet.defaults = c.defaults;
-    collabSet.global = c.global;
+    applyGlobal(await setGlobalLimits(limits));
     return true;
   } catch (e) {
     setErr(errKey, errMsg(e));
@@ -340,6 +347,41 @@ export async function saveHint(id, text) {
   } finally {
     setBusy(k, false);
   }
+}
+
+// —— 新设置外壳（web/src/settings/adapters/collab、space）用的 ——
+// 同一份状态、同一个写队列；没写成就把原因抛出去，行上的「正在保存」「保存失败」由那边画，不进 err / busy。
+const declined = (msg) => Object.assign(new Error(msg), { rejected: true });
+/** 排一发对某个协作空间的改动，等它有结果。 */
+export async function sendSpace(row, intent) {
+  const res = await writer.enqueue(row.path, row.entry || null, intent);
+  if (res.ok) return { body: res.body };
+  if (res.error) throw res.error;
+  throw declined(res.reason === 'last' ? t('至少保留一个 agent') : res.reason === 'off' ? t('此文件夹已不再是协作空间') : res.reason === 'range' ? t('超出可选范围') : t('保存失败'));
+}
+// 全局上限是整份替换：前一发落定以后才算下一发的请求体
+let globalLine = Promise.resolve();
+/** k 为空 = 四项一起回内置默认；value 为 null = 这一项回内置默认。 */
+export function sendGlobalLimit(k, value) {
+  const run = async () => {
+    const r = k ? limitsWith(collabSet.global, k, value, collabSet.builtin, collabSet.range) : { ok: true, limits: null };
+    if (!r.ok) throw declined(t('超出可选范围'));
+    const got = await setGlobalLimits(r.limits);
+    applyGlobal(got);
+    return got || {};
+  };
+  const p = globalLine.then(run, run);
+  globalLine = p.catch(() => {});
+  return p;
+}
+/** 改擅长表的一句；空 = 恢复默认。 */
+export async function sendHint(id, text) {
+  const b = hintBody(id, text);
+  if (!b.ok) throw declined(t('最多 {n} 字', { n: HINT_MAX }));
+  const r = await setAgentHints(b.hints);
+  if (r && Array.isArray(r.agents)) { hintsSeq++; collabSet.hints = cleanHints(r.agents); }   // 写之前发出的读，回来的是旧的一句
+  refreshOverview('settings');
+  return r || {};
 }
 
 // —— 设置搜索的条目（两套外壳各一种写法；只列此刻看得见的：这套功能开着，协作空间取总览里已开的） ——

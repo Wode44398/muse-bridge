@@ -26,7 +26,7 @@ export function serverUpdateView(st, live = updateInfo.serverRestart) {
     const job = st.job && st.job.via === 'desktop' ? st.job : null;
     // 交给客户端去下了：服务端看不到客户端那头的下载进度，下载失败也只有客户端知道——留着「重试」（客户端正在下 / 正等着装会回 busy，不会下两遍）
     if (job && job.result && job.result.status === 'downloading' && st.newer) {
-      return { sub: t('已交由 {name} 下载 v{v}。下载完成后，将在所有对话结束时自动安装并重启服务端。', { name: (st.device && st.device.name) || t('桌面客户端'), v: job.version || st.latest }), action: st.oneClick ? 'update' : null, label: t('重试'), tone: '', how: st.oneClick ? '' : tr(st.how || '') };
+      return { sub: t('已交由 {name} 下载 v{v}。下载完成后，将在所有对话结束时自动安装并重启服务器。', { name: (st.device && st.device.name) || t('桌面客户端'), v: job.version || st.latest }), action: st.oneClick ? 'update' : null, label: t('重试'), tone: '', how: st.oneClick ? '' : tr(st.how || '') };
     }
     if (st.newer) {
       return {
@@ -42,7 +42,7 @@ export function serverUpdateView(st, live = updateInfo.serverRestart) {
   if (st.form === 'script') {
     const u = st.script || {};
     if (u.running) return { sub: t('正在更新：拉取代码、安装依赖、重新构建前端…'), action: null, label: '', tone: '', how: '' };
-    if (u.exitCode != null && u.exitCode !== 0) return { sub: t('上次更新失败（退出码 {code}），请查看服务端控制台的近期日志。', { code: u.exitCode }), action: 'script', label: t('检查并更新'), tone: 'warn', how: '' };
+    if (u.exitCode != null && u.exitCode !== 0) return { sub: t('上次更新失败（退出码 {code}），请在「服务器管理 › 运行与网络」中查看最近日志。', { code: u.exitCode }), action: 'script', label: t('检查并更新'), tone: 'warn', how: '' };
     if (u.result === 'updated') return { sub: t('新代码已就绪'), action: null, label: '', tone: '', how: '' };
     if (u.result === 'unchanged') return { sub: t('已是最新版本'), action: 'script', label: t('检查并更新'), tone: '', how: '' };
     return { sub: cur ? 'v' + cur : '', action: 'script', label: t('检查并更新'), tone: '', how: '' };
@@ -51,7 +51,7 @@ export function serverUpdateView(st, live = updateInfo.serverRestart) {
 }
 
 // 点完「一键更新」那一句（服务端回 { via, result | update }；result 是桌面客户端的回答，见 runtime/server-update.mjs）
-function resultNote(r, st) {
+export function resultNote(r, st) {
   if (!r) return '';
   if (r.via === 'script') return t('已开始更新，完成后将在空闲时重启');
   const res = r.result || {};

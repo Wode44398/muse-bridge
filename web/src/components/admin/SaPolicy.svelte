@@ -4,14 +4,21 @@
   // 数据面 /api/admin/policy（存 config.json 的 policy 键，即时生效）。个人额度在「用户」页按人覆盖。
   // 管理员不受限；服务账号（QQ 机器人这类）不吃默认额度、不受成员功能开关管。
   import { api } from '../../lib/api.js';
-  import { sa, saToast, saConfirm, loadUsers } from '../../lib/serverAdmin.svelte.js';
-  import { costNote } from '../../lib/me.js';
+  import { sa, saToast, saConfirm } from '../../lib/serverAdmin.svelte.js';
+  import { adoptPolicy } from '../../lib/agentSettings.svelte.js';
+  import { askLend, costNote } from '../../lib/me.js';
   import { t, tc, tr } from '../../lib/i18n.js';
+  import { formOf, isDirty, mergeForm } from './policyForm.js';
 
   let p = $state(null);               // { register, quota:{...}, maxUserTurns, maxParallelPerUser, maxRoutinesPerUser, member:{...}, timezone }
   let regOpen = $state(false);
-  let form = $state({ dayTurns: '', weekTurns: '', dayCostUsd: '', weekCostUsd: '', dayMedia: '', dayVideo: '', maxUserTurns: '', maxParallelPerUser: '', maxRoutinesPerUser: '', timezone: '' });
+  let base = $state(formOf(null));     // 上次服务端给的表单值，与 form 比较得出未保存的改动
+  let form = $state(formOf(null));
+  const dirty = $derived(isDirty(form, base));
+  let saves = 0;                      // 保存过几次：读取途中有过保存，读到的就是旧值，丢弃
   let busy = $state(false);
+  let boxOn = $state(false);           // 开着成员沙箱：成员只能用自己的 Antigravity 账号，那一项不起作用
+  api.get('/api/admin/access').then((r) => { boxOn = !['off', 'unsupported', undefined].includes(r?.box?.state); }, () => {});
 
   const FIELDS = [
     { k: 'dayTurns', label: t('单日轮次上限'), unit: tc('admin', '轮'), step: 1 },
@@ -30,26 +37,33 @@
     { k: 'video', label: t('生成视频'), sub: t('Veo 视频，单次费用最高') },
   ];
 
-  function fill(r) {
+  function fill(r, sent = null) {
     p = r.policy; regOpen = !!r.registrationOpen;
-    const q = p.quota || {};
-    form = {
-      ...Object.fromEntries(FIELDS.map((f) => [f.k, q[f.k] ?? ''])),
-      maxUserTurns: p.maxUserTurns || '', maxParallelPerUser: p.maxParallelPerUser || '', maxRoutinesPerUser: p.maxRoutinesPerUser || '',
-      timezone: p.timezone || '',
-    };
+    adoptPolicy(r);
+    const next = formOf(p);
+    form = mergeForm(form, base, next, sent);
+    base = next;
   }
-  async function load() { try { fill(await api.get('/api/admin/policy')); } catch (e) { saToast(t('读取失败：{reason}', { reason: tr(String(e?.message || e)) }), true); } }
+  async function load({ quiet = false } = {}) {
+    const at = saves;
+    try {
+      const r = await api.get('/api/admin/policy');
+      if (at === saves) fill(r);
+    } catch (e) { if (!quiet) saToast(t('读取失败：{reason}', { reason: tr(String(e?.message || e)) }), true); }
+  }
   $effect(() => { sa.tick; load(); });
 
-  async function save(patch, okMsg = t('已保存')) {
-    if (busy) return; busy = true;
+  async function save(patch, okMsg = t('已保存'), sent = null) {
+    if (busy) return; busy = true; saves++;
     try {
       const r = await api.post('/api/admin/policy', patch);
       if (r?.error) throw new Error(r.error);
-      fill({ policy: r.policy, registrationOpen: r.registrationOpen });
+      fill({ policy: r.policy, registrationOpen: r.registrationOpen }, sent);
       saToast(okMsg);
-    } catch (e) { saToast(tr(e?.body?.error || e?.message) || t('保存失败'), true); }
+    } catch (e) {
+      saToast(tr(e?.body?.error || e?.message) || t('保存失败'), true);
+      await load({ quiet: true });   // 回应丢在半路时可能已经写进去了，开关要回到服务器上的值
+    }
     busy = false;
   }
   const toggleRegister = () => save({ register: !p.register }, p.register ? t('已关闭注册') : t('已开放邀请码注册'));
@@ -61,17 +75,23 @@
       maxParallelPerUser: num(form.maxParallelPerUser),
       maxRoutinesPerUser: num(form.maxRoutinesPerUser),
       timezone: String(form.timezone || '').trim() || 'Asia/Shanghai',
-    });
+    }, t('已保存'), { ...form });
   }
   const toggleMember = (k) => save({ member: { [k]: !p.member?.[k] } }, p.member?.[k] ? t('已对成员关闭') : t('已对成员开放'));
+  // 向成员提供的几样：键、行上的字、条款限制
+  const LEND = [
+    ['hostSubscription', 'claude', t('允许成员使用服务器的 Claude 订阅'), t('根据 Anthropic 服务条款，个人订阅仅限本人使用，不得提供给他人')],
+    ['hostChatgpt', 'chatgpt', t('允许成员使用服务器的 ChatGPT 订阅'), t('用于 Codex；根据 OpenAI 服务条款，ChatGPT 登录不得用于商业或托管服务')],
+    ['hostAgy', 'agy', t('允许成员使用服务器的 Antigravity 账号'), t('根据 Google 服务条款，个人额度仅限本人使用，不得分给多个用户')],
+  ];
+  async function toggleLend(key, which) {
+    const next = !p.member[key], q = askLend(next, which);   // 问的是哪个就存哪个：确认框开着时别的设备可能刚改过
+    if (await saConfirm(q.title, q.body, { yes: q.yes })) save({ member: { [key]: next } }, next ? t('已对成员开放') : t('已对成员关闭'));
+  }
   async function useRecommended() {
-    // 给程序用的号（QQ 机器人这类）没标服务账号的话，它和它铸的聊天快照也会按成员限额：手上有快照的点名，没有也提一句
-    await loadUsers();   // 用户列表可能还没拉过（没进过「用户」页）
-    const bots = (sa.users || []).filter((u) => u.snapMinter && !u.service).map((u) => u.name);
-    const warn = bots.length
-      ? t('以下账号已创建聊天快照，但尚未设为服务账号：{names}。应用推荐值后，这些账号及其快照将受成员额度限制。供程序使用的账号请先在「用户」页面设为服务账号。', { names: bots.join(', ') })
-      : t('供程序使用的账号（例如 QQ 机器人）请先在「用户」页面设为服务账号，否则这些账号及其创建的聊天快照将受成员额度限制。');
-    if (!(await saConfirm(t('应用推荐额度？'), t('默认额度、全局与单人并发上限、单人定时任务上限及成员高消耗功能将改为推荐值。已单独为用户设置的额度不受影响。') + ' ' + warn, { yes: t('应用推荐值') }))) return;
+    // 给程序用的号（QQ 机器人这类）没标服务账号的话，也会按成员限额
+    const warn = t('供程序使用的账号（例如 QQ 机器人）请先在「用户」页面设为服务账号，否则将受成员额度限制。');
+    if (!(await saConfirm(t('应用推荐额度？'), t('默认额度、全局与单人并发上限、单人定时任务上限及成员高消耗功能将改为推荐值。已单独为用户设置的额度不受影响。') + (dirty ? ' ' + t('表单中未保存的更改将保留，不会自动提交。') : '') + ' ' + warn, { yes: t('应用推荐值') }))) return;
     save({ preset: 'recommended' }, t('已应用推荐值'));
   }
 </script>
@@ -117,6 +137,7 @@
       </label>
     </div>
     <div class="acts">
+      {#if dirty}<span class="unsaved" role="status">{t('有未保存的更改')}</span>{/if}
       <button class="sa-btn" onclick={useRecommended} disabled={busy}>{t('应用推荐值')}</button>
       <button class="sa-btn pri" onclick={saveQuota} disabled={busy}>{t('保存')}</button>
     </div>
@@ -136,6 +157,21 @@
       {/each}
     </div>
   </div>
+
+  {#if p.member?.hostSubscription !== undefined}
+    <div class="sa-card" style="margin-top:14px">
+      <div class="sa-card-h">{t('向成员提供')}</div>
+      <div class="sa-rows">
+        {#each LEND.filter(([key]) => p.member[key] !== undefined) as [key, which, label, sub] (key)}
+          {@const shut = key === 'hostAgy' && boxOn}
+          <div class="sa-row">
+            <span class="sa-row-tx"><span>{label}</span><small>{shut ? t('成员沙箱已启用，成员只能使用自己的账号') : sub}</small></span>
+            <button class="sa-sw" class:on={p.member[key] && !shut} disabled={busy || shut} onclick={() => toggleLend(key, which)} aria-label={label}><span class="sa-sw-knob"></span></button>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
 {/if}
 
 <style>
@@ -145,6 +181,7 @@
   .fi { display: flex; align-items: center; gap: 8px; }
   .fi em { font-style: normal; font-size: 12.5px; color: var(--sa-tx3); flex: none; }
   .fi .sa-in { height: 40px; }
-  .acts { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 18px 16px; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 18px 16px; }
+  .unsaved { font-size: 12.5px; color: var(--sa-tx2); margin-right: 4px; }
   .sa-sw:disabled { opacity: .4; cursor: default; }
 </style>

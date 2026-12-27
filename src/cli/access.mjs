@@ -18,6 +18,7 @@
 // 只用 node 内置模块 + runtime/qr.mjs，不读 config/index.mjs（那边导入即建目录、缺令牌就退出）。
 import os from 'node:os';
 import { encodeQr, qrTerminal } from '../runtime/qr.mjs';
+import { fleetManaged, fleetTokenHash, FLEET_TOKEN_HINT } from '../config/fleet.mjs';
 
 const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
 
@@ -184,7 +185,7 @@ export function fmtRemain(expiresAt, now = Date.now()) {
 export function formatTicket(t, { qr = {}, round = 0, now = Date.now(), docker = false, cli = cliPrefix() } = {}) {
   const out = [];
   out.push('');
-  out.push(round ? '  ── 上一张过期了，换一张（3 分钟内有效，只能用一次）──' : '  ── 手机扫码连接这台服务器（3 分钟内有效，只能用一次）──');
+  out.push(round ? '  ── 上一张过期了，换一张（3 分钟内有效，只能用一次）──' : '  ── 手机扫码登录这台服务器（3 分钟内有效，只能用一次）──');
   out.push(renderQr(t.url, qr).split('\n').map((l) => '  ' + l).join('\n'));
   out.push('  配对码：' + (t.codeText || t.code || '') + '    地址：' + (t.origin || '') + (t.expiresAt ? '    ' + fmtRemain(t.expiresAt, now) + '后过期' : ''));
   if (t.reachable === false) {
@@ -192,11 +193,11 @@ export function formatTicket(t, { qr = {}, round = 0, now = Date.now(), docker =
       ? '  注意：容器内无法获取宿主机地址，二维码中仅有 ' + (t.origin || '本机地址') + '，手机无法连接。请先开启公网访问；或使用局域网直连：'
         + '在 .env 中设置 BRIDGE_BIND=0.0.0.0，重启后运行\n        ' + cli + ' pair --origin=http://<本机局域网 IP>:<端口>'
       : t.why === 'loopback'
-        ? '  注意：服务端仅监听本机（127.0.0.1），手机无法连接二维码中的局域网地址 ' + (t.origin || '') + '。请先开启公网访问（控制台「服务控制 → 公网访问」），\n'
+        ? '  注意：服务器仅监听本机（127.0.0.1），手机无法连接二维码中的局域网地址 ' + (t.origin || '') + '。请先开启公网访问（「服务器管理 › 运行与网络 › 公网访问」），\n'
           + '        或改为监听局域网：通过 install.sh 安装的请加 --lan 重新运行，其余方式请设置 BRIDGE_HOST=0.0.0.0（或 config.json 的 "bindHost"）后重启。'
         : '  注意：此服务器仅允许本机访问（无局域网地址，也未开启公网访问），手机无法连接。请先开启公网访问或局域网直连。');
   }
-  out.push('  手机 App 首屏点「扫码连接」；没装 App 用系统相机扫，直接在浏览器里打开。没有相机就在 App 里填地址和配对码。');
+  out.push('  手机 App 首屏点「扫码登录」；没装 App 用系统相机扫，直接在浏览器里打开。没有相机就在 App 里填地址和配对码。');
   return out.join('\n');
 }
 
@@ -221,8 +222,8 @@ export async function runPairing({ port, auths, once = false, json = false, maxR
   for (let round = 0; round < Math.max(1, maxRounds) && !interrupted; round++) {
     const m = await mintConnect(port, auths, { via: 'cli', origin, fetchImpl });
     if (!m.ok) {
-      if (m.reason === 'down') err('连不上 http://127.0.0.1:' + port + '——服务端在跑吗？（刚启动的话加 --wait 等它起来）');
-      else if (m.reason === 'unsupported') err('这个版本的服务端还不支持扫码配对：先更新服务端，或用访问令牌登录（' + cli + ' show-token）。');
+      if (m.reason === 'down') err('连不上 http://127.0.0.1:' + port + '——服务器在跑吗？（刚启动的话加 --wait 等它起来）');
+      else if (m.reason === 'unsupported') err('这个版本的服务器还不支持扫码配对：先更新服务器，或用访问令牌登录（' + cli + ' show-token）。');
       else if (m.reason === 'unauthorized') err('没有能出配对码的凭据（' + (m.detail || '访问令牌 / 主机密钥都不对') + '）：用 BRIDGE_TOKEN=<令牌> 或 --token-stdin 给访问令牌。');
       else err('出码失败：' + m.detail);
       return 1;
@@ -252,7 +253,7 @@ export async function runPairing({ port, auths, once = false, json = false, maxR
       if (v.status === 'pending') continue;
       if (v.status === 'redeemed') {
         out('  ✓ 已连接：' + (v.device || '手机') + (v.ip ? '（' + v.ip + '）' : '') + (v.kind === 'admin' ? '，以管理员身份登录。' : '。'));
-        out('    不是你？在控制台「用户 › 管理员登录」里吊销它。');
+        out('    不是你？在「服务器管理 › 用户 › 管理员登录」里吊销它。');
         return 0;
       }
       status = v.status || 'expired';
@@ -270,23 +271,33 @@ export async function runPairing({ port, auths, once = false, json = false, maxR
  * 不打印任何凭据（S6：stdout 常被重定向落盘）。
  */
 export function startupLines({ deploy, port, bindHost, publicOrigin = '', tokenHashOnly = false, fresh = false, env = process.env } = {}) {
+  if (fleetTokenHash(env)) return ['  接入  : ' + FLEET_TOKEN_HINT];
   const cli = cliPrefix(env);
   if (!deploy || !deploy.headless) {
-    return fresh ? ['  配对  : 手机扫码连接——' + cli + ' pair'] : [];
+    return fresh ? ['  配对  : 手机扫码登录——' + cli + ' pair'] : [];
   }
   const urls = accessUrls({ deploy, port, bindHost, publicOrigin, env });
   const lines = [];
   lines.push('  接入  : ' + urls.map((u) => u.note + ' ' + u.url).join(' · '));
   if (deploy.profile !== 'docker' && (bindHost || deploy.listenHost) === '127.0.0.1') {
-    lines.push('          只听本机：对外请开「设置 › 服务端 › 服务控制 › 公网访问」，或反代 / 隧道；局域网直连设 BRIDGE_HOST=0.0.0.0');
+    lines.push('          只听本机：对外请开「服务器管理 › 运行与网络 › 公网访问」，或反代 / 隧道；局域网直连设 BRIDGE_HOST=0.0.0.0');
   }
   lines.push('  令牌  : ' + (tokenHashOnly
     ? 'config.json 只存哈希，明文只在安装时显示过一次（忘了：' + cli + ' token --hash 重新生成，重启后生效，管理员登录全部下线）'
     : cli + ' show-token'));
-  lines.push('  配对  : ' + cli + ' pair —— 终端里出二维码，手机 App 首屏「扫码连接」');
+  lines.push('  配对  : ' + cli + ' pair —— 终端里出二维码，手机 App 首屏「扫码登录」');
   lines.push('  详情  : ' + cli + ' access');
   return lines;
 }
+
+export function startupTokenLabel(token, hash) {
+  if (fleetTokenHash()) return '由托管平台管理';
+  return token ? token.slice(0, 4) + '…（完整值见 config.json，不进日志）' : hash ? '（config.json 只存哈希；明文只在生成时显示过）' : '(none)';
+}
+
+export const startupIngressLabel = () => fleetManaged()
+  ? '由托管平台管理'
+  : '「服务器管理 › 运行与网络 › 公网访问」（快速隧道 / Cloudflare 命名隧道 / 自己的域名）';
 
 /**
  * server.mjs 监听成功后调一次：打「怎么连」几行；首次启动（刚生成 config.json）且 stdout 是终端（有人在前台看着，

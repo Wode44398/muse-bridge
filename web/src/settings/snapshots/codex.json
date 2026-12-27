@@ -1,0 +1,695 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {},
+ "完全信任成员的网页": {
+  "agents/codex | agent:codex": [
+   "[common] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.common：panel AgentCommon",
+   "[mine] ? agents.need.codex 属于 [\"\",\"login\"] 且 who:member",
+   "codex.archivedMine：link → agents/codex/archived ? 看目标页",
+   "[all] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.pages：panel AgentPages"
+  ],
+  "agents/codex/accounts ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[mine] | who:member",
+   "codexPool.shared.list：list",
+   "[closed] ? who:member 且 codexPool.closed",
+   "codexOwn.closed：status codexPool.shut",
+   "[source] ? who:member 且 codexPool.held 且 codexPool.choose",
+   "codexOwn.source：choice codexPool.source",
+   "codexOwn.ownToShared：toggle codexPool.ownToShared ? codexPool.own 且 codexPool.source = \"own\" 且 codexPool.sharedOk",
+   "codexOwn.sharedToOwn：toggle codexPool.sharedToOwn ? codexPool.own 且 codexPool.source = \"shared\" 且 codexPool.count",
+   "[list] ? （who:admin 或 who:member 且 codexPool.held 或 who:member 且 codexPool.canAdd）",
+   "codexPool.list：list",
+   "codexOwn.add：link → 弹层 codex/OwnCodex ? who:member 且 codexPool.canAdd",
+   "[limit] ? （who:admin 或 who:member 且 codexPool.own 且 codexPool.count）",
+   "codexPool.auto：toggle",
+   "codexPool.strategy：choice ? codexPool.auto"
+  ],
+  "agents/codex/account ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 codexPool.held）": [
+   "[own] ? who:member 且 codexPool.held",
+   "codexOwnAccount.email：status codexPool.email ? codexPool.email",
+   "codexOwnAccount.login：link → 弹层 codex/OwnCodex ? codexPool.relogin",
+   "codexOwnAccount.key：link → 弹层 codex/OwnCodex ? codexPool.rekey",
+   "[set]",
+   "codexAccount.use：action codexPool.activate ? codexPool.idle",
+   "codexAccount.label：text codexPool.label ? codexPool.editable",
+   "codexAccount.order：status codexPool.order ? codexPool.many",
+   "codexAccount.order › up：codexPool.moveUp ? codexPool.up",
+   "codexAccount.order › down：codexPool.moveDown ? codexPool.down",
+   "codexAccount.freeze：panel AgentFreeze ? codexPool.freezable",
+   "[drop] ? who:member 且 codexPool.held",
+   "codexOwnAccount.remove：action codexPool.delete，危险，要确认"
+  ],
+  "agents/codex/new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[given] | who:member",
+   "codex.myApproval：status",
+   "codex.mySandbox：status",
+   "codex.myRuns：status"
+  ],
+  "agents/codex/archived ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codex.archivedList：list codex.archived"
+  ],
+  "agents/codex/device ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codexLocal.promptSuggestions：toggle",
+   "codexLocal.splitUltra：toggle",
+   "codexLocal.brief：toggle",
+   "codexLocal.tokenUsage：toggle",
+   "codexLocal.tokenSpeed：toggle",
+   "[feel]",
+   "codexLocal.sound：toggle",
+   "codexLocal.sound › hear：codexLocal.hear",
+   "codexLocal.pet：toggle ? codexLocal.pets",
+   "codexLocal.petName：choice ? codexLocal.pets 且 codexLocal.pet"
+  ]
+ },
+ "管理员的手机": {
+  "agents/codex | agent:codex": [
+   "[setup] | who:admin",
+   "codexSetup.install：action agents.install.codex ? agents.need.codex = \"install\" 且 agents.remote.codex",
+   "codexSetup.upload：link → plugins/manage@pages ? agents.need.codex = \"install\" 且 非（agents.remote.codex）",
+   "codexSetup.login：link → agents/codex/account-new ? agents.need.codex = \"login\"",
+   "[common] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.common：panel AgentCommon",
+   "[tools] ? agents.need.codex 属于 [\"\",\"login\"] 且 who:admin",
+   "codex.skills：link → shared/skills",
+   "[all] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.pages：panel AgentPages"
+  ],
+  "agents/codex/accounts ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 codexPool.held 或 who:member 且 codexPool.canAdd）",
+   "[list] › refresh：codexPool.refresh | who:admin",
+   "codexPool.list：list",
+   "codexPool.add：link → agents/codex/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 codexPool.own 且 codexPool.count）",
+   "codexPool.auto：toggle",
+   "codexPool.strategy：choice ? codexPool.auto",
+   "codexPool.seamless：toggle ? who:admin 且 codexPool.auto"
+  ],
+  "agents/codex/account ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 codexPool.held）": [
+   "[state] | who:admin",
+   "codexAccount.login：status codexPool.login",
+   "codexAccount.email：status codexPool.email ? codexPool.email",
+   "codexAccount.host：status codexPool.host",
+   "codexAccount.host › restart：codexPool.restart，要确认",
+   "codexAccount.cooling：status codexPool.cooling",
+   "codexAccount.relogin：link → 弹层 codex/Login ? codexPool.chatgpt",
+   "[set]",
+   "codexAccount.use：action codexPool.activate ? codexPool.idle",
+   "codexAccount.label：text codexPool.label ? codexPool.editable",
+   "codexAccount.shared：toggle codexPool.shared | who:admin 且 multiUser:true",
+   "codexAccount.order：status codexPool.order ? codexPool.many",
+   "codexAccount.order › up：codexPool.moveUp ? codexPool.up",
+   "codexAccount.order › down：codexPool.moveDown ? codexPool.down",
+   "codexAccount.freeze：panel AgentFreeze ? codexPool.freezable",
+   "codexAccount.disabled：toggle codexPool.disabled | who:admin",
+   "[resets] ? who:admin 且 codexPool.resets",
+   "codexAccount.reset：action codexPool.useReset，危险，要确认",
+   "[remove] | who:admin",
+   "codexAccount.delete：action codexPool.delete，危险，要确认 ? codexPool.removable"
+  ],
+  "agents/codex/account-new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexNew.form：panel codex/NewAccount",
+   "codexNew.form › codexNew.login",
+   "codexNew.form › codexNew.key"
+  ],
+  "agents/codex/new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main] | who:admin",
+   "codex.approval：choice",
+   "codex.sandbox：choice",
+   "codex.network：toggle ? codex.sandbox = \"workspace-write\"",
+   "codex.webSearch：choice",
+   "codex.verbosity：choice",
+   "codex.summary：choice"
+  ],
+  "agents/codex/chat ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.askUser：toggle",
+   "codex.askWait：toggle",
+   "codex.goals：toggle",
+   "[style]",
+   "codex.baseStyle：choice",
+   "codex.warmth：choice",
+   "codex.enthusiasm：choice",
+   "codex.formatting：choice",
+   "codex.emoji：choice",
+   "codex.resetStyle：action ? codex.styled",
+   "[words]",
+   "codex.instructions：text，改成  时确认"
+  ],
+  "agents/codex/memory ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexMemory.enabled：toggle",
+   "codexMemory.allowTools：toggle ? codexMemory.enabled",
+   "codexMemory.why：status ? codexMemory.why",
+   "[text] ? 非（codexMemory.why）",
+   "codexMemory.view：panel codex/MemoryText",
+   "codexMemory.view › codexMemory.text",
+   "codexMemory.reset：action，危险，要确认"
+  ],
+  "agents/codex/sessions ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.archivedOpen：link → agents/codex/archived ? 看目标页",
+   "[desktop]",
+   "codexDesktop.auto：toggle",
+   "codexDesktop.pick：panel codex/Import",
+   "codexDesktop.pick › codexDesktop.scan"
+  ],
+  "agents/codex/archived ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codex.archivedList：list codex.archived"
+  ],
+  "agents/codex/safety ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin 且 multiUser:true": [
+   "[members]",
+   "codex.memberApproval：choice",
+   "codex.memberSandbox：choice",
+   "codex.memberRuns：choice"
+  ],
+  "agents/codex/device ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codexLocal.promptSuggestions：toggle",
+   "codexLocal.splitUltra：toggle",
+   "codexLocal.brief：toggle",
+   "codexLocal.tokenUsage：toggle",
+   "codexLocal.tokenSpeed：toggle",
+   "[feel]",
+   "codexLocal.sound：toggle",
+   "codexLocal.sound › hear：codexLocal.hear",
+   "codexLocal.haptics：toggle | cap:vibrate 且 on:android/web",
+   "codexLocal.pet：toggle ? codexLocal.pets",
+   "codexLocal.petName：choice ? codexLocal.pets 且 codexLocal.pet"
+  ],
+  "agents/codex/advanced ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "codex.runtime：panel AgentRuntime",
+   "codex.runtime › codexRuntime.current",
+   "codex.runtime › codexRuntime.latest",
+   "[process]",
+   "codex.idle：choice"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "agents/codex | agent:codex": [
+   "[setup] | who:admin",
+   "codexSetup.install：action agents.install.codex ? agents.need.codex = \"install\" 且 agents.remote.codex",
+   "codexSetup.upload：link → plugins/manage@pages ? agents.need.codex = \"install\" 且 非（agents.remote.codex）",
+   "codexSetup.login：link → agents/codex/account-new ? agents.need.codex = \"login\"",
+   "[common] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.common：panel AgentCommon",
+   "[tools] ? agents.need.codex 属于 [\"\",\"login\"] 且 who:admin",
+   "codex.skills：link → shared/skills",
+   "[all] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.pages：panel AgentPages"
+  ],
+  "agents/codex/accounts ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 codexPool.held 或 who:member 且 codexPool.canAdd）",
+   "[list] › refresh：codexPool.refresh | who:admin",
+   "codexPool.list：list",
+   "codexPool.add：link → agents/codex/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 codexPool.own 且 codexPool.count）",
+   "codexPool.auto：toggle",
+   "codexPool.strategy：choice ? codexPool.auto",
+   "codexPool.seamless：toggle ? who:admin 且 codexPool.auto"
+  ],
+  "agents/codex/account ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 codexPool.held）": [
+   "[state] | who:admin",
+   "codexAccount.login：status codexPool.login",
+   "codexAccount.email：status codexPool.email ? codexPool.email",
+   "codexAccount.host：status codexPool.host",
+   "codexAccount.host › restart：codexPool.restart，要确认",
+   "codexAccount.cooling：status codexPool.cooling",
+   "codexAccount.relogin：link → 弹层 codex/Login ? codexPool.chatgpt",
+   "[set]",
+   "codexAccount.use：action codexPool.activate ? codexPool.idle",
+   "codexAccount.label：text codexPool.label ? codexPool.editable",
+   "codexAccount.shared：toggle codexPool.shared | who:admin 且 multiUser:true",
+   "codexAccount.order：status codexPool.order ? codexPool.many",
+   "codexAccount.order › up：codexPool.moveUp ? codexPool.up",
+   "codexAccount.order › down：codexPool.moveDown ? codexPool.down",
+   "codexAccount.freeze：panel AgentFreeze ? codexPool.freezable",
+   "codexAccount.disabled：toggle codexPool.disabled | who:admin",
+   "[resets] ? who:admin 且 codexPool.resets",
+   "codexAccount.reset：action codexPool.useReset，危险，要确认",
+   "[remove] | who:admin",
+   "codexAccount.delete：action codexPool.delete，危险，要确认 ? codexPool.removable"
+  ],
+  "agents/codex/account-new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexNew.form：panel codex/NewAccount",
+   "codexNew.form › codexNew.login",
+   "codexNew.form › codexNew.key"
+  ],
+  "agents/codex/new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main] | who:admin",
+   "codex.approval：choice",
+   "codex.sandbox：choice",
+   "codex.network：toggle ? codex.sandbox = \"workspace-write\"",
+   "codex.webSearch：choice",
+   "codex.verbosity：choice",
+   "codex.summary：choice"
+  ],
+  "agents/codex/chat ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.askUser：toggle",
+   "codex.askWait：toggle",
+   "codex.goals：toggle",
+   "[style]",
+   "codex.baseStyle：choice",
+   "codex.warmth：choice",
+   "codex.enthusiasm：choice",
+   "codex.formatting：choice",
+   "codex.emoji：choice",
+   "codex.resetStyle：action ? codex.styled",
+   "[words]",
+   "codex.instructions：text，改成  时确认"
+  ],
+  "agents/codex/memory ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexMemory.enabled：toggle",
+   "codexMemory.allowTools：toggle ? codexMemory.enabled",
+   "codexMemory.why：status ? codexMemory.why",
+   "[text] ? 非（codexMemory.why）",
+   "codexMemory.view：panel codex/MemoryText",
+   "codexMemory.view › codexMemory.text",
+   "codexMemory.reset：action，危险，要确认"
+  ],
+  "agents/codex/sessions ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.archivedOpen：link → agents/codex/archived ? 看目标页",
+   "[desktop]",
+   "codexDesktop.auto：toggle",
+   "codexDesktop.pick：panel codex/Import",
+   "codexDesktop.pick › codexDesktop.scan"
+  ],
+  "agents/codex/archived ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codex.archivedList：list codex.archived"
+  ],
+  "agents/codex/safety ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin 且 multiUser:true": [
+   "[members]",
+   "codex.memberApproval：choice",
+   "codex.memberSandbox：choice",
+   "codex.memberRuns：choice"
+  ],
+  "agents/codex/device ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codexLocal.promptSuggestions：toggle",
+   "codexLocal.splitUltra：toggle",
+   "codexLocal.brief：toggle",
+   "codexLocal.tokenUsage：toggle",
+   "codexLocal.tokenSpeed：toggle",
+   "[feel]",
+   "codexLocal.sound：toggle",
+   "codexLocal.sound › hear：codexLocal.hear",
+   "codexLocal.pet：toggle ? codexLocal.pets",
+   "codexLocal.petName：choice ? codexLocal.pets 且 codexLocal.pet"
+  ],
+  "agents/codex/advanced ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "codex.runtime：panel AgentRuntime",
+   "codex.runtime › codexRuntime.current",
+   "codex.runtime › codexRuntime.latest",
+   "[process]",
+   "codex.idle：choice"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "agents/codex | agent:codex": [
+   "[setup] | who:admin",
+   "codexSetup.install：action agents.install.codex ? agents.need.codex = \"install\" 且 agents.remote.codex",
+   "codexSetup.upload：link → plugins/manage@pages ? agents.need.codex = \"install\" 且 非（agents.remote.codex）",
+   "codexSetup.login：link → agents/codex/account-new ? agents.need.codex = \"login\"",
+   "[common] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.common：panel AgentCommon",
+   "[tools] ? agents.need.codex 属于 [\"\",\"login\"] 且 who:admin",
+   "codex.skills：link → shared/skills",
+   "[all] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.pages：panel AgentPages"
+  ],
+  "agents/codex/accounts ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 codexPool.held 或 who:member 且 codexPool.canAdd）",
+   "[list] › refresh：codexPool.refresh | who:admin",
+   "codexPool.list：list",
+   "codexPool.add：link → agents/codex/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 codexPool.own 且 codexPool.count）",
+   "codexPool.auto：toggle",
+   "codexPool.strategy：choice ? codexPool.auto",
+   "codexPool.seamless：toggle ? who:admin 且 codexPool.auto"
+  ],
+  "agents/codex/account ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 codexPool.held）": [
+   "[state] | who:admin",
+   "codexAccount.login：status codexPool.login",
+   "codexAccount.email：status codexPool.email ? codexPool.email",
+   "codexAccount.host：status codexPool.host",
+   "codexAccount.host › restart：codexPool.restart，要确认",
+   "codexAccount.cooling：status codexPool.cooling",
+   "codexAccount.relogin：link → 弹层 codex/Login ? codexPool.chatgpt",
+   "[set]",
+   "codexAccount.use：action codexPool.activate ? codexPool.idle",
+   "codexAccount.label：text codexPool.label ? codexPool.editable",
+   "codexAccount.shared：toggle codexPool.shared | who:admin 且 multiUser:true",
+   "codexAccount.order：status codexPool.order ? codexPool.many",
+   "codexAccount.order › up：codexPool.moveUp ? codexPool.up",
+   "codexAccount.order › down：codexPool.moveDown ? codexPool.down",
+   "codexAccount.freeze：panel AgentFreeze ? codexPool.freezable",
+   "codexAccount.disabled：toggle codexPool.disabled | who:admin",
+   "[resets] ? who:admin 且 codexPool.resets",
+   "codexAccount.reset：action codexPool.useReset，危险，要确认",
+   "[remove] | who:admin",
+   "codexAccount.delete：action codexPool.delete，危险，要确认 ? codexPool.removable"
+  ],
+  "agents/codex/account-new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexNew.form：panel codex/NewAccount",
+   "codexNew.form › codexNew.login",
+   "codexNew.form › codexNew.key"
+  ],
+  "agents/codex/new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main] | who:admin",
+   "codex.approval：choice",
+   "codex.sandbox：choice",
+   "codex.network：toggle ? codex.sandbox = \"workspace-write\"",
+   "codex.webSearch：choice",
+   "codex.verbosity：choice",
+   "codex.summary：choice"
+  ],
+  "agents/codex/chat ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.askUser：toggle",
+   "codex.askWait：toggle",
+   "codex.goals：toggle",
+   "[style]",
+   "codex.baseStyle：choice",
+   "codex.warmth：choice",
+   "codex.enthusiasm：choice",
+   "codex.formatting：choice",
+   "codex.emoji：choice",
+   "codex.resetStyle：action ? codex.styled",
+   "[words]",
+   "codex.instructions：text，改成  时确认"
+  ],
+  "agents/codex/memory ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexMemory.enabled：toggle",
+   "codexMemory.allowTools：toggle ? codexMemory.enabled",
+   "codexMemory.why：status ? codexMemory.why",
+   "[text] ? 非（codexMemory.why）",
+   "codexMemory.view：panel codex/MemoryText",
+   "codexMemory.view › codexMemory.text",
+   "codexMemory.reset：action，危险，要确认"
+  ],
+  "agents/codex/sessions ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.archivedOpen：link → agents/codex/archived ? 看目标页",
+   "[desktop]",
+   "codexDesktop.auto：toggle",
+   "codexDesktop.pick：panel codex/Import",
+   "codexDesktop.pick › codexDesktop.scan"
+  ],
+  "agents/codex/archived ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codex.archivedList：list codex.archived"
+  ],
+  "agents/codex/safety ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin 且 multiUser:true": [
+   "[members]",
+   "codex.memberApproval：choice",
+   "codex.memberSandbox：choice",
+   "codex.memberRuns：choice"
+  ],
+  "agents/codex/device ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codexLocal.promptSuggestions：toggle",
+   "codexLocal.splitUltra：toggle",
+   "codexLocal.brief：toggle",
+   "codexLocal.tokenUsage：toggle",
+   "codexLocal.tokenSpeed：toggle",
+   "[feel]",
+   "codexLocal.sound：toggle",
+   "codexLocal.sound › hear：codexLocal.hear",
+   "codexLocal.pet：toggle ? codexLocal.pets",
+   "codexLocal.petName：choice ? codexLocal.pets 且 codexLocal.pet"
+  ],
+  "agents/codex/advanced ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "codex.runtime：panel AgentRuntime",
+   "codex.runtime › codexRuntime.current",
+   "codex.runtime › codexRuntime.latest",
+   "[process]",
+   "codex.idle：choice"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "agents/codex | agent:codex": [
+   "[setup] | who:admin",
+   "codexSetup.install：action agents.install.codex ? agents.need.codex = \"install\" 且 agents.remote.codex",
+   "codexSetup.upload：link → plugins/manage@pages ? agents.need.codex = \"install\" 且 非（agents.remote.codex）",
+   "codexSetup.login：link → agents/codex/account-new ? agents.need.codex = \"login\"",
+   "[common] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.common：panel AgentCommon",
+   "[tools] ? agents.need.codex 属于 [\"\",\"login\"] 且 who:admin",
+   "codex.skills：link → shared/skills",
+   "[all] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.pages：panel AgentPages"
+  ],
+  "agents/codex/accounts ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 codexPool.held 或 who:member 且 codexPool.canAdd）",
+   "[list] › refresh：codexPool.refresh | who:admin",
+   "codexPool.list：list",
+   "codexPool.add：link → agents/codex/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 codexPool.own 且 codexPool.count）",
+   "codexPool.auto：toggle",
+   "codexPool.strategy：choice ? codexPool.auto",
+   "codexPool.seamless：toggle ? who:admin 且 codexPool.auto"
+  ],
+  "agents/codex/account ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 codexPool.held）": [
+   "[state] | who:admin",
+   "codexAccount.login：status codexPool.login",
+   "codexAccount.email：status codexPool.email ? codexPool.email",
+   "codexAccount.host：status codexPool.host",
+   "codexAccount.host › restart：codexPool.restart，要确认",
+   "codexAccount.cooling：status codexPool.cooling",
+   "codexAccount.relogin：link → 弹层 codex/Login ? codexPool.chatgpt",
+   "[set]",
+   "codexAccount.use：action codexPool.activate ? codexPool.idle",
+   "codexAccount.label：text codexPool.label ? codexPool.editable",
+   "codexAccount.shared：toggle codexPool.shared | who:admin 且 multiUser:true",
+   "codexAccount.order：status codexPool.order ? codexPool.many",
+   "codexAccount.order › up：codexPool.moveUp ? codexPool.up",
+   "codexAccount.order › down：codexPool.moveDown ? codexPool.down",
+   "codexAccount.freeze：panel AgentFreeze ? codexPool.freezable",
+   "codexAccount.disabled：toggle codexPool.disabled | who:admin",
+   "[resets] ? who:admin 且 codexPool.resets",
+   "codexAccount.reset：action codexPool.useReset，危险，要确认",
+   "[remove] | who:admin",
+   "codexAccount.delete：action codexPool.delete，危险，要确认 ? codexPool.removable"
+  ],
+  "agents/codex/account-new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexNew.form：panel codex/NewAccount",
+   "codexNew.form › codexNew.login",
+   "codexNew.form › codexNew.key"
+  ],
+  "agents/codex/new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main] | who:admin",
+   "codex.approval：choice",
+   "codex.sandbox：choice",
+   "codex.network：toggle ? codex.sandbox = \"workspace-write\"",
+   "codex.webSearch：choice",
+   "codex.verbosity：choice",
+   "codex.summary：choice"
+  ],
+  "agents/codex/chat ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.askUser：toggle",
+   "codex.askWait：toggle",
+   "codex.goals：toggle",
+   "[style]",
+   "codex.baseStyle：choice",
+   "codex.warmth：choice",
+   "codex.enthusiasm：choice",
+   "codex.formatting：choice",
+   "codex.emoji：choice",
+   "codex.resetStyle：action ? codex.styled",
+   "[words]",
+   "codex.instructions：text，改成  时确认"
+  ],
+  "agents/codex/memory ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexMemory.enabled：toggle",
+   "codexMemory.allowTools：toggle ? codexMemory.enabled",
+   "codexMemory.why：status ? codexMemory.why",
+   "[text] ? 非（codexMemory.why）",
+   "codexMemory.view：panel codex/MemoryText",
+   "codexMemory.view › codexMemory.text",
+   "codexMemory.reset：action，危险，要确认"
+  ],
+  "agents/codex/sessions ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.archivedOpen：link → agents/codex/archived ? 看目标页",
+   "[desktop]",
+   "codexDesktop.auto：toggle",
+   "codexDesktop.pick：panel codex/Import",
+   "codexDesktop.pick › codexDesktop.scan"
+  ],
+  "agents/codex/archived ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codex.archivedList：list codex.archived"
+  ],
+  "agents/codex/safety ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin 且 multiUser:true": [
+   "[members]",
+   "codex.memberApproval：choice",
+   "codex.memberSandbox：choice",
+   "codex.memberRuns：choice"
+  ],
+  "agents/codex/device ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codexLocal.promptSuggestions：toggle",
+   "codexLocal.splitUltra：toggle",
+   "codexLocal.brief：toggle",
+   "codexLocal.tokenUsage：toggle",
+   "codexLocal.tokenSpeed：toggle",
+   "[feel]",
+   "codexLocal.sound：toggle",
+   "codexLocal.sound › hear：codexLocal.hear",
+   "codexLocal.pet：toggle ? codexLocal.pets",
+   "codexLocal.petName：choice ? codexLocal.pets 且 codexLocal.pet"
+  ],
+  "agents/codex/advanced ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "codex.runtime：panel AgentRuntime",
+   "codex.runtime › codexRuntime.current",
+   "codex.runtime › codexRuntime.latest",
+   "[process]",
+   "codex.idle：choice"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "agents/codex | agent:codex": [
+   "[setup] | who:admin",
+   "codexSetup.install：action agents.install.codex ? agents.need.codex = \"install\" 且 agents.remote.codex",
+   "codexSetup.upload：link → plugins/manage@pages ? agents.need.codex = \"install\" 且 非（agents.remote.codex）",
+   "codexSetup.login：link → agents/codex/account-new ? agents.need.codex = \"login\"",
+   "[common] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.common：panel AgentCommon",
+   "[tools] ? agents.need.codex 属于 [\"\",\"login\"] 且 who:admin",
+   "codex.skills：link → shared/skills",
+   "[all] ? agents.need.codex 属于 [\"\",\"login\"]",
+   "codex.pages：panel AgentPages"
+  ],
+  "agents/codex/accounts ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 codexPool.held 或 who:member 且 codexPool.canAdd）",
+   "[list] › refresh：codexPool.refresh | who:admin",
+   "codexPool.list：list",
+   "codexPool.add：link → agents/codex/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 codexPool.own 且 codexPool.count）",
+   "codexPool.auto：toggle",
+   "codexPool.strategy：choice ? codexPool.auto",
+   "codexPool.seamless：toggle ? who:admin 且 codexPool.auto"
+  ],
+  "agents/codex/account ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 codexPool.held）": [
+   "[state] | who:admin",
+   "codexAccount.login：status codexPool.login",
+   "codexAccount.email：status codexPool.email ? codexPool.email",
+   "codexAccount.host：status codexPool.host",
+   "codexAccount.host › restart：codexPool.restart，要确认",
+   "codexAccount.cooling：status codexPool.cooling",
+   "codexAccount.relogin：link → 弹层 codex/Login ? codexPool.chatgpt",
+   "[set]",
+   "codexAccount.use：action codexPool.activate ? codexPool.idle",
+   "codexAccount.label：text codexPool.label ? codexPool.editable",
+   "codexAccount.shared：toggle codexPool.shared | who:admin 且 multiUser:true",
+   "codexAccount.order：status codexPool.order ? codexPool.many",
+   "codexAccount.order › up：codexPool.moveUp ? codexPool.up",
+   "codexAccount.order › down：codexPool.moveDown ? codexPool.down",
+   "codexAccount.freeze：panel AgentFreeze ? codexPool.freezable",
+   "codexAccount.disabled：toggle codexPool.disabled | who:admin",
+   "[resets] ? who:admin 且 codexPool.resets",
+   "codexAccount.reset：action codexPool.useReset，危险，要确认",
+   "[remove] | who:admin",
+   "codexAccount.delete：action codexPool.delete，危险，要确认 ? codexPool.removable"
+  ],
+  "agents/codex/account-new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexNew.form：panel codex/NewAccount",
+   "codexNew.form › codexNew.login",
+   "codexNew.form › codexNew.key"
+  ],
+  "agents/codex/new ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main] | who:admin",
+   "codex.approval：choice",
+   "codex.sandbox：choice",
+   "codex.network：toggle ? codex.sandbox = \"workspace-write\"",
+   "codex.webSearch：choice",
+   "codex.verbosity：choice",
+   "codex.summary：choice"
+  ],
+  "agents/codex/chat ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.askUser：toggle",
+   "codex.askWait：toggle",
+   "codex.goals：toggle",
+   "[style]",
+   "codex.baseStyle：choice",
+   "codex.warmth：choice",
+   "codex.enthusiasm：choice",
+   "codex.formatting：choice",
+   "codex.emoji：choice",
+   "codex.resetStyle：action ? codex.styled",
+   "[words]",
+   "codex.instructions：text，改成  时确认"
+  ],
+  "agents/codex/memory ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codexMemory.enabled：toggle",
+   "codexMemory.allowTools：toggle ? codexMemory.enabled",
+   "codexMemory.why：status ? codexMemory.why",
+   "[text] ? 非（codexMemory.why）",
+   "codexMemory.view：panel codex/MemoryText",
+   "codexMemory.view › codexMemory.text",
+   "codexMemory.reset：action，危险，要确认"
+  ],
+  "agents/codex/sessions ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "codex.archivedOpen：link → agents/codex/archived ? 看目标页",
+   "[desktop]",
+   "codexDesktop.auto：toggle",
+   "codexDesktop.pick：panel codex/Import",
+   "codexDesktop.pick › codexDesktop.scan"
+  ],
+  "agents/codex/archived ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codex.archivedList：list codex.archived"
+  ],
+  "agents/codex/safety ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin 且 multiUser:true": [
+   "[members]",
+   "codex.memberApproval：choice",
+   "codex.memberSandbox：choice",
+   "codex.memberRuns：choice"
+  ],
+  "agents/codex/device ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"]": [
+   "[main]",
+   "codexLocal.promptSuggestions：toggle",
+   "codexLocal.splitUltra：toggle",
+   "codexLocal.brief：toggle",
+   "codexLocal.tokenUsage：toggle",
+   "codexLocal.tokenSpeed：toggle",
+   "[feel]",
+   "codexLocal.sound：toggle",
+   "codexLocal.sound › hear：codexLocal.hear",
+   "codexLocal.pet：toggle ? codexLocal.pets",
+   "codexLocal.petName：choice ? codexLocal.pets 且 codexLocal.pet"
+  ],
+  "agents/codex/advanced ? agent:codex 且 agents.need.codex 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "codex.runtime：panel AgentRuntime",
+   "codex.runtime › codexRuntime.current",
+   "codex.runtime › codexRuntime.latest",
+   "[process]",
+   "codex.idle：choice"
+  ]
+ },
+ "只开一个分页的管理员": {}
+}

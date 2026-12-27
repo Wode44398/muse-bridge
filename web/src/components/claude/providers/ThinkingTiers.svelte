@@ -25,10 +25,13 @@
   //   effortDefault 没选档位时用哪档（'' = 不发，厂商默认）
   //   effortField   写进哪个字段（点分路径；空 = OpenAI 协议 reasoning_effort、Anthropic 协议 output_config.effort）
   //   alwaysThinks  不发参数也会思考：不剥历史思考块，OpenAI 协议回传 reasoning_content
+  import { getContext } from 'svelte';
+  import Pick from '../../../look/Pick.svelte';
   import SSegmented from '../../settings/SSegmented.svelte';
   import SToggle from '../../settings/SToggle.svelte';
 
   let { model = $bindable(), protocol = 'anthropic' } = $props();
+  const look = getContext('hub-look');   // 从新设置外壳里打开的：下拉换成多孔桥那一种
 
   const MODES = $derived([
     { value: 'none', label: t('不思考') },
@@ -134,10 +137,10 @@
       <div class="tfoot">
         {#if model.efforts.length < 8}<button type="button" class="btn sm ghost" onclick={addTier}>＋ {t('添加档位')}</button>{/if}
         <label class="dflt"><span>{t('默认档位')}</span>
-          <select class="in sel" bind:value={model.effortDefault}>
+          {#if look?.()}<Pick label={t('默认档位')} options={[{ value: '', label: t('不发送（厂商默认）') }, ...model.efforts.filter((x) => x.id).map((x) => ({ value: x.id, label: x.name || x.id }))]} value={model.effortDefault || ''} onchange={(v) => (model.effortDefault = v)} />{:else}<select class="in sel" bind:value={model.effortDefault}>
             <option value="">{t('不发送（厂商默认）')}</option>
             {#each model.efforts as row, i (i)}{#if row.id}<option value={row.id}>{row.name || row.id}</option>{/if}{/each}
-          </select>
+          </select>{/if}
         </label>
       </div>
       {#if problem}<div class="err">{problem}</div>{/if}

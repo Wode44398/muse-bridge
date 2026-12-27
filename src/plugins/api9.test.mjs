@@ -60,7 +60,7 @@ test('菜单清单按身份过滤；形态 = mode:<插件>/<模式>；插件停�
   assert.equal(host[0].labelEn, 'Blank');
   assert.equal(host[0].icon, 'M4 2h8v12H4z');
   assert.deepEqual(CM.runModesFor(MEMBER).filter((m) => m.plugin === id).map((m) => m.label), ['共享'], 'who 缺省只给主机本人');
-  assert.deepEqual(CM.runModesFor({ ...HOST, snap: { token: 't' } }), [], '快照访客没有');
+  assert.deepEqual(CM.runModesFor({ ...HOST, snap: { token: 't' } }), [], '插件沙箱没有');
   assert.ok(CM.modeFor(HOST, shape));
   assert.equal(CM.modeFor(MEMBER, shape), null);
   assert.equal(CM.isModeShape(shape), true);

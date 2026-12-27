@@ -15,12 +15,12 @@
   import { t, tc } from '../lib/i18n.js';
   import { liquidPress } from '../lib/liquid/press.js';
   import SideNavIcon from './claude/SideNavIcon.svelte';
-  // hideMenu：不出汉堡（侧列两档的侧栏开关由宿主另挂，快照页 / 分屏格没有侧栏）
-  // sat=false：宿主自己已经吃掉安全区（快照页在根容器加了 padding-top），别再叠一次
+  // hideMenu：不出汉堡（侧列两档的侧栏开关由宿主另挂，分屏格没有侧栏）
+  // sat=false：宿主自己已经吃掉安全区，别再叠一次
   // split：分屏里的一格；onClose 给了就在工具组末尾多一颗 ✕（关掉这一格）——工作台展开时宿主
   //   要把同一个 onClose 交给 ClaudeDock（toolsClose），那边的工具组照样有 ✕
   // onNew：「新对话」（S1-6）。手机形态塞进右上胶囊的最前面；侧列形态那颗挨着侧栏开关的圆钮归 SidebarToggle。
-  //   宿主不给就不出（快照页、分屏格）。newQuick：正开着临时对话，这颗换成「新建临时对话」（图标与文字随之换）。
+  //   宿主不给就不出（分屏格）。newQuick：正开着临时对话，这颗换成「新建临时对话」（图标与文字随之换）。
   let { onMenu, onDock, onNew = null, newQuick = false, hideMenu = false, sat = true, split = false, onClose = null, tools = false } = $props();
   const top = $derived(sat ? 'calc(var(--sat) + 10px)' : '10px');
   const flat = typeof matchMedia !== 'undefined' && !matchMedia('(pointer: coarse)').matches;

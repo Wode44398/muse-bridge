@@ -6,9 +6,11 @@
   import { untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
   import { uiConfirm } from '../../lib/dialogs.js';
-  import { codex, leadOf, sessionMeta, forkThread, archiveThread, deleteThread, errText } from '../../lib/codex/store.svelte.js';
+  import { codex, leadOf, sessionMeta, refreshSessions, forkThread, archiveThread, deleteThread, errText } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop, openPop } from '../../lib/codex/ui.svelte.js';
   import { resumeCommand, typeIntoCodexTerminal, copyText } from '../../lib/codex/chrome/terminal.js';
+  import { groupMenuItems } from '../../lib/collab/groupActs.svelte.js';
+  import { originOf } from '../../lib/collabFamily.svelte.js';
   import Popover from './Popover.svelte';
   import Icon from './Icon.svelte';
 
@@ -30,8 +32,17 @@
     if (!open) return;
     untrack(() => {
       if (keep) { keep = false; return; }
-      busy = ''; copied = false; resumeNote = ''; err = '';
+      busy = ''; copied = false; resumeNote = ''; err = ''; picking = false;
     });
+  });
+
+  // 工作组：全组暂停 / 继续、退出、加入（四个分页共用的判断）。只在菜单开着时算；结果跟着推送上屏，失败由提示条说明
+  let picking = $state(false);
+  async function runGroupItem(it) { if ((await it.run()) && it.moves) refreshSessions(); }
+  const groupItems = $derived.by(() => {
+    if (!open || !id) return [];
+    const s = sessionMeta(id), p = s && codex.projects.find((x) => x.id === s.projectId);
+    return groupMenuItems('codex', { id, folder: p ? { id: p.id, path: p.path } : null, parent: !!originOf('codex', id) }, { picking, onpick: () => { picking = !picking; } });
   });
 
   const later = (ms, fn) => setTimeout(fn, ms);
@@ -115,6 +126,16 @@
       {#if resumeNote}<Icon name="check" class="done-ck" />{:else}<span class="sub mono">codex resume</span>{/if}
     </button>
   </div>
+  {#if groupItems.length}
+    <div class="pop-sep"></div>
+    <div class="pop-sec">
+      {#each groupItems as it (it.key)}
+        <button class="mi" role="menuitem" disabled={it.busy} aria-expanded={it.stay ? it.open : undefined} onclick={() => { if (!it.stay) closePop('thread'); runGroupItem(it); }}>
+          <span class="mi-ico gi" aria-hidden="true">{@html it.svg}</span><span class="lb one">{it.label}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
   <div class="pop-sep"></div>
   <div class="pop-sec">
     <button class="mi" role="menuitem" disabled={!!busy && busy !== 'archive'} onclick={archive}>
@@ -129,6 +150,9 @@
 </Popover>
 
 <style>
+  .gi { display: inline-flex; flex: none; }
+  .gi :global(svg) { width: 100%; height: 100%; }
+  .one { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .tm-err { display: flex; gap: 7px; align-items: flex-start; margin: 0; padding: 2px 16px 12px; color: var(--fg2); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
   .tm-err :global(svg) { width: 14px; height: 14px; margin-top: 1px; flex: none; color: var(--warn); }
 </style>

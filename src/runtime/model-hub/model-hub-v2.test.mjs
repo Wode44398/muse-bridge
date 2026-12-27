@@ -18,8 +18,9 @@ delete process.env.VERTEX_PROJECT;
 
 const S = await import('../model-services.mjs');
 const R = await import('./registry.mjs');
+const C = { ...(await import('./catalog.mjs')), ...R._catalogForTests };   // 主机那一份的目录
 const G = await import('./gateway.mjs');
-const C = await import('./catalog.mjs');
+
 const L = await import('./studio-link.mjs');
 const D = await import('./detect.mjs');
 const O = await import('./overview.mjs');

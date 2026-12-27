@@ -63,7 +63,7 @@ export default {
   '出现无响应、运行缓慢或错误时，可导出诊断包并发送给维护者。诊断包包含本轮的事件记录、服务输出、体检结果与版本信息，不含对话内容与密钥。':
     'If something is unresponsive, slow, or failing, export a diagnostic report and send it to the maintainer. It includes this turn’s event log, service output, health check results, and version info, but no chat content or keys.',
   '未命名对话': 'Untitled chat',
-  '服务端 {sha}': 'Server {sha}',
+  '服务器 {sha}': 'Server {sha}',
   '协议 {n}': 'Protocol {n}',
   '请输入数字': 'Enter a number',
   '不能小于 {n}': 'Must be at least {n}',

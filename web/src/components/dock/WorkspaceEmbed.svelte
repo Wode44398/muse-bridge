@@ -10,13 +10,12 @@
   //   · 手机 / 触屏 / 底部 sheet        → FilesPanel（iOS 文件 app 那套）
   // 折叠屏展开态宽度够但仍是手指，所以判据必须是「宽 + 指针精度」两条，缺一不可。
   //
-  // 公开快照访客恒走 FilesPanel：只有它有 guest 形态（去掉分享铸造/发给 AI 这些不属于访客的入口）。
   import FilesPanel from '../FilesPanel.svelte';
   import FilesDesktop from '../FilesDesktop.svelte';
   import { pointer } from '../../lib/layout.svelte.js';
 
   let {
-    wide = false, guest = false, ws = '', rootName = '', initialPath = null, initialOpen = '',
+    wide = false, ws = '', rootName = '', initialPath = null, initialOpen = '',
     previewHost = '', onExit = null,
     // sessionKey：这张文件卡的挂载键（宿主 + 工作空间 + 定位目标）。同一个键重挂（工作区换形态）时接着刚才的文件夹、
     // initialOpen 不再重放，见 lib/files/wsSession.js；不给＝每次挂载都从起点来
@@ -27,12 +26,12 @@
     theme = '',
   } = $props();
 
-  const desktopUi = $derived(wide && pointer.fine && !guest);
+  const desktopUi = $derived(wide && pointer.fine);
 </script>
 
 <!-- hostChrome：三家宿主都给文件视图配了和别的工具同款的标题行 / 收起钮，页面自己的返回只管上一级 -->
 {#if desktopUi}
   <FilesDesktop embedded hostChrome workspaceRoot={ws} home={home || ws} {rootName} {initialPath} {initialOpen} {sessionKey} {previewHost} {onExit} {theme} />
 {:else}
-  <FilesPanel hostChrome {guest} workspaceRoot={ws} {rootName} {initialPath} {initialOpen} {sessionKey} {previewHost} {onExit} {theme} />
+  <FilesPanel hostChrome workspaceRoot={ws} {rootName} {initialPath} {initialOpen} {sessionKey} {previewHost} {onExit} {theme} />
 {/if}

@@ -7,6 +7,7 @@ import * as pool from '../pool/index.mjs';
 import { ownsThread, threadAccount, forgetThread } from '../ownership.mjs';
 import { forgetOwner } from '../agents/codex/adopt.mjs';
 import { codexGenKey } from '../agents/codex/gen.mjs';
+import { eraseRecords } from '../member/records.mjs';
 
 /**
  * 删掉侧车、归属台账、认领登记，再让所属号的进程删线程记录（删不掉也算删了：侧车与台账已经没了，没人再打得开它）。
@@ -27,5 +28,7 @@ export async function deleteCodexThread(ctx, sessionId) {
   forgetOwner(id);
   let codexDeleted = false;
   try { if (route?.server) codexDeleted = !!(await route.server.deleteThread(id)); } catch {}
+  // 进沙箱的成员：换过号的会在几处留底，一并删掉
+  if (eraseRecords(ctx, id)) codexDeleted = true;
   return { ok: true, codexDeleted };
 }

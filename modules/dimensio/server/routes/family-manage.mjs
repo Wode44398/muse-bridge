@@ -4,7 +4,7 @@
 // 确认：内核要用户点头时调 opts.confirm(question, detail)。这条接口上没有能弹卡的人——请求没带 confirmed:true 就记下问句、答「没同意」，
 // 回复里带 confirm:{ question, detail }；harness 在它那边弹卡（tools/ask-first.ts confirmCard），用户同意了带 confirmed:true 重发同一个请求。
 import {
-  describeFor, configureFor, stopFor, manageFor, targetOf, driverOf, describeText, configureText, manageText,
+  describeFor, configureFor, stopFor, stopExtras, manageFor, targetOf, driverOf, describeText, configureText, manageText,
 } from '@bridge/core/runtime/session-family.mjs';
 import { labelOf } from '@bridge/core/collab/drivers.mjs';
 
@@ -56,7 +56,7 @@ const whoOf = (r, to) => `${labelOf((r && r.agent) || 'claude')} 会话「${(r &
 function stopText(r, who) {
   if (!r || !r.ok) return '没有停：' + String((r && r.reason) || '原因不明');
   return r.wasRunning
-    ? `已停下${who}这一轮。已经改过的东西留在原处；要它接着做，用 SendMessage 给它发消息。`
+    ? `已停下${who}这一轮。已经改过的东西留在原处；要它接着做，用 SendMessage 给它发消息。${stopExtras(r)}`
     : `${who}现在没在跑，不用停。`;
 }
 

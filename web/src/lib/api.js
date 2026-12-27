@@ -170,6 +170,7 @@ export const api = {
   saveQuickChat: (id, base, label) => req('POST', '/api/claude/quick/save', { id, base, quick: 2, ...(label ? { label } : {}) }),
   // 继续保留：回收时钟从头算 → { id, expiresAt }
   keepQuickChat: (id) => req('POST', '/api/claude/quick/keep', { id }),
+  readQuickChats: (items) => req('POST', '/api/claude/quick/read', { items }),   // 看过了：侧栏折着时不再列它们
   // 临时对话回收站 → { items }；恢复 → { project }
   recycledQuickChats: () => req('GET', '/api/claude/quick/recycled'),
   restoreQuickChat: (id) => req('POST', '/api/claude/quick/restore', { id }),

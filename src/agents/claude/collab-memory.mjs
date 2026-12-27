@@ -1,7 +1,7 @@
 // Claude 接上协作空间的共用记忆（协作第 5 期 M2，设计第 2.1 节；第 15 节为准）。
 //
 // 前提同记忆内核：这个会话的工作目录在某个协作空间里、Claude 参与这个空间、空间的记忆目录已经钉住（memoryForSync 有值），
-// 并且不是净室轮、不是快照访客。不满足时 claudeMemoryPlan 回 OFF：没有 settings、没有规矩段、不挂钩子、不加目录——
+// 并且不是净室轮、不是插件沙箱。不满足时 claudeMemoryPlan 回 OFF：没有 settings、没有规矩段、不挂钩子、不加目录——
 // 协作空间外的 sdkSettings / appendText / 钩子表 / 预热签名与改动前逐字相同。
 //
 //   claudeMemoryPlan(ctx, { cwd, snap, clean, member })   一次算好：{ on, info, settings, brief, addDirs, fenceRoots, autoOff }

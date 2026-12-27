@@ -71,17 +71,17 @@ export {
   FAMILY_REQ, FAMILY_MAX_MSG, _setReplayWakeDelay, ensureFamilyLoaded, _resetFamily, _reloadFamily, _inbox, _limits,
 } from './session-family/state.mjs';
 export {
-  familyLink, childrenOf, rootOfFamily, familySnapshot, familyMaps, addLink, forgetSession, agentOf, _claudeOwnCached,
+  familyLink, childrenOf, rootOfFamily, familySnapshot, familyMaps, addLink, removeLink, forgetSession, agentOf, _claudeOwnCached,
   isClaudeSession, _setDriverForTest, resolveTarget, reportModeOf, REPORT_PARAM_DESC,
 } from './session-family/links.mjs';
 export {
   lastReport, reportOf, linkedSessions, sessionFileOf, lastActiveOf, sessionTitleOf,
 } from './session-family/status.mjs';
 export {
-  familyTurnStart, rememberReplay, familyPeerTurn, familyTurnEnded, familyAgentTurnEnded, familyAgentTurnStart, familyAgentSettled, turnFamilyOf,
+  familyTurnStart, rememberReplay, familyPeerTurn, familyTurnEnded, familySegmentEnded, takeUnanswered, followFamily, familyAgentTurnEnded, familyAgentTurnStart, familyAgentSettled, turnFamilyOf,
 } from './session-family/turn.mjs';
 export {
-  wakeSoon, wakeDue, _setWakeTiming, _wakeTimerOf,
+  wakeSoon, clearStreak, wakeDue, _setWakeTiming, _wakeTimerOf,
 } from './session-family/wake.mjs';
 export {
   _bodyFor,
@@ -107,7 +107,7 @@ export {
 } from './session-family/reparent.mjs';
 export {
   ACTIONS, driverOf, targetOf, actionsOf, describeSession, configureSession, stopSession, manageSession,
-  describeFor, configureFor, stopFor, manageFor, describeText, configureText, manageText,
+  describeFor, configureFor, stopFor, stopExtras, manageFor, describeText, configureText, manageText,
 } from './session-family/manage.mjs';
 export { defuseEnvelopes, envelopeNonce } from './session-family/envelopes.mjs';
 export { resolveProject, projectChoices, parentCtxFor } from './session-family/projects.mjs';

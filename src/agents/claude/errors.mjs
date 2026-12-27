@@ -1,6 +1,7 @@
 import { sessionPaths } from '../../runtime/paths.mjs';
 import { sanitizeSessionThinking } from '../../runtime/session-sanitize.mjs';
 import { classifyError } from '../../runtime/status.mjs';
+import { noteNetOutcome } from './net-interrupt.mjs';
 
 // 一轮出错时怎么认、怎么说。
 
@@ -50,6 +51,7 @@ export function reportRunError(run, err) {
     const em = String((err && err.message) || err || '');
     if (isThinkingBlockError(em)) emitThinkingError(run);
     else {
+      if (!run.doneEmitted) noteNetOutcome(run, err, err);   // 答完之后才抛的（收尾时 CLI 退了）不算这一轮断网
       const c = classifyError(err);
       run.send({ type: 'error', kind: c.kind, title: c.title, hint: c.hint, resetsAt: c.resetsAt || 0, message: c.hint ? (c.title + ' — ' + c.hint) : c.title });
     }

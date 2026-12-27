@@ -385,13 +385,15 @@ export function createFdOps(P) {
   }
   const fmtExpire = formatShareExpiry;
 
-  async function aiMaterial(it, direct = false) {
+  // at：这一项属于哪个位置。拖拽在起拖时拍下（拖到一半可以切去别的位置），其余调用就是此刻
+  const aiScope = () => ({ pcFs: P.pcFs, locationId: P.locationId, srvRoot: P.srvRoot });
+  async function aiMaterial(it, direct = false, at = aiScope()) {
     const kind = it.isDir ? 'folder' : (kindOf(it.name) === 'img' ? 'image' : 'file');
     try {
       // 这台电脑的文件：服务端摸不到，现读现传（文件夹给 Claude 走设备引用）
-      if (P.pcFs) return await pcLocalMaterial({ rel: it.rel, name: it.name, isDir: it.isDir, locationId: P.locationId, forClaude: direct });
-      const up = await api.fileToUpload(it.rel, !direct, P.srvRoot);
-      return { path: up.path, name: up.name, kind, url: kind === 'image' ? cloudFileUrl(it.rel, { ws: P.srvRoot }) : null };
+      if (at.pcFs) return await pcLocalMaterial({ rel: it.rel, name: it.name, isDir: it.isDir, locationId: at.locationId, forClaude: direct });
+      const up = await api.fileToUpload(it.rel, !direct, at.srvRoot);
+      return { path: up.path, name: up.name, kind, url: kind === 'image' ? cloudFileUrl(it.rel, { ws: at.srvRoot }) : null };
     } catch (e) { P.toast(t('准备失败：{reason}', { reason: tr(e.body?.error || e.message || '') })); return null; }
   }
   async function aiTextContent(it) {
@@ -406,6 +408,7 @@ export function createFdOps(P) {
   return {
     get addLocation() { return addLocation; },
     get aiMaterial() { return aiMaterial; },
+    get aiScope() { return aiScope; },
     get aiTextContent() { return aiTextContent; },
     get canCompress() { return canCompress; },
     get commitRename() { return commitRename; },

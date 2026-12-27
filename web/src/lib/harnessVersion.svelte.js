@@ -12,7 +12,7 @@ const stores = {};
 /** 某个 agent 的运行组件状态（同一 agent 全页共用一份）。挂载时 watch()，卸载时调它返回的函数。 */
 export function harnessOf(agent) {
   if (stores[agent]) return stores[agent];
-  const s = $state({ st: null, gone: false, busy: '', err: '' });
+  const s = $state({ st: null, gone: false, lost: false, busy: '', err: '' });
   let timer = null;
   let watchers = 0;
   let autoChecked = false;
@@ -29,10 +29,10 @@ export function harnessOf(agent) {
   async function load() {
     try {
       s.st = await api.get(`/api/harness/${agent}`);
-      s.gone = false;
+      s.gone = false; s.lost = false;
     } catch (e) {
       // 不是管理员 / 老服务端没有这个接口 / 扩展没装：整块不出现
-      if (e?.status === 401 || e?.status === 403 || e?.status === 404) { s.gone = true; s.st = null; }
+      if (e?.status === 401 || e?.status === 403 || e?.status === 404) { s.gone = true; s.st = null; } else s.lost = true;
     }
     schedule();
     if (!autoChecked && s.st && !s.busy && (!s.st.checkedAt || Date.now() - s.st.checkedAt > STALE_MS)) {
@@ -50,10 +50,11 @@ export function harnessOf(agent) {
     finally { s.busy = ''; schedule(); }
   }
 
-  async function update() {
+  /** sure：已经在别处问过了（新设置外壳就地问） */
+  async function update({ sure = false } = {}) {
     const st = s.st;
     if (s.busy || !st?.latest) return;
-    const ok = await uiConfirm(t('更新 {name} 到 {v}？', { name: st.name, v: st.latest }), {
+    const ok = sure || await uiConfirm(t('更新 {name} 到 {v}？', { name: st.name, v: st.latest }), {
       detail: confirmDetail(st),
       okLabel: t('更新'),
     });
@@ -90,6 +91,7 @@ export function harnessOf(agent) {
   stores[agent] = {
     get st() { return s.st; },
     get gone() { return s.gone; },
+    get lost() { return s.lost; },
     get busy() { return s.busy; },
     get err() { return s.err; },
     watch, load, check, update, cancel,
@@ -103,11 +105,11 @@ function errText(e, fallback) {
   return m ? tr(m) : fallback;
 }
 
-function confirmDetail(st) {
+export function confirmDetail(st) {
   if (st.agent === 'claude') return t('下载新版并校验兼容性；通过后，在所有对话结束时停止服务并安装（约 30 秒），安装后再次校验，未通过时自动回退到 {v}。', { v: st.parts?.[0]?.version || st.current || '' });
   if (st.agent === 'codex') return t('下载并校验官方发行包；空闲的 Codex 进程立即切换到新版，进行中的对话在本轮结束后切换。');
   if (st.agent === 'agy') return t('运行 agy update 安装新版；各 Antigravity 进程空闲时重启到新版，已打开的会话自动重新挂载。');
-  if (st.agent === 'dimensio') return t('dimensio 随 Bridge 服务端更新，服务端将在所有对话结束后重启。');
+  if (st.agent === 'dimensio') return t('dimensio 随 Bridge 服务器更新，服务器将在所有对话结束后重启。');
   return '';
 }
 
@@ -128,7 +130,7 @@ export function sourceText(st) {
     case 'desktop': return t('随 Codex 桌面版');
     case 'custom': return t('自定义路径');
     case 'system': return t('本机安装');
-    case 'server': return t('随 Bridge 服务端');
+    case 'server': return t('随 Bridge 服务器');
     default: return '';
   }
 }

@@ -1,0 +1,13 @@
+{
+ "pages": [
+  "server/data"
+ ],
+ "replies": {
+  "GET /api/fleet/status": {
+   "unrecorded": "只有平台托管的实例才注册这条接口，本机录不到；逐个字段对着 src/runtime/fleet-status.mjs 的 setFleetStatus() 与 src/routes/fleet.mjs 核对的",
+   "body": { "managed": true, "portal": "https://portal.example.com", "controlled": [ "network", "update", "members", "listen", "feedback" ], "instance": { "id": "x", "name": "示例实例", "username": "river" }, "quota": { "cpu": 4, "memoryMiB": 6144, "pids": 512, "storageMiB": 122880, "storageEnforce": true, "idleMinutes": 30, "expiresAt": 0, "poolDaily": 200 }, "usage": { "cpuPercent": 150, "memoryBytes": 4617089843.2, "storageBytes": 89120571392, "storageAt": 1, "at": 1, "poolUsed": 46 }, "backup": { "count": 5, "max": 7, "last": { "at": 1, "bytes": 1331439861 } }, "updateAvailable": false, "syncedAt": 1, "stale": false
+   }
+  }
+ },
+ "writes": {}
+}

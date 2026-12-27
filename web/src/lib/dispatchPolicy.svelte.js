@@ -431,7 +431,11 @@ export function createDispatchStore(scope = 'claude') {
     });
   }
 
+  /** 新设置外壳自己发 /update（写没写成由它的 write() 管），把应答交来采纳 */
+  const adoptReply = (r) => { settle(r, ++seq); };
+
   return {
+    adoptReply,
     scope, dp, loadDispatch, setDispatch, saveStrategy, deleteStrategy, previewStrategy, setBasis, loadAllPoints,
     importChartFile, fetchChartOnline, clearChart, activeStrategy, modelName, effortName, _reset,
   };

@@ -26,8 +26,8 @@ export async function loadCommands(): Promise<void> {
 export function builtinBlocked(b: Builtin): string | undefined {
   const chat = app.chat;
   if (b.idleOnly && chat.running) return t("本轮完成后可用");
-  if ((b.id === "compact" || b.id === "handoff") && (!hygieneAvailable() || !chat.id)) return chat.id ? t("服务端尚未支持") : t("暂无对话");
-  if (b.id === "goal" && !goalAvailable()) return t("服务端尚未支持");
+  if ((b.id === "compact" || b.id === "handoff") && (!hygieneAvailable() || !chat.id)) return chat.id ? t("服务器尚未支持") : t("暂无对话");
+  if (b.id === "goal" && !goalAvailable()) return t("服务器尚未支持");
   return undefined;
 }
 // 执行内置命令。返回 true = 处理掉了（输入框清空）；false = 没执行（话留在输入框里）

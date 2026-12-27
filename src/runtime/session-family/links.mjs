@@ -36,6 +36,7 @@ export function linkExtras(l) {
   if (typeof l.prevParent === 'string' && LOOSE_SID_RE.test(l.prevParent)) o.prevParent = l.prevParent;
   // 12-13：发起时选的汇报方式（start_session 的 report）。只记 'each'；没有 = 'together'（原来的规矩），见 reportModeOf
   if (l.report === 'each') o.report = 'each';
+  if (l.joined === true) o.joined = true;   // 本来是独立会话，后来加入工作组的（退组时摘掉这条链接）
   return o;
 }
 

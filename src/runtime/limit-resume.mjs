@@ -28,11 +28,11 @@ const SAME_WINDOW_MS = 3600_000;         // 官方 nW：重置时刻相差 1 小
 const jitter = () => 2000 + Math.floor(Math.random() * 6000);   // 官方 xU：2–8s
 const RECHECK_MS = 5 * 60_000;           // 等待期间每隔这么久重看一次号池：别的号先恢复了就提前续
 
-// 号池探针（claude.mjs 注入 account-router.poolAvailableAt）：model → 号池里最早有号可用的时刻（毫秒，0 = 不适用）。
+// 号池探针（claude.mjs 注入）：(model, 属主键) → 他会用到的号里最早有一个可用的时刻（毫秒，0 = 不适用）。
 // 官方只有一个号，等的就是它自己的重置点；bridge 有号池，撞墙时全员用尽也该等「最先恢复的那个号」。
 let poolAt = () => 0;
 export function setLimitResumePool(fn) { poolAt = typeof fn === 'function' ? fn : () => 0; }
-const poolTarget = (e) => { try { const t = Number(poolAt(e.model)) || 0; return t > 0 ? t : 0; } catch { return 0; } };
+const poolTarget = (e) => { try { const t = Number(poolAt(e.model, e.key)) || 0; return t > 0 ? t : 0; } catch { return 0; } };
 
 // 续跑时发给模型的那句话（官方 afterUsageLimit 原文的中文版）。
 export const RESUME_TEXT = '刚才工作时撞到了用量限额，现在已经重置。请从中断的地方继续。';
@@ -43,6 +43,11 @@ let file = '';
 //          调用方带 defaultOn；这份只在调用方没带时兜底，不再写入）
 let state = { entries: {}, prefs: {} };
 const timers = new Map();
+// 等着自动续跑的会话各自的时刻。正在发出、或只剩定时器还没算好时刻的，按「马上」算。
+export const scheduledResumes = () => {
+  const at = Object.values(state.entries).filter((e) => e.firing || e.armed).map((e) => (e.armed && e.fireAt) || Date.now());
+  return at.length || !timers.size ? at : [Date.now()];
+};
 const K = (key, sid) => key + '|' + sid;
 
 function load() {

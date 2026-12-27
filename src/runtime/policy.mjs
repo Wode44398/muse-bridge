@@ -25,7 +25,17 @@ const isMoney = (k) => k.endsWith('CostUsd');
 
 // 成员（注册用户，服务账号除外）能不能用这些高消耗功能。关着时：fast 不开、Ultracode 降到 xhigh、不用 1M 上下文、
 // 不能生成图片 / 语音 / 音乐（media）或视频（video）。管理员与服务账号不受限。
-export const MEMBER_FEATURES = Object.freeze(['fast', 'ultracode', 'ctx1m', 'media', 'video']);
+// 另有几项不是额度，是服主放不放行，各开各的：
+//   ownAccounts       登录自己的 Claude 订阅账号（member-accounts/）。默认开，但只有开着成员沙箱时才起作用（gate.mjs），下面两项一样；
+//   ownChatgpt        登录自己的 ChatGPT 账号给 Codex 用。OpenAI 不许把 ChatGPT 登录用于商业或托管服务，单独一个开关；
+//   ownGoogle         登录自己的 Google 账号给 Antigravity 用；
+//   ownKeys           用自己填的 API Key（Claude 自定义服务、Codex、Antigravity、Media Studio、dimensio、模型中心，own-keys.mjs）。加这个开关以前就能用，默认开；
+//   hostSubscription  用服务器的 Claude 订阅（号池、本机登录，claude-account.mjs lendsSubscription）。条款不许把个人订阅给别人用：
+//                     新部署默认关，由服主自己决定；已有成员的部署照旧开着。API Key 与模型服务不归它管；
+//   hostChatgpt       用服务器的 ChatGPT 订阅（Codex 号池里用 ChatGPT 登录的号），做法同上；
+//   hostAgy           用服务器的 Antigravity 账号（Google 不许把个人额度分给多个用户），做法同上。只对没进沙箱的成员起作用。
+const GRANTS = ['ownAccounts', 'ownChatgpt', 'ownGoogle', 'ownKeys', 'hostSubscription', 'hostChatgpt', 'hostAgy'];
+export const MEMBER_FEATURES = Object.freeze(['fast', 'ultracode', 'ctx1m', 'media', 'video', ...GRANTS]);
 
 // 默认额度：只收正数；个人覆盖另有「0 = 这一项不限」的写法（见 normOverride）。
 export function normLimits(raw) {
@@ -69,7 +79,7 @@ export function recommendedPolicy(totalMem = os.totalmem()) {
     maxUserTurns: Math.max(2, Math.min(8, Math.floor(gb / 2) || 2)),
     maxParallelPerUser: 2,
     maxRoutinesPerUser: 10,
-    member: { fast: false, ultracode: false, ctx1m: false, media: false, video: false },
+    member: { fast: false, ultracode: false, ctx1m: false, media: false, video: false, ownAccounts: true, ownChatgpt: true, ownGoogle: true, ownKeys: true, hostSubscription: false, hostChatgpt: false, hostAgy: false },
   };
 }
 // 老部署补齐用：升级前的实际行为。
@@ -78,7 +88,7 @@ const LEGACY = Object.freeze({
   maxUserTurns: 0,
   maxParallelPerUser: 0,
   maxRoutinesPerUser: 0,
-  member: { fast: true, ultracode: true, ctx1m: true, media: true, video: true },
+  member: { fast: true, ultracode: true, ctx1m: true, media: true, video: true, ownAccounts: true, ownChatgpt: true, ownGoogle: true, ownKeys: true, hostSubscription: true, hostChatgpt: true, hostAgy: true },
 });
 
 // 这台服务器升级前有没有账号（有 = 老部署，按旧行为补齐）。
@@ -176,7 +186,8 @@ export function setPolicy(patch = {}) {
   const next = { ...policy, member: { ...policy.member } };
   if (patch.preset === 'recommended') {
     const rec = recommendedPolicy();
-    Object.assign(next, { quota: rec.quota, maxUserTurns: rec.maxUserTurns, maxParallelPerUser: rec.maxParallelPerUser, maxRoutinesPerUser: rec.maxRoutinesPerUser, member: rec.member });
+    Object.assign(next, { quota: rec.quota, maxUserTurns: rec.maxUserTurns, maxParallelPerUser: rec.maxParallelPerUser, maxRoutinesPerUser: rec.maxRoutinesPerUser,
+      member: { ...rec.member, ...Object.fromEntries(GRANTS.map((k) => [k, policy.member[k]])) } });   // 不是额度的不跟着改：正用着自己账号、自己 Key 的成员不能因此断掉
   }
   if (typeof patch.register === 'boolean') next.register = patch.register;
   if (patch.quota && typeof patch.quota === 'object') next.quota = patch.quota;
@@ -192,9 +203,15 @@ export function setPolicy(patch = {}) {
   }
   const normed = norm(next);
   if (!persist(normed)) return { error: '配置文件读取或写入失败，策略没有保存' };
+  const was = getPolicy();
   policy = normed;
+  for (const fn of listeners) { try { fn(getPolicy(), was); } catch (e) { console.error('[policy] 监听出错：', e?.message || e); } }
   return { ok: true, policy: getPolicy() };
 }
+
+const listeners = new Set();
+/** 策略改了：fn(现在, 之前)。关掉一项要当场停下正在用它的东西，靠这里。返回撤销函数。 */
+export function onPolicyChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
 // 现在能不能自助注册：多用户开着（形态 / config.features）且管理员没关注册。
 export function registrationOpen() { return FEATURES.multiUser && policy.register; }

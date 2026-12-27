@@ -9,6 +9,9 @@ import { apiUrl } from './server.js';
 import { t, locale } from './i18n.js';
 import { busOn } from './bus.js';
 import { ui } from './state.svelte.js';
+import { showToast } from './toast.svelte.js';
+import { uiConfirm } from './dialogs.js';
+import { createReadGate, errorKind, errorText, invalidResponse, verifiedMarks, withMark, withTimeout } from './adminUserChange.js';
 
 // 「由 X 托管」整句：服务端 supervisor() 回的是机器值（systemd / docker / pm2 / windows / desktop）。
 // desktop = 桌面客户端托管的本机服务端（壳设 BRIDGE_SUPERVISED=desktop），windows = Windows 启动器（bridge-service.mjs）；
@@ -32,6 +35,11 @@ export const sa = $state({
   gens: [],              // /api/admin/active 的活跃生成
   agy: null,             // Antigravity 常驻进程状态摘要
   users: [], invites: [],
+  usersAt: 0,            // 名单最近一次读成功的时刻；0 = 从没读到过，这时 users 为空不代表没有账号
+  usersErr: null,        // 最近一次读失败的原因 { kind, text }；读成功即清空。usersAt 与它都在 = 显示的是旧数据
+  usersLoading: false,
+  userMarks: {},         // 正在保存 / 尚未核实的权限项（adminUserChange.js）
+  registrationOpen: null,// 现在能不能用邀请码注册；null = 还没读到
   agentStatus: [],       // /api/admin/users 附带的 agent 全局状态（按人勾选时把「全局已关 / 不支持多用户」置灰）
   multiUser: true,       // 服务器开没开多用户（features.multiUser 关着：没有注册 / 邀请，只剩服务账号）
   supervisor: null,      // 谁在托管这个进程（systemd / docker / pm2；null = 没有）：服务控制页的「重启」据此可用
@@ -39,12 +47,14 @@ export const sa = $state({
   localAuthed: null,
   devs: null,            // /api/devices?all=1：全部设备 + 客户端最新版（设备页）
   publicAccess: null,    // /api/admin/public-access：公网访问（内置隧道 / 自己的域名）的完整状态
+  section: '',           // 打开时直接落在这一页的哪一块（control 页的 'public' | 'lines'）；页面取走即清
   direct: false,         // 从设置「服务器」分组的某一行直接打开到某一页：手机上直接是那一页，返回即关控制台
 });
 
-// 设置「服务器」分组（服务状态 / 公网访问 / 成员与额度里的几行）直接打开控制台的某一页
-export function openServerAdmin(page) {
+// 设置「服务器」分组（公网访问 / 成员与额度里的几行）直接打开控制台的某一页；page 留空 = 从头进（「服务器管理」那一行，手机上是根列表）
+export function openServerAdmin(page, section = '') {
   sa.page = page || 'overview';
+  sa.section = section;
   sa.direct = !!page;
   ui.serverAdminOpen = true;
 }
@@ -88,13 +98,35 @@ export async function loadActive() {
     if (d?.agy !== undefined) sa.agy = d.agy;
   } catch {}
 }
-export async function loadUsers() {
+const usersGate = createReadGate();
+// 返回 true = 名单已是这次调用之后的数据。afterWrite：刚改过账号，此前发出的读一律作废，免得旧值盖回来。
+// 常在 $effect 里直接调用：第一个 await 之前只写 sa、不读，否则 effect 会依赖自己写的值而反复触发。
+export async function loadUsers({ afterWrite = false } = {}) {
+  if (afterWrite) usersGate.wrote();
+  const n = usersGate.issue();
+  sa.usersLoading = true;
+  let d = null, err = null;
   try {
-    const d = await api.get('/api/admin/users');
-    sa.users = d?.users || []; sa.invites = d?.invites || [];
-    sa.agentStatus = d?.agents || []; sa.multiUser = d?.multiUser !== false;
-  } catch {}
+    d = await withTimeout(api.get('/api/admin/users'), 20000);
+    if (!Array.isArray(d?.users)) throw invalidResponse();   // 代理页、登录页也是 200，不能当成空名单
+  } catch (e) { err = e; }
+  const verdict = usersGate.verdict(n);
+  if (verdict === 'outdated') return loadUsers();
+  if (usersGate.latest(n)) sa.usersLoading = false;
+  if (verdict === 'newer') return true;
+  if (err) {
+    if (usersGate.latest(n)) sa.usersErr = { kind: errorKind(err), text: errorText(err) };
+    return false;
+  }
+  usersGate.applied(n);
+  sa.users = d.users; sa.invites = d.invites || [];
+  sa.agentStatus = d.agents || []; sa.multiUser = d.multiUser !== false;
+  sa.registrationOpen = typeof d.registrationOpen === 'boolean' ? d.registrationOpen : null;
+  sa.usersAt = Date.now(); sa.usersErr = null;
+  sa.userMarks = verifiedMarks(sa.userMarks);
+  return true;
 }
+export function setUserMark(id, item, value) { sa.userMarks = withMark(sa.userMarks, id, item, value); }
 export async function loadAccounts() {
   try {
     const r = await api.get('/api/admin/claude-accounts');
@@ -136,32 +168,18 @@ export async function loadDevs() {
 
 // 活跃生成里"没跑完"的那部分（总览徽标 + 活跃页共用口径）
 export const liveGens = (gens) => (gens || []).filter((g) => !g.done);
+export const genRunning = (gens, key, sessionId) => !!sessionId && liveGens(gens).some((g) => g.key === key && g.sessionId === sessionId);
 
 // —— 媒体 / 会话的 per-user 取数（页面内直接调）——
 export const userMediaUrl = (user, id) => user === 'admin'
   ? apiUrl('/api/vertex/media?id=' + encodeURIComponent(id) + (getToken() ? '&token=' + encodeURIComponent(getToken()) : ''))
   : apiUrl('/api/admin/user/media-file?name=' + encodeURIComponent(user) + '&id=' + encodeURIComponent(id));
 
-// —— toast ——
-export const saToastState = $state({ msg: '', err: false, on: false });
-let toastT = null;
-export function saToast(msg, err = false) {
-  saToastState.msg = msg; saToastState.err = !!err; saToastState.on = true;
-  clearTimeout(toastT); toastT = setTimeout(() => { saToastState.on = false; }, 2600);
-}
-
-// —— 通用确认弹窗（Promise 化；宿主在 ServerAdmin.svelte 渲染）——
-export const saConfirmState = $state({ open: false, title: '', desc: '', yes: t('确认'), danger: false, _resolve: null });
+// —— 提示与确认：用全局那一套（App 根上的 Toast、dialogs.js 的弹窗）。控制台的组件会被别的页面单独拿去用，
+// 宿主要是挂在 ServerAdmin.svelte 里，换个地方点了就没有弹窗，一直等下去。——
+export function saToast(msg, err = false) { showToast(msg, err ? 'err' : 'ok'); }
 export function saConfirm(title, desc, { yes = t('确认'), danger = false } = {}) {
-  return new Promise((resolve) => {
-    saConfirmState.title = title; saConfirmState.desc = desc; saConfirmState.yes = yes; saConfirmState.danger = danger;
-    saConfirmState.open = true; saConfirmState._resolve = resolve;
-  });
-}
-export function saConfirmSettle(v) {
-  saConfirmState.open = false;
-  const r = saConfirmState._resolve; saConfirmState._resolve = null;
-  if (r) r(v);
+  return uiConfirm(title, { detail: desc, okLabel: yes, danger, type: danger ? 'warning' : 'question' });
 }
 
 // —— SSE 泵（续聊直播流；与 sse.js 的 chat 控制器解耦，控制台自用轻量版）——

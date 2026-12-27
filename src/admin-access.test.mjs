@@ -21,7 +21,7 @@ const { userIdentity } = await import('./runtime/identity.mjs');
 const { userRoot } = await import('./config/index.mjs');
 const { pendingQuestions } = await import('./runtime/questions.mjs');
 
-await users.createUser('nina', 'password123', 'user');
+await users.createUser('nina', 'password123', 'user'); users.setAgents('nina', ['claude', 'studio']);
 await users.createUser('robo', 'password123', 'user');
 users.setService('robo', true);
 const ninaId = userIdentity('nina').user;
@@ -218,6 +218,23 @@ test('控制台：在跑的轮，没允许看内容的成员不给提问原文',
     assert.equal(mine.userText, '');
     assert.equal(mine.hidden, true);
   } finally { g.done = true; try { retireGen?.('u:' + ninaId, g); } catch {} }
+});
+
+test('控制台：中止刚起步、还没有编号的那一轮，不连带停掉这个人别的对话；只给 key 才是全停', async () => {
+  const { tryStartGen, retireGen } = await import('./runtime/gen.mjs');
+  const key = 'u:' + ninaId, t0 = Date.now();
+  const turn = (sessionId, startedAt) => ({ sessionId, startedAt, userText: 'x', events: [], subscribers: new Set(), done: false, abort: new AbortController() });
+  const old = turn('s-old', t0 - 60_000), fresh = turn(null, t0), stopped = () => [old, fresh].map((g) => g.abort.signal.aborted);
+  for (const g of [old, fresh]) tryStartGen(key, g, {});
+  const stop = (body) => call(admin, 'POST', '/api/admin/stop', { body: { key, ...body } });
+  try {
+    assert.equal((await stop({ sessionId: 's-old', startedAt: t0 - 61_000 })).body.ok, false, '同一会话已经换了一轮：不停');
+    assert.deepEqual(stopped(), [false, false]);
+    assert.equal((await stop({ startedAt: t0 })).body.stopped, 1);
+    assert.deepEqual(stopped(), [false, true]);
+    assert.equal((await stop({})).body.stopped, 2);
+    assert.deepEqual(stopped(), [true, true]);
+  } finally { for (const g of [old, fresh]) { g.done = true; try { retireGen(key, g); } catch {} } }
 });
 
 test('成员自己的接口：看与改自己的允许、看访问记录；管理员回 admin:true', async () => {

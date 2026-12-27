@@ -19,6 +19,7 @@
 //   attached(ctx, agent, sid, ok)       内核把 addenda 取的那一块真的送出去了（ok）/ 没送出去（!ok）：确认或作废那次取的看板摘要
 // 钩子都只查索引、不抛（出错按「不在组里」处理并打一行日志）。
 
+import { pausedRole } from './groups/control.mjs';
 import './claude-driver.mjs';
 import { kernelOf, plannerRefOf, groupRaw, groupById, groupOfSession } from './groups/derive.mjs';
 import { boardBlock, memberHeader, confirmBoard, discardBoard } from './groups/board.mjs';
@@ -41,7 +42,10 @@ export { projectInfo, isProjectPlanner } from './groups/project.mjs';
 export { claimable as pendingClaimable, _setPendingTimes, _resetPending } from './groups/pending.mjs';
 export { groupsPayload, markGroupsDirty, noteGroupsChanged, GROUPS_WATCHED, _resetGroupsPush, _flushGroups } from './groups/push.mjs';
 
+export { pauseGroup, resumeGroup, joinGroup, leaveGroup } from './groups/control.mjs';
+
 export const groupHooks = Object.freeze({
+  paused: pausedRole,
   memberGroup(ctx, agent, sid) {
     const me = groupOfSession(ctx, agent, sid, { sync: true });
     if (me?.role !== 'member') return null;

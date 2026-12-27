@@ -34,6 +34,7 @@ function attachmentKind(name = '') {
 }
 
 function legacyGeneratedAttachments(id, home) {
+  if (Array.isArray(home)) return home.flatMap((h) => legacyGeneratedAttachments(id, h));
   const dir = path.join(home || path.join(os.homedir(), '.codex'), 'generated_images', id);
   try {
     return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => {
@@ -96,7 +97,7 @@ export function listConversations(dir = HIST, { inbox = false } = {}) {
 }
 
 // Same shape as the Claude/Vertex /api/session response so the phone UI can reuse it.
-// home：会话所属号的 CODEX_HOME（生图目录在那里），不给 = 本机 ~/.codex
+// home：会话所属号的 CODEX_HOME（生图目录在那里），可以是几个；不给 = 本机 ~/.codex
 // home 不给（内部调用）= 本机 ~/.codex；给 null = 不补生图（不是本人的会话：别把别人线程的生图清单带出来）
 export function loadConversation(id, dir = HIST, { home, journal = false } = {}) {
   if (!ID_RE.test(id)) return null;
@@ -108,7 +109,7 @@ export function loadConversation(id, dir = HIST, { home, journal = false } = {})
       const legacy = t.role === 'user' && !Array.isArray(t.attachments) ? legacyUserTurn(t, dir) : null;
       return {
         role: t.role,
-        ...(t.record ? { record: journal ? t.record : { turnId: t.record.turnId } } : {}),
+        ...(t.record ? { record: journal ? t.record : { turnId: t.record.turnId, ...(t.record.switches ? { switches: t.record.switches } : {}) } } : {}),
         text: legacy ? legacy.text : t.text,
         attachments: Array.isArray(t.attachments) ? t.attachments : (legacy?.attachments || []),
       };
@@ -162,7 +163,8 @@ export function ensureConversation(id, dir = HIST, meta = {}) {
 // 线程级的元数据（不是对话正文）：所属账号、工具形态、分叉来源。只收这几个键，免得调用方把别的东西写进来。
 // 线程级元数据。model / effort / serviceTier / sandbox / approvalPolicy = 上一轮实际用的（续聊、会话操作载线程、前端恢复选择器都看它）
 // relayPermission = 会话管理 permission_mode 设的档（ask / auto / full），只管 bridge 发起的轮（agents/codex.mjs），每轮收尾不覆盖
-const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'ultra', 'serviceTier', 'sandbox', 'approvalPolicy', 'relayPermission'];
+// pinAccount = 成员点名让这个会话留在哪个号上（threads/ops.mjs migrate），只影响他自己的选号
+const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'ultra', 'serviceTier', 'sandbox', 'approvalPolicy', 'relayPermission', 'pinAccount'];
 const metaValue = (key, value) => key === 'ultra' ? value === true : String(value).slice(0, 200);
 function pickThreadMeta(meta = {}) {
   const out = {};

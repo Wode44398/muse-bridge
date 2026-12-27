@@ -1,0 +1,40 @@
+/* 令牌。只写在 .look 上，不碰 :root：四个分页和旧设置页都不受影响。名字统一带 --lk-，旧面板放进来时它们自己的
+   --ok、--warn、--serif 不会被盖掉。规格第 1 节里写的 --sky 就是这里的 --lk-sky，其余同理。
+   明暗跟着 <html data-theme> 走；.dark / .light 写在 .look 上可以钉死。 */
+.look {
+  /* 底：水面以上、水面以下、浮起 */
+  --lk-sky: #f4f1eb; --lk-water: #eae6dd; --lk-raise: #fdfcf9;
+  /* 墨：正文、次要、再次；--lk-mass 是大片的墨（用量曲线），比线条退一档；--lk-on 是墨底红底上的字 */
+  --lk-ink: #1c1a17; --lk-ink2: rgba(28, 26, 23, .76); --lk-ink3: rgba(28, 26, 23, .64); --lk-mass: rgba(28, 26, 23, .86); --lk-on: #f6f3ec;
+  /* 分隔线、悬停、按住与选中 */
+  --lk-line: rgba(28, 26, 23, .115); --lk-fill: rgba(28, 26, 23, .05); --lk-press: rgba(28, 26, 23, .09);
+  /* 状态，只有这三种颜色 */
+  --lk-ok: #3f7a4c; --lk-warn: #8f5509; --lk-red: #b23a2c;
+  --lk-shadow: 0 0 0 .5px rgba(28, 26, 23, .13), 0 1px 2px rgba(28, 26, 23, .05), 0 10px 26px -12px rgba(28, 26, 23, .22);
+  --lk-veil: rgba(0, 0, 0, .22);
+  /* 开关的圆点、分段的底块、下拉里指着的一项 */
+  --lk-knob: var(--lk-raise); --lk-knobsh: 0 1px 2px rgba(0, 0, 0, .18); --lk-seg: var(--lk-raise); --lk-segsh: 0 0 0 .5px rgba(28, 26, 23, .12), 0 1px 3px rgba(28, 26, 23, .1); --lk-point: var(--lk-fill);
+
+  /* 字：宋体给名字与标题，数字体给大读数，其余无衬线。Bridge Song 是思源宋体的子集与分片，见 fonts/ */
+  --lk-serif: "Anthropic Serif", "Bridge Song", "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+  --lk-num: "Anthropic Serif", serif;
+  --lk-sans: "Anthropic Sans", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", sans-serif;
+  --lk-mono: ui-monospace, "Cascadia Mono", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
+
+  /* 尺寸：宽版 */
+  --lk-pad: 40px; --lk-row: 44px; --lk-row2: 60px; --lk-lead: 24px; --lk-act: 34px; --lk-float: 40px; --lk-r-row: 10px; --lk-r-pop: 20px; --lk-tick: 12px;
+  /* 系统栏安全边距：主应用在 :root 上给了 --sat、--sab（apk 由原生注入），没有的地方走 env() */
+  --lk-top: var(--sat, env(safe-area-inset-top, 0px)); --lk-bottom: var(--sab, env(safe-area-inset-bottom, 0px));
+  color-scheme: light;
+}
+.look.phone { --lk-pad: 20px; --lk-row: 52px; --lk-row2: 66px; --lk-act: 40px; --lk-float: 48px; --lk-r-pop: 26px; --lk-tick: 11px; }
+:is(html[data-theme="dark"] .look:not(.light), .look.dark) {
+  --lk-sky: #171511; --lk-water: #0e0d0b; --lk-raise: #24211d;
+  --lk-ink: #f3eee4; --lk-ink2: rgba(243, 238, 228, .66); --lk-ink3: rgba(243, 238, 228, .52); --lk-mass: rgba(243, 238, 228, .72); --lk-on: #161411;
+  --lk-line: rgba(243, 238, 228, .115); --lk-fill: rgba(243, 238, 228, .06); --lk-press: rgba(243, 238, 228, .11);
+  --lk-ok: #8dbd96; --lk-warn: #dca94c; --lk-red: #ea8370;
+  --lk-shadow: 0 0 0 .5px rgba(243, 238, 228, .14), 0 10px 26px -12px rgba(0, 0, 0, .7); --lk-veil: rgba(0, 0, 0, .42);
+  --lk-knob: rgba(243, 238, 228, .62); --lk-knobsh: none; --lk-seg: #37322b; --lk-segsh: 0 0 0 .5px rgba(243, 238, 228, .16); --lk-point: var(--lk-press);
+  color-scheme: dark;
+}
+.look { --lk-lifted: var(--lk-shadow), 0 24px 60px -20px rgba(0, 0, 0, .35); }

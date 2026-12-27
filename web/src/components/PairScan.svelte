@@ -652,7 +652,7 @@
 
   <div class="top" class:off={sheet}>
     <GlassButton symbol="xmark" weight={500} aria={t('关闭')} onclick={close} />
-    <span class="title">{connectMode ? t('扫码连接') : t('扫一扫')}</span>
+    <span class="title">{t('扫码登录')}</span>
     {#if torchOk}
       {#if torchOn}
         <button class="torch-on" type="button" aria-label={t('关闭手电筒')} aria-pressed="true" onclick={toggleTorch}>{@html TORCH}</button>

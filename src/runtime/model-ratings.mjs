@@ -369,7 +369,7 @@ export function ladderPreview(ctx, { basis = 'official', strategy, allowThirdPar
     basis: b, tiers,
     candidates: list.map((c) => ({ ...pickView(c), creator: c.creator || '' })),
     unrated: unrated.map((m) => ({ model: modelOf(m), label: m.label, provider: m.provider })),
-    // 号池构成是主机配置：只给能改策略的身份，且只给去重后的套餐名（不透露有几个号）；快照访客 / 没命令行的成员给 []
+    // 号池构成是主机配置：只给能改策略的身份，且只给去重后的套餐名（不透露有几个号）；插件沙箱 / 没命令行的成员给 []
     poolPlans: canEditPolicy(ctx) ? [...new Set(poolPlans())] : [],
     chart: chartMeta(),
     ...(ladder ? { ladder: L ? ladderView(L) : null } : {}),

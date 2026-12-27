@@ -236,6 +236,12 @@
 .studio-root .sf.compact .sf-prompt:not(.open) { -webkit-line-clamp: 3; }
 /* 触屏：只有一行的提示词也是个能点开的键，高度补到 32（多行时本来就更高；用 min-height 不露出被截掉的下一行） */
 @media (pointer: coarse) { .studio-root .sf-prompt { min-height: 32px; } }
+/* 用过的素材：块沿用输入栏素材条的样子（create.css .cp-item） */
+.studio-root .sf-srcs { display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.studio-root .sf-srcs::-webkit-scrollbar { display: none; }
+.studio-root .sf-srcs .cp-item { cursor: pointer; }
+.studio-root .sf-srcs .cp-item:focus-visible { outline: none; }
+.studio-root .sf-srcs .cp-item:focus-visible .cp-att { outline: 1.5px solid var(--sd-live); outline-offset: -1.5px; }
 .studio-root .sf-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--sd-fs-xs); line-height: 1.6; color: var(--sd-text3); }
 .studio-root .sf-meta > span:first-child { font-family: var(--sd-font-ui); }
 .studio-root .sf-acts { display: flex; gap: 6px; flex-wrap: wrap; }

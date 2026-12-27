@@ -1,4 +1,4 @@
-// /api/claude/dispatch*（routes/dispatch.mjs）：鉴权（没登录 / 分享 401，快照访客只读、写 403，没命令行的成员只读，
+// /api/claude/dispatch*（routes/dispatch.mjs）：鉴权（没登录 / 分享 401，插件沙箱只读、写 403，没命令行的成员只读，
 // 图谱数据只给管理员）、请求体校验与大小上限、预览不落盘、写成功后推总线（策略推同账号 { rev }，图谱推所有人 { chart:true }）、
 // 图谱的导入 / 全图点 / 清除。走进程内请求（agent-api/internal.mjs 的 internalRequest），数据根与图谱根都换到临时目录。
 import { test } from 'node:test';
@@ -91,14 +91,14 @@ test('预览只算不写：rev 不变、不落盘；按给的策略算；参数�
   assert.equal((await POST(ADMIN, '/api/claude/dispatch/preview', { allowThirdParty: false })).status, 200);
 });
 
-test('快照访客：读到总开关关着的只读默认；写 403（预览照算）', async () => {
+test('插件沙箱：读到总开关关着的只读默认；写 403（预览照算）', async () => {
   const r = await GET(SNAP, '/api/claude/dispatch');
   assert.equal(r.status, 200);
   assert.deepEqual([r.json.policy.enabled, r.json.canEdit, r.json.canImport], [false, false, false]);
   for (const [url, body] of [['/api/claude/dispatch/update', { patch: { enabled: true } }], ['/api/claude/dispatch/strategy/save', { strategy: { name: 'x' } }], ['/api/claude/dispatch/strategy/delete', { id: 's-00000000' }], ['/api/claude/dispatch/chart/clear', {}]]) {
     const w = await POST(SNAP, url, body);
     assert.equal(w.status, 403, url);
-    assert.match(w.json.error, /快照访客/);
+    assert.match(w.json.error, /此身份不能修改/);
   }
   assert.equal((await POST(SNAP, '/api/claude/dispatch/preview', {})).status, 200);
 });

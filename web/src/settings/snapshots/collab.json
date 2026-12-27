@@ -1,0 +1,323 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ },
+ "完全信任成员的网页": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ },
+ "管理员的手机": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ },
+ "只开一个分页的管理员": {
+  "shared/collab | probe:collab": [
+   "[spaces]",
+   "collab.spaces：panel CollabSpaces",
+   "[limits]",
+   "[limits] › reset：collab.resetLimits ? collab.limitsChanged",
+   "collab.maxLive：choice",
+   "collab.maxChildren：choice",
+   "collab.maxStreak：choice",
+   "collab.maxDepth：choice",
+   "[hints]",
+   "collab.hints：list"
+  ],
+  "shared/collab-space | probe:collab": [
+   "[main]",
+   "space.folder：status",
+   "space.goal：action",
+   "[agents] ? space.agents",
+   "space.agents：list",
+   "[dispatch]",
+   "[dispatch] › follow：space.resetLimits ? space.limitsChanged",
+   "space.ask：toggle",
+   "space.maxLive：choice",
+   "space.maxChildren：choice",
+   "space.maxStreak：choice",
+   "space.maxDepth：choice",
+   "[memory]",
+   "space.memory：status",
+   "space.memory › pick：space.memoryPick",
+   "space.memoryAuto：action ? space.pinned",
+   "[more]",
+   "space.debug：toggle",
+   "[end]",
+   "space.off：action，危险，要确认"
+  ],
+  "shared/collab-hint | probe:collab": [
+   "[hint]",
+   "collab.hint：panel CollabHint"
+  ]
+ }
+}

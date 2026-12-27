@@ -50,6 +50,7 @@ const BEHAVIOR_DEFAULTS = Object.freeze({
   ...Object.fromEntries(Object.keys(styleChoices).map(key => [key, ''])),
   webSearch: '', reasoningSummary: '', verbosity: '',
   askUser: true,         // 默认模式下也允许 Codex 向用户提问（bridge 有提问卡接得住）
+  askWait: true,         // 异步提问（request_user_input_async）停下来等回答，见 agents/codex/ask-wait.mjs
   networkAccess: false,  // 「可写工作区」沙箱里的命令能不能联网（Codex 默认不能）
   instructions: '',      // 自定义指令：拼在 developerInstructions 末尾
 });
@@ -63,7 +64,7 @@ export function cleanBehavior(patch = {}) {
     const v = patch[k] == null ? '' : String(patch[k]);
     if (v === '' || list.includes(v)) out[k] = v;
   }
-  for (const k of ['askUser', 'networkAccess']) if (Object.hasOwn(patch, k)) out[k] = patch[k] === true;
+  for (const k of ['askUser', 'askWait', 'networkAccess']) if (Object.hasOwn(patch, k)) out[k] = patch[k] === true;
   if (Object.hasOwn(patch, 'instructions')) out.instructions = String(patch.instructions ?? '').replace(/\r\n?/g, '\n').slice(0, INSTRUCTIONS_MAX);
   return out;
 }

@@ -1,0 +1,449 @@
+{
+ "pages": [
+  "server/devices",
+  "server/device",
+  "server/device-log"
+ ],
+ "replies": {
+  "GET /api/devices": {
+   "shape": {
+    "enabled": "boolean",
+    "devices": [
+     {
+      "id": "string",
+      "name": "string",
+      "owner": "string",
+      "kind": "string",
+      "platform": "string",
+      "hostname": "string",
+      "createdAt": "string",
+      "lastSeenAt": "string",
+      "lastOnlineAt": "string",
+      "lastOfflineAt": "string",
+      "revoked": "boolean",
+      "sameMachine": "boolean",
+      "online": "boolean",
+      "since": "number",
+      "inflight": "number",
+      "lastOp": "string",
+      "lastOpAt": "number",
+      "client": {
+       "any": [
+        "null",
+        {
+         "any?": [
+          {
+           "version": "string",
+           "os": "string",
+           "user": "string",
+           "tier": "string",
+           "caps": [
+            "string"
+           ],
+           "shell": "string",
+           "update": "boolean"
+          },
+          "null"
+         ],
+         "version?": "string",
+         "os?": "string",
+         "user?": "string",
+         "tier?": "string",
+         "caps?": [
+          "string"
+         ],
+         "shell?": "string",
+         "update?": "boolean"
+        }
+       ]
+      }
+     }
+    ],
+    "release": {
+     "version": "string",
+     "sha256": "string",
+     "mirrors": [
+      "string"
+     ],
+     "size": "number",
+     "notes": "string",
+     "builtAt?": "string",
+     "buildId?": "string",
+     "modules?": {
+      "studio": {
+       "file": "string",
+       "size": "number",
+       "sha256": "string",
+       "version": "string",
+       "mirrors": [
+        "string"
+       ]
+      },
+      "codex": {
+       "file": "string",
+       "size": "number",
+       "sha256": "string",
+       "version": "string",
+       "mirrors": [
+        "string"
+       ]
+      },
+      "agy": {
+       "file": "string",
+       "size": "number",
+       "sha256": "string",
+       "version": "string",
+       "mirrors": [
+        "string"
+       ]
+      },
+      "dimensio": {
+       "file": "string",
+       "size": "number",
+       "sha256": "string",
+       "version": "string",
+       "mirrors": [
+        "string"
+       ]
+      }
+     },
+     "downloadPath?": "string",
+     "source?": "string"
+    },
+    "origin": "string"
+   },
+   "amended": "只录到没上报客户端信息的设备，client 的字段见 src/runtime/devices.mjs 的 publicDevice()",
+   "body": {
+    "enabled": true,
+    "origin": "https://bridge.example.com",
+    "release": {
+     "version": "12.7.1",
+     "sha256": "0",
+     "mirrors": [],
+     "size": 96000000,
+     "notes": "示例"
+    },
+    "devices": [
+     {
+      "id": "d1",
+      "name": "书房的电脑",
+      "owner": "admin",
+      "kind": "desktop",
+      "platform": "win32",
+      "hostname": "DESKTOP-D1",
+      "createdAt": "2026-11-12T06:05:00.000Z",
+      "lastSeenAt": "2026-12-22T06:04:40.000Z",
+      "lastOnlineAt": "2026-12-22T01:05:00.000Z",
+      "lastOfflineAt": "2026-12-22T00:05:00.000Z",
+      "revoked": false,
+      "sameMachine": true,
+      "online": true,
+      "since": 1797901500000,
+      "inflight": 0,
+      "lastOp": "shell",
+      "lastOpAt": 1797918780000,
+      "client": {
+       "version": "12.7.1",
+       "os": "Windows 11 Pro",
+       "user": "river",
+       "tier": "control",
+       "caps": [
+        "desktop",
+        "shell",
+        "fs",
+        "http"
+       ],
+       "shell": "pwsh",
+       "update": true
+      }
+     },
+     {
+      "id": "d2",
+      "name": "公司笔记本",
+      "owner": "u:river-ab12",
+      "kind": "desktop",
+      "platform": "win32",
+      "hostname": "DESKTOP-D2",
+      "createdAt": "2026-11-12T06:05:00.000Z",
+      "lastSeenAt": "2026-12-22T06:04:40.000Z",
+      "lastOnlineAt": "2026-12-22T01:05:00.000Z",
+      "lastOfflineAt": "2026-12-22T00:05:00.000Z",
+      "revoked": false,
+      "sameMachine": false,
+      "online": true,
+      "since": 1797901500000,
+      "inflight": 0,
+      "lastOp": "shell",
+      "lastOpAt": 1797918780000,
+      "client": {
+       "version": "12.6.0",
+       "os": "Windows 11",
+       "user": "river",
+       "tier": "observe",
+       "caps": [
+        "desktop",
+        "fs"
+       ],
+       "shell": "pwsh",
+       "update": true
+      }
+     },
+     {
+      "id": "d3",
+      "name": "客厅小主机",
+      "owner": "u:forest-cd34",
+      "kind": "desktop",
+      "platform": "linux",
+      "hostname": "livingroom",
+      "createdAt": "2026-11-12T06:05:00.000Z",
+      "lastSeenAt": "2026-12-22T06:04:40.000Z",
+      "lastOnlineAt": "2026-12-22T01:05:00.000Z",
+      "lastOfflineAt": "2026-12-22T00:05:00.000Z",
+      "revoked": false,
+      "sameMachine": false,
+      "online": true,
+      "since": 1797901500000,
+      "inflight": 0,
+      "lastOp": "shell",
+      "lastOpAt": 1797918780000,
+      "client": {
+       "version": "12.5.3",
+       "os": "Ubuntu 24.04",
+       "user": "",
+       "tier": "off",
+       "caps": [
+        "fs"
+       ],
+       "shell": "bash",
+       "update": false
+      }
+     },
+     {
+      "id": "d4",
+      "name": "旧台式机",
+      "owner": "u:forest-cd34",
+      "kind": "desktop",
+      "platform": "win32",
+      "hostname": "DESKTOP-D4",
+      "createdAt": "2026-11-12T06:05:00.000Z",
+      "lastSeenAt": "2026-12-22T06:04:40.000Z",
+      "lastOnlineAt": "2026-12-22T01:05:00.000Z",
+      "lastOfflineAt": "2026-12-21T00:05:00.000Z",
+      "revoked": false,
+      "sameMachine": false,
+      "online": false,
+      "since": 0,
+      "inflight": 0,
+      "lastOp": "",
+      "lastOpAt": 0,
+      "client": {
+       "version": "12.7.1",
+       "os": "Windows 11 Pro",
+       "user": "river",
+       "tier": "control",
+       "caps": [
+        "desktop",
+        "shell",
+        "fs",
+        "http"
+       ],
+       "shell": "pwsh",
+       "update": true
+      }
+     },
+     {
+      "id": "d5",
+      "name": "测试机",
+      "owner": "admin",
+      "kind": "desktop",
+      "platform": "win32",
+      "hostname": "DESKTOP-D5",
+      "createdAt": "2026-11-12T06:05:00.000Z",
+      "lastSeenAt": "2026-12-22T06:04:40.000Z",
+      "lastOnlineAt": "",
+      "lastOfflineAt": "",
+      "revoked": false,
+      "sameMachine": false,
+      "online": false,
+      "since": 0,
+      "inflight": 0,
+      "lastOp": "",
+      "lastOpAt": 0,
+      "client": null
+     },
+     {
+      "id": "d6",
+      "name": "已停用的笔记本",
+      "owner": "u:river-ab12",
+      "kind": "desktop",
+      "platform": "win32",
+      "hostname": "DESKTOP-D6",
+      "createdAt": "2026-11-12T06:05:00.000Z",
+      "lastSeenAt": "2026-12-22T06:04:40.000Z",
+      "lastOnlineAt": "2026-12-22T01:05:00.000Z",
+      "lastOfflineAt": "2026-12-13T22:05:00.000Z",
+      "revoked": true,
+      "sameMachine": false,
+      "online": false,
+      "since": 0,
+      "inflight": 0,
+      "lastOp": "",
+      "lastOpAt": 0,
+      "client": {
+       "version": "12.7.1",
+       "os": "Windows 11 Pro",
+       "user": "river",
+       "tier": "control",
+       "caps": [
+        "desktop",
+        "shell",
+        "fs",
+        "http"
+       ],
+       "shell": "pwsh",
+       "update": true
+      }
+     }
+    ]
+   }
+  },
+  "GET /api/devices/audit": {
+   "shape": {
+    "entries": [
+     {
+      "t": "string",
+      "ev": "string",
+      "device?": "string",
+      "by?": "string",
+      "name?": "string",
+      "owner?": "string",
+      "ip?": "string",
+      "op?": "string",
+      "ok?": "boolean",
+      "ms?": "number",
+      "err?": "string",
+      "port?": "number",
+      "version?": "string",
+      "tier?": "string",
+      "current?": "string"
+     }
+    ]
+   },
+   "amended": "实例里只有登记、上线两种记录，其余事件的字段见 src/runtime/device-audit.mjs 的调用处",
+   "body": {
+    "entries": [
+     {
+      "t": "2026-12-22T05:53:00.000Z",
+      "ev": "op",
+      "device": "d1",
+      "op": "shell",
+      "by": "claude",
+      "ok": true,
+      "ms": 820
+     },
+     {
+      "t": "2026-12-22T05:39:00.000Z",
+      "ev": "op",
+      "device": "d2",
+      "op": "desktop",
+      "by": "claude",
+      "ok": false,
+      "ms": 1200,
+      "err": "设备拒绝了此操作"
+     },
+     {
+      "t": "2026-12-22T04:05:00.000Z",
+      "ev": "forward_create",
+      "device": "d1",
+      "port": 5173,
+      "by": "admin"
+     },
+     {
+      "t": "2026-12-22T03:05:00.000Z",
+      "ev": "term_open",
+      "device": "d1",
+      "by": "admin"
+     },
+     {
+      "t": "2026-12-22T01:05:00.000Z",
+      "ev": "attach",
+      "device": "d1",
+      "version": "12.7.1",
+      "tier": "control",
+      "ip": "192.0.2.31"
+     },
+     {
+      "t": "2026-12-22T00:05:00.000Z",
+      "ev": "detach",
+      "device": "d1",
+      "ms": 7200000
+     },
+     {
+      "t": "2026-12-21T04:05:00.000Z",
+      "ev": "client_update_check",
+      "device": "d2",
+      "version": "12.7.1",
+      "current": "12.6.0"
+     },
+     {
+      "t": "2026-12-21T02:05:00.000Z",
+      "ev": "unauthorized",
+      "ip": "192.0.2.77"
+     },
+     {
+      "t": "2026-12-20T14:05:00.000Z",
+      "ev": "register",
+      "device": "d1",
+      "owner": "admin",
+      "name": "书房的电脑",
+      "ip": "192.0.2.31"
+     }
+    ]
+   }
+  },
+  "GET /api/pair/connect/audit": {
+   "shape": {
+    "entries": [
+     {
+      "t": "string",
+      "ev": "string",
+      "as?": "string",
+      "by?": "string",
+      "device?": "string",
+      "ip": "string",
+      "why?": "string"
+     }
+    ]
+   },
+   "amended": "实例没有配对记录，字段见 src/runtime/pair-connect.mjs",
+   "body": {
+    "entries": [
+     {
+      "t": "2026-12-22T02:05:00.000Z",
+      "ev": "redeem",
+      "as": "admin",
+      "by": "admin",
+      "device": "安卓 App",
+      "ip": "192.0.2.40"
+     },
+     {
+      "t": "2026-12-21T01:05:00.000Z",
+      "ev": "fail",
+      "why": "bad-code",
+      "ip": "192.0.2.41"
+     }
+    ]
+   }
+  }
+ },
+ "writes": {
+  "dev.name": {
+   "request": "POST /api/devices/action",
+   "body": {
+    "id": "d1",
+    "action": "rename",
+    "name": "$next"
+   }
+  }
+ }
+}

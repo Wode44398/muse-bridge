@@ -1,10 +1,10 @@
 // 插件的「以某个身份做事」服务：ctx.chat（跑一轮 Claude）、ctx.sandbox（插件自管的隔离工作区）、
-// ctx.files（读写身份的工作区）、ctx.share（公开只读分享 / 快照对话页）。
+// ctx.files（读写身份的工作区）、ctx.share（公开只读分享）。
 //
 // 身份 as（所有接口同一套写法）：
 //   · 账号：管理员在插件设置里用 { type:'user', grant:'chat' } 字段选过的登录名，或 '@host'（选中即授权；pro 档 / 主机本人设置页要二次确认）。
 //   · 沙箱：ctx.sandbox(key) 返回的句柄，或简写 { sandbox: key }。每个 key 一个独立工作区 <插件数据目录>/sandboxes/<key>/，
-//     无命令行、只能读写自己的目录、碰不到主机文件和别的 key；不用建账号、不用开多用户（与聊天快照同一套沙箱身份 kind:'snap'）。
+//     无命令行、只能读写自己的目录、碰不到主机文件和别的 key；不用建账号、不用开多用户（身份 kind:'snap'，runtime/identity.mjs；它只由这里的 sandboxRef 造）。
 //     沙箱不记任何账号的额度——插件自己的用量由这里记账（ctx.chat.usage），上限用 ctx.chat.configure({ daily }) 设。
 //     ctx.sandbox(key, { readDirs: [绝对路径 | { dir, hide }] }) 再挂几个只读资料目录（主机上的文档、知识库）：只能 Read / Glob / Grep，
 //     像密钥的文件名和 hide 里的子路径不给读（围栏见 agents/claude.mjs readRootDecision）。
@@ -146,7 +146,8 @@ export function resolveAs(ctx, as) {
   }
   const identity = identityFor(ctx.id, as);
   const acct = normAccount(as);
-  return { kind: 'account', key: acct, name: acct, lane: acct, identity, uctx: contextFor(identity), label: accountLabel(acct), web: true };
+  // proxied：插件代他跑的，只能花服主的账号，不能动成员自己登录的（member-accounts/claude.mjs）
+  return { kind: 'account', key: acct, name: acct, lane: acct, identity, uctx: { ...contextFor(identity), proxied: true }, label: accountLabel(acct), web: true };
 }
 
 // ── 小工具 ───────────────────────────────────────────────────────────────
@@ -539,20 +540,7 @@ export function makeSandboxFactory(ctx) {
 
 // ── 分享 ─────────────────────────────────────────────────────────────────
 export function makeShareService(ctx) {
-  const snapFile = () => path.join(ctx.dataDir, 'chat-snapshots.json');
-  const archDir = () => path.join(ctx.dataDir, 'chat-snapshots');
-  const archOf = (token) => path.join(archDir(), String(token).replace(/[^\w-]/g, '_') + '.json');
-  const readSnaps = () => readJson(snapFile(), {}) || {};
-  const writeSnaps = (m) => { try { mkdirSync(ctx.dataDir, { recursive: true }); writeJson(snapFile(), m, 1); } catch {} };
   const router = () => { if (kernel.hasService('router')) setInternalRouter(kernel.service('router')); };
-  const HOST = { kind: 'admin', user: null };
-
-  // 快照的公开元数据（活着才有）
-  async function snapMeta(token) {
-    router();
-    const r = await internalRequest(HOST, 'GET', '/api/csnap/meta?ct=' + encodeURIComponent(token), null, { timeoutMs: 15_000 }).catch(() => null);
-    return r && r.status === 200 && r.json ? r.json : null;
-  }
 
   return {
     // 单文件公网直链 file / revoke / files（plugins/share-file.mjs）
@@ -575,59 +563,6 @@ export function makeShareService(ctx) {
       const r = await internalRequest(who.identity, 'POST', '/api/share-space', { paths: rel, ...(ttlHours ? { ttlHours } : {}) }, { timeoutMs: 60_000 });
       if (r.status !== 200 || !r.json?.ok) throw new Error((r.json && r.json.error) || r.text || ('分享失败 HTTP ' + r.status));
       return { url: r.json.url || null, path: r.json.path, token: r.json.token, expiresAt: r.json.expiresAt };
-    },
-
-    // 铸一个公开的快照对话页（/c/<token>）：拿到链接的人在网页上和 Claude 单独聊（隔离工作区、无命令行，闲置一段时间自动销毁）。
-    // 用服务器主机的额度，沿用快照功能的同时活跃数上限。note 记进插件的登记簿（控制台显示「谁要的」）。
-    async chat({ note = '' } = {}) {
-      if (!kernel.isActive('chat-snapshot')) throw new Error('「快照对话」功能关着，铸不了快照链接');
-      router();
-      const r = await internalRequest(HOST, 'POST', '/api/chat-snapshot', { note: String(note).slice(0, 120) }, { timeoutMs: 30_000 });
-      if (r.status !== 200 || !r.json?.ok) throw new Error((r.json && r.json.error) || r.text || ('铸快照失败 HTTP ' + r.status));
-      const m = readSnaps();
-      m[r.json.token] = { note: String(note).slice(0, 120), createdAt: Date.now(), path: r.json.path };
-      writeSnaps(m);
-      return { url: r.json.url || null, path: r.json.path, token: r.json.token, idleMs: r.json.idleMs || null };
-    },
-
-    // 这个插件铸过的快照：[{ token, note, createdAt, path, live }]（最近的在前）
-    async chats() {
-      const m = readSnaps();
-      const out = await Promise.all(Object.entries(m).map(async ([token, rec]) => {
-        const meta = await snapMeta(token);
-        return { token, ...rec, live: !!(meta && !meta.closed && !meta.expired && meta.ok !== false) };
-      }));
-      return out.sort((a, b) => b.createdAt - a.createdAt);
-    },
-
-    // 快照的对话转录：活着时现读并归档；桶被清掉后读归档。返回 { live, messages: [{ role, text, ts }] }
-    async chatLog(token) {
-      const t = String(token || '');
-      if (!readSnaps()[t]) throw new Error('不是这个插件铸的快照');
-      const meta = await snapMeta(t);
-      const sid = meta && meta.sessionId;
-      if (sid) {
-        router();
-        const r = await internalRequest(HOST, 'GET', `/api/session?id=${encodeURIComponent(sid)}&ct=${encodeURIComponent(t)}`, null, { timeoutMs: 20_000 }).catch(() => null);
-        const list = r && r.status === 200 && r.json && Array.isArray(r.json.messages) ? r.json.messages : null;
-        if (list) {
-          const messages = list.map((x) => ({ role: x.role, text: String(x.text || ''), ts: x.ts || null }));
-          try { mkdirSync(archDir(), { recursive: true }); writeJson(archOf(t), { at: Date.now(), messages }, 1); } catch {}
-          return { live: true, messages };
-        }
-      }
-      const a = readJson(archOf(t), null);
-      return { live: false, messages: a && Array.isArray(a.messages) ? a.messages : [] };
-    },
-
-    // 从登记簿里删掉（连同归档）；不动快照本身
-    forgetChat(token) {
-      const m = readSnaps();
-      const had = !!m[token];
-      delete m[token];
-      writeSnaps(m);
-      try { rmSync(archOf(token), { force: true }); } catch {}
-      return had;
     },
   };
 }

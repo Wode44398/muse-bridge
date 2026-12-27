@@ -67,18 +67,24 @@ export async function modelsFor(accountId, { force = false } = {}) {
   return pending.get(accountId);
 }
 
+// 成员沙箱里的进程报的目录只给他本人看：owner = 成员 id。服主那边各号的目录没有主人，谁都算
+const owners = new Map();
+export function ownCatalog(id, member) { owners.set(id, member); }
+export function forgetCatalog(id) { cache.delete(id); pending.delete(id); owners.delete(id); }
+const seenBy = (ctx) => [...cache].filter(([id]) => !owners.has(id) || owners.get(id) === ctx?.user).map(([, v]) => v);
+
 /** 任一号已拉到的目录里有没有这个模型（会话协作开 Codex 会话时认模型名用；没拉到过目录的号不算）。 */
-export function knownModel(model) {
+export function knownModel(model, ctx = null) {
   const m = String(model || '');
   if (!m) return false;
-  for (const { models } of cache.values()) if ((models || []).some((x) => x.model === m || x.id === m)) return true;
+  for (const { models } of seenBy(ctx)) if ((models || []).some((x) => x.model === m || x.id === m)) return true;
   return false;
 }
 
 /** 各号已拉到的目录并成一张（按型号去重，先拉到的在前；隐藏的不算）。一个都没拉到 → null。协作的 collab.agents 列可选模型用。 */
-export function mergedModels() {
+export function mergedModels(ctx = null) {
   const seen = new Map();
-  for (const { models } of cache.values()) {
+  for (const { models } of seenBy(ctx)) {
     for (const m of models || []) if (m && !m.hidden && !seen.has(m.model)) seen.set(m.model, m);
   }
   return seen.size ? [...seen.values()] : null;
@@ -117,7 +123,7 @@ export function clampTurn(accountId, { model, effort, serviceTier }) {
   return { model: pick.model, effort: eff, serviceTier: tier, source: 'catalog' };
 }
 
-export function _resetCatalogForTest() { cache.clear(); pending.clear(); }
+export function _resetCatalogForTest() { cache.clear(); pending.clear(); owners.clear(); }
 export function _setCatalogForTest(accountId, models) {
   const list = models.map(normalizeModel).filter(Boolean);
   for (const m of list) learnEfforts(m.supportedReasoningEfforts);

@@ -15,7 +15,7 @@
 //      东西（块算一行），然后才做自己的分页。反过来（先截前 N 条再问摆法）会出现块里一份、「再显示」出来的普通行里又一份。
 //   ② 一个组在某一页上默认展开 = 它正在活动，或者这一页当前打开的会话在它里面；用户手动展开 / 收起过就以用户的为准（groupShown）。
 //   ③ 派出卡里每一行的 id 在这张卡里唯一：有会话 id 的按会话，没有的（刚派出去、id 还在分配）按它在卡里的序号（outRow 的 key）。
-import { findRow, segsOf, groupProgress, awaitingReports } from './viewCore.js';
+import { findRow, segsOf, groupProgress, isRunning } from './viewCore.js';
 import { AGENT_ORDER } from './agents.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -272,7 +272,7 @@ export function mergeGroups(active, idle, prev, fresh = null) {
 
 /**
  * 存进本机缓存（冷启动 / 重连时先画组块用）的一份组表：组的结构（目标、规划者、成员、已回报、调用结局）照存，
- * 「此刻在干活」的那几项抹掉——成员的 live 是 working / background、规划者的 wake / waiting、counts.working。
+ * 「此刻在干活」的那几项抹掉——成员的 live 是 working / background、在等网络恢复（offline）、规划者的 wake / waiting、counts.working。
  * 缓存可能是几小时前的：照存的话，早就结束的会话会先画成在跑、计时从「刚刚」数起，新数据一到再变回去。
  * 抹掉之后缓存态里没有在跑的行，在跑的等在跑表 / 总览来了再出现（只会从闲置变成运行，不会从运行闪回闲置）。
  * list = 组表（总线 / 总览 / 完整列表的形状），max = 最多存几个。
@@ -283,9 +283,10 @@ export function stillGroups(list, max = 100) {
     ...(g.counts ? { counts: { ...g.counts, working: 0 } } : {}),
     ...(g.planner ? { planner: { ...g.planner, wake: false, waiting: 0 } } : {}),
     members: arr(g.members).map((m) => {
-      if (!m || (m.live !== 'working' && m.live !== 'background')) return m;
-      const { live, ...rest } = m;
-      return rest;
+      const busy = !!m && (m.live === 'working' || m.live === 'background');
+      if (!busy && !(m && m.offline)) return m;
+      const { live, offline, ...rest } = m;
+      return busy ? rest : { ...rest, live };
     }),
   }));
 }
@@ -302,6 +303,7 @@ export function pageViewOf(view, merged, fold = null) {
     gmeta[g.id] = {
       live: merged.live.has(g.id), fold: u === undefined || u === null ? null : !!u,
       space: String(g.space || ''), spaceKey: String(g.spaceKey || ''), cwd: String(g.cwd || ''), lastAt: num(g.lastAt),
+      ...(g.archived ? { archived: true } : {}),
     };
   }
   return { ...view, gmeta };
@@ -550,7 +552,7 @@ export function statsOfSpace(view, space, workspaces = null) {
   const tally = (s, live) => {
     if (!s) return;
     if (s.st === 'need') { if (!(s.need && s.need.kind === 'vacant' && !live)) out.need++; }
-    else if (s.st === 'run' || (s.st === 'bg' && !awaitingReports(s))) out.run++;
+    else if (isRunning(s)) out.run++;
   };
   // 这个空间里面更深的协作空间（各自的根）
   const inner = [];
@@ -579,7 +581,49 @@ export function chipState(view, { agent = '', sessionId = '' } = {}) {
   if (!hit) return null;
   const { G } = hit;
   const { done, total } = groupProgress(view, G);
-  return { mode: 'group', gid: G.id, goal: G.goal, segs: segsOf(view, G), done, total };
+  return { mode: 'group', gid: G.id, goal: G.goal, segs: segsOf(view, G), done, total, ...(G.paused ? { paused: true } : {}) };
+}
+
+// —— 会话菜单里工作组的几项 ——
+/**
+ * 这个组此刻能做哪个整组操作：'pause' 有会话在跑、在等 | 'resume' 暂停着 | '' 都不出（没有东西可停；项目对话的组有自己的暂停）。
+ */
+export function groupAct(view, G) {
+  if (!view || !G || G.kind === 'project') return '';
+  if (G.paused) return 'resume';
+  return [G.planner, ...arr(G.members)].some((id) => { const s = view.sess[id]; return !!s && (s.st === 'run' || s.st === 'bg' || (s.st === 'need' && s.need?.kind !== 'vacant')); }) ? 'pause' : '';
+}
+
+/**
+ * 这条会话此刻在不在某个组里（菜单用）。同 inAnyGroup，只是会话列表自带的标记说它在、而那个组的真实成员里已经没有它时，以组为准：
+ * 退组不会让会话列表重取，照旧标记算的话刚退出的会话就不能再加入。侧栏的摆法不用这一条——那边宁可多认一会儿，不闪回父子树。
+ */
+export function placedNow(view, seed, agent, sessionId) {
+  if (!inAnyGroup(view, seed, agent, sessionId)) return false;
+  const row = view ? findRow(view, { agent, sessionId }) : null;
+  if (row && row.group) return true;
+  const tag = seed && seed.sess instanceof Map ? seed.sess.get(`${agent}:${sessionId}`) : null;
+  return !(tag && view && view.groups[tag.gid]);
+}
+
+/**
+ * 一条会话在工作组这件事上能做什么：
+ *   { group: 组 | null（它在里面的那个组）, act: groupAct 的结果, leave: 能不能退组（只有加入进来的能退）, join: [能加入的组] }
+ *   space   这条会话所在的协作空间（spaceOfFolder 的结果，null = 不在协作空间里）
+ *   placed  它已经在某个组里（含不成块、归档的组，见 placedNow）；parent 它有父会话——两种都不能加入
+ * 能加入的组：同一协作空间、没归档、有规划者；项目对话的组只收自己开的讨论串；dimensio 的会话与 dimensio 规划者的组服务端不收。
+ * 在活动的在前，其余按最近有动静的先后。
+ */
+export function sessionGroupOps(view, { agent = '', sessionId = '', space = null, placed = false, parent = false } = {}) {
+  const hit = groupOfSession(view, agent, sessionId);
+  const out = { group: hit ? hit.G : null, act: hit ? groupAct(view, hit.G) : '', leave: !!(hit && hit.row.joined), join: [] };
+  if (hit || placed || parent || !view || !space || !sessionId || !agent || agent === 'dimensio') return out;
+  out.join = groupsOfSpace(view, space).map((id) => view.groups[id]).filter((G) => {
+    const P = view.sess[G.planner];
+    return P && !G.vacant && G.kind !== 'project' && P.agent !== 'dimensio' && !(metaOf(view, G.id) || {}).archived;
+  }).map((G) => ({ G, live: groupLive(view, G.id) ? 1 : 0, at: num((metaOf(view, G.id) || {}).lastAt) }))
+    .sort((a, b) => b.live - a.live || b.at - a.at).map((x) => x.G);
+  return out;
 }
 
 // —— 派出卡的一行 ——

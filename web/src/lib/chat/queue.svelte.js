@@ -2,7 +2,6 @@
 
 import { api } from '../api.js';
 import { session, compose } from '../state.svelte.js';
-import { IS_CSNAP } from '../csnap.js';
 import { prefillComposer, composerHasDraft } from '../composerBridge.svelte.js';
 import { t as tt } from '../i18n.js';   // 本文件的 t 是工具行/任务局部变量，翻译函数取别名 tt
 import { devices } from '../devices.svelte.js';   // 用户的电脑（设备）：发消息带上本机设备 id / 新会话选的电脑
@@ -32,14 +31,14 @@ export function noteLimitResume(sid, st) {
   else limitResume.bySession[sid] = null;
 }
 export async function fetchLimitResume(sid) {
-  if (!sid || IS_CSNAP) return;
+  if (!sid) return;
   try {
     const r = await api.get(`/api/claude/limit-resume?session=${encodeURIComponent(sid)}`);
     noteLimitResume(sid, r ? r.state : null);
   } catch {}
 }
 export async function setLimitAutoContinue(sid, on) {
-  if (!sid || IS_CSNAP) return;
+  if (!sid) return;
   const prev = limitResume.bySession[sid];
   if (prev) limitResume.bySession[sid] = { ...prev, optedIn: on, armed: on && prev.attempt < 3 };   // 先跟手，回包再校正
   try {
@@ -52,7 +51,7 @@ export async function setLimitAutoContinue(sid, on) {
 }
 
 export async function refreshQueue(sid = session.id) {
-  if (!sid || IS_CSNAP) return;
+  if (!sid) return;
   try {
     const r = await api.get(`/api/claude/queue?session=${encodeURIComponent(sid)}`);
     queueState.bySession[sid] = Array.isArray(r?.items) ? r.items : [];

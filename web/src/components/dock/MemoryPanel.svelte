@@ -56,7 +56,7 @@
 
   // —— 共用记忆：GET /api/collab/memory?ws= 的原样结果（{ on, reason, latest, rev, space… }）；null = 没问 / 问不到 ——
   let shared = $state(null);
-  let sharedGone = $state(false); // 接口不存在（老服务端、快照访客）：这张卡不再问
+  let sharedGone = $state(false); // 接口不存在（老服务端）：这张卡不再问
   let sharedSeq = 0;
   async function probeShared() {
     const my = ++sharedSeq;

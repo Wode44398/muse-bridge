@@ -79,6 +79,10 @@ export async function chatSuite({ baseline: baselineName, scenarioFiles, setupFi
     ...env,
   });
 
+  // 提示词里的模型档位取自性价比快照，那份每次发版都会同步成新的。这里固定用一份，不然数据一更新，没改代码也整批对不上
+  const { _setRatingsForTests } = await import('../../runtime/model-ratings.mjs');
+  _setRatingsForTests(JSON.parse(readFileSync(path.join(here, 'model-ratings.fixture.json'), 'utf8')));
+
   const { makeChatHarness } = await import('./chat-harness.mjs');
   const scenarios = [];
   for (const f of scenarioFiles) scenarios.push(...(await import(f)).scenarios);

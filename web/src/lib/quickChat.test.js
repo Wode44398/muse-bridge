@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DAY, daysLeft, expiryWarn, quickPolicy, newChatTarget, isNewChatKey, newChatKbd, landingFor } from './quickChat.js';
+import { DAY, daysLeft, expiryWarn, quickPolicy, newChatTarget, isNewChatKey, newChatKbd, landingFor, quickRowsOf } from './quickChat.js';
 
 test('daysLeft / expiryWarn：向上取整、过期算 0、只在最后 warnDays 天提示', () => {
   const now = 1_800_000_000_000;
@@ -50,4 +50,17 @@ test('landingFor：设置优先；默认管理员落临时对话、其他成员�
   assert.equal(landingFor({ kind: 'user', setting: 'temp' }), 'temp');
   assert.equal(landingFor({ kind: 'admin', setting: 'workspace' }), 'workspace');
   assert.equal(landingFor({ kind: 'admin', setting: 'auto' }), 'temp');
+});
+
+test('quickRowsOf：折着时列全部在跑 / 待处理 / 未读与当前打开的，看过的一条不留；展开再加最近 N 条', () => {
+  const list = [
+    { id: 'read-new' }, { id: 'run-1', thinking: true }, { id: 'unread', unread: true },
+    { id: 'run-2', thinking: true }, { id: 'ask', pending: true }, { id: 'read-old' },
+  ];
+  const ids = (o) => quickRowsOf(list, o).map((s) => s.id);
+  assert.deepEqual(ids(), ['run-1', 'unread', 'run-2', 'ask']);
+  assert.deepEqual(ids({ curId: 'read-old' }), ['run-1', 'unread', 'run-2', 'ask', 'read-old']);
+  assert.deepEqual(ids({ shown: 1 }), ['read-new', 'run-1', 'unread', 'run-2', 'ask']);
+  assert.deepEqual(ids({ shown: 20 }), list.map((s) => s.id));
+  assert.deepEqual(quickRowsOf([{ id: 'a' }, { id: 'b' }]), []);
 });

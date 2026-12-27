@@ -13,8 +13,8 @@
   import { t } from '../../lib/i18n.js';
 
   // files = 外壳算好的文件卡挂载参数（{ key, ws, rel, open, home }；null = 此刻挂不了，见下面的说明文案）
-  // theme = 宿主自有明暗档（''＝跟全站）；snap = 快照访客（只读浏览器、访客版文件页）
-  let { host, view, wide = false, snap = false, theme = '', files = null, active = true, onExitFiles = null } = $props();
+  // theme = 宿主自有明暗档（''＝跟全站）
+  let { host, view, wide = false, theme = '', files = null, active = true, onExitFiles = null } = $props();
   const st = $derived(host.state);
   const rootName = $derived(files?.ws ? (files.ws.split(/[\\/]/).filter(Boolean).pop() || '') : '');
   // 文件页里开预览用哪个查看器实例：缺省实例（'dock'）由文件页自己按「是不是内嵌」推出来，不用传
@@ -33,7 +33,7 @@
     {#key files.key}
       <!-- transform 造 containing block：工作空间页的 fixed 根 / 浮层 / 菜单全被圈进这张卡 -->
       <div class="wb-embed">
-        <WorkspaceEmbed {wide} guest={snap} ws={files.ws} home={files.home} {rootName} initialPath={files.rel}
+        <WorkspaceEmbed {wide} ws={files.ws} home={files.home} {rootName} initialPath={files.rel}
           initialOpen={files.open || ''} sessionKey={`${host.id}|${st.ws}|${files.key}`} {previewHost} {theme} onExit={onExitFiles} />
         <MediaViewer host={host.previewHost} />
       </div>
@@ -49,7 +49,7 @@
   {#key st.ws}
     {#if view === 'review'}<ReviewPanel dockState={st} />
     {:else if view === 'term'}<TermPanel dockState={st} {active} />
-    {:else if view === 'browser'}{#key host.browserSession()}<BrowserPanel dockState={st} readonly={snap} {active} />{/key}
+    {:else if view === 'browser'}{#key host.browserSession()}<BrowserPanel dockState={st} {active} />{/key}
     {/if}
   {/key}
 {/if}

@@ -9,8 +9,15 @@
   import { sa, loadOverview, saToast, saConfirm } from '../../lib/serverAdmin.svelte.js';
   import SaService from './SaService.svelte';
   import SaPublicAccess from './SaPublicAccess.svelte';
+  import SaLines from './SaLines.svelte';
+  import { landing } from './landing.js';
   import { t, tc, tr, isEn } from '../../lib/i18n.js';
   import { copyText as copyToClipboard } from '../../lib/clipboard.js';
+
+  // 从「公网访问」「线路管理」进来：它们排在运行状态和日志下面，直接落到那一块
+  const toPublic = sa.section === 'public';
+  const toLines = sa.section === 'lines';
+  sa.section = '';
 
   const svc = $derived(sa.overview?.service || {});
   const tunnel = $derived(svc.tunnel || {});
@@ -33,7 +40,7 @@
 
   // 第三项 = 英文确认钮：中文统一「执行」，英文按规范重复动词（Stop / Remove）
   const DANGER = {
-    'stop-server': [t('停止主服务？'), t('手机与网页端将立即断开连接。如需恢复，请在本页点击「启动」。'), t('停止')],
+    'stop-server': [t('停止服务器？'), t('手机与网页端将立即断开连接。如需恢复，请在本页点击「启动」。'), t('停止')],
     'stop-tunnel': [t('停止隧道？'), t('将无法从外网访问，同一局域网内的设备仍可连接。如需恢复，请在本页点击「启动」。'), t('停止')],
     'remove': [t('移除开机自启？'), t('移除后，电脑重启时将不再自动启动 Bridge 与隧道。'), t('移除')],
   };
@@ -50,8 +57,8 @@
 
   async function restartShellRuntime() {
     if (!dsk?.runtime) return;
-    if (!(await saConfirm(t('重启本机服务？'), t('桌面应用将重新启动 Bridge 运行时。进行中的对话将中断，并在数秒内自动恢复。'), { yes: t('重启') }))) return;
-    saToast(t('正在重启本机服务…'));
+    if (!(await saConfirm(t('重启本机服务器？'), t('桌面应用将重新启动 Bridge 运行时。进行中的对话将中断，并在数秒内自动恢复。'), { yes: t('重启') }))) return;
+    saToast(t('正在重启本机服务器…'));
     try { await dsk.runtime.restart(); } catch (e) { saToast(t('重启失败：{error}', { error: tr(e?.message || e) }), true); }
     setTimeout(loadOverview, 1500); setTimeout(loadOverview, 4500);
   }
@@ -70,15 +77,16 @@
 <!-- 运行状态 + 最近日志（任何形态都有）；这台机器另有重启手段（admin.ps1 / 桌面壳）时不在这里摆重启按钮 -->
 <SaService otherRestart={hasScript || !!dsk?.runtime} />
 
-<div style="margin-top:12px"><SaPublicAccess /></div>
+<div style="margin-top:12px" use:landing={toPublic}><SaPublicAccess /></div>
+<div style="margin-top:12px" use:landing={toLines}><SaLines /></div>
 
 <div class="grid2" style="margin-top:12px">
   {#if hasScript}
     <div class="sa-card">
-      <div class="sa-card-h">{t('进程控制')}</div>
+      <div class="sa-card-h">{t('服务器进程')}</div>
       <div class="sa-rows">
         <div class="sa-row">
-          <span class="sa-row-tx">{t('主服务')}</span>
+          <span class="sa-row-tx">{t('服务器')}</span>
           {@render badge(server)}
           {#if svcErr}
           {:else if server.running}
@@ -100,11 +108,11 @@
           {/if}
         </div>
         <div class="sa-row">
-          <span class="sa-row-tx">{t('服务与隧道')}</span>
+          <span class="sa-row-tx">{t('服务器与隧道')}</span>
           {#if !svcErr}<button class="sa-btn sm pri" onclick={() => svcAction('restart-both')}>{t('全部重启')}</button>{/if}
         </div>
       </div>
-      <div class="sa-foot" style="padding-bottom:14px">{#if svcErr}<span title={svc.stderr || svc.error}>{t('无法获取进程状态：admin.ps1 执行失败。稍后将自动重试。')}</span> {/if}{t('重启服务不影响隧道，地址保持不变；重启隧道将更换 trycloudflare 地址，固定域名不受影响。')}{#if remote} {t('远程管理时无法停止服务或隧道，以免断开后无法重新连接。如需停止，请在服务器本机上操作。')}{/if}</div>
+      <div class="sa-foot" style="padding-bottom:14px">{#if svcErr}<span title={svc.stderr || svc.error}>{t('无法获取进程状态：admin.ps1 执行失败。稍后将自动重试。')}</span> {/if}{t('重启服务器不影响隧道，地址保持不变；重启隧道将更换 trycloudflare 地址，固定域名不受影响。')}{#if remote} {t('远程管理时无法停止服务器或隧道，以免断开后无法重新连接。如需停止，请在服务器本机上操作。')}{/if}</div>
     </div>
 
     <div class="sa-card">
@@ -136,9 +144,9 @@
       <div class="sa-card-h">{t('桌面应用运行时')}</div>
       <div class="sa-rows">
         <div class="sa-row">
-          <span class="sa-row-tx">{t('本机 Bridge 服务')}{#if rt?.message}<small>{tr(rt.message)}</small>{/if}</span>
+          <span class="sa-row-tx">{t('本机服务器')}{#if rt?.message}<small>{tr(rt.message)}</small>{/if}</span>
           <span class="sa-badge {rtBadge[0]}">{rtBadge[1]}</span>
-          <button class="sa-btn sm" onclick={restartShellRuntime}>{t('重启服务')}</button>
+          <button class="sa-btn sm" onclick={restartShellRuntime}>{t('重启')}</button>
         </div>
         <div style="height:10px"></div>
       </div>
@@ -163,8 +171,7 @@
       </div>
       {#if tunnel.url}
         <div class="sa-row">
-          <span class="sa-row-tx">{t('隧道地址')}</span>
-          <span class="sa-mono sa-mut sa-trunc" style="max-width:60%">{tunnel.url}</span>
+          <span class="sa-row-tx">{t('隧道地址')}<small class="sa-mono">{tunnel.url}</small></span>
           <button class="sa-btn sm ghost" onclick={() => copy(tunnel.url)}>{t('复制')}</button>
         </div>
       {/if}
@@ -174,7 +181,8 @@
 </div>
 
 <style>
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  /* minmax(0, …)：1fr 的下限是内容最小宽度，长地址会把整列撑出屏幕 */
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
   .lanlist { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12.5px; }
-  @media (max-width: 1080px) { .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 1080px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
 </style>

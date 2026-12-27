@@ -1,0 +1,107 @@
+{
+ "未登录的网页": {
+  "me": [],
+  "agents": [],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "成员的手机": {
+  "me": [],
+  "agents": [],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "完全信任成员的网页": {
+  "me": [],
+  "agents": [],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "管理员的手机": {
+  "me": [],
+  "agents": [
+   "顶上 root.setup：status agents.setupTodo ? who:admin 且 agents.setupTodo",
+   "顶上 root.setup › go：agents.nextSetup",
+   "末尾 root.addPage：link → plugins/manage@pages"
+  ],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "me": [],
+  "agents": [
+   "顶上 root.setup：status agents.setupTodo ? who:admin 且 agents.setupTodo",
+   "顶上 root.setup › go：agents.nextSetup",
+   "末尾 root.addPage：link → plugins/manage@pages"
+  ],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "管理员的桌面客户端，连远端": {
+  "me": [],
+  "agents": [
+   "顶上 root.setup：status agents.setupTodo ? who:admin 且 agents.setupTodo",
+   "顶上 root.setup › go：agents.nextSetup",
+   "末尾 root.addPage：link → plugins/manage@pages"
+  ],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "me": [],
+  "agents": [
+   "顶上 root.setup：status agents.setupTodo ? who:admin 且 agents.setupTodo",
+   "顶上 root.setup › go：agents.nextSetup",
+   "末尾 root.addPage：link → plugins/manage@pages"
+  ],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "平台托管实例的管理员": {
+  "me": [],
+  "agents": [
+   "顶上 root.setup：status agents.setupTodo ? who:admin 且 agents.setupTodo",
+   "顶上 root.setup › go：agents.nextSetup",
+   "末尾 root.addPage：link → plugins/manage@pages"
+  ],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ },
+ "只开一个分页的管理员": {
+  "me": [],
+  "agents": [
+   "顶上 root.setup：status agents.setupTodo ? who:admin 且 agents.setupTodo",
+   "顶上 root.setup › go：agents.nextSetup",
+   "末尾 root.addPage：link → plugins/manage@pages"
+  ],
+  "plugins": [],
+  "shared": [],
+  "device": [],
+  "server": [],
+  "tail": []
+ }
+}

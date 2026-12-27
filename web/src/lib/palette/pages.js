@@ -24,10 +24,11 @@ export function pageItems() {
   return out;
 }
 
-export async function openPageItem(p) {
-  if (p.app) return openApp(p.app);
+/** at：从哪个元素长出来（{ from, radius }），空 = 从主页上的入口；signal：中途叫停（插件应用要先取票，等到一半收起面板就不开了） */
+export async function openPageItem(p, at = {}) {
+  if (p.app) return openApp(p.app, at);
   if (p.key === 'settings') return openSettings();
-  return gotoScreen(p.key);
+  return gotoScreen(p.key, at);
 }
 export const canWindow = (p) => !p.app && p.key !== 'settings' && p.key !== 'home' && canOpenPageInWindow();
 export const windowPageItem = (p) => openPageInWindow(p.key, { title: p.label });

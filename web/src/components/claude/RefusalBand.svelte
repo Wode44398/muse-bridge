@@ -20,7 +20,6 @@
   import { onMdClick } from '../../lib/linkNav.js';
   import { cs, setClaudeSetting } from '../../lib/claudeSettings.svelte.js';
   import { openSettingsFromChat, canOpenSettingsFromChat } from '../../lib/settingsNav.svelte.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { t as tt } from '../../lib/i18n.js';   // 本文件 whyBody 里有局部变量 t，翻译函数取别名
   import { bandIn, bandOut } from '../../lib/transitions.js';
 
@@ -120,11 +119,11 @@
   }
   function dismiss() { why = false; if (n) n.dismissed = true; }
 
-  // —— 不要自动切换模型 ——（快照访客改不了设置，不给）
+  // —— 不要自动切换模型 ——
   let switchOff = $state('');   // '' | 'busy' | 'done' | 'err'
   // 每条新的回退通知重新开始：上一条横条上点过的「已关闭」不带到下一条（期间设置可能又被打开了）
   $effect(() => { void n; switchOff = ''; });
-  const canOptOut = $derived(!IS_CSNAP && cs.values.switchModelsOnFlag === true);
+  const canOptOut = $derived(cs.values.switchModelsOnFlag === true);
   // 「已关闭」只在设置此刻确实是关着时才说（别处又打开了就不再显示过期的状态）
   const offShown = $derived(switchOff === 'done' && cs.values.switchModelsOnFlag !== true);
   async function stopAutoSwitch() {

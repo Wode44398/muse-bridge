@@ -10,19 +10,30 @@
 // every handler derives its file locations from it instead of the old globals.
 
 import path from 'node:path';
-import { getSession, getUser, userGrants, normTier, accountId } from '../users.mjs';
+import { getSession, getUser, setGrantDefaults, userGrants, normTier, accountId } from '../users.mjs';
 import { VAULT, ROOT, UPLOADS, MEDIA, FEATURES, userRoot } from '../config/index.mjs';
 import { AGENT_BY_ID, USER_DEFAULT_AGENTS, normAgentList } from '../config/agents.mjs';
-import { enabledAgents } from './agent-status.mjs';
-import { withPrincipal, ownerKey, parseOwnerKey, HOST_OWNER } from './principal.mjs';
+import { boxAgents } from './member-box/settings.mjs';
+import { boxApplies } from './member-box/state.mjs';
+import { boxDefaults, enabledAgents } from './agent-status.mjs';
+import { withPrincipal, ownerKey, parseOwnerKey, HOST_OWNER, isLentKey, lentKey, ranByAdmin } from './principal.mjs';
 // owner 键只经这一对函数生成与解析（principal.mjs，开源路线 C2）；新代码不再手拼 'u:' + 名字、不再 key.slice(2)。
 export { ownerKey, parseOwnerKey } from './principal.mjs';
 
+/**
+ * 这一家此刻能不能给这一档的成员用（不看勾没勾、开没开）。开着成员沙箱：只看进没进沙箱，进了的普通档也行；
+ * 没开：标了 fullTrust 的只给完全信任档。
+ */
+export const openToTier = (id, tier) => AGENT_BY_ID[id]?.multiUser === true && (boxApplies() ? boxAgents().includes(id) : !AGENT_BY_ID[id].fullTrust || tier !== 'user');
+
+// 开着成员沙箱：能登录自己账号的几家默认就给成员（服务账号是服主自己的程序，不算）
+setGrantDefaults((rec) => (rec?.service === true ? [] : boxDefaults()));
+
 // 这个身份能用哪些 agent：全局开关（agent-status 的 enabled）∩ 身份名单。
 //   admin：全部已启用的。
-//   user ：管理员给这个人勾的名单（没勾过 = 默认 Claude + Media Studio），且只留支持多用户的 agent；
-//          标了 fullTrust 的 agent 另要这个人是完全信任档（tier 不是 'user'）。
-//   snap ：只有 Claude（QQ 群快照就是个 Claude 对话框）。share：一个都没有。
+//   user ：管理员给这个人勾的名单（没勾过 = 默认 Claude + Media Studio，开着沙箱时另有 Codex 与 Antigravity），再看这一家此刻能不能给他这一档（openToTier）。
+//   snap ：插件沙箱（ctx.sandbox），只有 Claude。share：一个都没有。
+//          管理员代他发起的那一轮，他又有自己的东西可花时，只剩认得出代发的那两家（见 LENT_AGENTS）。
 export function agentsFor(identity) {
   const on = enabledAgents();
   const kind = identity && identity.kind;
@@ -30,9 +41,15 @@ export function agentsFor(identity) {
   if (kind === 'snap') return on.filter((id) => id === 'claude');
   if (kind !== 'user') return on;
   const granted = Array.isArray(identity.agents) ? normAgentList(identity.agents) : [...USER_DEFAULT_AGENTS];
-  const fullTrust = identity.tier !== 'user';
-  return on.filter((id) => granted.includes(id) && AGENT_BY_ID[id].multiUser && (!AGENT_BY_ID[id].fullTrust || fullTrust));
+  const lent = !!identity.actor && identity.actor !== ownerKey('user', identity.user) && spendsOwn(identity.user);
+  return on.filter((id) => granted.includes(id) && openToTier(id, identity.tier) && (!lent || LENT_AGENTS.includes(id)));
 }
+// Claude 与 Media Studio 每取一次 Key 都看这一轮是谁发起的。别的几家跑在成员自己的实例里，分不出来，从里面再调回 bridge（开 Claude 会话、出图）
+// 会按他本人算：他存着自己的 Key 或账号时，代发的那一轮不给用。没存的照旧，花的都是服务器的。
+const LENT_AGENTS = ['claude', 'studio'];
+let spendsOwn = () => false;
+/** 登记「这个成员有没有自己的 Key 或账号可花」（own-keys-holders.mjs；它要用到这个文件，不能反过来引它）。 */
+export function setSpendsOwn(fn) { spendsOwn = fn; }
 
 function agentFlags(identity) {
   const agents = agentsFor(identity);
@@ -61,41 +78,26 @@ export function replayHeadersOf(req) {
   const out = Object.fromEntries(REPLAY_HEADERS.filter((k) => h[k]).map((k) => [k, h[k]]));
   const id = req && req[INTERNAL_IDENTITY];
   if (id && id.kind === 'admin') out[REPLAY_AS_HEADER] = ownerKey('admin');
-  else if (id && id.kind === 'user' && id.user) out[REPLAY_AS_HEADER] = ownerKey('user', id.user);
+  // 管理员代发的，重放时仍是代发的：花不了成员自己的账号与 Key
+  else if (id && id.kind === 'user' && id.user) { const key = ownerKey('user', id.user); out[REPLAY_AS_HEADER] = id.actor && id.actor !== key ? lentKey(key) : key; }
   return out;
 }
 export function identityFromReplayTag(tag) {
   const p = parseOwnerKey(tag);
   if (!p) return null;
   if (p.kind === 'admin') return { kind: 'admin', user: null };
-  if (p.kind === 'user') return userIdentity(p.id);
-  return null;
+  if (p.kind !== 'user') return null;
+  const who = userIdentity(p.id);
+  return who && isLentKey(tag) ? { ...who, actor: HOST_OWNER } : who;
 }
 
-export function makeIdentify({ authOk, getCookie, bearerToken, queryToken, resolveShare, resolveSnap }) {
+export function makeIdentify({ authOk, getCookie, bearerToken, queryToken, resolveShare }) {
   return function identify(req) {
     if (req && req[INTERNAL_IDENTITY]) return req[INTERNAL_IDENTITY];
-    // 【显式能力 token 优先于环境登录态】——/c/ 快照页与 /w/ 分享页的每个请求都自带
-    // ?ct= / ?st=。若访客浏览器恰好登着 bridge（维护者自己点开群里的链接是典型场景），
-    // cookie/Bearer 抢先解析会把请求接管成 admin/user：快照会话解析到错误 cwd
-    // （历史 404 → 前端变欢迎页、SDK resume 报「No conversation found」），share 页
-    // 则会浏览到登录者自己的工作空间。能力 token 只会【降权】（snap/share 沙箱 ⊂
-    // 任何登录态），先判无提权风险；token 已死（过期/关停）也不回落环境身份——按
-    // none 处理，前端凭 /api/csnap/meta 显示过期页，比顶着错误身份跑出怪错误清楚得多。
-    //
-    // 聊天快照：?ct=<token> 或 x-csnap-token 头 → kind:'snap'——【可写】但 cwd 锁死快照桶、
-    // 无 shell 的沙箱身份。只有 server.mjs 显式拿到 resolveSnap 的路由模块（chat/upload/
-    // overview/sessions）认识它；其余模块（vertex/媒体…）用不带 resolveSnap 的
-    // identify，snap token 解析成 none → 401，烧钱端点碰不到。
-    if (resolveSnap) {
-      let ct = '';
-      try { ct = new URL(req.url, 'http://x').searchParams.get('ct') || ''; } catch {}
-      if (!ct) ct = req.headers['x-csnap-token'] || '';
-      if (ct) {
-        const sn = resolveSnap(ct);
-        return sn ? { kind: 'snap', user: null, token: sn.token, dir: sn.dir } : { kind: 'none', user: null };
-      }
-    }
+    // 【显式能力 token 优先于环境登录态】——/w/ 分享页的每个请求都自带 ?st=。若访客浏览器恰好登着
+    // bridge（维护者自己点开群里的链接是典型场景），cookie/Bearer 抢先解析会把请求接管成 admin/user，
+    // 浏览到登录者自己的工作空间。能力 token 只会【降权】（share 沙箱 ⊂ 任何登录态），先判无提权风险；
+    // token 已死（过期 / 撤销）也不回落环境身份，按 none 处理。
     // 公开分享桶：?st=<token> 或 x-share-token 头。解析成一个只读、cwd 锁死在桶内的 share 身份。
     // 仅读接口（requireReadCtx）接受它；写接口/聊天/媒体走 requireCtx，对 share 一律 401。
     if (resolveShare) {
@@ -124,7 +126,7 @@ export function makeIdentify({ authOk, getCookie, bearerToken, queryToken, resol
     // 多用户关着（主机形态）：普通账号的会话一律不认，只剩服务账号（QQ 机器人这类）。
     // user = 账号 id（目录 / owner 键 / 账本都认它，老账号 = 用户名），name = 登录名（显示用，可改），
     // sid / loginAt = 这次登录（设备登记据此绑到这次登录上，见 routes/devices.mjs）。
-    if (s && (FEATURES.multiUser || s.service)) return { kind: 'user', user: s.id || s.user, name: s.user, sid: s.sid || '', loginAt: s.since || 0, tier: s.tier, agents: s.agents, snapshot: s.snapshot, service: s.service };
+    if (s && (FEATURES.multiUser || s.service)) return { kind: 'user', user: s.id || s.user, name: s.user, sid: s.sid || '', loginAt: s.since || 0, tier: s.tier, agents: s.agents, service: s.service };
     return { kind: 'none', user: null };
   };
 }
@@ -139,6 +141,13 @@ export function userIdentity(ref, { allowDisabled = false } = {}) {
 
 export const isAdmin = (id) => !!id && id.kind === 'admin';
 export const isUser = (id) => !!id && id.kind === 'user';
+
+/** 同一个人的 ctx，换到管理员代发的（lent）或他本人的那一格（principal.mjs laneKey）；能用哪几家 agent 跟着重算，账号停用了就一家都没有。 */
+export function inLane(ctx, lent) {
+  if (ranByAdmin(ctx) === !!lent) return ctx;
+  const as = { ...ctx, actor: lent ? HOST_OWNER : ctx.key };
+  return { ...as, ...agentFlags(identityOfCtx(as) || { kind: 'share' }) };
+}
 
 // Per-identity route guard, shared by every per-caller endpoint: resolve the caller
 // to a context, or send 401 and return null. Handlers do:
@@ -171,7 +180,7 @@ function contextBase(identity) {
     const dir = identity.dir;
     const sys = path.join(dir, '.bridge');   // 占位；写/媒体接口对 share 走 requireCtx 已 401，用不到
     return {
-      kind: 'share', user: null, sandbox: true, readOnly: true, ...agentFlags(identity), canSnapshot: false, key: ownerKey('share', identity.token),
+      kind: 'share', user: null, sandbox: true, readOnly: true, ...agentFlags(identity), key: ownerKey('share', identity.token),
       tier: 'user', shell: false,
       cwd: dir,
       configDir: path.join(sys, 'claude'),
@@ -186,14 +195,15 @@ function contextBase(identity) {
       claudeProjects: path.join(sys, 'claude-projects.json'),
     };
   }
-  // 聊天快照身份：与 share 同样【必须先于】admin 兜底判断，但可写（readOnly 不设）——
-  // Claude 在桶里真读真写，交付走附件卡。无 shell、无 codex；key 按 token 隔离，
-  // 每个快照的 gen/会话/上传互不相干。ctx.snap 供 chat.mjs / claude.mjs 走快照专属分支。
+  // 插件沙箱身份（ctx.sandbox，plugins/chat.mjs 的 sandboxRef 在进程内造，是它唯一的来源；网络请求解析不出它）：
+  // 与 share 同样【必须先于】admin 兜底判断，但可写（readOnly 不设）——Claude 在沙箱目录里真读真写。
+  // 无 shell、只有 Claude；key 按 token（plugin-<插件>-<沙箱名>）隔离。各处按 ctx.snap 收紧它的权限。
+  // 名字沿用 'snap' 与 'c:'：会话、用量记录里存着，插件也认这个 kind，改名会认不出老数据。
   if (identity && identity.kind === 'snap') {
     const dir = identity.dir;
     const sys = path.join(dir, '.bridge');
     return {
-      kind: 'snap', user: null, sandbox: true, ...agentFlags(identity), canSnapshot: false, key: ownerKey('snap', identity.token),
+      kind: 'snap', user: null, sandbox: true, ...agentFlags(identity), key: ownerKey('snap', identity.token),
       tier: 'user', shell: false, snap: { token: identity.token },
       // 插件沙箱挂的只读资料目录（ctx.sandbox(key, { readDirs })）：[{ root, hide }]，围栏见 agents/claude.mjs readRootDecision
       readRoots: Array.isArray(identity.readRoots) ? identity.readRoots : [],
@@ -213,7 +223,7 @@ function contextBase(identity) {
   if (!identity || identity.kind !== 'user') {
     // admin / fallback: the host, exactly as the single-tenant bridge always was.
     return {
-      kind: 'admin', user: null, sandbox: false, ...agentFlags({ kind: 'admin' }), canSnapshot: true, key: HOST_OWNER,
+      kind: 'admin', user: null, sandbox: false, ...agentFlags({ kind: 'admin' }), key: HOST_OWNER,
       tier: 'admin', shell: true,
       cwd: VAULT,
       configDir: null,          // null -> SDK default (~/.claude)
@@ -239,8 +249,6 @@ function contextBase(identity) {
     kind: 'user', user: identity.user, sandbox: true, ...agentFlags(identity),
     // user 是账号 id；name 是登录名（只用来显示，可改）。sid / loginAt：这次登录（定时任务等无请求入口为空）。
     name: identity.name || identity.user, sid: identity.sid || '', loginAt: identity.loginAt || 0,
-    // 能不能铸公开聊天快照（QQ 机器人这类服务账号要）；老账号没写 = 保留。
-    canSnapshot: identity.snapshot !== false,
     service: identity.service === true,
     key: ownerKey('user', identity.user),     // 'u:<账号 id>'——owner 键只经 principal.ownerKey 生成（C2）
     // tier 'pro' = full (shell allowed); 'user' = restricted (no command line).
@@ -260,12 +268,13 @@ function contextBase(identity) {
 }
 
 // 把 ctx 还原成身份（MCP 那条路没有请求可认，只有 ctx）。主机身份照原样；账号从账号库现拼（停用的拿不到）。
+// 是管理员代发的，这一点跟着走：那一轮里的 agent 去调接口、开子会话，同样不算成员本人（用不了他自己的账号与 Key）。
 export function identityOfCtx(ctx) {
   if (!ctx) return null;
   if (ctx.kind === 'admin') return { kind: 'admin', user: null };
   if (ctx.kind === 'user') {
     const id = userIdentity(ctx.user);
-    return id ? { ...id, sid: ctx.sid || '', loginAt: ctx.loginAt || 0 } : null;
+    return id ? { ...id, sid: ctx.sid || '', loginAt: ctx.loginAt || 0, ...(ranByAdmin(ctx) ? { actor: ctx.actor } : {}) } : null;
   }
   return null;
 }

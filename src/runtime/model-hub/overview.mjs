@@ -5,10 +5,11 @@
 //   · 插件提供的                                     model-services.mjs
 //   · Media Studio 的服务（v2）                      studio 扩展的 hub 桥（studio-link.mjs）；没装 / 没加载 = null
 // Claude 订阅号池的账号与用量由前端直接打 /api/admin/claude-accounts(+/usage)。
-import { listProviders, HOST_OWNER } from '../claude-providers.mjs';
+import { listProviders, sharedProvidersView, HOST_OWNER } from '../claude-providers.mjs';
+import { ownHubGate, ownKeysView } from '../own-keys.mjs';
 import { modelServices } from '../model-services.mjs';
-import { listHubServices, vertexView, hubFlag, hubPrefs, migratedOf, HUB_PLUGIN } from './registry.mjs';
-import { studioList, studioBuiltins, fromStudioKind } from './studio-link.mjs';
+import { hostHub, HUB_PLUGIN } from './registry.mjs';
+import { hostStudio, studioLink, fromStudioKind } from './studio-link.mjs';
 
 let dimensioReader = null;
 /** dimensio 扩展启动时注入：() => [{ id, name, protocol, host, models: 数量, shared }]。 */
@@ -65,12 +66,51 @@ function studioView(p) {
 
 function readBuiltins() {
   try {
-    const list = studioBuiltins();
+    const list = hostStudio.builtins();
     return Array.isArray(list) ? list.map((b) => ({ ...b, models: (b.models || []).map((m) => ({ ...m, kind: fromStudioKind(m.kind) })) })) : null;
   } catch (e) { console.error('[model-hub] Media Studio 的内置服务读不出来：', e?.message || e); return null; }
 }
 
+// Studio：没有桥 = null；读不出来 = [] + studioErr（不冒充「一个服务都没有」，前端照着提示）
+function studioRows(link) {
+  try {
+    const list = link.list();
+    if (list === null) return { studio: null };
+    if (!Array.isArray(list)) throw new Error('返回的不是列表');
+    return { studio: list.map(studioView) };
+  } catch (e) {
+    console.error('[model-hub] Media Studio 的服务读不出来：', e?.message || e);
+    return { studio: [], studioErr: '无法读取 Media Studio 的服务列表，详情请查看服务器日志' };
+  }
+}
+const claudeRow = (p) => {
+  const n = p.models.filter((m) => m.enabled && m.kind !== 'other').length;
+  return {
+    id: p.id, name: p.name, note: p.note || '', preset: p.preset || '', protocol: p.protocol, host: host(p.baseUrl), enabled: p.enabled !== false,
+    shown: p.showInPicker !== false, shared: p.shared === true, hasKey: p.hasKey || p.authStyle === 'none', models: n, kinds: { text: n },
+  };
+};
+
+/**
+ * 成员自己的模型中心。形状同管理员的总览，少几块：没有 Vertex、内置媒体服务、插件与全局开关；去向没有 Antigravity，Codex 要他用得上才有。
+ * own = 现在能不能用（own-keys.mjs）：不能用时服务照列，只能删。shared = 管理员共享给他的（只读，不给地址）。
+ */
+export function memberOverview(hub) {
+  const owner = hub.owner, services = hub.listHubServices(), done = hub.migratedOf('claude');
+  const moved = (id) => services.some((s) => s.id === done[id]);   // 并过去的那个服务还在才不单列
+  return {
+    v: 2, member: true, own: ownKeysView(owner, ownHubGate), max: hub.maxServices,
+    claudeGemini: true, dimensioNative: false, prefs: null, codexHub: codexHub() && hub.codexHere(), agyHub: false, vertex: null, builtins: null, plugins: [],
+    dimensio: hub.dimensioHere() ? [] : null,   // null = 他用不上 dimensio：不出这个去向。他在 dimensio 里自己填的服务留在那边管
+    services,
+    claude: listProviders(owner).filter((p) => !moved(p.id)).map(claudeRow),
+    shared: sharedProvidersView(owner),
+    ...studioRows(studioLink(owner)),
+  };
+}
+
 export function hubOverview() {
+  const { listHubServices, vertexView, hubFlag, hubPrefs, migratedOf } = hostHub;
   let dimensio = null;
   try {
     const list = dimensioReader ? dimensioReader() : null;
@@ -79,18 +119,7 @@ export function hubOverview() {
     const done = migratedOf('dimensio');
     dimensio = Array.isArray(list) ? list.filter((p) => !done[p?.id] && !p?.hubRef).map((p) => ({ ...p, kinds: { text: count(p?.models) } })) : null;
   } catch (e) { console.error('[model-hub] dimensio 服务读不出来：', e?.message || e); }
-  // Studio：没有桥 = null；读不出来 = [] + studioErr（不冒充「一个服务都没有」，前端照着提示）
-  let studio = null, studioErr = '';
-  try {
-    const list = studioList();
-    if (list !== null) {
-      if (!Array.isArray(list)) throw new Error('返回的不是列表');
-      studio = list.map(studioView);
-    }
-  } catch (e) {
-    console.error('[model-hub] Media Studio 的服务读不出来：', e?.message || e);
-    studio = []; studioErr = '无法读取 Media Studio 的服务列表，详情请查看服务器日志';
-  }
+  const { studio, studioErr = '' } = studioRows(hostStudio);
   const doneClaude = migratedOf('claude');
   return {
     v: 2,
@@ -107,13 +136,7 @@ export function hubOverview() {
     vertex: vertexView(),
     services: listHubServices(),
     // 已经并进模型中心的 Claude 服务不再单列（原服务藏在菜单外、老会话照常能跑）
-    claude: listProviders(HOST_OWNER).filter((p) => !doneClaude[p.id]).map((p) => {
-      const n = p.models.filter((m) => m.enabled && m.kind !== 'other').length;
-      return {
-        id: p.id, name: p.name, note: p.note || '', preset: p.preset || '', protocol: p.protocol, host: host(p.baseUrl), enabled: p.enabled !== false,
-        shown: p.showInPicker !== false, shared: p.shared === true, hasKey: p.hasKey || p.authStyle === 'none', models: n, kinds: { text: n },
-      };
-    }),
+    claude: listProviders(HOST_OWNER).filter((p) => !doneClaude[p.id]).map(claudeRow),
     dimensio,   // null = 这台服务器没开 dimensio
     studio,     // null = 这台服务器没开 Media Studio；managed 的属于对应的模型中心服务（前端不单列）
     builtins: readBuiltins(),   // Studio 的内置媒体服务（Vertex / 本机）明细：模型中心的 Vertex 卡、本机卡直接改它们；null = 没开 Studio

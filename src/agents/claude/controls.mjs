@@ -1,11 +1,14 @@
 // 挂在 gen 上的控制口：停后台任务、软停 / 硬停、挂起接力、插话与撤回。
 
+import { takeUnanswered } from '../../runtime/session-family.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { startMultiHeartbeat } from '../../runtime/sse.mjs';
+import { takeSide } from './side.mjs';
 import { genEmit, tryStartGen, genWrite, genSubscribe } from '../../runtime/gen.mjs';
 import { makeRetractLedger } from '../../runtime/retract-ledger.mjs';
 import { noteTurnStart } from '../../users.mjs';
+import { ranByAdmin } from '../../runtime/principal.mjs';
 import { splitAttachments, toClientAtt } from '../../runtime/client-atts.mjs';
 import { recordChatPrefs } from '../../runtime/chat-prefs.mjs';
 import { isCustomModelId } from '../../runtime/claude-providers.mjs';
@@ -95,8 +98,8 @@ export { effortKey } from './retune.mjs';
 // 挂起接力：挂起中（模型已停笔、后台任务在跑）同会话又来一条消息 → 上一轮按正常定局收尾
 //（done + 附件卡、台账结清），新消息推进同一个 CLI 的输入流开新一轮；gen 换新，后台任务、
 // 权限通道、封顶计时都原样延续。返回 false = 不接（这一轮并没在挂起），调用方照旧顶掉重开。
-async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin: npin, source: nsrc, model: nmodel, effortOpts: neff, chatPrefs: nprefs, origin: norigin, client: nclient, family: nfam, permMode: nmode, permPolicy: npolicy, limitReplay: nreplay, auto: nauto }) {
-  const { ctx, permPolicy, modelFor, billTo, turnInput } = run.plan;
+async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin: npin, source: nsrc, model: nmodel, effortOpts: neff, pick: npick, chatPrefs: nprefs, origin: norigin, client: nclient, family: nfam, permMode: nmode, permPolicy: npolicy, lent: nlent, limitReplay: nreplay, auto: nauto }) {
+  const { ctx, permPolicy, modelFor, billTo, selfPaid, turnInput } = run.plan;
   // 软停止刚打断这一轮、result 还没回（停止键 / 插话「立即打断」之后紧跟着发来的这条）：等它定局——
   // 转入挂起就照常接力（后台任务照跑），收尾了就回 false 走普通新一轮。以前这里直接回 false，
   // 调用方见上一轮没收尾就 abort，连后台任务一起杀掉。interruptTimer 10s 没 result 会 abort，这里多等一点。
@@ -110,10 +113,15 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   // 权限策略不同不接（管理台代聊 = 宿主放行 / 用户自己发 = 弹卡）：停放复用靠 warmSig 分开，接力不过签名，要在这里拦。
   // 混用的后果：用户的这一轮全程宿主放行；或代聊把用户的会话模式改成 default、弹出控制台看不到的卡。
   // 回 'policy'（不是 false）：调用方据此回 busy，不能照「没在挂起」那样顶掉——顶掉会连后台任务一起杀掉。
-  if (npolicy && npolicy !== permPolicy) return 'policy';
+  // 管理员代发的和他本人的也不接：这个进程里的工具绑着起它的那份身份
+  if ((npolicy && npolicy !== permPolicy) || !!nlent !== ranByAdmin(ctx)) return 'policy';
   // 换到 / 换出自定义 API 的模型：env（地址 / 鉴权）是 spawn 时定的，同一进程里换不了——不接（回 'model'，调用方回 busy，
   // 不顶掉挂起的后台任务）；等这一轮收掉，下一条消息按新模型冷起。
   if (nmodel && nmodel !== run.runModel && (isCustomModelId(nmodel) || isCustomModelId(run.runModel))) return 'model';
+  // 成员换了用谁的 Claude 账号（自己的 / 服主提供的，或自己的另一个），或者服主那份的种类变了：凭据是 spawn 时给的，同上不接——
+  // 接了就等于替他悄悄用了另一边
+  const on = run.plan.pick;
+  if ((npick?.side || '') !== (on?.side || '') || (npick?.kind || '') !== (on?.kind || '') || (on?.side === 'own' && npick.acct !== on.acct)) return 'account';
   // 权限模式先切（上一轮还没动）：切不过去、而要的比进程眼下的更严格 → 不接（'mode'，调用方回 busy）——
   // 不能让这条消息在更宽松的旧模式下跑（以前失败只打一行日志就照推）。切向更宽松的失败照旧用当前模式跑。
   // 等控制请求这一下让出了执行权：另一条接力这时进来不能也往下走（两条一起把上一轮收掉）——回 'busy'
@@ -133,11 +141,17 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   const next = composeTurnPrompt(npin ? npin.message : nmsg, npin ? npin.attachments : (natts || []));   // 插件改写过的那份（ctx.claude.input）
   const prevResult = run.heldResult;
   run.heldResult = null;
+  run.heldBusy = false;
+  // 会话间消息里还没答复的（没读到，或正在答）：答复会落在新的一轮里，交给它收尾，旧轮不能替它们结案
+  const carry = takeUnanswered(ctx, run.gen);
+  run.gen.netOff = true;   // 新消息这就接着跑：上一段若断在网络上，不再另排自动续
   emitDone(run, prevResult);
   retireTurn(run);
   run.gen = newGen(run, nmsg, nsrc, run.gen.sessionId, natts);
+  if (carry) Object.assign(run.gen, carry, nfam && nfam.origin ? {} : { familyCarried: true, userTouched: true });
   run.gen.family = nfam || null;
   run.gen.autoTurn = !!nauto;
+  if (nfam && nfam.userTouched === true) run.gen.userTouched = true;   // 同 lifecycle.mjs seatTurn
   // 并发槽原样继承（旧轮刚让出），只守「同会话一个写入者」。
   const slot = tryStartGen(ctx.key, run.gen, { singleSession: true });
   if (!slot.ok) {
@@ -148,7 +162,7 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
     return true;
   }
   setTurnOrigin(run, norigin, nmsg, nclient);
-  if (billTo) { try { noteTurnStart(billTo); } catch {} }
+  if (billTo && !selfPaid) { try { noteTurnStart(billTo); } catch {} }
   genSubscribe(run.gen, nres);
   armGen(run, run.gen);
   run.heartbeat = startMultiHeartbeat(run.gen.subscribers);
@@ -170,6 +184,7 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   // 先换再 announceStart：inflight 台账记的要是眼下这条请求
   if (nreplay) run.limitReplay = nreplay;
   announceStart(run);
+  takeSide(run, npick);
   if (nprefs && run.gen.sessionId) { try { recordChatPrefs(ctx, run.gen.sessionId, nprefs); } catch {} }
   // 选择器换了模型 / 档位 / Ultracode：同一进程里 setModel + applyFlagSettings（fast 这类启动参数本轮沿用，下一次新开进程才生效）。
   // 档位以前一律沿用旧的，setModel 还会把档位重置成新模型的默认档——12-09 实例：一个常年挂着后台任务的会话，Fable·High 起的进程里
@@ -187,10 +202,13 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
 // 插话（官方 Code 页：Claude 工作中按回车）：消息带 priority:'next' 推进【正在跑的】这一轮，
 // CLI 做完手头这一步就读到，不打断、不另起一轮。界面上它是这一轮回答流里的一个插话气泡（steer 事件，
 // 进可重放缓冲，别的设备 attach 也看得见）；CLI 读到 / 这轮答完时发 steer_state。
-// 返回 uuid；返回 null = 现在插不进（这一轮已定局 / 挂起等后台任务 / 进程在收尾），调用方按普通发送处理。
+// 返回 uuid；返回 null = 现在插不进（这一轮已定局 / 进程在收尾 / 真人的消息撞上挂起），调用方按普通发送处理。
 function steer(run, { message: smsg, attachments: satts, origin: sorigin, client: sclient }) {
   const { ctx, turnInput } = run.plan;
-  if (run.heldResult || run.doneEmitted || run.bgFinalized || run.turnClosed || run.userStopped || run.abort.signal.aborted) return null;
+  // 挂起过的轮：真人的消息交给接力（另起一轮、各有各的结局）；会话间消息没有接力可走，照插——CLI 闲着等后台时收到会当场开一段，
+  // 正在续跑的那一段会在下一步读到，后台任务不受影响
+  if (run.heldResult && sorigin) return null;
+  if (run.doneEmitted || run.bgFinalized || run.turnClosed || run.userStopped || run.abort.signal.aborted) return null;
   const uuid = randomUUID();
   const next = composeTurnPrompt(smsg, satts || []);
   // 带 origin 的是真人在输入框里插的话；没有的是服务端替别人送进来的（会话间消息、子会话汇报、Auto-fix），标 synthetic
@@ -253,4 +271,6 @@ export function armGen(run, g) {
   g.handoff = (...a) => handoff(run, ...a);
   g.steer = (...a) => steer(run, ...a);
   g.unsteer = (...a) => unsteer(run, ...a);
+  // 说完话、只在等后台任务（没有在作答，也没有插进去还没读的话）
+  g.idleHold = () => !!run.heldResult && !run.heldBusy && !run.awaitingUser.size && !run.doneEmitted && !run.bgFinalized && !run.turnClosed;
 }

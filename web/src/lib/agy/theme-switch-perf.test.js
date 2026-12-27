@@ -14,9 +14,9 @@ test('DesktopHome：隐藏时锁定壁纸槽位、流光降帧且停拷 WebGPU D
   assert.match(src, /const homeVisible = \$derived\(/);
   assert.match(src, /let renderedSlot = \$state\(/);
   assert.match(src, /const homeSlot = \$derived\(renderedSlot\)/);
-  assert.match(src, /if \(!homeVisible\) return;[\s\S]{0,120}renderedSlot !== s/);
+  assert.match(src, /if \(!homeVisible\) \{ wasVisible = false; return; \}\s*const s = wantSlot[\s\S]{0,900}renderedSlot !== s/);   // 12-03 起换明暗的编排挪进了 dusk，看不见时照旧不换
   assert.match(src, /homeVisible \? \(WP_FPS\[lv\] \?\? Infinity\) : 1/);
-  assert.match(src, /w\.__fluxFrame = \(\) => \{ if \(homeVisible && fgdLive && wpEl\)/);
+  assert.match(src, /w\.__fluxFrame = \(\) => \{\s*if \(!homeVisible \|\| !wpEl \|\| /);
   assert.match(src, /if \(r\.width < 2 \|\| r\.height < 2\) return;/);
 });
 

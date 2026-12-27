@@ -1,0 +1,767 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {
+  "agents/agy | agent:agy": [
+   "[common] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.common：panel AgentCommon",
+   "[all] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.pages：panel AgentPages"
+  ],
+  "agents/agy/accounts ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[closed] ? who:member 且 agyPool.closed",
+   "agyOwn.closed：status agyPool.shut",
+   "[list] ? （who:admin 或 who:member 且 agyPool.held 或 who:member 且 agyPool.canAdd）",
+   "[list] › refresh：agyPool.refresh ? （who:admin 或 who:member 且 agyPool.count）",
+   "agyPool.list：list",
+   "agyOwn.add：link → 弹层 agy/OwnAgy ? who:member 且 agyPool.canAdd",
+   "[limit] ? （who:admin 或 who:member 且 agyPool.own 且 agyPool.count）",
+   "agyPool.auto：toggle，要确认",
+   "agyPool.strategy：choice ? agyPool.auto"
+  ],
+  "agents/agy/account ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 agyPool.held）": [
+   "[main]",
+   "agyAccount.trouble：status agyPool.trouble ? agyPool.trouble",
+   "agyAccount.email：status agyPool.email ? agyPool.email",
+   "agyOwnAccount.login：link → 弹层 agy/OwnAgy ? who:member 且 agyPool.relogin",
+   "agyOwnAccount.key：link → 弹层 agy/OwnAgy ? who:member 且 agyPool.rekey",
+   "agyAccount.use：action agyPool.activate ? agyPool.idle",
+   "agyAccount.label：text agyPool.label ? agyPool.editable",
+   "agyAccount.order：status agyPool.order ? agyPool.many",
+   "agyAccount.order › up：agyPool.moveUp ? agyPool.up",
+   "agyAccount.order › down：agyPool.moveDown ? agyPool.down",
+   "agyAccount.freeze：panel AgentFreeze ? agyPool.freezable",
+   "[drop] ? who:member 且 agyPool.held",
+   "agyOwnAccount.remove：action agyPool.delete，危险，要确认"
+  ],
+  "agents/agy/new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.defaultMode：choice",
+   "agy.defaultProjectId：choice",
+   "[dirs]",
+   "agy.dirs：list agy.additionalDirectories",
+   "agy.dirAdd：panel agy/AddFolder",
+   "agy.dirAdd › agy.addDir"
+  ],
+  "agents/agy/chat ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.theme：choice",
+   "agy.fontSize：choice",
+   "[words]",
+   "agy.prompt：text agy.systemPromptAppend"
+  ],
+  "agents/agy/tools ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.tool.enabled：toggle",
+   "[kinds] ? agy.tool.enabled",
+   "agy.tool.media：toggle",
+   "agy.tool.ui：toggle",
+   "agy.tool.phoneFiles：toggle | plugin:phone-files",
+   "agy.tool.browser：toggle | plugin:browser",
+   "agy.tool.terminal：toggle | plugin:terminal",
+   "agy.tool.workspace：toggle | plugin:workspace-tools",
+   "agy.tool.bridgeOps：toggle | plugin:agent-api",
+   "agy.tool.device：toggle",
+   "agy.tool.visualize：toggle | plugin:visualize",
+   "agy.tool.sessions：toggle | plugin:session-tools",
+   "agy.tool.phoneControl：toggle | plugin:phone-control",
+   "agy.tool.pr：toggle | plugin:pr",
+   "agy.tool.projectMemory：toggle",
+   "agy.tool.pluginTools：toggle",
+   "agy.tool.remoteConnectors：toggle"
+  ],
+  "agents/agy/sessions ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 agy.hidden": [
+   "[main]",
+   "agy.restoreHidden：action"
+  ]
+ },
+ "完全信任成员的网页": {
+  "agents/agy | agent:agy": [
+   "[common] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.common：panel AgentCommon",
+   "[all] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.pages：panel AgentPages"
+  ],
+  "agents/agy/accounts ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[closed] ? who:member 且 agyPool.closed",
+   "agyOwn.closed：status agyPool.shut",
+   "[list] ? （who:admin 或 who:member 且 agyPool.held 或 who:member 且 agyPool.canAdd）",
+   "[list] › refresh：agyPool.refresh ? （who:admin 或 who:member 且 agyPool.count）",
+   "agyPool.list：list",
+   "agyOwn.add：link → 弹层 agy/OwnAgy ? who:member 且 agyPool.canAdd",
+   "[limit] ? （who:admin 或 who:member 且 agyPool.own 且 agyPool.count）",
+   "agyPool.auto：toggle，要确认",
+   "agyPool.strategy：choice ? agyPool.auto"
+  ],
+  "agents/agy/account ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 agyPool.held）": [
+   "[main]",
+   "agyAccount.trouble：status agyPool.trouble ? agyPool.trouble",
+   "agyAccount.email：status agyPool.email ? agyPool.email",
+   "agyOwnAccount.login：link → 弹层 agy/OwnAgy ? who:member 且 agyPool.relogin",
+   "agyOwnAccount.key：link → 弹层 agy/OwnAgy ? who:member 且 agyPool.rekey",
+   "agyAccount.use：action agyPool.activate ? agyPool.idle",
+   "agyAccount.label：text agyPool.label ? agyPool.editable",
+   "agyAccount.order：status agyPool.order ? agyPool.many",
+   "agyAccount.order › up：agyPool.moveUp ? agyPool.up",
+   "agyAccount.order › down：agyPool.moveDown ? agyPool.down",
+   "agyAccount.freeze：panel AgentFreeze ? agyPool.freezable",
+   "[drop] ? who:member 且 agyPool.held",
+   "agyOwnAccount.remove：action agyPool.delete，危险，要确认"
+  ],
+  "agents/agy/new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.defaultMode：choice",
+   "agy.defaultProjectId：choice",
+   "[dirs]",
+   "agy.dirs：list agy.additionalDirectories",
+   "agy.dirAdd：panel agy/AddFolder",
+   "agy.dirAdd › agy.addDir"
+  ],
+  "agents/agy/chat ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.theme：choice",
+   "agy.fontSize：choice",
+   "[words]",
+   "agy.prompt：text agy.systemPromptAppend"
+  ],
+  "agents/agy/tools ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.tool.enabled：toggle",
+   "[kinds] ? agy.tool.enabled",
+   "agy.tool.media：toggle",
+   "agy.tool.ui：toggle",
+   "agy.tool.phoneFiles：toggle | plugin:phone-files",
+   "agy.tool.browser：toggle | plugin:browser",
+   "agy.tool.terminal：toggle | plugin:terminal",
+   "agy.tool.workspace：toggle | plugin:workspace-tools",
+   "agy.tool.bridgeOps：toggle | plugin:agent-api",
+   "agy.tool.device：toggle",
+   "agy.tool.visualize：toggle | plugin:visualize",
+   "agy.tool.sessions：toggle | plugin:session-tools",
+   "agy.tool.phoneControl：toggle | plugin:phone-control",
+   "agy.tool.pr：toggle | plugin:pr",
+   "agy.tool.projectMemory：toggle",
+   "agy.tool.pluginTools：toggle",
+   "agy.tool.remoteConnectors：toggle"
+  ],
+  "agents/agy/sessions ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 agy.hidden": [
+   "[main]",
+   "agy.restoreHidden：action"
+  ]
+ },
+ "管理员的手机": {
+  "agents/agy | agent:agy": [
+   "[setup] | who:admin",
+   "agySetup.install：action agents.install.agy ? agents.need.agy = \"install\" 且 agents.remote.agy",
+   "agySetup.upload：link → plugins/manage@pages ? agents.need.agy = \"install\" 且 非（agents.remote.agy）",
+   "agySetup.login：link → agents/agy/account-new ? agents.need.agy = \"login\"",
+   "[common] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.common：panel AgentCommon",
+   "[all] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.pages：panel AgentPages"
+  ],
+  "agents/agy/accounts ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 agyPool.held 或 who:member 且 agyPool.canAdd）",
+   "[list] › refresh：agyPool.refresh | （who:admin 或 who:member 且 agyPool.count）",
+   "agyPool.list：list",
+   "agyPool.add：link → agents/agy/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 agyPool.own 且 agyPool.count）",
+   "agyPool.auto：toggle，要确认",
+   "agyPool.strategy：choice ? agyPool.auto",
+   "agyPool.seamless：toggle ? who:admin 且 agyPool.auto",
+   "[log] ? who:admin 且 agyPool.log",
+   "agyPool.log：list"
+  ],
+  "agents/agy/account ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 agyPool.held）": [
+   "[main]",
+   "agyAccount.trouble：status agyPool.trouble ? agyPool.trouble",
+   "agyAccount.email：status agyPool.email ? agyPool.email",
+   "agyAccount.use：action agyPool.activate ? agyPool.idle",
+   "agyAccount.label：text agyPool.label ? agyPool.editable",
+   "agyAccount.plan：choice agyPool.plan，选项 、free、pro、ultra | who:admin",
+   "agyAccount.order：status agyPool.order ? agyPool.many",
+   "agyAccount.order › up：agyPool.moveUp ? agyPool.up",
+   "agyAccount.order › down：agyPool.moveDown ? agyPool.down",
+   "agyAccount.freeze：panel AgentFreeze ? agyPool.freezable",
+   "agyAccount.reauth：link → 弹层 agy/Reauth ? who:admin 且 agyPool.remote",
+   "[more] ? who:admin 且 agyPool.manual",
+   "agyAccount.token：link → 弹层 agy/Token",
+   "[remove] | who:admin",
+   "agyAccount.logout：action agyPool.logout，危险，要确认 ? agyPool.signedHere",
+   "agyAccount.delete：action agyPool.delete，危险，要确认 ? agyPool.spare"
+  ],
+  "agents/agy/account-new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "agyNew.form：panel agy/NewAccount",
+   "agyNew.form › agyNew.login"
+  ],
+  "agents/agy/new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.defaultMode：choice",
+   "agy.defaultProjectId：choice",
+   "[dirs]",
+   "agy.dirs：list agy.additionalDirectories",
+   "agy.dirAdd：panel agy/AddFolder",
+   "agy.dirAdd › agy.addDir"
+  ],
+  "agents/agy/chat ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.theme：choice",
+   "agy.fontSize：choice",
+   "[words]",
+   "agy.prompt：text agy.systemPromptAppend"
+  ],
+  "agents/agy/tools ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.tool.enabled：toggle",
+   "[kinds] ? agy.tool.enabled",
+   "agy.tool.media：toggle",
+   "agy.tool.ui：toggle",
+   "agy.tool.phoneFiles：toggle | plugin:phone-files",
+   "agy.tool.browser：toggle | plugin:browser",
+   "agy.tool.terminal：toggle | plugin:terminal",
+   "agy.tool.workspace：toggle | plugin:workspace-tools",
+   "agy.tool.bridgeOps：toggle | plugin:agent-api",
+   "agy.tool.device：toggle",
+   "agy.tool.visualize：toggle | plugin:visualize",
+   "agy.tool.sessions：toggle | plugin:session-tools",
+   "agy.tool.phoneControl：toggle | plugin:phone-control",
+   "agy.tool.pr：toggle | plugin:pr",
+   "agy.tool.projectMemory：toggle",
+   "agy.tool.pluginTools：toggle",
+   "agy.tool.remoteConnectors：toggle",
+   "[host] | who:admin",
+   "agy.mcp：link → agents/agy/mcp ? 看目标页",
+   "agy.plugins：link → agents/agy/plugins ? 看目标页"
+  ],
+  "agents/agy/mcp ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyMcp.refresh",
+   "agyMcp.list：list ? 非（agyMcp.raw）",
+   "agyMcp.raw：panel agy/RawList ? agyMcp.raw",
+   "agyMcp.add：link → 弹层 agy/AddMcp"
+  ],
+  "agents/agy/plugins ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyPlugins.refresh",
+   "agyPlugins.list：list ? 非（agyPlugins.raw）",
+   "agyPlugins.raw：panel agy/RawList ? agyPlugins.raw",
+   "[install]",
+   "agyPlugins.add：panel agy/InstallPlugin",
+   "agyPlugins.add › agyPlugins.install"
+  ],
+  "agents/agy/sessions ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 agy.hidden": [
+   "[main]",
+   "agy.restoreHidden：action"
+  ],
+  "agents/agy/advanced ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "agy.runtime：panel AgentRuntime",
+   "agy.runtime › agyRuntime.current",
+   "agy.runtime › agyRuntime.latest",
+   "[process]",
+   "[process] › refresh：agy.refresh",
+   "agy.process：status",
+   "agy.process › restart：agy.restart，要确认",
+   "agy.up：status",
+   "agy.turns：status",
+   "agy.mounted：status",
+   "agy.log：status",
+   "agy.log › open：agy.openLog ? agy.logThere",
+   "[debug]",
+   "agy.debugMode：toggle"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "agents/agy | agent:agy": [
+   "[setup] | who:admin",
+   "agySetup.install：action agents.install.agy ? agents.need.agy = \"install\" 且 agents.remote.agy",
+   "agySetup.upload：link → plugins/manage@pages ? agents.need.agy = \"install\" 且 非（agents.remote.agy）",
+   "agySetup.login：link → agents/agy/account-new ? agents.need.agy = \"login\"",
+   "[common] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.common：panel AgentCommon",
+   "[all] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.pages：panel AgentPages"
+  ],
+  "agents/agy/accounts ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 agyPool.held 或 who:member 且 agyPool.canAdd）",
+   "[list] › refresh：agyPool.refresh | （who:admin 或 who:member 且 agyPool.count）",
+   "agyPool.list：list",
+   "agyPool.add：link → agents/agy/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 agyPool.own 且 agyPool.count）",
+   "agyPool.auto：toggle，要确认",
+   "agyPool.strategy：choice ? agyPool.auto",
+   "agyPool.seamless：toggle ? who:admin 且 agyPool.auto",
+   "[log] ? who:admin 且 agyPool.log",
+   "agyPool.log：list"
+  ],
+  "agents/agy/account ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 agyPool.held）": [
+   "[main]",
+   "agyAccount.trouble：status agyPool.trouble ? agyPool.trouble",
+   "agyAccount.email：status agyPool.email ? agyPool.email",
+   "agyAccount.use：action agyPool.activate ? agyPool.idle",
+   "agyAccount.label：text agyPool.label ? agyPool.editable",
+   "agyAccount.plan：choice agyPool.plan，选项 、free、pro、ultra | who:admin",
+   "agyAccount.order：status agyPool.order ? agyPool.many",
+   "agyAccount.order › up：agyPool.moveUp ? agyPool.up",
+   "agyAccount.order › down：agyPool.moveDown ? agyPool.down",
+   "agyAccount.freeze：panel AgentFreeze ? agyPool.freezable",
+   "agyAccount.reauth：link → 弹层 agy/Reauth ? who:admin 且 agyPool.remote",
+   "[more] ? who:admin 且 agyPool.manual",
+   "agyAccount.token：link → 弹层 agy/Token",
+   "[remove] | who:admin",
+   "agyAccount.logout：action agyPool.logout，危险，要确认 ? agyPool.signedHere",
+   "agyAccount.delete：action agyPool.delete，危险，要确认 ? agyPool.spare"
+  ],
+  "agents/agy/account-new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "agyNew.form：panel agy/NewAccount",
+   "agyNew.form › agyNew.login"
+  ],
+  "agents/agy/new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.defaultMode：choice",
+   "agy.defaultProjectId：choice",
+   "[dirs]",
+   "agy.dirs：list agy.additionalDirectories",
+   "agy.dirAdd：panel agy/AddFolder",
+   "agy.dirAdd › agy.addDir"
+  ],
+  "agents/agy/chat ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.theme：choice",
+   "agy.fontSize：choice",
+   "[words]",
+   "agy.prompt：text agy.systemPromptAppend"
+  ],
+  "agents/agy/tools ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.tool.enabled：toggle",
+   "[kinds] ? agy.tool.enabled",
+   "agy.tool.media：toggle",
+   "agy.tool.ui：toggle",
+   "agy.tool.phoneFiles：toggle | plugin:phone-files",
+   "agy.tool.browser：toggle | plugin:browser",
+   "agy.tool.terminal：toggle | plugin:terminal",
+   "agy.tool.workspace：toggle | plugin:workspace-tools",
+   "agy.tool.bridgeOps：toggle | plugin:agent-api",
+   "agy.tool.device：toggle",
+   "agy.tool.visualize：toggle | plugin:visualize",
+   "agy.tool.sessions：toggle | plugin:session-tools",
+   "agy.tool.phoneControl：toggle | plugin:phone-control",
+   "agy.tool.pr：toggle | plugin:pr",
+   "agy.tool.projectMemory：toggle",
+   "agy.tool.pluginTools：toggle",
+   "agy.tool.remoteConnectors：toggle",
+   "[host] | who:admin",
+   "agy.mcp：link → agents/agy/mcp ? 看目标页",
+   "agy.plugins：link → agents/agy/plugins ? 看目标页"
+  ],
+  "agents/agy/mcp ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyMcp.refresh",
+   "agyMcp.list：list ? 非（agyMcp.raw）",
+   "agyMcp.raw：panel agy/RawList ? agyMcp.raw",
+   "agyMcp.add：link → 弹层 agy/AddMcp"
+  ],
+  "agents/agy/plugins ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyPlugins.refresh",
+   "agyPlugins.list：list ? 非（agyPlugins.raw）",
+   "agyPlugins.raw：panel agy/RawList ? agyPlugins.raw",
+   "[install]",
+   "agyPlugins.add：panel agy/InstallPlugin",
+   "agyPlugins.add › agyPlugins.install"
+  ],
+  "agents/agy/sessions ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 agy.hidden": [
+   "[main]",
+   "agy.restoreHidden：action"
+  ],
+  "agents/agy/advanced ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "agy.runtime：panel AgentRuntime",
+   "agy.runtime › agyRuntime.current",
+   "agy.runtime › agyRuntime.latest",
+   "[process]",
+   "[process] › refresh：agy.refresh",
+   "agy.process：status",
+   "agy.process › restart：agy.restart，要确认",
+   "agy.up：status",
+   "agy.turns：status",
+   "agy.mounted：status",
+   "agy.log：status",
+   "agy.log › open：agy.openLog ? agy.logThere",
+   "[debug]",
+   "agy.debugMode：toggle"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "agents/agy | agent:agy": [
+   "[setup] | who:admin",
+   "agySetup.install：action agents.install.agy ? agents.need.agy = \"install\" 且 agents.remote.agy",
+   "agySetup.upload：link → plugins/manage@pages ? agents.need.agy = \"install\" 且 非（agents.remote.agy）",
+   "agySetup.login：link → agents/agy/account-new ? agents.need.agy = \"login\"",
+   "[common] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.common：panel AgentCommon",
+   "[all] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.pages：panel AgentPages"
+  ],
+  "agents/agy/accounts ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 agyPool.held 或 who:member 且 agyPool.canAdd）",
+   "[list] › refresh：agyPool.refresh | （who:admin 或 who:member 且 agyPool.count）",
+   "agyPool.list：list",
+   "agyPool.add：link → agents/agy/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 agyPool.own 且 agyPool.count）",
+   "agyPool.auto：toggle，要确认",
+   "agyPool.strategy：choice ? agyPool.auto",
+   "agyPool.seamless：toggle ? who:admin 且 agyPool.auto",
+   "[log] ? who:admin 且 agyPool.log",
+   "agyPool.log：list"
+  ],
+  "agents/agy/account ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 agyPool.held）": [
+   "[main]",
+   "agyAccount.trouble：status agyPool.trouble ? agyPool.trouble",
+   "agyAccount.email：status agyPool.email ? agyPool.email",
+   "agyAccount.use：action agyPool.activate ? agyPool.idle",
+   "agyAccount.label：text agyPool.label ? agyPool.editable",
+   "agyAccount.plan：choice agyPool.plan，选项 、free、pro、ultra | who:admin",
+   "agyAccount.order：status agyPool.order ? agyPool.many",
+   "agyAccount.order › up：agyPool.moveUp ? agyPool.up",
+   "agyAccount.order › down：agyPool.moveDown ? agyPool.down",
+   "agyAccount.freeze：panel AgentFreeze ? agyPool.freezable",
+   "agyAccount.reauth：link → 弹层 agy/Reauth ? who:admin 且 agyPool.remote",
+   "[more] ? who:admin 且 agyPool.manual",
+   "agyAccount.token：link → 弹层 agy/Token",
+   "[remove] | who:admin",
+   "agyAccount.logout：action agyPool.logout，危险，要确认 ? agyPool.signedHere",
+   "agyAccount.delete：action agyPool.delete，危险，要确认 ? agyPool.spare"
+  ],
+  "agents/agy/account-new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "agyNew.form：panel agy/NewAccount",
+   "agyNew.form › agyNew.login"
+  ],
+  "agents/agy/new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.defaultMode：choice",
+   "agy.defaultProjectId：choice",
+   "[dirs]",
+   "agy.dirs：list agy.additionalDirectories",
+   "agy.dirAdd：panel agy/AddFolder",
+   "agy.dirAdd › agy.addDir"
+  ],
+  "agents/agy/chat ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.theme：choice",
+   "agy.fontSize：choice",
+   "[words]",
+   "agy.prompt：text agy.systemPromptAppend"
+  ],
+  "agents/agy/tools ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.tool.enabled：toggle",
+   "[kinds] ? agy.tool.enabled",
+   "agy.tool.media：toggle",
+   "agy.tool.ui：toggle",
+   "agy.tool.phoneFiles：toggle | plugin:phone-files",
+   "agy.tool.browser：toggle | plugin:browser",
+   "agy.tool.terminal：toggle | plugin:terminal",
+   "agy.tool.workspace：toggle | plugin:workspace-tools",
+   "agy.tool.bridgeOps：toggle | plugin:agent-api",
+   "agy.tool.device：toggle",
+   "agy.tool.visualize：toggle | plugin:visualize",
+   "agy.tool.sessions：toggle | plugin:session-tools",
+   "agy.tool.phoneControl：toggle | plugin:phone-control",
+   "agy.tool.pr：toggle | plugin:pr",
+   "agy.tool.projectMemory：toggle",
+   "agy.tool.pluginTools：toggle",
+   "agy.tool.remoteConnectors：toggle",
+   "[host] | who:admin",
+   "agy.mcp：link → agents/agy/mcp ? 看目标页",
+   "agy.plugins：link → agents/agy/plugins ? 看目标页"
+  ],
+  "agents/agy/mcp ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyMcp.refresh",
+   "agyMcp.list：list ? 非（agyMcp.raw）",
+   "agyMcp.raw：panel agy/RawList ? agyMcp.raw",
+   "agyMcp.add：link → 弹层 agy/AddMcp"
+  ],
+  "agents/agy/plugins ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyPlugins.refresh",
+   "agyPlugins.list：list ? 非（agyPlugins.raw）",
+   "agyPlugins.raw：panel agy/RawList ? agyPlugins.raw",
+   "[install]",
+   "agyPlugins.add：panel agy/InstallPlugin",
+   "agyPlugins.add › agyPlugins.install"
+  ],
+  "agents/agy/sessions ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 agy.hidden": [
+   "[main]",
+   "agy.restoreHidden：action"
+  ],
+  "agents/agy/advanced ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "agy.runtime：panel AgentRuntime",
+   "agy.runtime › agyRuntime.current",
+   "agy.runtime › agyRuntime.latest",
+   "[process]",
+   "[process] › refresh：agy.refresh",
+   "agy.process：status",
+   "agy.process › restart：agy.restart，要确认",
+   "agy.up：status",
+   "agy.turns：status",
+   "agy.mounted：status",
+   "agy.log：status",
+   "agy.log › open：agy.openLog ? agy.logThere",
+   "[debug]",
+   "agy.debugMode：toggle"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "agents/agy | agent:agy": [
+   "[setup] | who:admin",
+   "agySetup.install：action agents.install.agy ? agents.need.agy = \"install\" 且 agents.remote.agy",
+   "agySetup.upload：link → plugins/manage@pages ? agents.need.agy = \"install\" 且 非（agents.remote.agy）",
+   "agySetup.login：link → agents/agy/account-new ? agents.need.agy = \"login\"",
+   "[common] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.common：panel AgentCommon",
+   "[all] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.pages：panel AgentPages"
+  ],
+  "agents/agy/accounts ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 agyPool.held 或 who:member 且 agyPool.canAdd）",
+   "[list] › refresh：agyPool.refresh | （who:admin 或 who:member 且 agyPool.count）",
+   "agyPool.list：list",
+   "agyPool.add：link → agents/agy/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 agyPool.own 且 agyPool.count）",
+   "agyPool.auto：toggle，要确认",
+   "agyPool.strategy：choice ? agyPool.auto",
+   "agyPool.seamless：toggle ? who:admin 且 agyPool.auto",
+   "[log] ? who:admin 且 agyPool.log",
+   "agyPool.log：list"
+  ],
+  "agents/agy/account ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 agyPool.held）": [
+   "[main]",
+   "agyAccount.trouble：status agyPool.trouble ? agyPool.trouble",
+   "agyAccount.email：status agyPool.email ? agyPool.email",
+   "agyAccount.use：action agyPool.activate ? agyPool.idle",
+   "agyAccount.label：text agyPool.label ? agyPool.editable",
+   "agyAccount.plan：choice agyPool.plan，选项 、free、pro、ultra | who:admin",
+   "agyAccount.order：status agyPool.order ? agyPool.many",
+   "agyAccount.order › up：agyPool.moveUp ? agyPool.up",
+   "agyAccount.order › down：agyPool.moveDown ? agyPool.down",
+   "agyAccount.freeze：panel AgentFreeze ? agyPool.freezable",
+   "agyAccount.reauth：link → 弹层 agy/Reauth ? who:admin 且 agyPool.remote",
+   "[more] ? who:admin 且 agyPool.manual",
+   "agyAccount.token：link → 弹层 agy/Token",
+   "[remove] | who:admin",
+   "agyAccount.logout：action agyPool.logout，危险，要确认 ? agyPool.signedHere",
+   "agyAccount.delete：action agyPool.delete，危险，要确认 ? agyPool.spare"
+  ],
+  "agents/agy/account-new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "agyNew.form：panel agy/NewAccount",
+   "agyNew.form › agyNew.login"
+  ],
+  "agents/agy/new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.defaultMode：choice",
+   "agy.defaultProjectId：choice",
+   "[dirs]",
+   "agy.dirs：list agy.additionalDirectories",
+   "agy.dirAdd：panel agy/AddFolder",
+   "agy.dirAdd › agy.addDir"
+  ],
+  "agents/agy/chat ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.theme：choice",
+   "agy.fontSize：choice",
+   "[words]",
+   "agy.prompt：text agy.systemPromptAppend"
+  ],
+  "agents/agy/tools ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.tool.enabled：toggle",
+   "[kinds] ? agy.tool.enabled",
+   "agy.tool.media：toggle",
+   "agy.tool.ui：toggle",
+   "agy.tool.phoneFiles：toggle | plugin:phone-files",
+   "agy.tool.browser：toggle | plugin:browser",
+   "agy.tool.terminal：toggle | plugin:terminal",
+   "agy.tool.workspace：toggle | plugin:workspace-tools",
+   "agy.tool.bridgeOps：toggle | plugin:agent-api",
+   "agy.tool.device：toggle",
+   "agy.tool.visualize：toggle | plugin:visualize",
+   "agy.tool.sessions：toggle | plugin:session-tools",
+   "agy.tool.phoneControl：toggle | plugin:phone-control",
+   "agy.tool.pr：toggle | plugin:pr",
+   "agy.tool.projectMemory：toggle",
+   "agy.tool.pluginTools：toggle",
+   "agy.tool.remoteConnectors：toggle",
+   "[host] | who:admin",
+   "agy.mcp：link → agents/agy/mcp ? 看目标页",
+   "agy.plugins：link → agents/agy/plugins ? 看目标页"
+  ],
+  "agents/agy/mcp ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyMcp.refresh",
+   "agyMcp.list：list ? 非（agyMcp.raw）",
+   "agyMcp.raw：panel agy/RawList ? agyMcp.raw",
+   "agyMcp.add：link → 弹层 agy/AddMcp"
+  ],
+  "agents/agy/plugins ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyPlugins.refresh",
+   "agyPlugins.list：list ? 非（agyPlugins.raw）",
+   "agyPlugins.raw：panel agy/RawList ? agyPlugins.raw",
+   "[install]",
+   "agyPlugins.add：panel agy/InstallPlugin",
+   "agyPlugins.add › agyPlugins.install"
+  ],
+  "agents/agy/sessions ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 agy.hidden": [
+   "[main]",
+   "agy.restoreHidden：action"
+  ],
+  "agents/agy/advanced ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "agy.runtime：panel AgentRuntime",
+   "agy.runtime › agyRuntime.current",
+   "agy.runtime › agyRuntime.latest",
+   "[process]",
+   "[process] › refresh：agy.refresh",
+   "agy.process：status",
+   "agy.process › restart：agy.restart，要确认",
+   "agy.up：status",
+   "agy.turns：status",
+   "agy.mounted：status",
+   "agy.log：status",
+   "agy.log › open：agy.openLog ? agy.logThere",
+   "[debug]",
+   "agy.debugMode：toggle"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "agents/agy | agent:agy": [
+   "[setup] | who:admin",
+   "agySetup.install：action agents.install.agy ? agents.need.agy = \"install\" 且 agents.remote.agy",
+   "agySetup.upload：link → plugins/manage@pages ? agents.need.agy = \"install\" 且 非（agents.remote.agy）",
+   "agySetup.login：link → agents/agy/account-new ? agents.need.agy = \"login\"",
+   "[common] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.common：panel AgentCommon",
+   "[all] ? agents.need.agy 属于 [\"\",\"login\"]",
+   "agy.pages：panel AgentPages"
+  ],
+  "agents/agy/accounts ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[list] | （who:admin 或 who:member 且 agyPool.held 或 who:member 且 agyPool.canAdd）",
+   "[list] › refresh：agyPool.refresh | （who:admin 或 who:member 且 agyPool.count）",
+   "agyPool.list：list",
+   "agyPool.add：link → agents/agy/account-new ? who:admin",
+   "[limit] | （who:admin 或 who:member 且 agyPool.own 且 agyPool.count）",
+   "agyPool.auto：toggle，要确认",
+   "agyPool.strategy：choice ? agyPool.auto",
+   "agyPool.seamless：toggle ? who:admin 且 agyPool.auto",
+   "[log] ? who:admin 且 agyPool.log",
+   "agyPool.log：list"
+  ],
+  "agents/agy/account ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 （who:admin 或 who:member 且 agyPool.held）": [
+   "[main]",
+   "agyAccount.trouble：status agyPool.trouble ? agyPool.trouble",
+   "agyAccount.email：status agyPool.email ? agyPool.email",
+   "agyAccount.use：action agyPool.activate ? agyPool.idle",
+   "agyAccount.label：text agyPool.label ? agyPool.editable",
+   "agyAccount.plan：choice agyPool.plan，选项 、free、pro、ultra | who:admin",
+   "agyAccount.order：status agyPool.order ? agyPool.many",
+   "agyAccount.order › up：agyPool.moveUp ? agyPool.up",
+   "agyAccount.order › down：agyPool.moveDown ? agyPool.down",
+   "agyAccount.freeze：panel AgentFreeze ? agyPool.freezable",
+   "agyAccount.reauth：link → 弹层 agy/Reauth ? who:admin 且 agyPool.remote",
+   "[more] ? who:admin 且 agyPool.manual",
+   "agyAccount.token：link → 弹层 agy/Token",
+   "[remove] | who:admin",
+   "agyAccount.logout：action agyPool.logout，危险，要确认 ? agyPool.signedHere",
+   "agyAccount.delete：action agyPool.delete，危险，要确认 ? agyPool.spare"
+  ],
+  "agents/agy/account-new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "agyNew.form：panel agy/NewAccount",
+   "agyNew.form › agyNew.login"
+  ],
+  "agents/agy/new ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.defaultMode：choice",
+   "agy.defaultProjectId：choice",
+   "[dirs]",
+   "agy.dirs：list agy.additionalDirectories",
+   "agy.dirAdd：panel agy/AddFolder",
+   "agy.dirAdd › agy.addDir"
+  ],
+  "agents/agy/chat ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.theme：choice",
+   "agy.fontSize：choice",
+   "[words]",
+   "agy.prompt：text agy.systemPromptAppend"
+  ],
+  "agents/agy/tools ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"]": [
+   "[main]",
+   "agy.tool.enabled：toggle",
+   "[kinds] ? agy.tool.enabled",
+   "agy.tool.media：toggle",
+   "agy.tool.ui：toggle",
+   "agy.tool.phoneFiles：toggle | plugin:phone-files",
+   "agy.tool.browser：toggle | plugin:browser",
+   "agy.tool.terminal：toggle | plugin:terminal",
+   "agy.tool.workspace：toggle | plugin:workspace-tools",
+   "agy.tool.bridgeOps：toggle | plugin:agent-api",
+   "agy.tool.device：toggle",
+   "agy.tool.visualize：toggle | plugin:visualize",
+   "agy.tool.sessions：toggle | plugin:session-tools",
+   "agy.tool.phoneControl：toggle | plugin:phone-control",
+   "agy.tool.pr：toggle | plugin:pr",
+   "agy.tool.projectMemory：toggle",
+   "agy.tool.pluginTools：toggle",
+   "agy.tool.remoteConnectors：toggle",
+   "[host] | who:admin",
+   "agy.mcp：link → agents/agy/mcp ? 看目标页",
+   "agy.plugins：link → agents/agy/plugins ? 看目标页"
+  ],
+  "agents/agy/mcp ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyMcp.refresh",
+   "agyMcp.list：list ? 非（agyMcp.raw）",
+   "agyMcp.raw：panel agy/RawList ? agyMcp.raw",
+   "agyMcp.add：link → 弹层 agy/AddMcp"
+  ],
+  "agents/agy/plugins ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "[main] › refresh：agyPlugins.refresh",
+   "agyPlugins.list：list ? 非（agyPlugins.raw）",
+   "agyPlugins.raw：panel agy/RawList ? agyPlugins.raw",
+   "[install]",
+   "agyPlugins.add：panel agy/InstallPlugin",
+   "agyPlugins.add › agyPlugins.install"
+  ],
+  "agents/agy/sessions ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 agy.hidden": [
+   "[main]",
+   "agy.restoreHidden：action"
+  ],
+  "agents/agy/advanced ? agent:agy 且 agents.need.agy 属于 [\"\",\"login\"] 且 who:admin": [
+   "[runtime]",
+   "agy.runtime：panel AgentRuntime",
+   "agy.runtime › agyRuntime.current",
+   "agy.runtime › agyRuntime.latest",
+   "[process]",
+   "[process] › refresh：agy.refresh",
+   "agy.process：status",
+   "agy.process › restart：agy.restart，要确认",
+   "agy.up：status",
+   "agy.turns：status",
+   "agy.mounted：status",
+   "agy.log：status",
+   "agy.log › open：agy.openLog ? agy.logThere",
+   "[debug]",
+   "agy.debugMode：toggle"
+  ]
+ },
+ "只开一个分页的管理员": {}
+}

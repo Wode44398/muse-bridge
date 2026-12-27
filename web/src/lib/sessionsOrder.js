@@ -33,6 +33,31 @@ export function sortByMtime(list) {
     .map((x) => x.s);
 }
 
+/**
+ * 会话行的状态（在跑 / 待处理 / 未读）以总线为准的那一小段：整表请求在路上时到的总线事件比响应新，响应回来不能盖掉它——
+ * 临时对话折着时按这几个状态决定列不列，盖掉就是整行消失，要等下一次整表刷新才回来。
+ */
+export function flagLog() {
+  const log = new Map();   // id → { 字段: { v, at } }：各字段各记各的时刻，新来的 unread 不能把几分钟前的 thinking 一起带回来
+  return {
+    note(id, patch, now = Date.now()) {
+      if (!id) return;
+      const e = log.get(id) || {};
+      for (const [k, v] of Object.entries(patch)) e[k] = { v, at: now };
+      log.set(id, e);
+    },
+    /** 整表响应 list（from = 发请求的时刻）：这之后总线说过的字段盖回去。 */
+    apply(list, from) {
+      // 过了一分钟才丢，不当场删：可能还有更早发出的请求没回来
+      for (const [id, e] of log) if (Object.values(e).every((x) => x.at < from - 60_000)) log.delete(id);
+      return list.map((s) => {
+        const fresh = Object.entries(log.get(s.id) || {}).filter(([, x]) => x.at >= from);
+        return fresh.length ? { ...s, ...Object.fromEntries(fresh.map(([k, x]) => [k, x.v])) } : s;
+      });
+    },
+  };
+}
+
 // 新行按 mtime 插到该在的位置（列表恒倒序）：已经有这个 id 就原样返回。
 // 侧栏「新会话就地上榜」用——run.start 一到就插一行，不等 transcript 落盘后的整表重拉。
 export function insertByMtime(list, row) {

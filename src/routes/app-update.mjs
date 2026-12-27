@@ -22,7 +22,7 @@
 import { streamFile } from '../runtime/http-file.mjs';
 import { getSession } from '../users.mjs';
 import { existsSync } from 'node:fs';
-import { PUBLIC_ORIGIN, PUBLIC_ALT_ORIGINS, FEATURES, PORT, LISTEN_HOST } from '../config/index.mjs';
+import { PUBLIC_ORIGIN, publicAltOrigins, FEATURES, PORT, LISTEN_HOST } from '../config/index.mjs';
 import { APP_VERSION_CODE, APP_VERSION_NAME } from '../config/versions.mjs';
 import { appVersionInfo, apkStatus, currentApk, releasePage, warmApkFeed } from '../runtime/apk-source.mjs';
 import { queryChangelog } from '../runtime/changelog.mjs';
@@ -199,7 +199,7 @@ export function registerAppUpdateRoutes(router, { authOk, identify, lanIPs = nul
       app: { code: APP_VERSION_CODE, name: APP_VERSION_NAME },
       multiUser: FEATURES.multiUser,
       publicOrigin: PUBLIC_ORIGIN || '',
-      address: serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan, alt: PUBLIC_ALT_ORIGINS }),
+      address: serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan, alt: publicAltOrigins() }),
       server: { uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000), node: process.version, version: APP_VERSION_NAME },
       // 服务器是不是正等着空闲重启 / 装更新（S1-5）：总线推送之外，晚到的设备（刚打开 App）也知道
       restart: publicRestart(),

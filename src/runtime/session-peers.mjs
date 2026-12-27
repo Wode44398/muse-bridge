@@ -9,7 +9,7 @@
 // cross-session-inbound 的 getPolicyForPeer），所以设置一改就经 q.applyFlagSettings 当场换到每个活着的 CLI 上（registerPeerGate）。
 //
 // 只对主机管理员开：只有它和 Desktop 共用 ~/.claude/sessions（沙箱身份各有 CLAUDE_CONFIG_DIR），管道又是全机可见的——
-// 注册用户 / Pro / 快照访客一律 HARBOR_KITE=0 + refuse：没有 ListAgents、不开收件管道；SendMessage 还在（CLI 给后台
+// 注册用户 / Pro / 插件沙箱一律 HARBOR_KITE=0 + refuse：没有 ListAgents、不开收件管道；SendMessage 还在（CLI 给后台
 // 子 agent / 队友用的），但发往别的会话的一律报 “Cross-session messaging is not available”（10-21 真 CLI 探针实测）。
 //
 // 2026-10-20 探针（scratchpad/probe/peer-probe.mjs，SDK 起的 CLI + 手写管道发送方）定下的事实：
@@ -33,7 +33,7 @@ import { readJson, writeJson } from '../jsonfile.mjs';
 const REG_DIR = path.join(os.homedir(), '.claude', 'sessions');
 const INBOUND = new Set(['accept', 'hold', 'refuse']);
 
-/** 这一轮开不开跨会话通道：只有主机管理员（非沙箱、非快照）。 */
+/** 这一轮开不开跨会话通道：只有主机管理员（非沙箱）。 */
 export const peersOn = (ctx, snap) => !!ctx && ctx.kind === 'admin' && !ctx.sandbox && !snap;
 
 /** 给 CLI 的 env：开着的身份显式点亮（Windows 灰度不再说了算），其余显式关掉。 */

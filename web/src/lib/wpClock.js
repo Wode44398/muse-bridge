@@ -12,9 +12,16 @@ import { prefs, savePrefs, setTheme, ui } from './state.svelte.js';
 import { wpDualActive } from './wallpaper.svelte.js';
 import { wpSkySource } from './dualWallpaper.js';
 import { skyAt } from './dayClock.js';
+import { arch, archOnSky, clearArchSky } from './archSky.svelte.js';
 
 /** 这会儿明暗是不是由时间说了算 */
 export const clockOn = () => !!prefs.wpClock && wpDualActive();
+/** 天色此刻是不是停在某一处、不由明暗说了算：跟着时间，或者在主页上按住桥拱定住的（lib/archSky.svelte.js） */
+export const skyHeld = () => archOnSky() || clockOn();
+/** 停在哪：{ t, up }；没有就是 null */
+/** 天色归谁管、停在哪，变了就不同：主页拿它当依赖，一变就重送（钟点自己走的那一份由主页每 20 秒对一次，不算在里面） */
+export const skyKey = () => (arch.dragging ? 'drag' : archOnSky() ? 'arch' + arch.t : clockOn() ? 'clock' : '');
+export const heldSky = () => (archOnSky() ? { t: arch.t, up: true } : clockOn() ? skyAt() : null);
 
 // 留一个记号给下次开机：index.html / quick.html / solo.html 开头的早绑定脚本在界面起来之前就要定明暗，
 // 它只认这一个键（'1' = 按钟点定），不用知道哪几张壁纸是明暗通用的。过半的钟点在那边抄了一份（6:15、18:18）。
@@ -34,13 +41,13 @@ export function applyClock() {
 
 export function setWpClock(on) {
   prefs.wpClock = !!on;
-  if (on) prefs.followSys = false;
+  if (on) { prefs.followSys = false; clearArchSky(); }
   savePrefs();
   applyClock();
 }
 
 // 壁纸页挂上时来取这会儿的天色，第一帧就落在该在的地方
-wpSkySource(() => (clockOn() ? skyAt() : null));
+wpSkySource(heldSky);
 
 if (typeof window !== 'undefined') {
   // 主页不在眼前时（人在别的分页里）也要到点换明暗；主页在眼前时它自己对得更勤

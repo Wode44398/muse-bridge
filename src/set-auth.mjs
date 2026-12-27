@@ -76,6 +76,6 @@ if (isMain) {
   }
   const { action } = applyClaudeToken(cfg, token);
   writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
-  const what = { created: '建了号池并激活', activated: '池里已有这个令牌，已把那个账号设为激活', filled: '填进了当前激活的账号', added: '追加为新账号并激活' }[action];
-  console.log(`已写入 Claude 号池（${what}，令牌长度 ${token.length}）。重启服务端后生效。`);
+  const what = { created: '建了账号池并激活', activated: '池里已有这个令牌，已把那个账号设为激活', filled: '填进了当前激活的账号', added: '追加为新账号并激活' }[action];
+  console.log(`已写入 Claude 账号池（${what}，令牌长度 ${token.length}）。重启服务器后生效。`);
 }

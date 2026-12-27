@@ -14,6 +14,7 @@
 //   strict, archived, archivedAt, createdAt, updatedAt,
 //   board: { plan, phase, decisions: [{ at, by, text }], suggestions: [{ id, at, by, text, done }], rev, updatedAt, updatedBy },
 //     phase（12-09）= 当前阶段的一句话（规划者写，≤ 80 字；空 = 没分阶段）
+//   paused: null | { at, by, planner: 停没停规划者, members: [{ agent, sid, was: 停下前的状态, tasks: [一起结束的后台任务] }] },   全组暂停
 //   history: [{ at, by, field, before }],
 // }
 
@@ -35,7 +36,7 @@ export const LIMITS = Object.freeze({
 const AGENT_RE = /^[a-z][a-z0-9-]{1,15}$/;
 const SID_RE = /^[A-Za-z0-9_-]{8,100}$/;
 const BY_RE = /^(user|[a-z][a-z0-9-]{1,15}:[A-Za-z0-9_-]{8,100})$/;
-const FIELDS = new Set(['goal', 'plan', 'phase', 'decision', 'strict', 'planner', 'archived']);
+const FIELDS = new Set(['goal', 'plan', 'phase', 'decision', 'strict', 'planner', 'archived', 'paused', 'member']);
 
 export const refOf = (agent, sid) => `${agent || 'claude'}:${sid}`;
 /** 没有记录的组的 id：由规划者的 ref 推出来（同一个规划者永远是同一个 id；第一次写盘时沿用它）。n > 0 = 撞号时的第 n 个备选（见 derive.idForPlanner）。 */
@@ -82,6 +83,15 @@ function cleanBoard(b) {
   };
 }
 
+function cleanPaused(p) {
+  if (!p || typeof p !== 'object' || !num(p.at)) return null;
+  const members = (Array.isArray(p.members) ? p.members : []).map((m) => {
+    const e = cleanEnd(m);
+    return e ? { ...e, was: ['working', 'background'].includes(m.was) ? m.was : 'idle', tasks: (Array.isArray(m.tasks) ? m.tasks : []).slice(0, 5).map((t) => str(t, 80)) } : null;
+  }).filter(Boolean).slice(0, LIMITS.ROOTS);
+  return { at: num(p.at), by: by(p.by), planner: p.planner === true, members };
+}
+
 /** 读盘 / 写盘前的规整：字段逐个校验，上限一律在这里收（调用方改完草稿后也过一遍）。不合格整条回 null。 */
 export function cleanRecord(r, now = Date.now()) {
   if (!r || typeof r !== 'object' || !GROUP_RE.test(String(r.id || ''))) return null;
@@ -93,7 +103,7 @@ export function cleanRecord(r, now = Date.now()) {
   if (!roots.length && planner) roots = [planner];
   const orphans = (Array.isArray(r.orphans) ? r.orphans : []).map((o) => {
     const e = cleanEnd(o);
-    return e ? { ...e, title: str(o.title, 120), name: str(o.name, 40), call: /^call_[0-9a-f]{8}$/.test(String(o.call || '')) ? o.call : '' } : null;
+    return e ? { ...e, title: str(o.title, 120), name: str(o.name, 40), call: /^call_[0-9a-f]{8}$/.test(String(o.call || '')) ? o.call : '', ...(o.joined === true ? { joined: true } : {}), ...(o.report === 'each' ? { report: 'each' } : {}) } : null;
   }).filter(Boolean).slice(0, LIMITS.ORPHANS);
   return {
     id: String(r.id),
@@ -105,6 +115,7 @@ export function cleanRecord(r, now = Date.now()) {
     goalBy: r.goalBy === 'user' || r.goalBy === 'planner' ? r.goalBy : '',
     strict: r.strict === true,
     archived, archivedAt,
+    paused: cleanPaused(r.paused),
     createdAt: num(r.createdAt) || now,
     updatedAt: num(r.updatedAt) || now,
     board: cleanBoard(r.board),

@@ -7,7 +7,7 @@
 // bridge 照搬：令牌按 host 缓存 10 分钟（失败缓存 30 秒），限流时整体停到 reset 时刻，
 // 读 PR 用一条 GraphQL 拿齐状态 + checks（官方是 REST 多条 + GraphQL 补字段，一条更省额度）。
 //
-// 只给主机本人用：令牌是这台电脑上 gh 登录的那个 GitHub 账号——沙箱用户、快照访客一律碰不到
+// 只给主机本人用：令牌是这台电脑上 gh 登录的那个 GitHub 账号——沙箱用户、插件沙箱一律碰不到
 //（门禁在 pr-monitor.mjs 的 prCapable 与路由里）。
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';

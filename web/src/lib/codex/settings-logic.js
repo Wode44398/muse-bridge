@@ -77,8 +77,10 @@ export function accLabel(acc) {
   const label = String(acc?.label || acc?.id || '');
   return label === LOCAL_LABEL ? t('本机账号') : label;
 }
+/** 进沙箱的成员：名单里有服务器的账号也有他自己的，写明是谁的。别的身份不写 */
+export const whoseLabel = (pool, acc) => (!pool?.boxed || !acc ? '' : acc.own ? t('自己的账号') : t('服务器账号'));
 export function kindLabel(kind) {
-  return ({ local: t('本机'), chatgpt: 'ChatGPT', apikey: t('API 密钥') })[kind] || '';
+  return ({ local: t('本机'), chatgpt: 'ChatGPT', apikey: t('API Key') })[kind] || '';
 }
 // 套餐名照 ChatGPT 官方叫法；Team 已改名 Business
 export function planLabel(plan) {

@@ -8,6 +8,7 @@
     openAgySession,
     renameAgySession,
     hideAgySession,
+    refreshAgySessions,
   } from '../../lib/agy/store.svelte.js';
   import { setAgyFavorite, purgeAgySession } from '../../lib/agy/session-manage.js';
   import {
@@ -33,6 +34,7 @@
   import AwayTag from '../collab/inpage/AwayTag.svelte';
   import { fadeOverflow } from '../../lib/fadeOverflow.js';
   import { originText, relayTitle } from '../../lib/collabRelayText.js';
+  import { groupMenuItems } from '../../lib/collab/groupActs.svelte.js';
   import { agyIsDark } from '../../lib/agy/theme-toggle.js';
 
   const {
@@ -55,7 +57,12 @@
 
   let editing = $state(false);
   let delConfirm = $state(false);
-  $effect(() => { if (!menuOpen) delConfirm = false; });
+  let groupPick = $state(false);
+  async function runGroupItem(it) { if ((await it.run()) && it.moves) refreshAgySessions(); }
+  $effect(() => { if (!menuOpen) { delConfirm = false; groupPick = false; } });
+  const groupItems = $derived(menuOpen
+    ? groupMenuItems('agy', { id: item.sessionId, folder: { id: item.projectId || undefined, path: item.cwd || '' }, parent: !!origin }, { picking: groupPick, onpick: () => { groupPick = !groupPick; } })
+    : []);
   let editingTitle = $state('');
   let swiped = $state(false);
   let openUpward = $state(false);
@@ -167,7 +174,7 @@
   function upFrom(el) {
     const scroller = el?.closest?.('.sb-list');
     if (!el || !scroller) return false;
-    return scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom < 150;
+    return scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom < 230;   // 菜单最多约六项（含工作组的两项）
   }
   function handleMoreClick(ev) {
     ev.stopPropagation();
@@ -291,6 +298,12 @@
             <span class="msr">edit</span>
             <span>{t('重命名')}</span>
           </button>
+          {#each groupItems as it (it.key)}
+            <button type="button" disabled={it.busy} aria-expanded={it.stay ? it.open : undefined} onclick={() => { if (!it.stay) onCloseMenu?.(); runGroupItem(it); }}>
+              <span class="gi" aria-hidden="true">{@html it.svg}</span>
+              <span class="gl">{it.label}</span>
+            </button>
+          {/each}
           <button
             type="button"
             class="danger"
@@ -555,6 +568,10 @@
   .sb-menu button:hover { background: var(--ag-hover); }
   .sb-menu button.danger { color: var(--ag-err); }
   .sb-menu .msr { font-size: 17px; }
+  .sb-menu button:disabled { opacity: .45; }
+  .sb-menu .gi { flex: none; display: inline-flex; width: 17px; height: 17px; }
+  .sb-menu .gi :global(svg) { width: 100%; height: 100%; }
+  .sb-menu .gl { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .sb-rename-row { flex: 1; padding: 2px 0; }
   .sb-rename-in {

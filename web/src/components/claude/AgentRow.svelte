@@ -95,7 +95,7 @@
   <div class="wrap" class:ingroup={inGroup}>
     <div class="row" role="button" tabindex="0" onclick={open} onkeydown={onKey}>
       <span class="verb" class:cl-shine={V} class:danger={danger} class:trunc={!!ce} class:nowrap={!ce} use:morphText={verbText}>{verbText}</span>
-      {#if modelSpec}<span class="model nowrap">{modelSpec}</span>{/if}
+      {#if modelSpec}<span class="model trunc">{modelSpec}</span>{/if}
       {#if rateV > 0}<span class="rate nowrap">{modelSpec ? '· ' : ''}<TokRate value={rateV} /></span>{/if}
       {#if activity}
         <span class="act trunc">{modelSpec || rateV > 0 ? '· ' : ''}{mcpDisplayName(activity.latestToolName)} · {activity.toolCount}</span>
@@ -150,6 +150,9 @@
   .nowrap { flex: none; white-space: nowrap; }
   .danger { color: var(--crit); }
   .model, .act, .meta { color: inherit; }
+  /* 窄屏放不下时先让最近工具 / 说明，再让型号；型号不许设成不可压缩，否则会压到行尾的计时上。
+     权重要大到型号分不到 1/64px，差一丝也会冒出省略号 */
+  .act, .meta { flex-shrink: 1000000; }
   .rate { display: inline-flex; align-items: baseline; color: var(--muted); }
   .tail { flex: none; }
   /* 右侧 CaretRight（官方 Sy center，muted）：可点开子转录；运行中不画 */

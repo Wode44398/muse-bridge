@@ -27,6 +27,18 @@ export function setGroupHooks(h) {
   return () => { if (groupHooks === next) groupHooks = NONE; };
 }
 
+/** 这个会话所在的工作组暂停着吗：'member' = 什么都先扣着；'planner' = 只扣组员交来的汇报；'' = 照常。 */
+export function groupPaused(ctx, agent, sid) {
+  if (typeof groupHooks.paused !== 'function') return '';
+  try { return groupHooks.paused(ctx, agent || 'claude', sid) || ''; } catch (e) { hookFailed('paused', e); return ''; }
+}
+
+/** 工作组暂停着，这一轮又不是用户本人发起的：不许开（agents/claude 占位前问；唤醒、自动继续都可能在暂停落下之前就上了路）。 */
+export function pausedTurn(ctx, sid, { family, auto }) {
+  const kind = family?.origin?.kind;
+  return !!sid && (auto || (kind && kind !== 'idle-compact')) && groupPaused(ctx, 'claude', sid) === 'member';
+}
+
 export function memberGroup(ctx, agent, sid) {
   return groupHooks.memberGroup?.(ctx, agent, sid) || null;
 }

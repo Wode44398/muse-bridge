@@ -65,7 +65,8 @@ export default {
   '将 pv-<令牌>.<域名> 的请求转发到本机开发服务器或设备端口，使 Claude 制作网页时可提供手机可访问的预览地址。': 'Forwards pv-<token>.<domain> to a dev server on this machine or a port on a device, so Claude can give you a preview link you can open on your phone.',
   '公网访问': 'Public access',
   '内置托管 cloudflared 隧道，给服务器一个公网地址（控制台「服务控制 → 公网访问」里选模式）。':
-    'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Console → Service → Public access.',
+    'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Server admin → Running & network → Public access.',
+  '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「服务器管理 › 运行与网络 › 公网访问」中选择模式。': 'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Server admin → Running & network → Public access.',
   '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「控制台 › 服务控制 › 公网访问」中选择模式。': 'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Console → Service → Public access.',
   '给 agent 的接口': 'Agent API',
   'Agent 接口': 'Agent API',
@@ -89,9 +90,6 @@ export default {
   'Claude 工作时阻止此电脑进入睡眠（设置 › Claude › 此电脑）。': 'Keeps this computer awake while Claude is working (Settings → Claude → This computer).',
   '把文件 / 文件夹生成公开的只读链接（/s/、/w/），可设密码与有效期。': 'Creates public read-only links for files and folders (/s/, /w/), with optional password and expiry.',
   '为文件或文件夹生成公开只读链接（/s/、/w/），可设置密码与有效期。': 'Creates public read-only links for files and folders (/s/, /w/), with optional password and expiry.',
-  '把一段会话做成别人能接着聊的快照链接（/c/）；访客只拿到这一段对话和只读工具。':
-    'Turns a conversation into a snapshot link (/c/) that others can continue. Visitors only get that conversation and read-only tools.',
-  '为会话生成可供他人继续对话的快照链接（/c/）；访客仅可访问该段对话与只读工具。': 'Turns a conversation into a snapshot link (/c/) that others can continue. Visitors only get that conversation and read-only tools.',
   '自定义壁纸': 'Custom wallpapers',
   '上传自己的壁纸（可带深度图做空间壁纸），存在工作空间的「壁纸」文件夹。': 'Upload your own wallpapers (with an optional depth map for spatial wallpapers), stored in the workspace wallpaper folder.',
   '上传自定义壁纸（可附深度图生成空间壁纸），保存在工作空间的「壁纸」文件夹。': 'Upload your own wallpapers (with an optional depth map for spatial wallpapers), stored in the workspace wallpaper folder.',
@@ -110,6 +108,7 @@ export default {
   '从手机 App 发起的对话里，Claude 可以查看 / 读写 / 拉取这台手机上的文件（mcp__phone__* 工具）。':
     'In chats started from the mobile app, Claude can browse, read, write, and pull files on that phone (the mcp__phone__* tools).',
   '在手机 App 发起的对话中，Claude 可浏览、读写和拉取该手机上的文件（mcp__phone__* 工具）。': 'In chats started from the mobile app, Claude can browse, read, write, and pull files on that phone (the mcp__phone__* tools).',
+  '接收安卓 App 记录的耗电、帧率与卡顿数据，供 agent 分析原因。需在手机 App 的「设置 › 通用」中开启「性能监控」。': 'Receives battery, frame rate, and stutter data recorded by the Android app so agents can find the cause. Turn on Performance monitor under Settings › General in the mobile app.',
   '内置浏览器': 'Built-in browser',
   'Claude 页右侧的「浏览器」面板与 Claude 的 browser 工具：按工作空间隔离的无头浏览器，你能看着它操作。':
     'The Browser panel on the Claude page and Claude’s browser tool: a headless browser per workspace that you can watch.',
@@ -165,7 +164,7 @@ export default {
   '上次退出码 {code}': 'Last exit code {code}',
   '子进程 {name} 的日志': 'Logs for process {name}',
   '（暂无输出）': '(no output yet)',
-  '回调地址': 'Webhook',
+  '回调地址': 'Callback URL',
   '仅限本机直连': 'Local connections only',
   '共享密钥': 'Shared secret',
   'HMAC 签名': 'HMAC signature',
@@ -236,7 +235,7 @@ export default {
   '为 Claude 添加工具与提示词': 'Add tools and prompts for Claude',
   '读写账号或沙箱工作区里的文件': 'Read and write files in the account or sandbox workspace',
   '读写账号或沙箱工作空间中的文件': 'Read and write files in the account or sandbox workspace',
-  '生成公开链接（只读工作空间 / 快照对话页）': 'Create public links (read-only workspace / conversation snapshot)',
+  '生成公开链接（只读工作空间）': 'Create public links (read-only workspace)',
   '在服务器上拉起外部程序': 'Start external programs on the server',
   '在服务器上启动外部程序': 'Start external programs on the server',
   '接收外部推送（开一个回调地址）': 'Receive external pushes (opens a webhook URL)',

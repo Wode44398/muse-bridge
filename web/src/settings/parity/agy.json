@@ -1,0 +1,11 @@
+{
+  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"what":"Antigravity 的头部与运行组件","taken":{"agents/agy":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"Antigravity 的头部与运行组件"}}},
+  "web/src/components/settings/ios/agy/AgyDefaultsSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/new":{"blob":"6c5b5c78141a78cc0618ab015f927726b4e14960"}}},
+  "web/src/components/settings/ios/agy/AgyExtSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/tools":{"blob":"1174de18705d6a93370938c6de8705921088ad3a"}}},
+  "web/src/components/settings/ios/agy/AgyPoolSection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/accounts":{"blob":"ee047c553f22e807a08f69d8143329163c87c41c"}}},
+  "web/src/components/settings/ios/agy/AgyPoolSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/account":{"blob":"f65707dfc5bcf45b5727b2ca69caded2a4ef2b0d"}}},
+  "web/src/components/settings/ios/agy/AgySettingsPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy":{"blob":"04beedc600b49faeaa1fbd5f7c3c5fb4c892bd8a"}}},
+  "web/src/desktop/settings/AgyExtSection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/tools":{"blob":"c8d4cb7941a1122e9cccdea827b18ef8bff98398"}}},
+  "web/src/desktop/settings/AgyPoolSection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/accounts":{"blob":"3d791e3fb5347c02e9f09427b34136683416487f"}}},
+  "web/src/desktop/settings/AgySection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy":{"blob":"f0f6972a8e13f408dad9e79548abdb88644a010b"}}}
+}

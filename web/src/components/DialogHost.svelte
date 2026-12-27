@@ -18,7 +18,7 @@
     dlg, host, hooks, settle, activeRequest, defaultRole, escRole, cycleIndex,
     eventTime, pressTooSoon, strayClick, msgLayout, labelFit,
   } from '../lib/dialogState.svelte.js';
-  import { pushBackLayer } from '../lib/nav.js';
+  import { pushBackLayer } from '../lib/nav/layers.js';
   import { pushNativeOverlay } from '../lib/nativeDesktop.js';
   import { pressable } from '../lib/motion.js';
   import { t } from '../lib/i18n.js';

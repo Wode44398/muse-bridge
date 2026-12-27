@@ -15,6 +15,8 @@
 // 页内视图（四个分页里的工作组）与调用台账是另外两个 store，要的时候一起起：loadHub({ pages: true })
 //   h.pages / h.calls                                              // lib/collab/pages.svelte.js / calls.svelte.js 的模块（同一份 hub）
 //   h.pageFx                                                       // 页内的动效事件（数组）
+//   h.acts / h.toasts                                              // lib/collab/groupActs.svelte.js（全组暂停、入组）/ 弹过的提示条 [[文字, 种类]]
+//   h.api.ctl.post = (path, body) => 返回值 | Promise              // 写接口怎么答（缺省 { ok: true, changed: 1 }）
 //   h.api.ctl.groups = [GroupView…] | () => […]                    // GET /api/collab/groups 怎么答（failGroups：让它失败；
 //   h.api.ctl.holdGroups = true; … h.api.ctl.heldGroups.shift().resolve()   //  holdGroups：挂起，由测试决定什么时候回来）
 //   h.api.ctl.calls = (session, agent) => [调用…]                  // GET /api/collab/calls?session=&agent= 怎么答（failCalls 同上）
@@ -50,7 +52,7 @@ export const busHello = () => last;
 export const emit = (ev) => { if (ev && ev.type === 'hello') last = ev; for (const fn of [...fns]) fn(ev); };`,
   'api.js': `export const calls = [];
 export const ctl = { overview: { rev: 1, agents: [], workspaces: [], runs: [], recent: [], groups: [] }, fail: 0, failPost: 0, hold: false, held: [],
-  groups: [], failGroups: 0, holdGroups: false, heldGroups: [], calls: null, failCalls: 0 };
+  groups: [], failGroups: 0, holdGroups: false, heldGroups: [], calls: null, failCalls: 0, post: null };
 const err = (status) => Object.assign(new Error('HTTP ' + status), { status, body: { error: 'stub' } });
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const answer = () => clone(typeof ctl.overview === 'function' ? ctl.overview() : ctl.overview);
@@ -81,11 +83,17 @@ export const api = {
   async post(path, body) {
     calls.push({ method: 'POST', path, body });
     if (ctl.failPost) throw err(ctl.failPost);
+    if (ctl.post) return ctl.post(path, body);
     return { ok: true, changed: 1 };
   },
 };`,
   'i18n.js': `export const t = (s, p) => String(s).replace(/\\{(\\w+)\\}/g, (m, k) => (p && p[k] != null ? String(p[k]) : m));
+export const tc = (ctx, s, p) => t(s, p);
 export const tr = (s) => s;`,
+  'collabFamily.svelte.js': `export const refreshed = [];
+export const refreshFamily = () => { refreshed.push(1); };`,
+  'toast.svelte.js': `export const shown = [];
+export const showToast = (text, kind = 'ok') => { shown.push([text, kind]); };`,
   'notices.svelte.js': `export const ctl = { watching: () => false };
 const fns = new Set();
 export const watching = (...a) => !!ctl.watching(...a);
@@ -93,7 +101,8 @@ export const onSessionSeen = (fn) => { fns.add(fn); return () => fns.delete(fn);
 export const seen = (sid, agent = '') => { for (const fn of [...fns]) fn(sid, agent); };`,
 };
 const REAL = ['api.js', 'viewCore.js', 'stepCore.js', 'envelope.js', 'agents.js', 'debug.js', 'pagesCore.js'];
-const PAGE_STORES = ['pages.svelte.js', 'calls.svelte.js'];
+const PAGE_STORES = ['pages.svelte.js', 'calls.svelte.js', 'groupActs.svelte.js'];
+const PARTS = ['sheetsCore.js', 'groupIcons.js'];   // groupActs 用到的组件侧纯函数（components/collab）
 
 // hub 只在浏览器里起（initCollab 认 window）；node 里垫最少的那几样
 function shim() {
@@ -124,6 +133,10 @@ export const forget = (k) => { mem.delete(k); };`);
 export const me = $state(${JSON.stringify({ kind: 'admin', user: '', ...me })});`, 'state.svelte.js'));
   for (const f of REAL) writeFileSync(join(dir, 'lib', 'collab', f), readFileSync(join(LIB, 'collab', f), 'utf8'));
   writeFileSync(join(dir, 'lib', 'collab', 'hub.svelte.js'), await compileRunes(readFileSync(join(LIB, 'collab', 'hub.svelte.js'), 'utf8'), 'hub.svelte.js'));
+  if (pages) {
+    mkdirSync(join(dir, 'components', 'collab'), { recursive: true });
+    for (const f of PARTS) writeFileSync(join(dir, 'components', 'collab', f), readFileSync(join(LIB, '..', 'components', 'collab', f), 'utf8'));
+  }
   if (pages) for (const f of PAGE_STORES) writeFileSync(join(dir, 'lib', 'collab', f), await compileRunes(readFileSync(join(LIB, 'collab', f), 'utf8'), f));
 
   const at = (f) => import(pathToFileURL(join(dir, 'lib', f)).href);
@@ -132,7 +145,7 @@ export const me = $state(${JSON.stringify({ kind: 'admin', user: '', ...me })});
   const fx = [];
   m.onCollabFx((e) => fx.push(e));
   // 页内的两个 store 引的是同一份 hub、同一条总线、同一个接口桩
-  const [pg, cl] = pages ? await Promise.all(PAGE_STORES.map((f) => at('collab/' + f))) : [null, null];
+  const [pg, cl, acts] = pages ? await Promise.all(PAGE_STORES.map((f) => at('collab/' + f))) : [null, null, null];
   const pageFx = [];
   if (pg) pg.onPageFx((e) => pageFx.push(e));
   if (init) m.initCollab();
@@ -143,7 +156,7 @@ export const me = $state(${JSON.stringify({ kind: 'admin', user: '', ...me })});
   const runes = async (name, src) => { writeFileSync(join(dir, 'lib', name), await compileRunes(src, name)); return at(name); };
   return {
     m, hub: m.hub, view: () => m.collabView(), emit: bus.emit, api, state, notices, lastKnown: lk.mem, fx, settle, dir, runes,
-    pages: pg, calls: cl, pageFx,
+    pages: pg, calls: cl, acts, toasts: pages ? (await at('toast.svelte.js')).shown : [], pageFx,
     dispose() { try { rmSync(dir, { recursive: true, force: true }); } catch {} },
   };
 }

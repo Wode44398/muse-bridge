@@ -68,8 +68,8 @@ export function scopeCtx(ctx, rawWs, res) {
 // win32 的 path.relative 大小写不敏感，startsWith 不是。于是 src='Foo'、dst='foo/x'
 // 在 Windows 上明明是同一棵树，startsWith 却判成两处、把守卫整个放行——cpSync 会把
 // 目录往自己里面无限递归拷（实测 1 个文件 3 分钟长到 3049 个），而且 cpSync 是同步的，
-// 整台单线程服务在它跑完之前完全停止响应。文件路由对 user / 快照访客都开放，
-// 所以这是一条任何持链接的人都能打出来的「冻服务 + 撑爆磁盘」。
+// 整台单线程服务在它跑完之前完全停止响应。文件路由对 user 也开放，
+// 所以这是一条任何成员都能打出来的「冻服务 + 撑爆磁盘」。
 export function relPosition(fromDir, target) {
   const rel = path.relative(path.resolve(fromDir), path.resolve(target));
   if (rel === '') return 'same';
@@ -97,7 +97,7 @@ export function hiddenInList(ctx, name, rel) {
   return false;
 }
 
-// 没有命令行的身份（普通档成员、快照访客）不许往任何一段叫 .git 的路径写（.git 目录本身与 worktree 用的 .git 指针文件）：
+// 没有命令行的身份（普通档成员、插件沙箱）不许往任何一段叫 .git 的路径写（.git 目录本身与 worktree 用的 .git 指针文件）：
 // 工作台审阅、worktree、PR 会由服务端在他的目录里跑 git，仓库配置（core.fsmonitor、钩子、过滤器、凭据助手……）能让 git
 // 执行命令——服务端已用 member-boundary 的 gitInvocation 关掉能关的几项，过滤器这类没有总开关，最后一道防线是成员写不进 .git。
 // agent 那一侧由 gitInternalsViolation 挡住，这里挡上传 / 新建 / 改名 / 解压这一侧。没有 ctx 的调用方按保守默认算。

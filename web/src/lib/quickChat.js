@@ -77,3 +77,11 @@ export function landingFor({ setting = '', kind = '' } = {}) {
   if (setting === 'temp' || setting === 'workspace') return setting;
   return kind === 'admin' ? 'temp' : 'workspace';
 }
+
+/**
+ * 侧栏「临时对话」区列哪几条（list 按最近活动倒序，出来还是这个顺序）：在跑、待处理、跑完还没看过的，和当前打开的，
+ * 总是列着；看过的只在展开时列最近 shown 条（0 = 折着）。
+ */
+export function quickRowsOf(list, { shown = 0, curId = null } = {}) {
+  return list.filter((s, i) => i < shown || s.thinking || s.pending || s.unread || (!!curId && s.id === curId));
+}

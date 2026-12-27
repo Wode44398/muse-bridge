@@ -29,6 +29,7 @@ const STUBS = {
     async post() { return {}; } };`,
   'bus.js': `export const busOn = () => () => {};`,
   'server.js': `export const getServerBase = () => '';`,
+  'i18n.js': `export const tr = (s) => '译：' + s;`,
   'nativeDesktop.js': `export const isNativeDesktop = () => true;`,
 };
 
@@ -46,10 +47,11 @@ const { compileModule } = await import(pathToFileURL(join(svelteRoot, 'src', 'co
 const dir = mkdtempSync(join(tmpdir(), 'devices-state-test-'));
 writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
 for (const [f, src] of Object.entries(STUBS)) writeFileSync(join(dir, f), src);
+writeFileSync(join(dir, 'latestRead.js'), readFileSync(new URL('./latestRead.js', import.meta.url), 'utf8'));
 const out = compileModule(readFileSync(join(here, 'devices.svelte.js'), 'utf8'), { filename: 'devices.svelte.js', generate: 'client' }).js.code;
 writeFileSync(join(dir, 'devices.svelte.js'), fixImports(out));
 const m = await import(pathToFileURL(join(dir, 'devices.svelte.js')).href);
-const { calls } = await import(pathToFileURL(join(dir, 'api.js')).href);
+const { calls, api } = await import(pathToFileURL(join(dir, 'api.js')).href);
 const count = (pred) => calls.filter(pred).length;
 
 test('R2：thisDeviceId 只问壳一次，之后跟着 onState 推来的 deviceId 走', () => {
@@ -83,4 +85,13 @@ test('R5：loadLink 同一会话连调只请求一次，换会话再回来才重
   assert.equal(count(link) - n0, 3);
   await m.loadLink('');
   assert.equal(m.devices.link.sessionId, '');
+});
+
+test('没读到：写译过的原因，名单不清空；代理回的网页不当成「没有设备」', async () => {
+  await m.loadDevices(true); const n = m.devices.list.length, get = api.get;
+  api.get = async () => { throw new Error('断开'); }; await m.loadDevices(true);
+  assert.deepEqual([m.devices.err, m.devices.list.length], ['译：断开', n]);
+  api.get = async () => '<html>请登录</html>'; await m.loadDevices(true); await m.loadForwards();
+  assert.deepEqual([m.devices.err, m.forwards.err, m.devices.list.length], ['译：服务器响应无效', '译：服务器响应无效', n]);
+  api.get = get; await m.loadDevices(true); assert.equal(m.devices.err, '');
 });

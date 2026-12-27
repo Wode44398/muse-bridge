@@ -54,7 +54,8 @@ export const hasCap = (c) => caps().includes(c);
 export const isTenant = () => !!ds.info?.tenant?.tenant;
 export const dimReady = () => ds.phase === 'ready' && !!ds.config;
 
-function downWhy(e) {
+/** 读不到设置的原因，给人看的一句 */
+export function downWhy(e) {
   const s = e?.status || 0;
   const raw = typeof e?.body === 'object' ? e?.body?.error : typeof e?.body === 'string' ? e.body : '';
   if (s === 401) return t('登录已失效，请重新登录');
@@ -65,6 +66,20 @@ function downWhy(e) {
   return tr(raw) || t('读取失败（HTTP {status}）', { status: s });
 }
 
+// 新设置外壳（settings/ext/dimensio）自己发请求，读到的、写成的经下面几个 adopt 收进来，和这里读的是同一份
+/** @param {any} config @param {any} info */
+export function adoptMain(config, info) { ds.config = config; ds.info = info; ds.phase = 'ready'; ds.why = ''; keep(); }
+/** 没有权限、服务端没有这个接口：上次的快照作废 */
+export function dropMain() { forget(LK); ds.config = null; ds.info = null; }
+/** POST /config 的回包。不带 accessLocked（只在 GET 里），沿用读到的 @param {any} r */
+export function adoptConfig(r) {
+  ds.config = { ...r, accessLocked: ds.config?.accessLocked ?? r?.accessLocked };
+  ds.rev++;
+  keep();
+}
+/** @param {any} r @param {boolean} [wrote] 是写成以后的回包：开着的 dimensio 页据此重拉 */
+export function adoptPrefs(r, wrote = false) { ds.prefs = r; if (wrote) ds.rev++; keep(); }
+
 let seq = 0;
 /** 拉一遍（进分区、重试时调）。quiet：已经有数据时静默刷新，不闪「读取中」。 */
 export async function loadDimensio({ quiet = false } = {}) {
@@ -73,8 +88,7 @@ export async function loadDimensio({ quiet = false } = {}) {
   try {
     const [config, info] = await Promise.all([api.get(H + '/config'), api.get(H + '/info')]);
     if (my !== seq) return;
-    ds.config = config; ds.info = info; ds.phase = 'ready'; ds.why = '';
-    keep();
+    adoptMain(config, info);
   } catch (e) {
     if (my !== seq) return;
     ds.phase = 'down'; ds.why = downWhy(e);
@@ -102,10 +116,7 @@ export async function setDimConfig(patch, tag = 'config') {
   ds.busy = tag; clearErr();
   try {
     const r = await api.post(H + '/config', patch);
-    // POST 回的配置不带 accessLocked（只在 GET 里），沿用读到的
-    if (my === cfgSeq) ds.config = { ...r, accessLocked: ds.config?.accessLocked ?? r?.accessLocked };
-    ds.rev++;
-    keep();
+    if (my === cfgSeq) adoptConfig(r); else ds.rev++;
     return true;
   } catch (e) { fail(tag, e); return false; }
   finally { if (ds.busy === tag) ds.busy = ''; }
@@ -308,17 +319,19 @@ function lane(m) {
   if (m.declaredStatus === 'active') return 'held';
   return 'retired';
 }
+/** 记忆总览 → 一句话要的三个数 @param {any} ov */
+export function adoptMemory(ov) {
+  const items = (ov?.buckets || []).flatMap((b) => b.items || []);
+  let active = 0, waiting = 0;
+  for (const m of items) { const l = lane(m); if (l === 'active') active++; else if (l === 'proposed' || l === 'held') waiting++; }
+  // 「分布在几处」只数真有生效记忆的地方（以前连空的、只有待处理的位置都算上，出过「26 条生效，分布在 28 处」）
+  const places = (ov?.buckets || []).filter((b) => (b.items || []).some((m) => lane(m) === 'active')).length;
+  ds.mem = { active, waiting, places };
+  keep();
+}
 export async function loadMemoryLine() {
   if (!hasCap('memory-overview')) { ds.mem = null; return; }
-  try {
-    const ov = await api.get(H + '/memory/overview');
-    const items = (ov?.buckets || []).flatMap((b) => b.items || []);
-    let active = 0, waiting = 0;
-    for (const m of items) { const l = lane(m); if (l === 'active') active++; else if (l === 'proposed' || l === 'held') waiting++; }
-    // 「分布在几处」只数真有生效记忆的地方（以前连空的、只有待处理的位置都算上，出过「26 条生效，分布在 28 处」）
-    const places = (ov?.buckets || []).filter((b) => (b.items || []).some((m) => lane(m) === 'active')).length;
-    ds.mem = { active, waiting, places };
-  } catch (e) { if (!transient(e)) ds.mem = null; }
+  try { adoptMemory(await api.get(H + '/memory/overview')); } catch (e) { if (!transient(e)) ds.mem = null; }
   keep();
 }
 export const memoryOk = () => hasCap('memory');
@@ -335,6 +348,10 @@ export async function loadExtLine() {
     hasCap('mcp') ? api.get(H + '/mcp').catch(() => null) : null,
     hasCap('commands') ? api.get(H + '/commands').catch(() => null) : null,
   ]);
+  adoptExt(mcp, cmds);
+}
+/** @param {any} mcp @param {any} cmds */
+export function adoptExt(mcp, cmds) {
   ds.mcp = Array.isArray(mcp?.connectors) ? mcp.connectors : null;
   ds.skills = Array.isArray(cmds?.skills) ? cmds.skills.length : null;
   keep();
@@ -354,11 +371,11 @@ export const skillLine = () => (ds.skills ? t('{n} 个技能', { n: ds.skills })
 export async function loadSessions() {
   if (!hasCap('diagnostics')) { ds.sessions = []; return; }
   try {
-    const list = await api.get(H + '/sessions?offset=0&limit=8');
-    ds.sessions = (Array.isArray(list) ? list : []).map((s) => ({ id: s.id, title: s.title || '', updatedAt: s.updatedAt || '' }));
-  } catch { ds.sessions = []; }
-  keep();
+    adoptSessions(await api.get(H + '/sessions?offset=0&limit=8'));
+  } catch { ds.sessions = []; keep(); }
 }
+/** @param {any} list */
+export function adoptSessions(list) { ds.sessions = (Array.isArray(list) ? list : []).map((s) => ({ id: s.id, title: s.title || '', updatedAt: s.updatedAt || '' })); keep(); }
 export const sessionTitle = (s) => s?.title || t('未命名对话');
 /** 导出某个对话的诊断包，生成后用文件查看器打开（能分享 / 另存）。 */
 export async function exportDiag(id) {
@@ -380,7 +397,7 @@ export function versionLine() {
   const sha = b?.codeSha ? String(b.codeSha).slice(0, 7) + (b.dirty ? '*' : '') : '';
   const proto = ds.info?.protocol?.version || 0;
   const parts = ['dimensio'];
-  if (sha) parts.push(t('服务端 {sha}', { sha }));
+  if (sha) parts.push(t('服务器 {sha}', { sha }));
   if (proto) parts.push(t('协议 {n}', { n: proto }));
   return parts.join(' · ');
 }

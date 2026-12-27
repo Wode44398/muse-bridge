@@ -657,9 +657,11 @@ export function dismissJob(id) {
 export function startPick(page, role) { studio.pick = { page, role }; }
 export function endPick() { studio.pick = null; }
 let assetsSeq = 0;
+let assetsBroke = true;   // 没读到的那次是不是从头读：换了搜索词的翻页位置接不上，得从头
 export async function loadAssets(reset = true) {
-  const my = ++assetsSeq;
   if (!reset && (studio.assetsDone || studio.assetsLoading)) return;
+  if (studio.assetsErr && assetsBroke) reset = true;   // 从头那次还没读到：这时翻页，是拿新的搜索词接着旧的位置读
+  const my = ++assetsSeq;
   studio.assetsLoading = true;
   try {
     const r = await studioApi.assets({ kind: studio.filter === 'all' ? '' : studio.filter, q: studio.q.trim(), cursor: reset ? '' : studio.cursor });
@@ -670,8 +672,17 @@ export async function loadAssets(reset = true) {
     studio.cursor = r?.cursor || null;
     studio.assetsDone = !r?.cursor;
     studio.assetsErr = '';
-  } catch (e) { if (my === assetsSeq) studio.assetsErr = e.status === 401 ? t('需要登录') : t('作品加载失败'); }
+  } catch (e) { if (my === assetsSeq) { assetsBroke = reset; studio.assetsErr = e.status === 401 ? t('需要登录') : t('作品加载失败'); } }
   finally { if (my === assetsSeq) studio.assetsLoading = false; }
+}
+/**
+ * 上一次没读到的再读一次（模型目录、眼前这面墙、素材架）：连上服务器、回到前台、走进这一页时各来一次。它们自己不重试，不然接口一坏就一直重发；
+ * 没有人叫的话，服务器重启那几秒里在后台先挂上的，进来以后一直是空的，也没有模型可选。素材架断在翻页上的从那一页接着读，已经翻出来的不重来
+ */
+export function retryUnread() {
+  if (studio.catalogErr && !studio.catalogLoading) loadCatalog();
+  ensureWall(studio.page);
+  if (studio.assetsErr && !studio.assetsLoading) loadAssets(assetsBroke);
 }
 // 从本地各处拿掉一件作品（自己删的、别的设备删了经总线推来的，都走它）
 function dropAsset(id) {
@@ -791,7 +802,7 @@ export function reuseParams(a) {
 /**
  * 重画：用这件作品的模型 / 参数 / 提示词（含负面）原样再跑一次，草稿不动。回 { ok, job?, error? }。
  * 模型不在目录里了：退回 reuseParams（参数和正文放回输入框让人自己挑模型），回 { ok: false, reused: true, error }。
- * 原任务还在本机任务表里时连素材一起带上（作品本身只记了 parents，记不住角色）；不接续改链：重画是另起一张。
+ * 素材一起带上（作品记录里有；更早的作品没记，退回任务表）；不接续改链：重画是另起一张。
  */
 export async function rerun(a) {
   const page = pageOf(a?.kind);
@@ -799,13 +810,14 @@ export async function rerun(a) {
   const m = matchModel(modelsOf(page), a);
   if (!m) { reuseParams(a); return { ok: false, reused: true, error: t('原模型已不可用，参数已填回输入框') }; }
   const src = a.jobId ? studio.jobs.find((x) => x.id === a.jobId) : null;
-  const body = { kind: catKind(page), key: m.key, prompt: String(a.prompt || ''), params: { ...(src?.params || a.params || {}) }, inputs: Array.isArray(src?.inputs) ? src.inputs : [] };
+  const used = a.inputs || src?.inputs;
+  const body = { kind: catKind(page), key: m.key, prompt: String(a.prompt || ''), params: { ...(src?.params || a.params || {}) }, inputs: Array.isArray(used) ? used : [] };
   const neg = src?.negative || a.negative;
   if (neg) body.negative = neg;
   const parent = src?.parent || a.parents?.[0];
   if (page === 'video' && a.thread && parent) {
     body.thread = a.thread;
-    if (!src) body.inputs = [{ role: 'video', asset: parent }];
+    if (!used) body.inputs = [{ role: 'video', asset: parent }];
   }
   if (parent && !goneAssets.has(parent)) body.parent = parent;
   try {
@@ -940,11 +952,11 @@ export function startStudio() {
     else if (ev.type === 'studio.settings') { loadSettings(); loadCatalog(); }
     else if (ev.type === 'studio.asset.deleted' && ev.id) dropAsset(ev.id);
     else if (ev.type === 'studio.asset.updated' && ev.id) patchAsset(ev.id, ev.patch);
-    else if (ev.type === 'hello') reconcile();   // 总线重连
+    else if (ev.type === 'hello') { reconcile(); retryUnread(); }   // 总线重连
   };
   busOn(onEv);
   studioApi.ready().then(() => onFixtureEvent(onEv));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) reconcile(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { reconcile(); retryUnread(); } });
 }
 
 const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');

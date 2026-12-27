@@ -9,13 +9,11 @@
 //   · Media Studio：「地址 + Key」的服务原地收编（Studio 服务 id 不变，任务与作品历史照常引用）；同一个服务已经在模型中心里、
 //     还没托管媒体的，并进那一个。Vertex（Google 云凭据）与本机图像模型不是「地址 + Key」，不搬：模型中心的 Vertex 卡、本机卡直接管它们。
 //   · dimensio 的在 dimensio 扩展里迁（modules/dimensio/server/runtime/legacy-migrate.mjs，它读得到 harness 的文件）。
-// 成员自己的服务不动：模型中心只对服务器管理员开放，成员没有它，照旧用自己那套。
+// 成员自己的服务不自动并：他有了自己的模型中心（要成员沙箱）以后，由他在列表里点「交由模型中心管理」手动收编，收进他自己那一份（hub 参数）。
 // 某一个没并成（Key 存储解不开、到了服务数上限……）只跳过它：记日志、不记台账，下次启动再试；总览里它还在，点它走手动收编。
-import { getProvider, listProviders, providerKey, updateProvider, HOST_OWNER } from '../claude-providers.mjs';
-import {
-  createHubService, absorbTextModels, findTwinService, adoptStudioService, updateHubV2, listHubServices, migratedOf, markMigrated, backupHubFile,
-} from './registry.mjs';
-import { studioList } from './studio-link.mjs';
+import { deleteProvider, getProvider, listProviders, providerKey, updateProvider, HOST_OWNER } from '../claude-providers.mjs';
+import { hostHub } from './registry.mjs';
+import { hostStudio } from './studio-link.mjs';
 
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
@@ -31,8 +29,8 @@ export function capModels(models, defaultModel) {
 }
 
 // 名字和模型中心里已有的撞了：后面标一下来路，列表里分得清
-function freeName(name, tag) {
-  const taken = new Set(listHubServices().map((s) => s.name));
+function freeName(name, tag, hub) {
+  const taken = new Set(hub.listHubServices().map((s) => s.name));
   if (!taken.has(name)) return name;
   const n = `${name} · ${tag}`.slice(0, 40);
   return taken.has(n) ? `${name.slice(0, 30)} · ${tag} ${Math.random().toString(16).slice(2, 5)}` : n;
@@ -43,12 +41,12 @@ function freeName(name, tag) {
  * src = { name, protocol, baseUrl, authStyle, headers, useProxy?, timeoutSec?, models, parked, defaultModel, key, members }。
  * auto：自动迁移（一个启用的型号都没有也照建；名字撞了加来路标）；手动收编时没型号照旧报错。
  */
-export function adoptTextService(src, { auto = false, tag = '' } = {}) {
+export function adoptTextService(src, { auto = false, tag = '', hub = hostHub } = {}) {
   const members = src.members === true;
-  const twin = findTwinService({ baseUrl: src.baseUrl, key: src.key || '', kind: src.protocol, members, enabled: true, samePath: true });
+  const twin = hub.findTwinService({ baseUrl: src.baseUrl, key: src.key || '', kind: src.protocol, members, enabled: true, samePath: true });
   if (twin) {
     try {
-      const r = absorbTextModels(twin, src.models, { parked: src.parked, defaultModel: src.defaultModel });
+      const r = hub.absorbTextModels(twin, src.models, { parked: src.parked, defaultModel: src.defaultModel });
       return { service: r.service, warnings: [], merged: true };
     } catch (e) {
       // 并不进去（文本模型超上限之类）：另建一个
@@ -57,17 +55,17 @@ export function adoptTextService(src, { auto = false, tag = '' } = {}) {
   }
   if (!src.models.length && !auto) throw fail('此服务中没有已启用的对话模型');
   const cap = capModels(src.models, src.defaultModel);
-  const service = createHubService({
-    name: auto && tag ? freeName(src.name, tag) : src.name, kind: src.protocol, baseUrl: src.baseUrl, authStyle: src.authStyle, headers: src.headers,
+  const service = hub.createHubService({
+    name: auto && tag ? freeName(src.name, tag, hub) : src.name, kind: src.protocol, baseUrl: src.baseUrl, authStyle: src.authStyle, headers: src.headers,
     ...(typeof src.useProxy === 'boolean' ? { useProxy: src.useProxy } : {}), ...(src.timeoutSec ? { timeoutSec: src.timeoutSec } : {}),
     models: cap.models, defaultModel: src.defaultModel, lines: [{ label: '原 Key', key: src.key || '' }], members,
   }, { catalogExtra: [...cap.rest, ...(src.parked || [])], allowEmpty: auto });
   return { service, warnings: cap.warnings, merged: false };
 }
 
-/** Claude 的一个自定义服务（管理员的）读成 adoptTextService 的形状；没有回 null。 */
-function claudeSource(id) {
-  const p = getProvider(id, HOST_OWNER);
+/** Claude 的一个自定义服务（owner 本人的）读成 adoptTextService 的形状；没有回 null。 */
+function claudeSource(id, owner) {
+  const p = getProvider(id, owner);
   if (!p) return null;
   const pick = (m) => ({ id: m.id, label: m.label, contextWindow: m.contextWindow, maxOutput: m.maxOutput, vision: m.vision });
   return {
@@ -78,18 +76,29 @@ function claudeSource(id) {
       models: p.models.filter((m) => m.enabled && m.kind !== 'other').map((m) => ({ ...pick(m), kind: 'text' })),
       // 停用着的型号不算已添加，但放进目录：搬过来以后想用，勾一下就行
       parked: p.models.filter((m) => !m.enabled && m.kind !== 'other').map(pick),
-      key: providerKey(p.id, HOST_OWNER) || '', members: p.shared === true,
+      key: providerKey(p.id, owner) || '', members: p.shared === true,
     },
   };
 }
 
 /** 收编 Claude 的一个自定义服务（手动 POST /adopt 与自动迁移共用）→ { service, warnings, merged }。原服务从模型菜单里藏起来。 */
-export function adoptClaudeProvider(id, { auto = false } = {}) {
-  const got = claudeSource(id);
+export function adoptClaudeProvider(id, { auto = false, hub = hostHub } = {}) {
+  const got = claudeSource(id, hub.owner);
   if (!got) throw fail('未找到该模型服务', 404);
-  const r = adoptTextService(got.src, { auto, tag: 'Claude' });
-  updateProvider(got.p.id, { showInPicker: false }, HOST_OWNER);
-  markMigrated('claude', got.p.id, r.service.id);
+  const r = adoptTextService(got.src, { auto, tag: 'Claude', hub });
+  updateProvider(got.p.id, { showInPicker: false }, hub.owner);
+  hub.markMigrated('claude', got.p.id, r.service.id);
+  return r;
+}
+
+/**
+ * 成员删掉自己模型中心的一个服务 → { warnings }：当初并进它的 Claude 原件一起删。原件里存着同一把 Key，他的列表里又看不到，
+ * 留下来他自己删不掉。主机的不动：原件一直留着给老会话用。
+ */
+export function deleteMemberService(id, hub) {
+  const from = Object.entries(hub.migratedOf('claude')).filter(([, to]) => to === id).map(([pid]) => pid);
+  const r = hub.deleteHubV2(id);
+  for (const pid of from) deleteProvider(pid, hub.owner);
   return r;
 }
 
@@ -97,34 +106,34 @@ const NOT_ADOPTABLE = new Set(['vertex', 'local']);
 const tailOf = (t) => String(t || '').replace(/^…/, '');
 
 /** 收编 Studio 的一个「地址 + Key」服务（手动与自动共用）→ { service, warnings, merged }。能并进已有服务就并，否则原地收编成新服务。 */
-export function adoptStudioProvider(x, { auto = false } = {}) {
+export function adoptStudioProvider(x, { auto = false, hub = hostHub } = {}) {
   // 候选：同主机、共享给成员与启停一致、还没托管媒体、Key 尾号对得上的模型中心服务（尾号只是粗筛，真比对在 adoptStudioService 里）
   let host = '';
   try { host = new URL(x.baseUrl).host.toLowerCase(); } catch {}
-  const cands = host ? listHubServices().filter((s) => String(s.host || '').toLowerCase() === host
+  const cands = host ? hub.listHubServices().filter((s) => String(s.host || '').toLowerCase() === host
     && (s.members === true) === (x.shared === true) && (s.enabled !== false) === (x.enabled !== false)
     && !s.media?.providerId && !Object.entries(s.counts || {}).some(([k, n]) => k !== 'text' && n > 0)
     && s.lines.some((l) => l.enabled !== false && tailOf(l.keyTail) === String(x.keyTail || ''))) : [];
   for (const c of cands) {
     try {
-      const r = adoptStudioService(x.id, { into: c.id });
-      markMigrated('studio', x.id, r.service.id);
+      const r = hub.adoptStudioService(x.id, { into: c.id });
+      hub.markMigrated('studio', x.id, r.service.id);
       return { ...r, merged: true };
     } catch (e) {
       if (e?.code !== 'twin') console.error(`[model-hub] 「${x.name}」并不进「${c.name}」：`, e?.message || e);
     }
   }
-  const r = adoptStudioService(x.id);
+  const r = hub.adoptStudioService(x.id);
   let service = r.service;
   if (auto) {
-    const name = freeName(service.name, '媒体');
+    const name = freeName(service.name, '媒体', hub);
     if (name !== service.name) {
       // freeName 把自己也算进去了：只有别的服务占着这个名字才改
-      const others = listHubServices().filter((s) => s.id !== service.id && s.name === service.name);
-      if (others.length) { try { service = updateHubV2(service.id, { name }).service; } catch {} }
+      const others = hub.listHubServices().filter((s) => s.id !== service.id && s.name === service.name);
+      if (others.length) { try { service = hub.updateHubV2(service.id, { name }).service; } catch {} }
     }
   }
-  markMigrated('studio', x.id, service.id);
+  hub.markMigrated('studio', x.id, service.id);
   return { service, warnings: r.warnings, merged: false };
 }
 
@@ -133,13 +142,14 @@ export function adoptStudioProvider(x, { auto = false } = {}) {
  * 已经记过台账的跳过；什么都没有要并的不动文件。
  */
 export function migrateLegacyConfigs() {
+  const { migratedOf, backupHubFile } = hostHub;
   const out = { claude: [], studio: [], skipped: [] };
   const doneC = migratedOf('claude');
   const claude = listProviders(HOST_OWNER).filter((p) => !doneC[p.id]);
   let studio = [];
   try {
     const doneS = migratedOf('studio');
-    studio = (studioList() || []).filter((x) => x && !x.managed && !NOT_ADOPTABLE.has(x.dialect) && x.baseUrl && !doneS[x.id]);
+    studio = (hostStudio.list() || []).filter((x) => x && !x.managed && !NOT_ADOPTABLE.has(x.dialect) && x.baseUrl && !doneS[x.id]);
   } catch (e) { console.error('[model-hub] 读不出 Media Studio 的服务，这次不并：', e?.message || e); }
   if (!claude.length && !studio.length) return out;
   backupHubFile('services.pre-unify.bak.json');

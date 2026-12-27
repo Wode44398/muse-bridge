@@ -54,7 +54,7 @@
   function local(e, el) { const r = el.getBoundingClientRect(); return [(e.clientX - r.left) * (view / r.width), (e.clientY - r.top) * (view / r.height)]; }
   function down(e) {
     if (!ready) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
     pts.set(e.pointerId, local(e, e.currentTarget));
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];

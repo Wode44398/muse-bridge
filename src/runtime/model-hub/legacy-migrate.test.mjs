@@ -159,10 +159,10 @@ test('Studio 尾号对得上、Key 其实不一样：取消托管、改为另建
 });
 
 test('内置媒体服务：开关模型走 Studio 桥', () => {
-  const b = L.setStudioBuiltin('p-55556666', { models: { 'veo-3': true } });
+  const b = L.hostStudio.setBuiltin('p-55556666', { models: { 'veo-3': true } });
   assert.equal(b.models.find((m) => m.id === 'veo-3').enabled, true);
   L._setStudioBridgeForTests(null);
-  try { assert.throws(() => L.setStudioBuiltin('p-55556666', {}), /Media Studio/); }
+  try { assert.throws(() => L.hostStudio.setBuiltin('p-55556666', {}), /Media Studio/); }
   finally { L._setStudioBridgeForTests(fakeBridge); }
 });
 

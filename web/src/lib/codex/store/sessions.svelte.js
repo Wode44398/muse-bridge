@@ -2,7 +2,7 @@
 
 import { tr, t } from '../../i18n.js';
 import { codexApi } from '../api.js';
-import { mergeHistory } from '../turns.js';
+import { joinAskReplies, mergeHistory } from '../turns.js';
 import { codex, NEW, threadOf, blankThread, sessionMeta } from './state.svelte.js';
 import { restoreSelection, loadUsage } from './catalog.svelte.js';
 import { prewarm } from './warm.js';
@@ -223,7 +223,7 @@ export async function loadOlder(id) {
   try {
     const h = await codexApi.turns(id, { cursor: th.cursor });
     const older = mergeHistory([...(h?.turns || [])].reverse(), th.messages || []);
-    th.turns = [...older, ...th.turns];
+    th.turns = joinAskReplies([...older, ...th.turns]);
     th.cursor = h?.nextCursor || null;
   } catch {} finally { th.loading = false; }
 }

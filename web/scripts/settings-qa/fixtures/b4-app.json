@@ -1,0 +1,168 @@
+{
+ "pages": [
+  "device/server",
+  "device/update",
+  "tail/about",
+  "tail/get",
+  "tail/feedback"
+ ],
+ "replies": {
+  "GET /api/app/version": {
+   "shape": {
+    "code": "number",
+    "name": "string",
+    "notes": "string",
+    "sha256": "string",
+    "size": "number",
+    "available": "boolean",
+    "source": "string",
+    "downloadUrl": "string",
+    "pageUrl": "string",
+    "server": {
+     "code": "number",
+     "name": "string"
+    },
+    "policy": "string",
+    "releasePage": "string"
+   },
+   "body": {
+    "code": 1001,
+    "name": "11.88",
+    "notes": "示例说明",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "size": 18874368,
+    "available": true,
+    "source": "local",
+    "downloadUrl": "/api/app/download",
+    "pageUrl": "/download/android",
+    "server": {
+     "code": 1001,
+     "name": "11.88"
+    },
+    "policy": "same-or-older",
+    "releasePage": "https://example.com/releases"
+   }
+  },
+  "GET /api/app/server-info": {
+   "shape": {
+    "app": {
+     "code": "number",
+     "name": "string"
+    },
+    "multiUser": "boolean",
+    "publicOrigin": "string",
+    "address": {
+     "id": "string",
+     "pub": {
+      "kty": "string",
+      "crv": "string",
+      "x": "string",
+      "y": "string"
+     },
+     "fp": "string",
+     "publicOrigin": "string",
+     "kind": "string",
+     "recent": [],
+     "lan": [
+      "string"
+     ],
+     "alt": []
+    },
+    "server": {
+     "uptimeSec": "number",
+     "node": "string",
+     "version": "string"
+    },
+    "restart": "null"
+   },
+   "body": {
+    "app": {
+     "code": 1001,
+     "name": "11.88"
+    },
+    "multiUser": false,
+    "publicOrigin": "https://bridge.example.com",
+    "address": {
+     "id": "example-server",
+     "pub": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "示例",
+      "y": "示例"
+     },
+     "fp": "示例",
+     "publicOrigin": "https://bridge.example.com",
+     "kind": "fixed",
+     "recent": [],
+     "lan": [
+      "http://192.168.1.20:8787"
+     ],
+     "alt": []
+    },
+    "server": {
+     "uptimeSec": 7260,
+     "node": "v24.0.0",
+     "version": "11.88"
+    },
+    "restart": null
+   },
+   "amended": "实例只听回环，录到的 lan 是空的；有候选时是地址数组，见 src/routes/app-update.mjs 的 lanCandidates()"
+  },
+  "GET /api/app/desktop": {
+   "shape": {
+    "available": "boolean",
+    "version": "string",
+    "size": "number",
+    "pinned": "string",
+    "url": "string",
+    "page": "string"
+   },
+   "body": {
+    "available": true,
+    "version": "11.88.0",
+    "size": 148897792,
+    "pinned": "",
+    "url": "/download/windows",
+    "page": "https://example.com/releases"
+   },
+   "amended": "实例手里没有客户端安装包，录到的只有 available 和 page；有包时的字段对着 src/routes/app-update.mjs 的 GET /api/app/desktop 核对"
+  },
+  "GET /api/feedback/upstream": {
+   "shape": {
+    "ok": "boolean",
+    "admin": "boolean",
+    "mode": "string",
+    "enabled": "boolean",
+    "reason": "string",
+    "relayHost": "string",
+    "libraryDir": "string",
+    "pending": "number",
+    "lastOkAt": "number",
+    "lastError": "string",
+    "lastErrorAt": "number",
+    "lastPullAt": "number",
+    "lastPullOkAt": "number",
+    "lastPullError": "string",
+    "pulledTotal": "number"
+   },
+   "body": {
+    "ok": true,
+    "admin": false,
+    "mode": "push",
+    "enabled": true,
+    "reason": "",
+    "relayHost": "relay.example.com",
+    "libraryDir": "",
+    "pending": 0,
+    "lastOkAt": 0,
+    "lastError": "",
+    "lastErrorAt": 0,
+    "lastPullAt": 0,
+    "lastPullOkAt": 0,
+    "lastPullError": "",
+    "pulledTotal": 0
+   }
+  }
+ },
+ "writes": {}
+}

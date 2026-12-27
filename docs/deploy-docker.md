@@ -14,7 +14,7 @@ docker compose up -d --build
 docker compose exec bridge node src/cli.mjs pair --wait
 ```
 
-第一次构建要几分钟。最后一条命令等服务端起来（新数据卷第一次启动要先生成 `config.json`，它会一并等），然后在终端里出一张**配对二维码**：手机 App 首屏点「扫码连接」扫它，就以管理员身份连上（没装 App 用系统相机扫，直接在浏览器里打开）。码 3 分钟内有效、只能用一次，过期了再跑一遍。码里的地址手机连不上时（默认的 `.env` 就是这样，见下面「二维码里的地址」），它打出票面和改法就退出，不占着终端干等。
+第一次构建要几分钟。最后一条命令等服务端起来（新数据卷第一次启动要先生成 `config.json`，它会一并等），然后在终端里出一张**配对二维码**：手机 App 首屏点「扫码登录」扫它，就以管理员身份连上（没装 App 用系统相机扫，直接在浏览器里打开）。码 3 分钟内有效、只能用一次，过期了再跑一遍。码里的地址手机连不上时（默认的 `.env` 就是这样，见下面「二维码里的地址」），它打出票面和改法就退出，不占着终端干等。
 
 其它常用命令（都在 `bridge` 目录里跑）：
 
@@ -38,16 +38,17 @@ docker compose exec bridge node src/cli.mjs pair --origin=http://192.168.1.10:87
 
 | 段 | 变量 | 说明 |
 |---|---|---|
-| 0 给谁用 | `BRIDGE_AUDIENCE` | 留空（或 `self`）= 只给我自己（默认）：只有管理员与配对过的设备能登录，注册与邀请码关着。`shared` = 也给别人用：打开注册与邀请码，给家人朋友各开账号，各自的数据互相看不到，共用你配的 Claude 认证与额度。只管默认值，之后以控制台「开放给其他人使用」的开关为准；留空时已有的老数据卷照旧按老规矩（第 6 节） |
-| 1 Claude 认证 | `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` | 二选一，也可以留空、登录后在「设置 › Claude › 订阅号池」里加。订阅令牌在任意装了 Claude Code 的电脑上 `claude setup-token` 生成。使用者需自行遵守所用服务的条款 |
+| 0 给谁用 | `BRIDGE_AUDIENCE` | 留空（或 `self`）= 只给我自己（默认）：只有管理员与配对过的设备能登录，注册与邀请码关着。`shared` = 也给别人用：打开注册与邀请码，给家人朋友各开账号，各自的数据互相看不到，共用你配的 Anthropic API Key 与标为「与成员共享」的模型服务（订阅默认不给成员用；成员登录自己的账号要开成员沙箱，Docker 部署目前用不了；都见 `deploy-linux.md` 第 5 节）。只管默认值，之后以「服务器管理 › 用户」的「多用户模式」开关为准；留空时已有的老数据卷照旧按老规矩（第 6 节） |
+| 1 Claude 认证 | `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` | 二选一，也可以留空、登录后在「设置 › Claude › 订阅账号池」里加。订阅令牌在任意装了 Claude Code 的电脑上 `claude setup-token` 生成。使用者需自行遵守所用服务的条款 |
 | 2 对外访问 | `BRIDGE_BIND` / `BRIDGE_PUBLISH_PORT` | 宿主机上监听的地址与端口，默认 `127.0.0.1:8787`。改成 `0.0.0.0` 同一个 Wi-Fi 的手机能直连（明文 http，只在自己的网络里用，记得看防火墙） |
 | | `BRIDGE_PUBLIC_ORIGIN` | 你的公网地址（如 `https://bridge.example.com`），分享链接与配对二维码用它 |
 | | `TUNNEL_TOKEN` | Cloudflare 隧道侧车容器用（第 4 节） |
-| 3–4 可选功能 | dimensio 厂商 key、Vertex | 留空就是不开；Vertex 凭据也可以登录后在「设置 › Agent › Vertex」里上传，不用改这里 |
+| 3–4 可选功能 | dimensio 厂商 key、Vertex | 留空就是不开；Vertex 凭据也可以登录后在「设置 › Media Studio › Google 云凭据」里上传，不用改这里 |
 | 5 Codex | `BRIDGE_CODEX_CLI_DOWNLOAD` / `BRIDGE_CODEX_CLI_SOURCES` | 留空 = Codex 运行组件第一次用到时自动下载（第 3 节）；`0` = 不下载；镜像站 URL 模板逗号分隔、排在官方源前面 |
 | 构建 | `WITH_OFFICE` | `1` = 装 LibreOffice，Office 文档能在线预览（镜像约大 600MB） |
 | | `WITH_CLAUDE_CLI` | 见第 3 节 |
 | | `WITH_CODEX_CLI` | 见第 3 节 |
+| | `WITH_FEEDBACK_RELAY` | 默认 `1` = 带官方反馈中继地址，「设置 › 服务器 › 反馈」里有转发开关（默认关闭，见 [COMPLIANCE.md](COMPLIANCE.md)）。`0` = 不带，反馈只存在数据卷里；改过源码再分发镜像的请设 `0` |
 
 改完 `.env` 运行 `docker compose up -d` 生效（构建选项要加 `--build`）。
 
@@ -68,20 +69,20 @@ Codex 分页用的 Codex 运行组件（OpenAI 的独立 codex-app-server 发行
 
 三选一（同一条隧道别两边同时开）：
 
-- **控制台「服务控制 → 公网访问」（推荐）**：用令牌登录后打开「设置 › 服务端 › 服务控制」，选临时地址（trycloudflare，免注册，每次重启会换）、Cloudflare 命名隧道（地址固定；Public Hostname 的服务填 `http://localhost:8787`）或自己的域名。服务端在容器里自己托管 cloudflared。
+- **「服务器管理 › 运行与网络 › 公网访问」（推荐）**：用令牌登录后打开（桌面客户端：设置 › 连接与更新 › 服务器管理；手机和浏览器：设置 › 服务器管理），选临时地址（trycloudflare，免注册，每次重启会换）、Cloudflare 命名隧道（地址固定；Public Hostname 的服务填 `http://localhost:8787`）或自己的域名。服务端在容器里自己托管 cloudflared。
 - **Cloudflare Tunnel 侧车容器**：Cloudflare 控制台 Zero Trust → Networks → Tunnels 新建隧道，Public Hostname 的服务填 `http://bridge:8787`；`.env` 里填 `TUNNEL_TOKEN` 与 `BRIDGE_PUBLIC_ORIGIN`，然后 `docker compose --profile tunnel up -d`。
-- **自己的反向代理**（Caddy / Nginx）转发到 `127.0.0.1:8787`：保留原始 `Host` 头、支持长连接（对话是 SSE 流；Nginx 要 `proxy_buffering off;`）。细节见 README「从外网访问」。
+- **自己的反向代理**（Caddy / Nginx）转发到 `127.0.0.1:8787`：保留原始 `Host` 头、写上访客来源头（`X-Forwarded-For`、`X-Forwarded-Proto`，漏写会让外部访问被当成本机访问）、支持长连接（对话是 SSE 流；Nginx 要 `proxy_buffering off;`）。Nginx 与 Caddy 的完整写法见 README「从外网访问」。
 
 ## 5. 给朋友开账号
 
-先把「给谁用」切到「也给别人用」（新卷：`.env` 里 `BRIDGE_AUDIENCE=shared` 后 `docker compose up -d`；已有的卷：控制台里打开「开放给其他人使用」），然后：
+先把「给谁用」切到「也给别人用」（新卷：`.env` 里 `BRIDGE_AUDIENCE=shared` 后 `docker compose up -d`；已有的卷：在「服务器管理 › 用户」打开「多用户模式」），然后：
 
 ```bash
 docker compose exec bridge node src/cli.mjs invite      # 一次性普通档邀请码（默认 7 天有效），对方在登录页选「注册」填它
 docker compose exec bridge node src/cli.mjs users       # 已有账号与未用的邀请码
 ```
 
-也可以在控制台「用户」页发邀请码、直接建号、按人定额度。邀请与账号管理的命令只能在服务器本机执行。
+也可以在「服务器管理 › 用户」发邀请码、直接建号、按人定额度。邀请与账号管理的命令只能在服务器本机执行。
 
 普通档没有命令行，只能在自己的目录里读写。「完全信任」档有命令行、终端和浏览器，等同管理员——能读到服务器上所有人的对话、文件和全部凭据，只发给你完全信任的人：`… invite full --ack`（`--ack` 表示你知道这一点）。
 

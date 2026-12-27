@@ -28,17 +28,17 @@ export const tc = (ctx, s, p) => fill(s, p);`);
 writeFileSync(join(dir, 'stubs', 'long-press.js'), 'export const longPress = () => ({});');
 writeFileSync(join(dir, 'stubs', 'fade-overflow.js'), 'export const fadeOverflow = () => ({});');
 writeFileSync(join(dir, 'stubs', 'calm.js'), 'export const calm = () => false;');
-// 数据层没连上：视图是空的、台账是空的；能跳（不是聊天快照的访客）
+// 数据层没连上：视图是空的、台账是空的；能跳
 writeFileSync(join(dir, 'stubs', 'wiring.js'), `export const opened = [];
 export const pageSource = { on: false, now: 0, view: () => ({ spaces: [], groups: {}, sess: {}, gmeta: {} }), use: () => () => {},
-  useCalls: () => () => {}, callsOf: () => [], canOpen: true, open: (o) => { opened.push(o); }, opening: null };`);
+  useCalls: () => () => {}, callsOf: () => [], open: (o) => { opened.push(o); }, opening: null };`);
 const stub = (f) => pathToFileURL(join(dir, 'stubs', f)).href;
 const STUB = new Map([
   [join(SRC, 'lib', 'i18n.js'), stub('i18n.js')], [join(SRC, 'lib', 'longPress.js'), stub('long-press.js')], [join(SRC, 'lib', 'fadeOverflow.js'), stub('fade-overflow.js')],
   [join(COLLAB, 'calm.js'), stub('calm.js')], [join(HERE, 'wiring.js'), stub('wiring.js')],
 ]);
 const PURE = new Set([
-  join(COLLAB, 'shape.js'), join(HERE, 'route.js'), join(HERE, 'place.js'),
+  join(COLLAB, 'shape.js'), join(HERE, 'route.js'), join(HERE, 'place.js'), join(HERE, 'clamped.js'),
   ...['viewCore.js', 'pagesCore.js', 'relayCore.js', 'agents.js'].map((f) => join(SRC, 'lib', 'collab', f)),
 ]);
 const PARTS = ['Mark.svelte', 'Row.svelte', 'inpage/Glyph.svelte', 'inpage/RelayCard.svelte', 'inpage/HostRelayCards.svelte'];

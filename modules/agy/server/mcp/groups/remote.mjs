@@ -21,7 +21,7 @@ const PREFIX = 'ext_';
 const LIST_TIMEOUT_MS = 6_000;
 const LIST_TTL_MS = 5 * 60_000;
 const CALL_TIMEOUT_MS = 140_000;
-const REAUTH = '去 设置 › 扩展中心 › 连接器 里给它重新授权（或在 Claude 分页里用一次它，CLI 会自己续期），然后再调';
+const REAUTH = '去 设置 › 扩展 › 连接器 里给它重新授权（或在 Claude 分页里用一次它，CLI 会自己续期），然后再调';
 
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
 const exposed = (conn, tool) => (PREFIX + slug(conn.server || conn.name) + '_' + slug(tool)).slice(0, 60).replace(/_+$/, '');

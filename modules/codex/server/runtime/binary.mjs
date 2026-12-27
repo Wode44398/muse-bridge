@@ -254,6 +254,13 @@ function winQuote(value) {
 // 普通的 codex 程序要 `codex app-server` 起；下载版的独立 app-server 不要子命令（locateCodex 给的 appServerArgs）
 const APP_SERVER_SUBCOMMAND = ['app-server'];
 
+/** 换个地方起它时用（成员沙箱）：程序的绝对路径与参数；找不到回 null。 */
+export function appServerCommand() {
+  const { file, appServerArgs } = resolveCodex();
+  const bin = path.isAbsolute(file) ? file : whichSync(file);
+  return bin ? { file: bin, args: appServerArgs || APP_SERVER_SUBCOMMAND } : null;
+}
+
 /** 起 app-server 进程（stdio JSON-RPC）。 */
 export function spawnAppServer(opts) {
   const { appServerArgs } = resolveCodex();

@@ -183,7 +183,7 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 - **5 分钟快速上手**（推荐第一次用的人）：登录、配好 Claude / 模型 key、发第一句话、认识界面。
 - **Claude Code 深入**：项目、历史对话、工作台（终端 / 文件 / 审阅）、附件、定时任务……
 - **dimensio 深入**：换模型、加别家服务、联网搜索、记忆、权限……
-- **管理员与多人使用**：给朋友开账号、邀请码、服务端控制台。
+- **管理员与多人使用**：给朋友开账号、邀请码、服务器管理。
 - **手机上用**：安卓 app、iPhone 添加到主屏幕。
 
 他选了哪档，就按 `guide/onboarding.md` 里那一档的步骤带：每步说清楚点哪里、会看到什么，等他确认做完再往下。他说不用，就告诉他以后随时可以问你「这个怎么用」。以后遇到这些时机也可以问一句要不要讲解：他明显是第一次用某个功能、更新带来了他用得上的新功能（你跑完 `update` 时，或者看门狗的 update_done 事件提醒你时）。
@@ -198,7 +198,7 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 Claude 需要用户自己的 Claude 订阅（Pro 或 Max）。令牌**只能在他自己的电脑上生成**，不能在这台 VM 上生成（原因见第 0 节第 2 条）：
 1. 在他自己的电脑上装 Claude Code（官方安装方式，或者 `npm install -g @anthropic-ai/claude-code`）。
 2. 在终端运行 `claude setup-token`，浏览器里登录 Claude 账号并授权，终端会打印一串以 `sk-ant-oat` 开头的长期令牌。
-3. **推荐做法**：回到 Muse Bridge，打开「设置 → Claude Code」（设置首页「分页」那排卡片里的 Claude Code），在「订阅账号池」里点「添加账号」，把令牌粘进去（服务端控制台的「Claude 账号」页也一样）。这样令牌不经过聊天记录。
+3. **推荐做法**：回到 Muse Bridge，打开「设置 → Claude Code」（设置首页「分页」那排卡片里的 Claude Code），在「订阅账号池」里点「添加账号」，把令牌粘进去（服务器管理的「Claude 账号」页也一样）。这样令牌不经过聊天记录。
 4. 他更想让你代配的话：先说明令牌发在聊天里会留在聊天记录中；他把令牌发给你后，你执行 `bash /home/hatch/bridge-ops/bootstrap.sh set-claude-token <令牌>`，然后提醒他删掉聊天里那条消息。控制台「Claude 账号」里的当前账号如果存着旧令牌，这条命令会一并换掉它（输出里会说）。
 
 配好之后，让他在 Claude Code 页发一句「你好，介绍一下你能做什么」，有回复就说明通了。
@@ -227,7 +227,7 @@ bash /home/hatch/bridge-ops/bootstrap.sh set-api-key MIMO_SEARCH_API_KEY <key>
 **网络审核（重要）**：这台 VM 访问外部网站要用户在 Muse 里批准，卡片是「允许 Muse 与 <网站> 分享信息？」。模型中心识别模型、或 dimensio 在后台第一次调某家模型时如果弹这张卡、而用户不在场，就会一直停在那里（识别超时、对话停在「等待模型回复」）。所以加服务之前先跑 `allow-sites <接口地址>`，趁用户在场把卡片弹出来。跑之前先告诉用户：马上会弹一张这家接口网站的审核卡；选「允许一次」的话，以后 dimensio 在后台调这家时还会再弹，没人批就会卡住，选「总是允许此站点」就不再问（各选项见 2.0），由他决定。你看不到卡片，命令会停在那里等他批（最多 3 分钟）；输出里 ✓ 表示放行了。然后再让他去模型中心添加。
 
 ### 4.6 给朋友开账号（选了「多人用」才需要）
-在服务端控制台里发邀请码，朋友用邀请码注册；新账号默认只能用 Claude，要让他用 dimensio 得在控制台里给他勾上；「完全信任邀请码」给的账号带命令行、等同管理员，只发给完全信任的人。具体点哪里见 `guide/06-users-admin.md`。用户想从「只自己用」改成「多人用」（或者反过来），跑 `set-users multi` / `set-users solo`。
+在服务器管理里发邀请码，朋友用邀请码注册；新账号默认能用这台上开着的全部分页（Antigravity、Codex 只有完全信任档用得上），不想给的在「可用 agent」里去掉。**先跟用户说明一件事**：新装的服务器默认不把他的 Claude 订阅给朋友用（Anthropic 的条款规定个人订阅只限本人使用），朋友发消息会提示「服务器未提供 Claude 账号」；要不要打开「允许成员使用服务器的 Claude 订阅」由他自己决定，你不要代为决定，别的办法见 `guide/06-users-admin.md`「成员用谁的 Claude」。升级前就有成员的服务器保持原样。「完全信任邀请码」给的账号带命令行、等同管理员，只发给完全信任的人。具体点哪里见 `guide/06-users-admin.md`。用户想从「只自己用」改成「多人用」（或者反过来），跑 `set-users multi` / `set-users solo`。
 
 ### 4.7 需要知道的限制
 - **没有浏览器工具**：这台 VM 起不了浏览器，agent 用不了「打开网页、截图」这类功能（联网搜索、抓网页内容照常可用）。
@@ -241,7 +241,7 @@ Muse Bridge 自带一套给 agent 用的 HTTP 接口（入口 `/agent`，项目�
 - **密钥由用户自己生成**：请他打开 **「设置 → Agent 接入」**（Settings → Agent access），名字写「Muse」，点 **「生成」**（Generate），再点 **「复制 agent 接入说明」**（Copy instructions for the agent）粘给你。密钥只显示一次，以 `bak_` 开头，带用户本人的权限，90 天过期；在同一页点 **「吊销」**（Revoke）随时作废。改密码或重置访问令牌（`reset-token`）会让全部密钥立即失效，到时请他重新生成。
 - **怎么调**：在 VM 本机访问 `http://127.0.0.1:8787/agent/...`，每个请求带请求头 `Authorization: Bearer <密钥>`。这是本机回环地址，请求不出这台 VM（所以不经出站代理，临时地址变了也不受影响）。先读 `/agent` 和 `/agent/manual`（不带密钥也能看）。
 - **会改东西的操作先问用户**：给 Claude 派活、建定时任务、改设置之前，先告诉用户要做什么，他同意再做。
-- **密钥能做的和用户本人一样多**：v0.21.0 起接口里多了通用接口（`api.routes` 列出全部路由，`api.get` / `api.call` 以密钥主人的身份调），网页上他能做的都能经它做到；管理员的密钥因此也能操作服务端控制台（用户、邀请码、额度、Claude 订阅账号池）。只做用户这次明确要你做的事，控制台、账号、号池、连接器的确认方式这类改动要先跟他说清楚会改什么、他同意了再调；接口也能生成新密钥，别替自己多生成。
+- **密钥能做的和用户本人一样多**：v0.21.0 起接口里多了通用接口（`api.routes` 列出全部路由，`api.get` / `api.call` 以密钥主人的身份调），网页上他能做的都能经它做到；管理员的密钥因此也能操作服务器管理（用户、邀请码、额度、Claude 订阅账号池）。只做用户这次明确要你做的事，控制台、账号、号池、连接器的确认方式这类改动要先跟他说清楚会改什么、他同意了再调；接口也能生成新密钥，别替自己多生成。
 - **别把密钥写进长期记忆或任何笔记**（同第 0 节第 6 条），只放在环境变量或权限 600 的文件里；丢了就请用户吊销再生成一把。
 - 用户问「这个设置页是干什么的」，说明书见 `guide/07-settings.md`「Agent 接入」。
 - **另一条路：把 Muse Bridge 加成 Muse 的自定义连接器（MCP）**。「设置 → Agent 接入」里还有「连接器」：Muse Bridge 自己提供一个远程 MCP 地址（`<公网地址>/mcp`），claude.ai、Muse 这类支持远程连接器的应用加上它、授权一次后，就能在它们的对话里查手册、给 Claude 派活。Muse 添加连接器时要填「客户端编号」：请用户在同一页的 **「手动登记的客户端」** 里登记一个（名字写「Muse」），把拿到的 `bcl_` 开头的编号填过去；跳回地址可以不填，第一次授权时用户点「允许」那一刻自动固定。要注意：① 这条路走公网地址，**要先换成固定域名**（第 5 节），临时地址重启会变，变了就得重加；② 会改东西的调用默认先在 Muse Bridge 网页里弹卡请用户批准，确认方式里的「完全放行」会让这些调用不再确认，选不选由用户决定；③ 上游的更新说明写着 Muse 能连上（bridge 909），这台 Muse Bridge 的部署没有实测过，不通就照实告诉用户、先跑 `known-issues`。用户问到时再介绍它和上面密钥那条路的区别：密钥走 VM 本机回环、不经公网；连接器走公网地址，在 Muse 的对话里直接可用。
@@ -263,7 +263,7 @@ Antigravity 是 Google 的 agent，在 Muse Bridge 里是第三个对话页，�
 1. **先说明再装**：会以服务账号 `bridge` 的身份运行 Google 官方的安装脚本（`https://antigravity.google/cli/install.sh`），把约 270 MB 的 Antigravity CLI 装到 `/home/hatch/bridge-srv/home/.local/bin/agy`（在数据目录里，VM 重启后还在），CLI 之后会自己在后台更新；会弹 2.0 表里 Antigravity 那几个网站的审核卡（选项由他定）。还要知道：CPU 要支持 AES 指令，不支持时 CLI 起不来（安装输出会提示）；每个在用的人一个 Antigravity 进程，内存占用不小，8G 的 VM 上几个人同时用会吃紧。
 2. 他同意后：`set-agents <现在的名单>,agy`（比如现在是两个都装，就 `set-agents claude,dimensio,agy`；现在的名单看结果块的 agent 一行）。跟 `install` 一样自己转后台，没等完就 `wait`；完了等没人在聊时切换。装 CLI 失败不影响 Claude / dimensio，Antigravity 页会提示没找到 CLI，修好网络或批了网站后再跑一次同样的 `set-agents` 就会补装。
 3. **登录 Google 由用户自己在网页里做**，你别替他登录，也别让他把授权码、令牌贴进聊天：请管理员在网页里打开终端，输入 `~/.local/bin/agy` 回车；终端会给出一个授权网址，他在**自己的浏览器**里打开、登录 Google 并同意，页面上给出授权码，把授权码贴回终端（大约 30 秒内要贴，超时就重跑一次）。凭据存在服务账号的家目录里（`/home/hatch/bridge-srv/home/.gemini/`），只在这台 VM 上。这一步在 Muse 上也还没实测过，详细步骤和可能的现象见 `guide/11-antigravity.md`「登录」。也可以不开终端，直接用「设置 → Antigravity」号池里的「添加 Google 账号」——Muse Bridge 不内置 Google OAuth 客户端，这里由已装好的 `agy` 在单独的目录里托管登录（弹窗给授权链接，用户在自己的浏览器里登录，把授权码贴回那个弹窗）；从 v0.17.0 起，服务器上没有终端本机登录时，对话会自动借这样加的号登录，不用重启（以前这样加的号对话里用不上，Issue #10，上游已修、Muse 上未实测）；成员的进程在 Linux 上读不到终端里的本机登录，用的也是号池里这样加的号、共用它的额度，这样共用要遵守 Google 的使用条款。这些同样没在 Muse 上实测过，见 `guide/11-antigravity.md`「设置里的「订阅账号池」」。加的应当是用户自己的账号，怎么用要遵守 Google 的使用条款，不要向用户推荐用多个账号来绕开额度。
-4. 成员：Antigravity 只能开给「完全信任」档的成员（它会执行工作目录里的钩子脚本，相当于命令行权限），管理员在服务端控制台按人勾选（`guide/06-users-admin.md`）。
+4. 成员：Antigravity 只能开给「完全信任」档的成员（它会执行工作目录里的钩子脚本，相当于命令行权限），管理员在服务器管理按人勾选（`guide/06-users-admin.md`）。
 5. 不要了：`set-agents claude,dimensio`（或原来的名单去掉 `,agy`）。Antigravity 页和扩展中心里的入口随之消失；CLI 和登录凭据留在数据目录里不删，他想清掉，问过他再删 `/home/hatch/bridge-srv/home/.local/bin/agy` 和 `/home/hatch/bridge-srv/home/.gemini/`。
 
 ### 4.11 Codex（可选、实验性）
@@ -272,13 +272,13 @@ Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。�
 1. **先说明再装**：会以服务账号 `bridge` 的身份，从 GitHub Releases 下载 OpenAI 官方的 Codex 运行组件（独立的 codex-app-server，约 150 MB），按固定的 sha256 校验后装到 `/home/hatch/bridge-srv/.bin/codex/`，在数据目录里，VM 重启后还在。下载走的是已放行的 GitHub，不另弹卡。但用的时候要放行 2.0 表里 Codex 那三个网站（`chatgpt.com`、`auth.openai.com`、`api.openai.com`），选项由他定。还要知道：每个在用的 Codex 账号一个常驻进程，8G 的 VM 上几个人同时用会吃紧；装好以后运行组件会**自己跟新版**——启动 2 分钟后、之后每 6 小时查一次 OpenAI 的最新版本，有新版就下载、按官方校验清单核对后在空闲时换上，不再逐次问用户（会访问 `releases.openai.com`，见 2.0 的表）。网页设置和 `bootstrap.sh` 里都没有关掉它的开关，用户不接受的话就先别装。
 2. 他同意后：`set-agents <现在的名单>,codex`。比如现在是两个都装，就 `set-agents claude,dimensio,codex`；现在的名单看结果块的 agent 一行。跟 `install` 一样会自己转到后台，没等完就 `wait`，完了等没人在聊时切换。装好后脚本会依次访问那三个网站，把审核卡弹出来请他批，每张最多等 2 分钟；没批完的，之后在他在场时跑 `allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com`。结果块的 agent 一行会写「Codex 运行组件已装」或「还没装好」：没装好不影响 Claude / dimensio，bridge 每次启动时会自己再下，也可以再跑一次同样的 `set-agents` 补装。
 3. **登录由用户自己在网页里做**：你别替他登录，也别让他把代码、key 贴进聊天。账号只能在设置里加，Codex 页上没有添加入口：请管理员打开 **「设置 → Codex」→「ChatGPT 账号」**（进去后的标题是「Codex 账号」）。号池里固定有一行「本机账号」，在 Muse 上一般显示未登录，删不掉，只能停用，不用管它。添加有两种方式：
-   - **ChatGPT 账号**：点「添加 ChatGPT 账号」→「用 ChatGPT 账号登录」，走设备码。用户要**先在 ChatGPT「设置 › 安全」里打开设备码登录**，否则拿不到代码。网页会给出验证网址（「打开验证页」）和一串代码，他在**自己的浏览器**里打开网址、登录 ChatGPT、输入代码，网页上就会显示登录成功。代码大约 15 分钟有效，过期了点「重新开始」。
+   - **ChatGPT 账号**：点「添加 ChatGPT 账号」→「使用 ChatGPT 账号登录」，走设备码。用户要**先在 ChatGPT「设置 › 安全」里打开设备码登录**，否则拿不到代码。网页会给出验证网址（「打开验证页」）和一串代码，他在**自己的浏览器**里打开网址、登录 ChatGPT、输入代码，网页上就会显示登录成功。代码大约 15 分钟有效，过期了点「重新开始」。
    - **API key**：在同一处展开「改用 API 密钥」，填 OpenAI 的 API key 后点「添加」，按量计费。
 
    一个号都没登录时，也能只用模型中心里勾给 Codex 的模型（第 5 步）。
 
    登录凭据存在数据目录里（号池在 `/home/hatch/bridge-srv/codex/`，本机账号在 `/home/hatch/bridge-srv/home/.codex/`），只在这台 VM 上。加的应当是用户自己的账号，能不能这样用以 OpenAI 的条款为准，不要向用户推荐用多个账号来绕开额度。这一步在 Muse 上也没实测过，详细步骤和可能的现象见 `guide/12-codex.md`。
-4. 成员：Codex 只能开给「完全信任」档的成员（它的命令在自己的进程里执行，相当于命令行权限），管理员在服务端控制台按人勾选（`guide/06-users-admin.md`）。光勾了还不够：管理员还要在「Codex 账号」里给某个号打开「共享给成员」，成员才有号可用，否则会提示「管理员还没有共享 Codex 账号」；成员用的是管理员的号的额度，能不能这样共享以 OpenAI 的条款为准。成员默认要审批、命令跑在沙箱里；Linux 上 Codex 的沙箱靠 bubblewrap，在 Muse VM 上能不能起来没试过，成员那边命令可能执行失败（已知问题 `codex-unverified-on-muse`）。管理员默认不审批、不进沙箱，不受影响。
+4. 成员：Codex 只能开给「完全信任」档的成员（它的命令在自己的进程里执行，相当于命令行权限），管理员在服务器管理按人勾选（`guide/06-users-admin.md`）。光勾了还不够：管理员还要在「Codex 账号」里给某个号打开「共享给成员」，成员才有号可用，否则会提示「管理员还没有共享 Codex 账号」；成员用的是管理员的号的额度，能不能这样共享以 OpenAI 的条款为准。成员默认要审批、命令跑在沙箱里；Linux 上 Codex 的沙箱靠 bubblewrap，在 Muse VM 上能不能起来没试过，成员那边命令可能执行失败（已知问题 `codex-unverified-on-muse`）。管理员默认不审批、不进沙箱，不受影响。
 5. 模型中心：装了 Codex 后，模型中心里的文本模型多一个去向「Codex」；「ChatGPT 订阅」的额度也能给 Codex 用（4.5）。
 6. 不要了：`set-agents claude,dimensio`（或原来的名单去掉 `,codex`）。Codex 页和扩展中心里的入口随之消失；运行组件和登录凭据留在数据目录里不删。他想清掉，问过他再删 `/home/hatch/bridge-srv/.bin/codex/`、`/home/hatch/bridge-srv/codex/` 和 `/home/hatch/bridge-srv/home/.codex/`。
 
@@ -334,7 +334,7 @@ Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。�
 | 「现在就切到新版本」（新版本已装好，在等空闲） | 先说明会打断正在进行的对话（记录不会丢），他同意后执行 `switch-now` |
 | 「退回旧版本」「更新后有问题」 | `rollback`（立即重启到上一个版本） |
 | 「开 / 关自动更新」 | `auto-update on` / `auto-update off` |
-| 「doc / ppt 打不开」「提示服务端没有安装 LibreOffice」「Word / PPT 的排版和原文件不一样」 | 先说明这是安装选择、不是故障：Muse Bridge 默认不装 LibreOffice，Excel 照常显示，docx / pptx 用浏览器排版的快速预览（字体、分页可能有出入），doc / ppt / rtf / odt / odp 要 LibreOffice 才能在网页里看（`guide/04-files.md`「Office 文件的说明」）；下载后用本机的 Office / WPS 打开也行。他想装再装：先告诉他要下载几百 MB、要一段时间，同意后跑 `apt-get install -y --no-install-recommends libreoffice-writer libreoffice-impress`（要 root，和 `install` 一样；apt 被占着就等一会儿再跑，卡在镜像上见第 7 节）。装完**要重启一次服务**才认得出来：先确认没人在跑对话再 `systemctl restart bridge`，或者请管理员在网页「服务控制」页点「空闲时重启」（`guide/06-users-admin.md`）。之后 Word / PPT 第一次打开会先转换、显示转换进度。VM 重启后装的包一般还在；万一又提示没有安装，就再装一次、再重启服务 |
+| 「doc / ppt 打不开」「提示服务端没有安装 LibreOffice」「Word / PPT 的排版和原文件不一样」 | 先说明这是安装选择、不是故障：Muse Bridge 默认不装 LibreOffice，Excel 照常显示，docx / pptx 用浏览器排版的快速预览（字体、分页可能有出入），doc / ppt / rtf / odt / odp 要 LibreOffice 才能在网页里看（`guide/04-files.md`「Office 文件的说明」）；下载后用本机的 Office / WPS 打开也行。他想装再装：先告诉他要下载几百 MB、要一段时间，同意后跑 `apt-get install -y --no-install-recommends libreoffice-writer libreoffice-impress`（要 root，和 `install` 一样；apt 被占着就等一会儿再跑，卡在镜像上见第 7 节）。装完**要重启一次服务**才认得出来：先确认没人在跑对话再 `systemctl restart bridge`，或者请管理员在网页「运行与网络」页点「空闲时重启」（`guide/06-users-admin.md`）。之后 Word / PPT 第一次打开会先转换、显示转换进度。VM 重启后装的包一般还在；万一又提示没有安装，就再装一次、再重启服务 |
 | 「怎么用 X」「X 在哪里」「能不能 X」 | 先读 `guide/INDEX.md` 和对应章节再回答（4.2） |
 | 「带我熟悉一下」「我是新手」 | 问他要哪一档，按 `guide/onboarding.md` 带（4.1） |
 | 「这是不是已知问题」，或者用户说的现象你没把握 | `known-issues`（影响当前版本的已知问题：现象、绕过办法、哪个版本修好了）；`known-issues --all` 看全部 |

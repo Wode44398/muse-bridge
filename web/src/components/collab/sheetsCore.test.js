@@ -5,8 +5,7 @@ import assert from 'node:assert/strict';
 import {
   GOAL_MAX, PLANNER_AGENTS, normGoal, goalProblem, collabSpaces, plannerChoices, defaultPlanner,
   goalForm, goalStep, canSubmit, beginSubmit, withDeadline, SUBMIT_DEADLINE_MS, UNCONFIRMED_AFTER_MS, goalRequest, createErrorText, groupErrorText, clipTitle,
-  isVacant, strictState, canHandover, handoverCandidates, memberState, byName, sortSuggestions,
-} from './sheetsCore.js';
+  isVacant, strictState, canHandover, handoverCandidates, memberState, byName, sortSuggestions, unmovedText } from './sheetsCore.js';
 import { KEY, T0, ws, collabWs, run, recent, member, group, ref, sid, AGENTS } from '../../../scripts/collab-qa/make.mjs';
 import { deriveView, findRow } from '../../lib/collab/viewCore.js';
 
@@ -97,15 +96,15 @@ test('新建目标失败的文案：按状态码与原文归类，写中性的�
     [err(504, { error: '超时（工作组还没建：…）' }), 'claude', UNC('Claude')],
     [err(409, { error: '这个目标刚才已经在建了（工作组 grp_1），规划者会话可能晚一点才开出来…' }), 'codex', '该目标正在创建。可到 Codex 分页查看。'],
     [err(409, { error: 'Codex 的严格模式还没做' }), 'codex', '创建工作组失败：与当前设置冲突'],
-    [err(500, { error: '工作组没能保存' }), 'claude', '创建工作组失败：服务端异常'],
+    [err(500, { error: '工作组没能保存' }), 'claude', '创建工作组失败：服务器异常'],
     [err(400, { error: '这个文件夹还没开协作：先把它设成协作空间' }), 'claude', '此文件夹未开启协作'],
     [err(400, { error: 'goal 要 1–200 字' }), 'claude', '目标需为 1–200 字'],
     [err(429, { error: 'x' }), 'claude', '用量已达上限'],
     [err(418, null), 'claude', '创建工作组失败（418）'],
     // 开规划者会话明确失败（服务端不再附「工作组还没建」、不锁目标）：原始的 4xx / 5xx，归普通的失败，不归「状态未确认」
     [err(400, { error: '模型名不对：claude-nope' }), 'claude', '请求无效'],
-    [err(500, { error: '同时运行的会话已达上限' }), 'codex', '创建工作组失败：服务端异常'],
-    [err(504, { error: '等了 90 秒还没开始（服务端可能很忙）' }), 'claude', '创建工作组失败：服务端异常'],
+    [err(500, { error: '同时运行的会话已达上限' }), 'codex', '创建工作组失败：服务器异常'],
+    [err(504, { error: '等了 90 秒还没开始（服务端可能很忙）' }), 'claude', '创建工作组失败：服务器异常'],
   ];
   for (const [e, agent, want] of cases) {
     const got = createErrorText(e, agent);
@@ -129,7 +128,7 @@ test('工作组详情失败的文案：严格模式、接任、读取', () => {
     [err(404, { error: '没有这个会话（或者它不是你的）' }), 'handover', 'claude', '会话不存在'],
     [err(404, { error: '没有工作组 grp_1' }), 'goal', '', '工作组不存在'],
     [err(503, { error: '确认不了那个会话还在不在，稍后再试' }), 'handover', 'claude', '无法确认会话状态'],
-    [err(501, { error: '内核还没有改挂父子的口' }), 'handover', 'claude', '当前服务端不支持接任'],
+    [err(501, { error: '内核还没有改挂父子的口' }), 'handover', 'claude', '当前服务器不支持接任'],
     [err(500, { error: '接任没完成：组记录没能保存' }), 'handover', 'claude', '接任失败'],
     [err(400, { error: 'goal 最多 200 字' }), 'goal', '', '目标需为 1–200 字'],
     [err(500, { error: '工作组没能保存' }), 'archive', '', '保存失败'],
@@ -299,4 +298,30 @@ test('菜单标题截短：两行以内，超出加省略号；短的原样', ()
   assert.equal(clipTitle('ｆｕｌｌ テスト 한국어'), 'ｆｕｌｌ テスト 한국어');
   assert.equal(clipTitle(''), '');
   assert.equal(clipTitle(null), '');
+});
+
+test('整组操作：没停下 / 没恢复的报名字（最多 3 个）；都做到了不说话；失败的说明按服务端原文归类', () => {
+  const m = (n, o) => ({ ref: 'codex:abcdefgh' + n, name: 'n' + n, title: '任务' + n, ...o });
+  assert.equal(unmovedText({ members: [m(1, { stopped: true })] }), '');
+  assert.equal(unmovedText(null), '');
+  assert.equal(unmovedText({ members: [m(1, { stopped: true }), m(2, { stopped: false }), m(3, { stopped: false, title: '', name: '' })] }), '任务2、Codex 未停止');
+  assert.equal(unmovedText({ members: [1, 2, 3, 4].map((i) => m(i, { stopped: false })) }), '任务1、任务2、任务3 等 4 个会话未停止');
+  assert.equal(unmovedText({ members: [m(1, { ok: true }), m(2, { ok: false })] }, 'resume'), '任务2 未恢复');
+  const e = (status, error) => ({ status, body: { error } });
+  const T = [
+    [404, '', 'pause', '当前服务器不支持此操作'], [404, '没有工作组 grp_1', 'pause', '工作组不存在'], [404, '没有这个会话（或它不是你的）', 'join', '会话不存在'],
+    [409, '这个组没有暂停', 'resume', '工作组未处于暂停状态'], [409, '它已经是工作组 grp_2 的组员：先让它退出或归档那个组', 'join', '此会话已属于工作组'],
+    [409, '它和这个组已经有派生关系，不能再加入', 'join', '此会话与该工作组存在派生关系，无法加入'], [400, '只能加入同一协作空间中的会话', 'join', '仅可加入同一协作空间内的工作组'],
+    [409, '它是本组派出去的会话，不能退组；不再需要就归档它', 'leave', '此会话由工作组派出，无法退出'], [500, 'x', 'pause', '暂停工作组失败'], [503, 'x', 'join', '服务暂不可用'],
+  ];
+  for (const [s, msg, op, want] of T) assert.equal(groupErrorText(e(s, msg), op), want, `${s} ${op} ${msg}`);
+});
+
+test('分工表的状态词：已暂停、待规划者确认、等待网络恢复；在等任务的只写「后台运行中」', () => {
+  assert.deepEqual(memberState(null, { st: 'paused' }), { st: 'paused', word: '已暂停' });
+  assert.deepEqual(memberState(null, { st: 'seen', todo: 'ask' }), { st: 'seen', word: '待规划者确认' });
+  assert.equal(memberState(null, { st: 'run', todo: 'ask' }).word, '运行中');
+  assert.equal(memberState(null, { st: 'bg', step: { t: '等待网络恢复', w: 'offline' } }).word, '等待网络恢复');
+  assert.equal(memberState(null, { st: 'bg', step: { t: 'npm test', bgPhase: 'answered', task: true } }).word, '后台运行中');
+  assert.deepEqual(memberState({ reported: true, todo: true, answer: { kind: 'ask' }, live: 'idle' }), { st: 'seen', word: '待规划者确认' });
 });

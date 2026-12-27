@@ -5,6 +5,7 @@
 //   逐轮上下文（turnContext）：turn/start 的 additionalContext（只给中枢的线程：老线程没有那些工具，说了反而误导）。
 //   一轮开跑 / 收尾（turnStarted / turnEnded）：会话协作、拉取请求、电脑连接这几组要在轮边界上做的事。
 
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
 import { behaviorSettings } from '../settings.mjs';
 import { styleContext } from '../settings/style.mjs';
 import { legacyBridgeMcp } from './legacy-mcp.mjs';
@@ -43,7 +44,8 @@ export async function threadTooling(ctx, { cwd, server, tooling = null, resume =
     }
   } else {
     form = null;
-    legacy = await legacyBridgeMcp({ workDir: cwd, browserEnabled: !!ctx?.shell, admin });
+    // 老形态的工具是另起的本机进程、回头连服务端的端口：成员沙箱里连不到，不挂
+    legacy = await legacyBridgeMcp({ workDir: cwd, browserEnabled: !!ctx?.shell && !boxed(ctx), admin });
     instructions.unshift(...legacy.instructions);
     for (const [key, server0] of Object.entries(legacy.mcpServers)) if (!(key in mcpServers)) mcpServers[key] = server0;
   }

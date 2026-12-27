@@ -73,8 +73,8 @@
     return bits.join(' · ');
   };
   const AUTH_HINT = {
-    claude: t('在「服务端控制台 › Claude 账号」中添加由 `claude setup-token` 生成的长期 token，或在服务器环境变量中设置 ANTHROPIC_API_KEY。'),
-    gemini: t('在「设置 › Agent › Vertex」中上传 Google 云凭据 JSON。'),
+    claude: t('在「服务器管理 › Claude 账号」中添加由 `claude setup-token` 生成的长期 token，或在服务器环境变量中设置 ANTHROPIC_API_KEY。'),
+    gemini: t('在「设置 › Media Studio › Google 云凭据」中上传服务账号 JSON。'),
     codex: t('在服务器上运行 codex login，或设置 OPENAI_API_KEY。'),
     dimensio: t('在 dimensio 的 .env 中填写至少一家服务商的 API Key（DeepSeek / 智谱 / Kimi / Qwen / Anthropic / Gemini）。'),
   };

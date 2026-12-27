@@ -18,6 +18,8 @@ const MAX_SAMPLE_X = 4;      // 单次样本最多是当前估计的几倍
 // 先验（还没学到时用）：Pro 号 5 小时桶每 MW 涨多少点，其余套餐按倍数缩。数字只求量级对，几次涨幅之后就被实测替换。
 const PRO_FIVE_HOUR = 50;
 const PLAN_SCALE = { pro: 1, max5x: 5, max: 10, ultra: 20, team: 10, enterprise: 10 };
+// Ultra 的 5 小时是 Pro 的 20 倍，一周只有 10 倍；别的套餐两样一样
+const WEEK_SCALE = { ...PLAN_SCALE, ultra: 10 };
 const WEEK_OF_FIVE = 1 / 7;  // 周桶 ≈ 7 个 5 小时窗口
 const FABLE_WEEK_OF_FIVE = 1 / 3;   // Fable 周限额比通用周桶小得多
 const FAMILY_PRICE = { fable: 1.6, opus: 1, sonnet: 0.6, haiku: 0.2, other: 1 };
@@ -38,11 +40,10 @@ export function contextTokens(u) {
 }
 
 export function priorRate(plan, bucket, family) {
-  const scale = PLAN_SCALE[String(plan || '').toLowerCase()] || PLAN_SCALE.max;
-  const five = PRO_FIVE_HOUR / scale * (FAMILY_PRICE[family] || 1);
-  if (bucket === 'five_hour') return five;
-  if (bucket === 'seven_day_overage_included') return five * FABLE_WEEK_OF_FIVE;
-  return five * WEEK_OF_FIVE;   // seven_day 与其余周桶
+  const key = String(plan || '').toLowerCase(), of = (scale) => PRO_FIVE_HOUR / (scale[key] || scale.max) * (FAMILY_PRICE[family] || 1);
+  if (bucket === 'five_hour') return of(PLAN_SCALE);
+  if (bucket === 'seven_day_overage_included') return of(WEEK_SCALE) * FABLE_WEEK_OF_FIVE;
+  return of(WEEK_SCALE) * WEEK_OF_FIVE;   // seven_day 与其余周桶
 }
 
 /**

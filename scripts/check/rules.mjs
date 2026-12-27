@@ -107,13 +107,27 @@ function judgeBuild({ code, tmp }) {
   }
 }
 
+// 指纹脚本在退出码 0 时也可能提醒「别的旧设置文件对不上」，把那一行带到汇总里
+const judgeSettings = ({ code, out }) => ({ ok: code === 0, note: code === 0 ? (/^提醒：.*$/m.exec(String(out)) || [''])[0].trim() : `退出码 ${code}` });
+
 export const RULES = [
+  {
+    id: 'fleet-managed', title: '托管实例的启动配置与平台接口', tier: 'quick', kind: 'once',
+    include: ['src/config/fleet*.mjs', 'src/routes/fleet*.mjs', 'src/routes/fleet/**', 'src/runtime/fleet*.mjs', 'src/fleet-managed.test.mjs'],
+    command: () => ({ argv: ['node', '--import', './src/modules/register.mjs', '--test', 'src/fleet-*.test.mjs'] }),
+  },
   {
     id: 'syntax', title: '语法检查', tier: 'quick', kind: 'files',
     include: ['**/*.{mjs,cjs,js}'],
     exclude: ['**/node_modules/**', '**/dist/**', 'public/**', 'web/src/visuals/**', '**/*.min.js', 'memory-mirror/**',
       'android/**', 'harness/android/**', '.*/**', 'scratch/**'],
     command: (files) => ({ argv: ['node', 'scripts/check/syntax.mjs', ...files] }),
+  },
+  {
+    id: 'names', title: '用了没引入的名字', tier: 'quick', kind: 'files', full: true,
+    include: ['{src,modules,scripts,web,fleet}/**/*.{mjs,cjs,js,svelte}', 'harness/web/src/**/*.{js,svelte}'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/public/**', '**/visuals/**', '**/*.min.js'],
+    command: (files, { full } = {}) => ({ argv: ['node', 'scripts/check/names.mjs', ...(full ? ['--all'] : files)] }),
   },
   {
     id: 'i18n', title: '界面多语言', tier: 'quick', kind: 'files',
@@ -139,6 +153,30 @@ export const RULES = [
     id: 'unit', title: '相关单测', tier: 'quick', kind: 'tests',
     include: [`{src,modules,scripts,web/src,web/scripts,web/demokit,harness/server}/**/*.${CODE}`],
     exclude: ['**/node_modules/**', 'web/src/visuals/**'],
+  },
+  {
+    id: 'look', title: '多孔桥控件：依赖边界、渲染与标题字体', tier: 'quick', kind: 'once', full: true,
+    // 平台前端没有主应用，look/ 引到主应用状态那边就起不来；它引的几份共用文件也算。字体查的是用这套标题字的界面有没有漏字
+    include: ['web/src/look/**', 'web/src/{settings,fleet}/**', 'web/scripts/look-font/**', 'web/src/lib/{motion,fadeOverflow,settingsIcons,i18n,distro}.js', 'web/src/i18n/en/look.js', 'web/src/app-main.js'],
+    command: () => [
+      { argv: ['node', '--test', 'web/src/look/*.test.js', 'web/scripts/look-font/*.test.mjs'] },
+      { argv: ['node', 'web/scripts/look-font/chars.mjs'] },
+    ],
+  },
+  {
+    id: 'settings', title: '设置清单、类型与旧文件指纹', tier: 'quick', kind: 'once', full: true,
+    // 三份注册表加减了键、旧设置页又被改了，都要在新设置里有交代。旧文件散在各处的共用面板也算，见 settings/parity/
+    include: ['web/src/settings/**', 'src/config/{claude,studio}-settings.mjs', 'harness/server/prefs/**', 'src/plugins/catalog.mjs', 'web/src/i18n/ZH-STYLE.md', 'web/scripts/settings-*',
+      'web/src/components/{settings,admin}/**', 'web/src/desktop/settings/**', 'web/src/lib/settings/**',
+      'web/src/components/{claude/dispatch,studio/settings,modelhub,ext,pairing,usage}/**', 'web/src/components/{Settings,ClaudeResets,ClaudeCliStatus}.svelte'],
+    exclude: ['web/src/components/**/*.test.*', 'web/src/desktop/**/*.test.*', 'web/src/lib/**/*.test.*'],
+    // 只有这次改到的旧文件算失败：主目录里别的会话没提交的旧文件改动，不该让只改注册表或清单的人过不了。--full 看全部
+    command: (files, { full } = {}) => [
+      { argv: ['node', '--test', 'web/src/settings/**/*.test.js'] },
+      { argv: ['node', 'harness/node_modules/typescript/bin/tsc', '-p', 'web/src/settings/jsconfig.json'] },
+      { argv: ['node', 'web/scripts/settings-parity.mjs', ...(full ? [] : ['--changed', ...files.filter((f) => !f.startsWith('web/src/settings/'))])] },
+    ],
+    judge: judgeSettings,
   },
   {
     id: 'stage', title: '演出体检', tier: 'quick', kind: 'once', full: true,
@@ -179,6 +217,15 @@ export const RULES = [
       repro: 'cd web && BRIDGE_APK_OUT="$(mktemp -d)" node node_modules/vite/bin/vite.js build' }),
     judge: judgeBuild,
     timeoutMin: 15,
+  },
+  {
+    id: 'look-qa', title: '多孔桥控件：真浏览器里走一遍', tier: 'slow', kind: 'once', full: true,
+    // 指针、键盘、触屏滚动、三种宽度的排版，服务端渲染看不出来的那些
+    include: ['web/src/look/**', 'web/scripts/look-qa/**'],
+    exclude: ['web/src/look/README.md', 'web/src/look/fonts/**', 'web/src/look/*.test.js'],
+    exclusive: true,
+    command: () => ({ argv: ['node', 'web/scripts/look-qa/run.mjs'] }),
+    timeoutMin: 10,
   },
   {
     id: 'demokit-selftest', title: '样稿台判据自测', tier: 'slow', kind: 'once', full: true,

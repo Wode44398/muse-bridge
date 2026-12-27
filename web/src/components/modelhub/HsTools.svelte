@@ -2,10 +2,13 @@
   // 模型列表上方：搜索 + 厂商筛选（下拉弹层，支持鼠轮竖滚与搜索厂商）+ 「已添加 n」，再下面一行是列表头（三态全选、数量、上次识别 + 重新识别）。
   // 宽屏一行排开工具，窄屏搜索独占一行；「已添加 n」固定在最右、描边不填底，与厂商筛选分开。
   // nudge：连接改过、目录可能是旧的——「重新识别」垫一层底色提醒。
+  import { getContext } from 'svelte';
   import HsVendorPicker from './HsVendorPicker.svelte';
+  import Pick from '../../look/Pick.svelte';
+  import Seg from '../../look/Seg.svelte';
   import { G, svg, CHECK, ago } from './HsKit.js';
   import { DUR, EASE, reduced } from '../../lib/motion.js';
-  import { t, tc } from '../../lib/i18n.js';
+  import { t, tc, tr } from '../../lib/i18n.js';
 
   let {
     qIn = $bindable(''), searchEl = $bindable(null),
@@ -16,6 +19,8 @@
     narrow = false,
   } = $props();
 
+  const look = getContext('hub-look');   // 新设置外壳里打开的：厂商是一格下拉，「已添加」是分段
+  const makers = $derived([{ value: '', label: t('全部厂商') }, ...vendors.map((v) => ({ value: v.key, label: `${tr(v.name)} ${v.n}` }))]);
   let allBox = $state();
   function clickAll() {
     onall?.();
@@ -40,14 +45,17 @@
       <button type="button" class="sx" aria-label={t('清除搜索')} title={t('清除搜索')} onclick={() => { qIn = ''; searchEl?.focus(); }}>{@html svg(G.clear, 1.8)}</button>
     {/if}
   </label>
-  <div class="frow">
+  {#if look?.()}<div class="frow">
+    {#if showVendor}<Pick start={narrow} label={t('按厂商筛选')} options={makers} value={vf} onchange={onvendor} />{/if}
+    <Seg label={t('显示范围')} options={[{ value: false, label: t('全部') }, { value: true, label: t('已添加 {n}', { n: addedN }), off: !addedN && !onlyAdded ? t('暂无已添加的模型') : '' }]} value={onlyAdded} onchange={(v) => onadded?.(v)} />
+  </div>{:else}<div class="frow">
     {#if showVendor}
       <HsVendorPicker {vendors} {vf} {allN} {onvendor} {narrow} />
     {/if}
     <button type="button" class="fbtn added" class:on={onlyAdded} aria-pressed={onlyAdded} disabled={!addedN && !onlyAdded} onclick={() => onadded?.(!onlyAdded)}>
       {t('已添加 {n}', { n: addedN })}
     </button>
-  </div>
+  </div>{/if}
 </div>
 
 <div class="head" class:narrow>

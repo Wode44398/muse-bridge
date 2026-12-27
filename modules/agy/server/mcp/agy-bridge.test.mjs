@@ -1146,7 +1146,7 @@ test('11-20 接入复查：改口补漏、不可用原因、系统提示按类�
   assert.ok(!/Ctrl\+Shift\+B|眼睛键/.test(hub.agyWording('先请他把浏览器打开：桌面端按 Ctrl+Shift+B 或点工作台的浏览器卡片，手机上点顶栏的眼睛键；做完的事在回复里说清楚。')));
 
   // 调不了的原因：设置里关了 / 没登记电脑 / 根本没有
-  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { browser: false } }, 'browser'), /Bridge 工具 里打开/);
+  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { browser: false } }, 'browser'), /Bridge 工具协同 里打开/);
   assert.match(hub.hubToolUnavailableReason(ctx, {}, 'nope_tool'), /没有叫 nope_tool/);
   const devWhy = hub.hubToolUnavailableReason(ctx, {}, 'device_act');
   assert.ok(/没有登记电脑|组里没有/.test(devWhy), devWhy);

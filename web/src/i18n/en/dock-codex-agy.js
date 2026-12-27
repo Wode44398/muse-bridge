@@ -176,7 +176,6 @@ export default {
   '新标签页': 'New tab',
   '关闭标签': 'Close tab',
   '新建标签': 'New tab',
-  '只读实时画面': 'Live view (read-only)',
   '输入网址': 'Enter a URL',
   '视口选项：设备 / 尺寸 / 横竖屏 / 触屏 / 配色': 'Viewport: device / size / orientation / touch / color scheme',
   '在上方输入网址。agent 使用浏览器时，画面也将在此显示。': 'Enter a URL above. When the agent uses the browser, it shows up here too.',
@@ -210,11 +209,9 @@ export default {
   '尚未实测': 'Not measured yet',
   '实测 {w}×{h}': 'Measured {w}×{h}',
   '浏览器画面': 'Browser view',
-  '浏览器未打开': 'Browser isn’t open',
   '开始浏览': 'Start browsing',
   '连接中…': 'Connecting…',
   '正在连接…': 'Connecting…',
-  'Claude 打开网页后，画面将在此实时显示。': 'When Claude opens a page, it appears here live.',
   // 与 dimensio 浏览器空态（hx-dock）同一说法
   '输入 URL 以打开页面，agent 使用浏览器时也会自动出现': 'Enter a URL to open a page. It also appears here when an agent uses the browser.',
 
@@ -260,6 +257,7 @@ export default {
   // —— 服务端下发与运行时拼接的文案 ——
   'Codex 启动失败': 'Codex couldn’t start',
   'Codex 启动失败（并发 Codex 任务可能已达上限）': 'Codex couldn’t start (the concurrent Codex task limit may have been reached)',
+  '有一条插话未送达，请重新发送': 'One of your messages wasn’t delivered. Please send it again',
   '此会话中 Codex 待继续的消息无法开始：并发 Codex 任务已达上限': 'Codex couldn’t continue the pending message in this chat: the concurrent Codex task limit has been reached',
   '本轮已结束，排队的消息将自动发送': 'This turn has ended. Queued messages will be sent automatically.',
 };

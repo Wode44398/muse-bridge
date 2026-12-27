@@ -104,7 +104,7 @@ test('迁移：没有旧备注 → 只在内存里造，第一次写才落盘；
   assert.equal(JSON.parse(readFileSync(fileOf(ctx), 'utf8')).rev, 1);
 });
 
-test('权限：没命令行的成员 / 快照访客 / 分享 / 没 dataDir → 只读默认（enabled:false），写一律 403、不落盘', () => {
+test('权限：没命令行的成员 / 插件沙箱 / 分享 / 没 dataDir → 只读默认（enabled:false），写一律 403、不落盘', () => {
   D._resetPolicyForTests();
   const plain = member(dir(), false);
   writeFileSync(path.join(plain.dataDir, 'claude-settings.json'), JSON.stringify({ values: { subagentDispatch: '有旧值也不迁' } }));

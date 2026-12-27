@@ -12,7 +12,7 @@
   import { ic } from './icons.js';
   import { plText, plSchema } from '../../lib/pluginPanels.svelte.js';
 
-  let { plugin, onSaved = () => {}, toast = () => {}, confirm = async () => true } = $props();
+  let { plugin, onSaved = () => {}, toast = () => {}, confirm = async () => true, kit: K = null, onguard = null } = $props();   // kit、onguard：新设置外壳的控件，和没保存的改动登记给谁
 
   const MASK = '••••••••';
   const errMsg = (e) => tr((e?.body && typeof e.body === 'object' ? e.body.error : typeof e?.body === 'string' ? e.body : '') || e?.message || String(e));
@@ -120,6 +120,8 @@
     return '';
   }
 
+  $effect(() => (onguard ? untrack(() => onguard({ dirty: () => dirty, save: async () => { await save(); return !dirty; }, discard: () => initDraft(plugin) })) : undefined));
+
   async function save(confirmGrant = false) {
     if (!plugin || saving) return;
     const out = {};
@@ -162,13 +164,18 @@
 <!-- 叶子控件：string / number / boolean / user / 带选项的 -->
 {#snippet leaf(s, v, onset, path)}
   {@const list = optionsOf(path, s)}
-  {#if s.type === 'boolean'}
+  {#if s.type === 'boolean' && K}<K.Switch on={!!v} label={tr(s.label || path)} onchange={onset} />
+  {:else if s.type === 'boolean'}
     <button class="cz-sw" class:on={!!v} role="switch" aria-checked={!!v} onclick={() => onset(!v)} aria-label={tr(s.label || path)}><span></span></button>
   {:else if list && (s.widget === 'chips' || s.widget === 'segmented')}
     <div class="pf-chips" class:seg={s.widget === 'segmented'} role="radiogroup">
       {#if !s.required && s.widget === 'chips'}<button class:on={v === '' || v == null} onclick={() => onset('')}>{t('默认')}</button>{/if}
       {#each list as o (o.value)}<button class:on={v === o.value} role="radio" aria-checked={v === o.value} onclick={() => onset(o.value)}>{tr(o.label)}</button>{/each}
     </div>
+  {:else if list && K}
+    {@const none = !s.required || v === '' || v == null}
+    <K.Pick label={tr(s.label || path)} value={v ?? ''} onchange={(x) => onset(s.type === 'integer' || s.type === 'number' ? (x === '' ? '' : Number(x)) : x)} options={[...(none ? [{ value: '', label: s.type === 'user' ? t('未选择') : t('默认') }] : []),
+      ...(v !== '' && v != null && !list.some((o) => o.value === v) ? [{ value: v, label: String(v) }] : []), ...list.map((o) => ({ value: o.value, label: tr(o.label), desc: o.desc ? tr(o.desc) : undefined }))]} />
   {:else if list}
     <select class="cz-in" value={v ?? ''} onchange={(e) => { const x = e.currentTarget.value; onset(s.type === 'integer' || s.type === 'number' ? (x === '' ? '' : Number(x)) : x); }}>
       {#if !s.required || v === '' || v == null}<option value="">{s.type === 'user' ? t('未选择') : t('默认')}</option>{/if}
@@ -263,7 +270,9 @@
         {/each}
         {#if s.max == null || Object.keys(m).length < s.max}
           <div class="pf-newkey">
-            {#if keyOpts && keyOpts.length}
+            {#if keyOpts && keyOpts.length && K}
+              <K.Pick start label={tr(s.key?.label || t('请选择'))} text={newKey[k] ? undefined : tr(s.key?.label || t('请选择'))} options={keyOpts.filter((o) => !(String(o.value) in m)).map((o) => ({ value: o.value, label: `${tr(o.label)} · ${o.value}` }))} value={newKey[k] || ''} onchange={(v) => (newKey[k] = v)} />
+            {:else if keyOpts && keyOpts.length}
               <select class="cz-in" value={newKey[k] || ''} onchange={(e) => (newKey[k] = e.currentTarget.value)}>
                 <option value="">{tr(s.key?.label || t('请选择'))}</option>
                 {#each keyOpts.filter((o) => !(String(o.value) in m)) as o (o.value)}<option value={o.value}>{tr(o.label)} · {o.value}</option>{/each}

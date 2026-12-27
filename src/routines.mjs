@@ -69,6 +69,17 @@ function settingsFields(input, base = {}) {
 }
 
 export function list(dir) { return load(dir); }
+
+// 探测休眠条件时只读，不触发旧任务迁移。不能把损坏的任务表当成没有任务。
+// 返回启用中的任务各自的下次执行时刻；只能手动运行的任务没有时刻，为 null。
+export function enabledRuns(dir) {
+  let rows;
+  try { rows = JSON.parse(readFileSync(fileIn(dir), 'utf8')); }
+  catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  if (!Array.isArray(rows) || rows.some((r) => typeof r?.enabled !== 'boolean')) throw new Error('定时任务状态不可用');
+  return rows.filter((r) => r.enabled).map((r) => (Number.isFinite(r.nextRun) ? r.nextRun : null));
+}
+
 export function get(dir, id) { return load(dir).find((r) => r.id === id) || null; }
 
 export function create(dir, input = {}) {
@@ -104,6 +115,7 @@ export function create(dir, input = {}) {
     nextRun: on ? computeNextRun(sched) : null,
     ...settingsFields(input),
     threadSessionId: null,
+    ...(input.lent === true ? { lent: true } : {}),   // 管理员代成员建的（内容是代发的）：到点也按代发跑，花不了他自己的 Key
   };
   items.push(r);
   persist(dir, items);
@@ -137,6 +149,7 @@ export function update(dir, id, patch = {}) {
   if ('model' in patch) r.model = patch.model ? String(patch.model) : null;
   if ('effort' in patch) r.effort = patch.effort ? String(patch.effort) : null;
   if (patch.search != null) r.search = !!patch.search;
+  if (patch.lent === true) r.lent = true; else if (patch.lent === false) delete r.lent;
   Object.assign(r, settingsFields(patch, r));
   // missedAt：服务端停着 / 睡着时错过的那次的计划时刻（启动时 reconcile 记下；界面在它晚于 lastRun 时标「已错过」）
   for (const k of ['lastRun', 'lastStatus', 'lastSessionId', 'lastPreview', 'nextRun', 'missedAt', 'threadSessionId']) {

@@ -12,9 +12,11 @@
 
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { readJson, writeJson } from '@bridge/core/jsonfile.mjs';
 import { readSecrets, writeSecrets } from '@bridge/core/extension-secrets.mjs';
-import { HOST_OWNER } from '@bridge/core/runtime/principal.mjs';
+import { HOST_OWNER, isLentKey, lentKey, plainKey, ranByAdmin } from '@bridge/core/runtime/principal.mjs';
+import { OWN_KEYS_CLOSED, ownKeysGate, ownKeysOpen } from '@bridge/core/runtime/own-keys.mjs';
 import { studioOwnerDir } from '@bridge/core/runtime/studio-settings.mjs';
 import { DIALECTS, KINDS, AUTH_STYLES, DIALECT_AUTH, NO_BASEURL, PRESET_BY_ID, hostKinds } from './presets.mjs';
 import { syncView, dismissModels, dropSyncState } from './discovery/store.mjs';
@@ -36,6 +38,8 @@ export function studioOwner(ctx) {
   return null;
 }
 export const isMemberOwner = (owner) => !!owner && owner !== HOST_OWNER;
+/** 找模型、列目录用的 owner 键：管理员代他发起的轮带 #lent，只看得到管理员共享的服务。 */
+export const lookupOwner = (ctx) => (ranByAdmin(ctx) ? lentKey(studioOwner(ctx)) : studioOwner(ctx));
 const ownerOf = (owner) => owner || HOST_OWNER;
 
 // —— 规范化（所有入口都过这里：坏值一律抛 400，给人看的中文）——
@@ -165,8 +169,10 @@ export function normalizeProvider(input, prev = null) {
 
 // —— 存储（按 owner 一份）——
 const regs = new Map();   // owner → { rev, providers }
+const NONE = Object.freeze({ rev: 0, providers: Object.freeze([]) });
 function load(owner) {
   owner = ownerOf(owner);
+  if (isLentKey(owner)) return NONE;
   const hit = regs.get(owner);
   if (hit) return hit;
   const raw = readJson(path.join(studioOwnerDir(owner), 'providers.json'), {});
@@ -197,31 +203,33 @@ export function providersRev(owner) {
   const own = load(owner).rev;
   return isMemberOwner(owner) ? `${own}+${load(HOST_OWNER).rev}` : own;
 }
-/** 只认自己那份（改 / 删 / 测试 / 拉列表 / 日志都用它）。 */
+/** 只认自己那份（改 / 删 / 测试 / 拉列表 / 日志都用它）。成员的 Key 没放行时照样找得到——他要能删；取 Key 另有闸（providerSecret）。 */
 export function getProvider(id, owner) { return load(owner).providers.find((p) => p.id === id) || null; }
+// 真拿来用的自己那份：成员的 Key 没放行（own-keys.mjs）就当一个都没有
+const ownUsable = (owner) => (ownKeysOpen(ownerOf(owner)) ? load(owner).providers : []);
 /** 管理员共享给这个成员的（管理员自己的本来就在他那份里）。 */
 export function sharedProviders(owner) { return isMemberOwner(owner) ? load(HOST_OWNER).providers.filter((p) => p.shared) : []; }
 /** 解析模型、列目录用：先找自己的，成员再找管理员共享的。 */
-export function findProvider(id, owner) { return getProvider(id, owner) || sharedProviders(owner).find((p) => p.id === id) || null; }
+export function findProvider(id, owner) { return ownUsable(owner).find((p) => p.id === id) || sharedProviders(owner).find((p) => p.id === id) || null; }
 /** 自己的在前、管理员共享的其次（id 撞了算自己的）。 */
 export function usableProviders(owner) {
-  const own = load(owner).providers;
+  const own = ownUsable(owner);
   const extra = sharedProviders(owner);
   if (!extra.length) return own;
   const seen = new Set(own.map((p) => p.id));
   return [...own, ...extra.filter((p) => !seen.has(p.id))];
 }
 export function hostProviders() { return load(HOST_OWNER).providers; }
+/** 某个人自己的全部服务（模型中心的桥用）。 */
+export const ownedProviders = (owner) => load(owner).providers;
 
 // —— 密钥：{ <服务 id>: { key?, sa? } }——
 function secrets(owner) {
   try { return readSecrets(studioOwnerDir(owner)); } catch (e) { console.error('[studio] 密钥读不出来：', e && e.message); return {}; }
 }
-/** 服务的 Key 与服务账号 JSON（适配器用；按服务对象的 owner 取——共享服务取的是管理员那份）。 */
-export function providerSecret(p) {
-  const s = secrets(p.owner)[p.id] || {};
-  return { key: typeof s.key === 'string' ? s.key : '', sa: typeof s.sa === 'string' ? s.sa : '' };
-}
+const storedSecret = (p) => { const s = secrets(p.owner)[p.id] || {}; return { key: typeof s.key === 'string' ? s.key : '', sa: typeof s.sa === 'string' ? s.sa : '' }; };
+/** 服务的 Key 与服务账号 JSON（适配器用；按服务对象的 owner 取——共享服务取的是管理员那份）。成员自己的没放行就取不出来。 */
+export function providerSecret(p) { return ownKeysOpen(ownerOf(p.owner)) ? storedSecret(p) : { key: '', sa: '' }; }
 function setSecret(id, owner, patch) {
   const map = { ...secrets(owner) };
   const cur = { ...(map[id] || {}) };
@@ -243,7 +251,7 @@ const saInfo = (sa) => { try { const o = JSON.parse(sa); return { saEmail: Strin
 
 /** 给前端的视图：不带完整密钥，只给尾 4 位；vertex 方言另给服务账号的邮箱与项目；托管服务带 managed / hubRef（§3.8）。 */
 export function publicProvider(p) {
-  const { key, sa } = providerSecret(p);
+  const { key, sa } = storedSecret(p);
   return {
     ...withoutOwner(p), hasKey: !!key, keyTail: key ? key.slice(-4) : '',
     managed: isManaged(p), hubRef: isManaged(p) ? p.hubRef : '',
@@ -284,8 +292,10 @@ export function createProvider(input, owner) {
   owner = ownerOf(owner);
   const d = load(owner);
   const max = isMemberOwner(owner) ? MEMBER_MAX_PROVIDERS : HOST_MAX_PROVIDERS;
-  if (d.providers.length >= max) throw bad(`媒体服务最多 ${max} 个`);
-  const taken = new Set(usableProviders(owner).map((x) => x.id));
+  // 成员的模型中心托管过来的不占他这几个名额：那边自己有上限
+  const viaHub = isMemberOwner(owner) && input?.managedBy === 'hub', held = isMemberOwner(owner) ? d.providers.filter((p) => !isManaged(p)).length : d.providers.length;
+  if (!viaHub && held >= max) throw bad(`媒体服务最多 ${max} 个`);
+  const taken = new Set([...d.providers, ...usableProviders(owner)].map((x) => x.id));
   let id;
   do id = 'p-' + randomBytes(4).toString('hex'); while (taken.has(id));
   const p = { ...normalizeProvider({ ...input, id, ...(isMemberOwner(owner) ? { shared: false } : {}) }), owner };
@@ -371,6 +381,21 @@ export function parseModelKey(key) {
   if (i < 0) return null;
   const pid = s.slice(0, i), mid = s.slice(i + 1);
   return ID_RE.test(pid) && MODEL_ID_RE.test(mid) ? { pid, mid } : null;
+}
+
+/** 删号：他自己填的服务连同 Key、任务记录、个人设置一起删（不论他的数据是删还是归档）。管理员那份动不了。 */
+export function dropOwner(owner) {
+  if (!isMemberOwner(owner)) return;
+  rmSync(studioOwnerDir(owner), { recursive: true, force: true });
+  regs.delete(owner);
+}
+
+/** 找不到这个模型，是不是因为他自己的 Key 现在不给用：是就说原因，别的回 ''。 */
+export function closedReason(key, owner) {
+  const k = parseModelKey(key);
+  if (!k || !getProvider(k.pid, plainKey(ownerOf(owner)))) return '';
+  const g = ownKeysGate(owner);
+  return g.ok ? '' : OWN_KEYS_CLOSED[g.why];
 }
 
 export function _resetProvidersForTests() { regs.clear(); }

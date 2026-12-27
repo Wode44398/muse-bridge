@@ -5,6 +5,7 @@
   //            → POST /api/collab/group/handover { group, to }。规划者空缺的组一进来就落在这一页
   //   严格模式 「规划者只分派、不执行」开关：只有 Claude 规划者能开，别家与空缺时置灰、副标题写原因；project 类型的组恒开
   //   计划与决定、建议（只读）、分工（每个成员一行：标志、任务名、结果摘要、状态词；点一行 = 打开那条会话）
+  //   暂停 / 继续全组  点了直接执行（groupActs.svelte.js）
   //   归档     确认框 → POST /api/collab/group/set { group, archived: true }，成了表单收下去
   // 数据：组本身取 hub.groups（推送随时更新）；看板全文打开时 GET /api/collab/board?group=，之后组的 board.rev 变了再拉。
   // 被拒（409 等）的原因写在那一组下面（中性的话，见 sheetsCore.groupErrorText），不用提示条。
@@ -28,6 +29,7 @@
   import { pushBackLayer } from '../../lib/nav.js';
   import { onMdClick } from '../../lib/linkNav.js';
   import { ui } from '../../lib/state.svelte.js';
+  import { groupCtl } from '../../lib/collab/groupActs.svelte.js';
   import { calm } from './calm.js';
   import { relTime } from '../../lib/format.js';
   import { t } from '../../lib/i18n.js';
@@ -62,6 +64,7 @@
   const dirty = $derived(edited !== null && normGoal(edited) !== normGoal(G?.goal ?? ''));
   const cands = $derived(G ? handoverCandidates(G, { runs: hub.runs, recent: hub.recent, groups: hub.groups }) : []);
   const view = $derived(collabView());
+  const ctl = $derived(G && view.groups[gid] ? groupCtl(view, view.groups[gid]) : null);
   const plannerRow = $derived(G && !isVacant(G) ? findRow(view, { ref: G.planner.ref }) : null);
   const members = $derived(G && Array.isArray(G.members) ? G.members.filter((m) => m && m.ref) : []);
   const decisions = $derived(board && Array.isArray(board.decisions) ? [...board.decisions].reverse() : []);
@@ -228,7 +231,7 @@
             <span class="r-main"><span class="r-tx">{t('待接任')}</span></span>
           {:else}
             {@const ps = memberState(null, plannerRow)}
-            <Mark agent={G.planner.agent} st={ps.st} size={26} {dark} segs={ps.st === 'bg' ? segsOf(view, gid) : null} />
+            <Mark agent={G.planner.agent} st={ps.st} size={26} {dark} segs={ps.st === 'bg' || ps.st === 'paused' ? segsOf(view, gid) : null} />
             <span class="r-main">
               <span class="r-tx"><span class="gp-one">{G.planner.title || G.goal}</span>
                 <span class="r-sub">{agentName(G.planner.agent)}</span></span>
@@ -290,7 +293,7 @@
         <div class="ig">
           {#each members as m (m.ref)}
             {@const ms = memberState(m, findRow(view, { ref: m.ref }))}
-            {@const res = (m.call && m.call.result) || ''}
+            {@const res = (m.answer && m.answer.text) || (m.call && m.call.result) || ''}
             <button type="button" class="r" class:ind={(Number(m.depth) || 2) > 2} disabled={!m.agent} onclick={() => openMember(m)}>
               <!-- 状态先画（同主页那一行的状态环），再写中性的字；字不上色 -->
               <Mark agent={m.agent} st={ms.st} size={26} {dark} />
@@ -305,6 +308,11 @@
       {/if}
 
       <div class="ig">
+        {#if ctl}
+          <button type="button" class="r" disabled={!!busy || ctl.busy} aria-busy={ctl.busy ? 'true' : undefined} onclick={ctl.run}>
+            <span class="r-main center"><span class="r-tx">{ctl.act === 'resume' ? t('继续全组') : t('暂停全组')}</span></span>
+          </button>
+        {/if}
         <button type="button" class="r" disabled={!!busy} onclick={archive}>
           <span class="r-main center"><span class="r-tx red">{t('归档')}</span></span>
         </button>

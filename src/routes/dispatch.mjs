@@ -1,6 +1,6 @@
 // 设置 › Claude › 对话 › 子 agent 调用策略 的后端（2026-11-11，契约 §3.4）。逻辑在 runtime/dispatch-policy.mjs（按身份的策略文件）、
 // runtime/model-ratings.mjs（四档落点预览 ladderPreview）、runtime/dispatch-chart.mjs（主机级的性价比图数据）。写操作全走 POST（离线 apk 跨源，CORS 只放 GET/POST）。
-// 鉴权同 /api/claude/settings：没登录 / 分享身份 401；快照访客能读（拿到 enabled:false 的只读默认）、写一律 403；
+// 鉴权同 /api/claude/settings：没登录 / 分享身份 401；插件沙箱能读（拿到 enabled:false 的只读默认）、写一律 403；
 // 改策略要管理员或有命令行的身份（canEdit，不够格的由 dispatch-policy 抛 403）；图谱的导入 / 拉取 / 清除只给管理员（canImport）。
 //   GET  /api/claude/dispatch?basis=official|custom             → { ok, policy, preview, canEdit, canImport }
 //        &ladder=1 → preview 另带 ladder（系统提示调度段用的阶梯全貌：每档首选 + 备选、Agent 工具四档、表外、未评分，见 model-ratings.ladderView）
@@ -73,7 +73,7 @@ const TITLE = Object.fromEntries(TIERS.map((t) => [t.key, { title: t.title, use:
 async function dimensioPreview(ctx, { strategy } = {}) {
   const fn = dim()?.dispatchPreview;
   if (typeof fn !== 'function') return { preview: null, previewError: 'dimensio 没有加载' };
-  // 候选是这个身份自己的 dimensio 实例能用的型号：快照访客、没有 dimensio 的成员不给（别落到管理员实例上去算）
+  // 候选是这个身份自己的 dimensio 实例能用的型号：插件沙箱、没有 dimensio 的成员不给（别落到管理员实例上去算）
   if (ctx.snap || !(ctx.kind === 'admin' || (ctx.kind === 'user' && ctx.allowDimensio))) return { preview: null, previewError: '这个身份用不了 dimensio' };
   const follow = policyFor(ctx, { scope: 'dimensio' }).follow === true;
   const draft = strategy !== undefined && strategy !== null ? sanitizeStrategy(strategy, { scope: follow ? 'claude' : 'dimensio' }) : undefined;
@@ -120,12 +120,12 @@ export function registerDispatchRoutes(router, { identify }) {
     if (!who || who.kind === 'none' || who.kind === 'share') { json(res, 401, { error: '未登录' }); return null; }
     return contextFor(who);
   };
-  // write：快照访客一律 403（同 POST /api/claude/settings）；admin：只有服务器管理员（图谱数据主机级）
+  // write：插件沙箱一律 403（同 POST /api/claude/settings）；admin：只有服务器管理员（图谱数据主机级）
   // limit：多数请求很小；导入图谱的 HTML 上限 12MB，转成 JSON 字符串后引号、换行要转义，给到两倍再留点余量
   const post = (path, fn, { limit = 64 * KB, write = true, admin = false } = {}) => router.on('POST', path, async (req, res) => {
     const ctx = guard(req, res);
     if (!ctx) return;
-    if (write && ctx.snap) return json(res, 403, { error: '快照访客不能修改子 agent 调用策略' });
+    if (write && ctx.snap) return json(res, 403, { error: '此身份不能修改子 agent 调用策略' });
     if (admin && !canImportChart(ctx)) return json(res, 403, { error: '仅服务器管理员可管理性价比图数据' });
     let b;
     try {
@@ -190,7 +190,7 @@ export function registerDispatchRoutes(router, { identify }) {
     const policy = deleteStrategy(ctx, typeof b.id === 'string' ? b.id : '', { scope });
     return { policy, ...(await preview(ctx, b, scope)) };
   });
-  // 只算不写：没权限的身份也能算（结果和它自己能看到的一样），快照访客同 GET 能读
+  // 只算不写：没权限的身份也能算（结果和它自己能看到的一样），插件沙箱同 GET 能读
   post('/api/claude/dispatch/preview', async (ctx, b, scope) => {
     if (b.strategy != null && (typeof b.strategy !== 'object' || Array.isArray(b.strategy))) throw fail('strategy 要是对象');
     if (b.allowThirdParty !== undefined && typeof b.allowThirdParty !== 'boolean') throw fail('allowThirdParty 要是 true / false');

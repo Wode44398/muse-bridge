@@ -15,7 +15,7 @@ export default {
   '随 Codex 桌面版': 'Bundled with the Codex desktop app',
   '自定义路径': 'Custom path',
   '本机安装': 'Installed on this computer',
-  '随 Bridge 服务端': 'Ships with the Bridge server',
+  '随 Bridge 服务器': 'Ships with the Bridge server',
 
   // ——— 更新进度 ———
   '下载新版': 'Downloading',
@@ -40,8 +40,7 @@ export default {
     'Downloads and verifies the official release. Idle Codex processes switch to it right away; chats in progress switch after their current turn.',
   '运行 agy update 安装新版；各 Antigravity 进程空闲时重启到新版，已打开的会话自动重新挂载。':
     'Runs agy update to install the new version. Each Antigravity process restarts onto it when idle, and open sessions are reattached.',
-  'dimensio 随 Bridge 服务端更新，服务端将在所有对话结束后重启。':
-    'dimensio updates with the Bridge server. The server restarts after all chats end.',
+  'dimensio 随 Bridge 服务器更新，服务器将在所有对话结束后重启。': 'dimensio updates with the Bridge server. The server restarts after all chats end.',
 
   // ——— 搜索 ———
   '版本 更新 升级 检查更新 version update runtime': 'version update upgrade check runtime',

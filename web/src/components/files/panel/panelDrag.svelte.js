@@ -16,7 +16,7 @@ import { localFileUrl, localImgDataUrl, localMove, localReadBlob } from '../../.
 import { nativeLocLocalOnly, nativeWorkspaceMove } from '../../../lib/nativeDesktop.js';
 import { pcLocalMaterial } from '../../../lib/pcLocal.js';
 import { MOVE_TOL, addToDrag, beginDrag, drag, dragPayload, isDragging, touchIdAt, CARD_SIZE } from '../../../lib/dragdrop.svelte.js';
-import { WS_FILE, canMoveInto, sameFs, wsFilePayload } from '../../../lib/fileDrag.js';
+import { WS_FILE, canMoveInto, crossCloud, sameFs, wsFilePayload } from '../../../lib/fileDrag.js';
 import { dtHasFiles, kindOf } from '../../../lib/files/common.js';
 import M from '../../../lib/files/wsMotion.js';
 import { foldOpen, gulp, plusN } from './panelFx.js';
@@ -143,18 +143,18 @@ export function createPanelDrag(P) {
     if (g.phase === 'back') return P.backEnd(0, true);
   }
   // 指针被收走以后（viaTouch）按 touch identifier 接着跟这根手指
-  const touchOf = (list, id) => { for (const t of list || []) if (t.identifier === id) return t; return null; };
+  const touchOf = (list, id) => { for (const f of list || []) if (f.identifier === id) return f; return null; };
   function onTMove(e) {
     const g = G; if (!g?.viaTouch) return;
-    const t = touchOf(e.touches, g.touchId);
-    if (t) moveG(g, t.clientX, t.clientY);
+    const f = touchOf(e.touches, g.touchId);
+    if (f) moveG(g, f.clientX, f.clientY);
   }
   function onTEnd(e) {
     const g = G; if (!g?.viaTouch) return;
-    const t = touchOf(e.changedTouches, g.touchId);
-    if (!t) return;
+    const f = touchOf(e.changedTouches, g.touchId);
+    if (!f) return;
     if (e.type === 'touchcancel') return endG(g);
-    g.x = t.clientX; g.y = t.clientY;
+    g.x = f.clientX; g.y = f.clientY;
     upG(g);
   }
   // 安卓长按到 ~500ms 浏览器自己补一发 contextmenu：这时手指底下已经是压暗层 / 浮起的那一份（都不在 .ws-pages 里，onCtxMenu 接不到），
@@ -486,9 +486,13 @@ export function createPanelDrag(P) {
   // ───────── 桌面壳：鼠标拖行 / 格＝Windows 原生文件拖拽（可拖进资源管理器 / 微信输入框 / 聊天输入栏）─────────
   // 只在壳里、非手机本地盘、非选择器形态时挂 draggable。多选态拖其中一个已选项＝整组一起拖。拖回本页文件夹＝内部移动。
   // Windows DoDragDrop 是模态——promise resolve 即这场拖拽结束，在此清态并对账刷新（外部 Shift 移动会把源文件搬走）。
-  const dragOutOn = $derived(canDragOut() && !P.isLocal && !P.wsPick && !P.readonly && !P.guest);
-  let nativeDragRels = null;
+  const dragOutOn = $derived(canDragOut() && !P.isLocal && !P.wsPick && !P.readonly);
+  // 起拖时连来源一起拍下：拖着的时候可以切去别的目录、别的位置（右键顶替左键，见 lib/dragRightTap.js）
+  let nativeDrag = null;                      // { snaps, ctx }
+  // 搬得过去的才算内部移动：同一个位置，或两边都在服务器上。别的情形当成从系统拖进来的文件
+  const ownNative = () => (nativeDrag && (sameFs(nativeDrag.ctx, dragCtx) || crossCloud(nativeDrag.ctx, dragCtx)) ? nativeDrag : null);
   const joinPath = (a, b) => [a, b].filter(Boolean).join('/');
+  const parentRel = (rel) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
   function dragOutSrc(rels) {
     if (P.desktopNative) return { rels, locationId: P.desktopLocationId };
     if (P.cloudRoot) return { paths: rels.map((r) => joinAbs(P.cloudRoot, r)) };
@@ -503,17 +507,17 @@ export function createPanelDrag(P) {
     if (G) { clearTimers(G); unpress(G.el); G = null; }
     if (L) { const l = L; L = null; dimOn = false; l.clone.remove(); l.el.classList.remove('hide'); }
     const rels = P.selecting && P.selected.has(item.name) ? [...P.selected].map((n) => joinPath(P.path, n)) : [P.itemRel(item)];
-    nativeDragRels = rels;
+    const own = nativeDrag = { snaps: rels.map((rel) => ({ rel, name: rel.split('/').pop(), local: false, root: P.desktopNative ? '' : P.cloudRoot || '', nativeLoc: P.desktopNative ? P.desktopLocationId : '' })), ctx: dragCtx };
     startDragOut(dragOutSrc(rels)).catch(() => {}).finally(() => {
-      if (nativeDragRels === rels) { nativeDragRels = null; dropOn = null; if (alive) P.load(P.path); }
+      if (nativeDrag === own) { nativeDrag = null; dropOn = null; if (alive) P.load(P.path); }
     });
   }
-  async function moveNativeDragged(rels, destRel) {
-    const root = P.cloudRoot || '', nativeLoc = P.desktopNative ? P.desktopLocationId : '';
+  async function moveNativeDragged({ snaps, ctx }, destRel) {
+    const dest = dragCtx, same = sameFs(ctx, dest);
     let ok = 0, fail = 0;
-    for (const rel of rels) {
-      if (rel === destRel || destRel.startsWith(rel + '/')) continue;
-      const r = await moveSnapInto({ rel, local: false, root, nativeLoc }, destRel);
+    for (const s of snaps) {
+      if (same && (s.rel === destRel || destRel.startsWith(s.rel + '/') || parentRel(s.rel) === destRel)) continue;
+      const r = await moveSnapInto(s, destRel, same ? null : dest);
       if (r.ok) ok++; else fail++;
     }
     if (fail) P.toast(t('{n} 项移动失败', { n: fail })); else if (ok) P.toast(ok > 1 ? t('已移动 {n} 项', { n: ok }) : t('已移动'));
@@ -527,7 +531,7 @@ export function createPanelDrag(P) {
   let dropOn = $state(null);
   const canDrop = $derived(!P.readonly && !P.isLocal && !P.desktopNative);
   function dragOverRoot(e) {
-    if (nativeDragRels) return;   // 自己拖出去的项悬在空白处＝原地，不算落点
+    if (ownNative()) return;      // 自己拖出去的项：落点由 dragOverNative 定
     if (!canDrop || !dtHasFiles(e)) return;
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'copy'; } catch {}
@@ -537,22 +541,26 @@ export function createPanelDrag(P) {
   }
   function dragLeaveRoot(e) { if (!e.currentTarget.contains(e.relatedTarget)) dropOn = null; }
   function dragOverNative(e) {
-    if (!nativeDragRels) return;
+    const own = ownNative();
+    if (!own) return;
+    const same = sameFs(own.ctx, dragCtx);
     // 自己拖出去的项拖回文件夹＝内部移动（不能进自己 / 自己的子目录）
     const f = e.target?.closest?.('.it.dirt'), item = f ? itemOf(f) : null;
-    if (!item) { dropOn = null; return; }
-    const dest = joinPath(P.path, item.name);
-    if (nativeDragRels.some((r) => r === dest || dest.startsWith(r + '/'))) return;
+    const dest = item ? joinPath(P.path, item.name) : P.path;
+    // 空白处＝当前目录：还在原来那个目录里就不算落点
+    if (!item && same && own.snaps.every((s) => parentRel(s.rel) === dest)) { dropOn = null; return; }
+    if (same && own.snaps.some((s) => s.rel === dest || dest.startsWith(s.rel + '/'))) { dropOn = null; return; }
     e.preventDefault(); e.stopPropagation();
     try { e.dataTransfer.dropEffect = 'move'; } catch {}
-    dropOn = item.name;
+    dropOn = item ? item.name : '';
   }
   async function onDropUpload(e) {
-    if (nativeDragRels) {
+    const own = ownNative();
+    if (own) {
       e.preventDefault(); e.stopPropagation();
-      const target = dropOn, rels = nativeDragRels;
-      dropOn = null; nativeDragRels = null;
-      if (target) await moveNativeDragged(rels, joinPath(P.path, target));
+      const target = dropOn;
+      dropOn = null; nativeDrag = null;
+      if (target !== null) await moveNativeDragged(own, target ? joinPath(P.path, target) : P.path);
       return;
     }
     if (!canDrop || !dtHasFiles(e)) { dropOn = null; return; }

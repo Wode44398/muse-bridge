@@ -45,6 +45,7 @@ async function load() {
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
   const src = readFileSync(join(here, 'dragdrop.svelte.js'), 'utf8');
   writeFileSync(join(dir, 'dragdrop.svelte.js'), fixImports(compiler.compileModule(src, { filename: 'dragdrop.svelte.js', generate: 'client' }).js.code));
+  writeFileSync(join(dir, 'dragRightTap.js'), readFileSync(join(here, 'dragRightTap.js'), 'utf8'));
   const m = await import(pathToFileURL(join(dir, 'dragdrop.svelte.js')).href);
   return { m, ...dom, dispose() { try { rmSync(dir, { recursive: true, force: true }); } catch {} } };
 }
@@ -100,4 +101,27 @@ test('moved:true 的调用方（工作空间自己管浮起）：带 onStay 也�
   m.beginDrag({ type: 'x' }, { x: 10, y: 10, pointerId: 7, pointerType: 'touch', moved: true, onStay: () => {} });
   assert.equal(m.dragShown(), true);
   win.dispatchEvent(ptr('pointercancel', 10, 10));
+});
+
+// 鼠标左键拎着、右键顶替左键：几个键一起按着时，中间的按下 / 松开只有 pointermove（button 是变了的那个键）
+test('鼠标：左键拎着时右键点一下不放手，右键还按着时松左键就放手', async (t) => {
+  const h = await load();
+  t.after(h.dispose);
+  const { m, win } = h;
+  const chord = (x, y, button, buttons) => Object.assign(ptr('pointermove', x, y), { button, buttons });
+  m.beginDrag({ type: 'x' }, { x: 10, y: 10, pointerId: 7, pointerType: 'mouse' });
+  win.dispatchEvent(chord(60, 60, -1, 1));
+  win.dispatchEvent(chord(60, 60, 2, 3));
+  win.dispatchEvent(chord(60, 60, 2, 1));
+  assert.equal(m.isDragging(), true, '右键按下又松开：还拎着');
+  const menu = () => Object.assign(new Event('contextmenu', { cancelable: true }), { button: 2 });
+  let e = menu(); win.dispatchEvent(e);
+  assert.equal(e.defaultPrevented, true, '右键点出来的菜单要吞掉');
+  win.dispatchEvent(chord(60, 60, 2, 3));
+  win.dispatchEvent(chord(60, 60, 0, 2));
+  assert.equal(m.isDragging(), false, '左键松开＝放下，不等右键');
+  e = menu(); win.dispatchEvent(e);
+  assert.equal(e.defaultPrevented, true, '随后右键松开补来的菜单也吞掉');
+  e = menu(); win.dispatchEvent(e);
+  assert.equal(e.defaultPrevented, false, '只吞一发');
 });

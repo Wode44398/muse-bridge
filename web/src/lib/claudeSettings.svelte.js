@@ -8,7 +8,6 @@ import { busOn } from './bus.js';
 import { CLAUDE_SETTINGS, CLAUDE_SETTING_BY_KEY, claudeSettingDefaults, BUILTIN_OUTPUT_STYLES, PERMISSION_MODES_SANDBOX } from '../../../src/config/claude-settings.mjs';
 import { untrack } from 'svelte';
 import { prefs, me } from './state.svelte.js';
-import { IS_CSNAP } from './csnap.js';
 
 const LS_CACHE = 'bridge-claude-settings';
 const LS_DEVICE = 'bridge-claude-device';
@@ -64,11 +63,11 @@ export function applyServerClaudeSettings(s) {
 
 // —— 一次性迁移（2026-10-20，设置页那一路追加）：输入建议 / 自动压缩点原先存在每台设备的 bridge-prefs 里，
 // 随每条消息上送。首次拿到服务端快照时，本机改过的（关掉的建议、拖过的压缩点）而服务端还是默认值 → 一次性写上去，
-// 之后两项都以服务端为准（照 library.svelte.js 的 migrateLegacy）。快照页不迁。
+// 之后两项都以服务端为准（照 library.svelte.js 的 migrateLegacy）。
 const LS_MIGRATED = 'bridge-claude-settings-migrated';
 let migrating = false;
 function migrateLegacy() {
-  if (migrating || IS_CSNAP) return;
+  if (migrating) return;
   try { if (localStorage.getItem(LS_MIGRATED)) return; } catch { return; }
   migrating = true;
   const done = () => { try { localStorage.setItem(LS_MIGRATED, '1'); } catch {} };
@@ -135,19 +134,16 @@ export function resetClaudeSettings() {
 }
 
 // 登录态变了（退出 / 另一个账号登录 / 过期）：清掉上一个人的，新身份立刻拉一份自己的。
-// 快照页（IS_CSNAP）的身份不会变，不挂。
-if (!IS_CSNAP) {
-  $effect.root(() => {
-    let last = untrack(whoNow);
-    $effect(() => {
-      const w = whoNow();
-      if (w === last) return;
-      last = w;
-      untrack(() => {
-        resetClaudeSettings();
-        cs.shell = true; cs.permissionModes = [...PERMISSION_MODES_SANDBOX];
-        if (w) loadClaudeSettings();
-      });
+$effect.root(() => {
+  let last = untrack(whoNow);
+  $effect(() => {
+    const w = whoNow();
+    if (w === last) return;
+    last = w;
+    untrack(() => {
+      resetClaudeSettings();
+      cs.shell = true; cs.permissionModes = [...PERMISSION_MODES_SANDBOX];
+      if (w) loadClaudeSettings();
     });
   });
-}
+});

@@ -1,7 +1,7 @@
 // 协作通览预览页的截图与自查：无头 Edge（web/scripts/preview-qa/gestures.mjs 的临时 profile），一次只起一个，用完即关；
 // 静态服务起在本进程里，跑完一并收掉。先跑同目录的 build.mjs。
 //
-//   node web/scripts/collab-home-preview/shots.mjs --dir <截图落在哪> [--site <预览页产物目录>] [--only phone,desk,checks]
+//   node web/scripts/collab-home-preview/shots.mjs --dir <截图落在哪> [--site <预览页产物目录>] [--only phone,desk,states,checks]
 //
 // 截图：手机 393×800（触屏，DPR 2.75）与电脑 1081×704（DPR 1.5），深浅两色逐场景；文件名与样稿「预览」里的同一套叫法。
 // 自查（checks）：空状态不产生节点、一叠的展开 / 收起、点一块变大 / 收回、点详情里的行、长按菜单、动效演完不留痕、减少动态效果、插件卡片让位、
@@ -14,7 +14,7 @@ import { startServer } from './serve.mjs';
 
 const arg = (name) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : null; };
 const DIR = resolve(arg('dir') || join(os.tmpdir(), 'collab-home-shots'));
-const ONLY = new Set((arg('only') || 'phone,desk,checks').split(','));
+const ONLY = new Set((arg('only') || 'phone,desk,states,checks').split(','));
 mkdirSync(DIR, { recursive: true });
 
 const PHONE = { id: 'phone', w: 393, h: 800, dpr: 2.75, touch: true, mobile: true, sat: 0, sab: 0, theme: 'dark' };
@@ -92,6 +92,21 @@ try {
     await env.g.tapSel('.stk.fanned .slot .hit');
     await sleep(1300);
     await shot(env, '电脑-深色-详情卡');
+  });
+
+  // 组员状态与全组暂停：块、详情卡（「分工」右端的暂停 / 继续）、工作组详情、块的菜单
+  if (ONLY.has('states')) for (const [cfg, dn] of [[PHONE, '手机'], [DESK, '电脑']]) await withEdge(cfg, async (env) => {
+    for (const [scene, sn] of [['work', '组员状态'], ['paused', '已暂停'], ['pausedbusy', '已暂停规划者运行中']]) for (const [theme, tn] of [['dark', '深色'], ['light', '浅色']]) {
+      await open(env, `scene=${scene}&theme=${theme}`);
+      await shot(env, `状态-${dn}-${tn}-${sn}`);
+      await env.g.tapSel('.slot:not(.back) .hit');
+      await sleep(1300);
+      await shot(env, `状态-${dn}-${tn}-${sn}-详情卡`);
+    }
+    await open(env, 'scene=paused&theme=dark');
+    await env.pg.eval(`(() => { const el = document.querySelector('.slot:not(.back) .hit'), r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 120, clientY: r.top + 30, button: 2 })); })()`);
+    await sleep(900);
+    await shot(env, `状态-${dn}-深色-已暂停-菜单`);
   });
 
   if (ONLY.has('checks')) await withEdge({ ...PHONE, id: 'checks' }, async (env) => {

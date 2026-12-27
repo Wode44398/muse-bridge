@@ -23,12 +23,14 @@
     refreshHiddenSessions,
     openAgySession,
     renameAgySession,
+    refreshAgySessions,
   } from '../../lib/agy/store.svelte.js';
   import { groupSessionsByProjectAndTime, moveOrderPath, normCmpDir } from '../../lib/agy/logic.js';
   import { toggleAgyCollabSpace } from '../../lib/agy/workspace-actions.js';
   import { spaceSwitch } from '../../lib/collab/spaceSwitch.svelte.js';
   import { collabFolders, collabPlansByKey, peekArranged, blockSessionMenu } from '../../lib/agy/session-groups.js';
   import { setAgyFavorite, purgeAgySession } from '../../lib/agy/session-manage.js';
+  import { groupMenuItems } from '../../lib/collab/groupActs.svelte.js';
   import { usePages, planPage, arrangeRows, groupOf, seedSource } from '../../lib/collab/pages.svelte.js';
   import SideGroups from '../collab/inpage/SideGroups.svelte';
   import SpaceBadge from '../collab/inpage/SpaceBadge.svelte';
@@ -547,6 +549,7 @@
     return blockSessionMenu({
       favorite: !!row?.favorite,
       confirm: m.confirm,
+      group: groupMenuItems('agy', { id: sid }).map((it) => ({ ...it, run: async () => { if ((await it.run()) && it.moves) refreshAgySessions(); } })),
       onFavorite: (v) => setAgyFavorite(sid, v),
       onRename: () => renameBlockSession(sid, row?.customTitle || relayTitle(row?.title || '') || m.title),
       onDelete: (sure) => {
@@ -1375,7 +1378,9 @@
     visibility: visible;
     transition: grid-template-rows 240ms var(--ag-ease-decel), visibility 0s;
   }
-  .sb-fold-clip { min-height: 0; overflow: hidden; }
+  .sb-fold-clip { min-width: 0; min-height: 0; overflow: hidden; }
+  /* 行菜单挂在行里：靠近这一组末尾的行，菜单会伸出组外，开着时不裁 */
+  .sb-fold-clip:has(:global(.sb-menu)) { overflow: visible; }
   @media (prefers-reduced-motion: reduce) {
     .sb-fold, .sb-fold.expanded { transition: none; }
   }

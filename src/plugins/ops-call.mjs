@@ -2,7 +2,7 @@
 // 和 agent 经 HTTP / bridge_call 调的是同一张操作表（agent-api/registry.mjs）：参数校验、按身份判权限、要哪个 agent 开着，全照原样。
 //
 // 为什么只读：会改东西的操作（chat.send、routines.create……）要用户批准或至少对用户可见；插件替人发消息另有 ctx.chat。
-// who：list / handler 收到的身份上下文；缺省 = 服务器主机。快照访客、分享访客、插件沙箱这类非登录身份一律拒（同 agent 接口）。
+// who：list / handler 收到的身份上下文；缺省 = 服务器主机。分享访客、插件沙箱这类非登录身份一律拒（同 agent 接口）。
 // 能力名 ops.call。
 import { callOp, getOp, OpError, apiAllowed } from '../agent-api/registry.mjs';
 import { identityOfCtx } from '../agent-api/internal.mjs';

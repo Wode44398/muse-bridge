@@ -105,8 +105,7 @@ export default {
   '全局': 'Global',
   '此服务器未启用多用户，全局扩展目前仅供你使用；启用多用户后，将加载到所有成员的 Claude 会话中。':
     'Multi-user is off on this server, so global extensions apply only to you. Once it’s on, they load in every member’s Claude sessions.',
-  '全局连接器：所有成员调用时均使用此处填写的凭据；凭据加密保存在服务端，成员不可见。':
-    'Global connector: every member uses the credentials entered here. They’re stored encrypted on the server and members can’t see them.',
+  '全局连接器：所有成员调用时均使用此处填写的凭据；凭据加密保存在服务器，成员不可见。': 'Global connector: every member uses the credentials entered here. They’re stored encrypted on the server and members can’t see them.',
   '将删除其全部文件，所有成员的会话将不再加载该扩展。此操作无法撤销。': 'All its files will be deleted, and it will no longer load in any member’s sessions. This can’t be undone.',
   '将删除包内 {n} 个扩展的全部文件，所有成员的会话将不再加载这些扩展。此操作无法撤销。': { one: '{n} extension in this bundle will be deleted with all its files and will no longer load in any member’s sessions. This can’t be undone.', other: '{n} extensions in this bundle will be deleted with all their files and will no longer load in any member’s sessions. This can’t be undone.' },
   // 成员自己的技能页

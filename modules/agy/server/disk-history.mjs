@@ -197,7 +197,7 @@ export function readDiskSessionHistory(dataDir, sessionId, { platform = process.
       hasMessageContent = true;
 
       if (body) {
-        pushUpdate({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: body } });
+        pushUpdate({ sessionUpdate: 'user_message_chunk', turn: idx, content: { type: 'text', text: body } });
       }
       for (const m of media) {
         const uri = normalizeAgyPath(m?.uri || m?.path || '', platform);
@@ -348,6 +348,7 @@ export function computeAgyDetailFingerprint({
     it: Array.isArray(m.interruptedTurns) ? m.interruptedTurns.length : 0,
     ta: m.toolApprovals ? Object.keys(m.toolApprovals).length : 0,
     um: Array.isArray(m.userMedia) ? m.userMedia.length : 0,
+    ...(m.ownTurns?.length ? { own: m.ownTurns.at(-1).at } : {}),
   });
   return 'agy2:' + createHash('sha1').update(payload).digest('hex').slice(0, 16);
 }

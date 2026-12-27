@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream';
 import path from 'node:path';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
 import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import { writeSseHeaders } from '@bridge/core/runtime/sse.mjs';
 import {
@@ -16,8 +17,9 @@ import { isHtmlFile, respondHtmlSite } from '@bridge/core/runtime/html-site.mjs'
 import { refreshAgentStatus } from '@bridge/core/runtime/agent-status.mjs';
 import { pluginOn } from '@bridge/core/plugins/state.mjs';
 import { CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
-import { getAcpClient, acpFor, acpPrimary, restartAgy } from '../acp/index.mjs';
-import { isAgyTenant } from '../tenants.mjs';
+import { getAcpClient, acpFor, acpClientsOf, acpHolding, acpPrimary, restartAgy } from '../acp/index.mjs';
+import { isAgyTenant, refusalOf } from '../tenants.mjs';
+import { chatAccount, chatQuota } from '../member/view.mjs';
 import { byokFallbackModels } from '../byok/index.mjs';
 import { guardBroken, GUARD_BROKEN_MESSAGE } from '../guard/liveness.mjs';
 import { registerAgyGuardRoutes } from './agy-guard.mjs';
@@ -126,17 +128,26 @@ export function registerAgyRoutes(router, { identify }) {
     const ctx = agyCtx(req, res); if (!ctx) return;
     const client = acpPrimary(ctx);
     const host = ctx.kind === 'admin';
-    if (url.searchParams.get('ensure') === '1' && !client.status().running && !client.stoppedAfterCrashes) {
+    // 成员此刻用不了的原因（服主没向他提供、自己没有能用的账号）；进沙箱的成员用的是他自己的账号，主机上那份登录与他无关
+    const no = refusalOf(ctx);
+    const mine = boxed(ctx) ? chatAccount(ctx, client) : null;
+    if (url.searchParams.get('ensure') === '1' && !no && !client.status().running && !client.stoppedAfterCrashes) {
       try { await client.ensureStarted(); } catch {}
     }
-    if (url.searchParams.get('probe') === '1' && !client.stoppedAfterCrashes) {
+    if (url.searchParams.get('probe') === '1' && !mine && !no && !client.stoppedAfterCrashes) {
       await probeCatalogAndTierIfNeeded(client);
+    }
+    // 记着「没登录」的再核实一次，要在进程起来之后（没起来问不了）。没进沙箱的成员，登录状态有一项取自主机进程，那边也问（只更新状态，内容不下发）
+    if (!no) {
+      const force = url.searchParams.get('ensure') === '1';
+      const ask = mine ? [client] : [...new Set([client, getAcpClient()])];
+      await Promise.all(ask.map((c) => c.recheckAuth({ force })));
     }
     // 桌面版 agy 换了号：默认账号跟着换（最多等 1.5 秒，读不完下次再说）
     if (host) await Promise.race([checkHostLogin().catch(() => null), new Promise((r) => setTimeout(r, 1500))]);
     const status = client.status();
     const cliVersion = await getAgyCliVersion(client);
-    const localAccount = readAgyAccountInfo(host ? client : getAcpClient());
+    const localAccount = mine ? {} : readAgyAccountInfo(host ? client : getAcpClient());
     const activeAcct = getActiveAccount();
     const hostAccount = hasNonLocalAccounts() && activeAcct && activeAcct.source !== 'local'
       ? {
@@ -174,14 +185,16 @@ export function registerAgyRoutes(router, { identify }) {
       // 登录与号池属于主机管理员：成员只需要知道「登没登上」，邮箱、号池细节与日志位置不给
       account: host
         ? hostAccount
-        : { authed: hasNonLocalAccounts() || localAccount.authed, email: null, authMethod: null, tier: null },
+        : mine?.account || { authed: hasNonLocalAccounts() || localAccount.authed, email: null, authMethod: null, tier: null },
+      ...(mine ? { catalog: mine.catalog } : {}),
+      ...(no ? { blocked: { title: no.title, message: no.message } } : {}),
       logInfo: host ? resolveAgyLogInfo(client) : null,
       hiddenCount: countHiddenSessions(ctx.agyDir),
       // 没选文件夹就发消息时会话实际落到的目录（工作空间根）：前端文件夹芯片据此如实显示
       defaultCwd: ctx.cwd || '',
       // 外接模型（byok/）也在里面：新对话还没握手时的模型清单，以及菜单里按服务分组、画服务的品牌标
       fallbackCapabilities: CAPABILITIES.agy
-        ? { ...CAPABILITIES.agy, models: [...CAPABILITIES.agy.models, ...byokFallbackModels(isAgyTenant(ctx) ? 'member' : 'host')] }
+        ? { ...CAPABILITIES.agy, models: [...CAPABILITIES.agy.models, ...(mine ? [] : byokFallbackModels(isAgyTenant(ctx) ? 'member' : 'host'))] }
         : null,
     }, { 'Cache-Control': 'no-store' });
   });
@@ -194,6 +207,11 @@ export function registerAgyRoutes(router, { identify }) {
     const force = url.searchParams.get('force') === '1';
     const sid = String(url.searchParams.get('session') || '').trim();
     const model = String(url.searchParams.get('model') || '').trim();
+    // 进沙箱的成员看自己账号的；服主没向他提供的，服务器账号的额度也不给看
+    if (boxed(ctx) || refusalOf(ctx)) {
+      sendJson(res, 200, boxed(ctx) ? await chatQuota(ctx, { model, force }) : { buckets: [], at: 0, error: null }, { 'Cache-Control': 'no-store' });
+      return;
+    }
     const targetId = (smartActive() && sid && boundAccountForSession(sid, model)) || activeAccountId();
     const acct = targetId ? getAccountInternal(targetId) : null;
     const accountTag = host && acct
@@ -236,6 +254,8 @@ export function registerAgyRoutes(router, { identify }) {
 
   router.on('POST', '/api/agy/restart', async (req, res) => {
     const ctx = agyCtx(req, res); if (!ctx) return;
+    const no = refusalOf(ctx);
+    if (no) { sendJson(res, 409, { ok: false, error: `${no.title}。${no.message}` }); return; }
     for (const live of getLiveGens(genKeyOf(ctx))) {
       try { live.abort.abort(); } catch {}
     }
@@ -308,7 +328,7 @@ export function registerAgyRoutes(router, { identify }) {
     // 调试模式同理：它在系统提示里，而系统提示只在挂载会话时带给 agy，换过进程重新挂载才用得上新的。
     if (JSON.stringify(prevSettings.bridgeTools) !== JSON.stringify(settings.bridgeTools)
       || prevSettings.debugMode !== settings.debugMode) {
-      acpPrimary(ctx).requestIdleRestart({ remountIdle: false }).catch(() => {});
+      for (const c of isAgyTenant(ctx) ? acpClientsOf(ctx) : [acpPrimary(ctx)]) c.requestIdleRestart({ remountIdle: false }).catch(() => {});
     }
     sendJson(res, 200, { ok: true, settings, phonePluginOn: pluginOn('phone-files') });
   });
@@ -464,9 +484,10 @@ export function registerAgyRoutes(router, { identify }) {
     const hidden = hideSessions(ctx.agyDir, ids);
     for (const id of hidden) {
       stopSubagentMonitor(ctx.key, id);
-      const owner = acpFor(ctx, id);
-      await owner.closeSession(id).catch(() => {});
-      owner.forgetSession(id);
+      for (const owner of acpHolding(ctx, id)) {
+        await owner.closeSession(id).catch(() => {});
+        owner.forgetSession(id);
+      }
     }
     if (hidden.length > 0) {
       publishAgySessions(ctx, { why: 'hide' });

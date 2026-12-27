@@ -47,8 +47,7 @@
   const isWorktree = $derived(!!meta?.git && !!meta.worktree);
   const canToggle = $derived(armable && !!meta?.wtNew);   // 服务端认可（git 主检出、支持 worktree 会话）才给开关
   function toggleWorktree() { prefs.worktree = !prefs.worktree; savePrefs(); }
-  // 快照访客（/c/ 公开链接）不给看归属：服务端本就不下发真实路径，前端也别露目录名
-  const show = $derived(!!ws && ws !== 'snap' && !dock.snap);
+  const show = $derived(!!ws);
 
   $effect(() => { if (show && !dock.meta) ensureDockMeta(); });
 

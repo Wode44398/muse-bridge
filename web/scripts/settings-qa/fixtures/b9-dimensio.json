@@ -1,0 +1,1570 @@
+{
+ "pages": [
+  "agents/dimensio",
+  "agents/dimensio/new",
+  "agents/dimensio/chat",
+  "agents/dimensio/subagent",
+  "agents/dimensio/dispatch",
+  "agents/dimensio/sessions",
+  "agents/dimensio/memory",
+  "agents/dimensio/tools",
+  "agents/dimensio/safety",
+  "agents/dimensio/device",
+  "agents/dimensio/advanced"
+ ],
+ "replies": {
+  "GET /api/agents": {
+   "shape": {
+    "ok": "boolean",
+    "features": {
+     "multiUser": "boolean",
+     "remoteAdmin": "boolean"
+    },
+    "agents": [
+     {
+      "id": "string",
+      "label": "string",
+      "multiUser": "boolean",
+      "fullTrust": "boolean",
+      "switch": "boolean",
+      "runnable": "boolean",
+      "authed": "boolean",
+      "enabled": "boolean",
+      "note": "string",
+      "module": {
+       "any": [
+        "null",
+        {
+         "id": "string",
+         "label": "string",
+         "agents": [
+          "string"
+         ],
+         "installed": "boolean",
+         "loaded": "boolean",
+         "source": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "dir": {
+          "any": [
+           "null",
+           "string"
+          ]
+         },
+         "version": "string",
+         "error": "null"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "body": {
+    "ok": true,
+    "features": {
+     "multiUser": true,
+     "remoteAdmin": false
+    },
+    "agents": [
+     {
+      "id": "claude",
+      "label": "Claude Code",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     },
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "multiUser": true,
+      "fullTrust": false,
+      "switch": true,
+      "runnable": true,
+      "authed": true,
+      "enabled": true,
+      "note": "",
+      "module": null
+     }
+    ]
+   }
+  },
+  "GET /api/modules": {
+   "unrecorded": "字段多半跟着发布源变；用到的只有 id、installed、builtin、pending、remote，对着 src/modules/remote.mjs 的 decorate() 核对",
+   "body": {
+    "modules": [
+     {
+      "id": "studio",
+      "label": "Media Studio",
+      "agents": [
+       "studio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "codex",
+      "label": "Codex",
+      "agents": [
+       "codex"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "agy",
+      "label": "Antigravity",
+      "agents": [
+       "agy"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     },
+     {
+      "id": "dimensio",
+      "label": "dimensio",
+      "agents": [
+       "dimensio"
+      ],
+      "installed": true,
+      "loaded": true,
+      "source": "builtin",
+      "version": "dev",
+      "error": null,
+      "builtin": true,
+      "pending": null,
+      "enabled": true,
+      "remote": {
+       "action": null,
+       "reason": "",
+       "code": "builtin"
+      },
+      "job": null
+     }
+    ],
+    "buildId": null,
+    "restartNeeded": false,
+    "release": {
+     "ok": false,
+     "code": "source",
+     "reason": ""
+    }
+   }
+  },
+  "GET /api/harness/api/config": {
+   "unrecorded": "读它会把 dimensio 拉起来，不许录；逐个字段对着 harness/server/routes/settings.ts 的 GET /api/config 与 config.ts 的 Config 核对",
+   "body": {
+    "provider": "zhipu",
+    "model": "glm-example",
+    "thinking": "high",
+    "permissionMode": "auto",
+    "access": "full",
+    "workspace": "D:/work/site",
+    "speed": "standard",
+    "fast": false,
+    "permissionRules": {
+     "allow": [
+      "Bash(npm test:*)",
+      "Read(D:/work/site/**)"
+     ],
+     "ask": [
+      "Bash(git push:*)"
+     ],
+     "deny": [
+      "Bash(rm -rf:*)"
+     ]
+    },
+    "hasKey": true,
+    "accessLocked": null,
+    "awayDecision": "deny",
+    "cacheExpiry": "compact"
+   }
+  },
+  "GET /api/harness/api/info": {
+   "unrecorded": "读它会把 dimensio 拉起来，不许录；逐个字段对着 harness/server/routes/settings.ts 的 GET /api/info 核对",
+   "body": {
+    "workspace": "D:/work/site",
+    "projectsRoot": "D:/work",
+    "shell": "bash",
+    "platform": "win32",
+    "tools": [],
+    "providers": {
+     "zhipu": true,
+     "deepseek": true
+    },
+    "catalog": [
+     {
+      "id": "zhipu",
+      "name": "Zhipu GLM",
+      "models": [
+       {
+        "id": "glm-example",
+        "label": "GLM 示例"
+       }
+      ]
+     },
+     {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "models": [
+       {
+        "id": "v-example",
+        "label": "DeepSeek 示例"
+       }
+      ]
+     }
+    ],
+    "hostBuiltins": true,
+    "tenant": {
+     "tenant": false,
+     "shell": true,
+     "accessLocked": null,
+     "shareProviders": true
+    },
+    "build": {
+     "codeSha": "abc1234def",
+     "dirty": false,
+     "startedAt": 1790000000000
+    },
+    "protocol": {
+     "version": 12,
+     "minClient": 9,
+     "capabilities": [
+      "memory",
+      "memory-overview",
+      "mcp",
+      "commands",
+      "diagnostics",
+      "provider-keys",
+      "custom-providers-v2"
+     ]
+    }
+   }
+  },
+  "GET /api/harness/api/prefs": {
+   "unrecorded": "读它会把 dimensio 拉起来，不许录；逐个字段对着 harness/server/prefs.ts 的 allPrefs()；末尾两项「示例…」是清单没认领的，用来验它们会自动补到节尾 核对",
+   "body": {
+    "groups": [
+     {
+      "id": "chat",
+      "label": "对话",
+      "en": "Chat"
+     },
+     {
+      "id": "context",
+      "label": "上下文与成本",
+      "en": "Context and cost"
+     },
+     {
+      "id": "memory",
+      "label": "记忆",
+      "en": "Memory"
+     },
+     {
+      "id": "dispatch",
+      "label": "子 agent 调度",
+      "en": "Subagent dispatch"
+     },
+     {
+      "id": "collab",
+      "label": "会话协作",
+      "en": "Session collaboration"
+     },
+     {
+      "id": "workspace",
+      "label": "工作区协同",
+      "en": "Side panel awareness"
+     },
+     {
+      "id": "git",
+      "label": "Git 与拉取请求",
+      "en": "Git and pull requests"
+     },
+     {
+      "id": "sessions",
+      "label": "会话管理",
+      "en": "Session management"
+     },
+     {
+      "id": "notify",
+      "label": "通知",
+      "en": "Notifications"
+     },
+     {
+      "id": "debug",
+      "label": "调试",
+      "en": "Debug"
+     },
+     {
+      "id": "lab",
+      "label": "示例新分组",
+      "en": "Example new group"
+     }
+    ],
+    "items": [
+     {
+      "key": "promptSuggestions",
+      "type": "bool",
+      "default": true,
+      "group": "chat",
+      "label": "输入建议",
+      "en": {
+       "label": "Prompt suggestions"
+      },
+      "value": true
+     },
+     {
+      "key": "aiTitles",
+      "type": "bool",
+      "default": true,
+      "group": "chat",
+      "label": "AI 起标题",
+      "en": {
+       "label": "AI titles"
+      },
+      "value": true
+     },
+     {
+      "key": "awayDecision",
+      "type": "enum",
+      "default": "deny",
+      "group": "chat",
+      "label": "离开模式下的批准请求",
+      "options": [
+       {
+        "value": "deny",
+        "label": "默认拒绝"
+       },
+       {
+        "value": "approve",
+        "label": "默认批准"
+       }
+      ],
+      "en": {
+       "label": "Approval requests in away mode",
+       "options": {
+        "deny": "Deny by default",
+        "approve": "Approve by default"
+       }
+      },
+      "value": "deny"
+     },
+     {
+      "key": "autoArchiveDays",
+      "type": "enum",
+      "default": "0",
+      "group": "sessions",
+      "label": "归档不活跃的会话",
+      "options": [
+       {
+        "value": "0",
+        "label": "从不"
+       },
+       {
+        "value": "1",
+        "label": "1 天"
+       },
+       {
+        "value": "2",
+        "label": "2 天"
+       },
+       {
+        "value": "7",
+        "label": "7 天"
+       },
+       {
+        "value": "14",
+        "label": "14 天"
+       },
+       {
+        "value": "30",
+        "label": "30 天"
+       }
+      ],
+      "en": {
+       "label": "Archive inactive sessions",
+       "options": {
+        "0": "Never",
+        "1": "1 day",
+        "2": "2 days",
+        "7": "7 days",
+        "14": "14 days",
+        "30": "30 days"
+       }
+      },
+      "value": "0"
+     },
+     {
+      "key": "quickRetention",
+      "type": "enum",
+      "default": "never",
+      "group": "sessions",
+      "label": "清理临时对话",
+      "options": [
+       {
+        "value": "ttl30",
+        "label": "30 天无活动"
+       },
+       {
+        "value": "max10",
+        "label": "仅保留最近 10 条"
+       },
+       {
+        "value": "max20",
+        "label": "仅保留最近 20 条"
+       },
+       {
+        "value": "max50",
+        "label": "仅保留最近 50 条"
+       },
+       {
+        "value": "max100",
+        "label": "仅保留最近 100 条"
+       },
+       {
+        "value": "never",
+        "label": "从不清理"
+       }
+      ],
+      "en": {
+       "label": "Clean up snapshot chats",
+       "options": {
+        "ttl30": "After 30 days of inactivity",
+        "max10": "Keep the latest 10",
+        "max20": "Keep the latest 20",
+        "max50": "Keep the latest 50",
+        "max100": "Keep the latest 100",
+        "never": "Never clean up"
+       }
+      },
+      "value": "ttl30"
+     },
+     {
+      "key": "notifyPermission",
+      "type": "bool",
+      "default": true,
+      "group": "notify",
+      "label": "权限请求",
+      "en": {
+       "label": "Permission requests"
+      },
+      "value": true
+     },
+     {
+      "key": "notifyQuestion",
+      "type": "bool",
+      "default": true,
+      "group": "notify",
+      "label": "提问",
+      "en": {
+       "label": "Questions"
+      },
+      "value": false
+     },
+     {
+      "key": "notifyTaskComplete",
+      "type": "bool",
+      "default": true,
+      "group": "notify",
+      "label": "任务完成",
+      "en": {
+       "label": "Task complete"
+      },
+      "value": false
+     },
+     {
+      "key": "jobNotify",
+      "type": "bool",
+      "default": true,
+      "group": "chat",
+      "label": "后台任务完成后自动继续",
+      "en": {
+       "label": "Continue when a background task finishes"
+      },
+      "value": true
+     },
+     {
+      "key": "cacheExpiry",
+      "type": "enum",
+      "default": "hint",
+      "group": "context",
+      "label": "提示缓存即将过期时",
+      "options": [
+       {
+        "value": "off",
+        "label": "不提示"
+       },
+       {
+        "value": "hint",
+        "label": "仅提示"
+       },
+       {
+        "value": "compact",
+        "label": "自动压缩"
+       }
+      ],
+      "en": {
+       "label": "When the prompt cache is about to expire",
+       "options": {
+        "off": "Don’t notify",
+        "hint": "Notify only",
+        "compact": "Compact automatically"
+       }
+      },
+      "value": "compact"
+     },
+     {
+      "key": "idleCompactMinTokens",
+      "type": "number",
+      "default": 120000,
+      "min": 30000,
+      "max": 1000000,
+      "group": "context",
+      "label": "自动压缩的起点（token）",
+      "en": {
+       "label": "Automatic compaction threshold (tokens)"
+      },
+      "value": 120000
+     },
+     {
+      "key": "memoryDream",
+      "type": "bool",
+      "default": true,
+      "group": "memory",
+      "label": "空闲时整理记忆",
+      "en": {
+       "label": "Tidy up memory while idle"
+      },
+      "value": true
+     },
+     {
+      "key": "deferTools",
+      "type": "bool",
+      "default": true,
+      "group": "context",
+      "label": "不常用的工具按需加载说明",
+      "en": {
+       "label": "Load instructions for rarely used tools on demand"
+      },
+      "value": true
+     },
+     {
+      "key": "subagentLadder",
+      "type": "bool",
+      "default": true,
+      "group": "dispatch",
+      "label": "按难度分档选择模型",
+      "en": {
+       "label": "Difficulty-based model selection"
+      },
+      "value": true
+     },
+     {
+      "key": "subagentDispatch",
+      "type": "text",
+      "default": "",
+      "group": "dispatch",
+      "label": "子 agent 调度偏好",
+      "maxLen": 2000,
+      "en": {
+       "label": "Subagent dispatch preferences"
+      },
+      "value": ""
+     },
+     {
+      "key": "inlineVisualizations",
+      "type": "bool",
+      "default": true,
+      "group": "chat",
+      "label": "对话内交互图表",
+      "en": {
+       "label": "Inline interactive charts"
+      },
+      "value": true
+     },
+     {
+      "key": "collab.newSessionPolicy",
+      "type": "enum",
+      "default": "ask",
+      "group": "collab",
+      "label": "dimensio 发起新会话",
+      "options": [
+       {
+        "value": "ask",
+        "label": "先询问"
+       },
+       {
+        "value": "direct",
+        "label": "立即开始"
+       },
+       {
+        "value": "onRequest",
+        "label": "仅在明确要求时"
+       }
+      ],
+      "en": {
+       "label": "When dimensio starts new sessions",
+       "options": {
+        "ask": "Ask first",
+        "direct": "Start right away",
+        "onRequest": "Only on request"
+       }
+      },
+      "value": "ask"
+     },
+     {
+      "key": "collab.inbound",
+      "type": "enum",
+      "default": "accept",
+      "group": "collab",
+      "label": "其他会话发来的消息",
+      "options": [
+       {
+        "value": "accept",
+        "label": "立即接收"
+       },
+       {
+        "value": "hold",
+        "label": "先存着，等我在那个会话里发话时一起带上"
+       },
+       {
+        "value": "refuse",
+        "label": "拒收"
+       }
+      ],
+      "en": {
+       "label": "Messages from other sessions",
+       "options": {
+        "accept": "Accept",
+        "hold": "Hold them until I next write in that session",
+        "refuse": "Decline"
+       }
+      },
+      "value": "accept"
+     },
+     {
+      "key": "collab.maxAutoTurns",
+      "type": "number",
+      "default": 10,
+      "min": 1,
+      "max": 20,
+      "group": "collab",
+      "label": "会话间自动续跑轮次上限",
+      "en": {
+       "label": "Limit on automatic back-and-forth between sessions"
+      },
+      "value": 10
+     },
+     {
+      "key": "workspace.view",
+      "type": "bool",
+      "default": true,
+      "group": "workspace",
+      "label": "让 agent 看到我正在看的文件",
+      "en": {
+       "label": "Let the agent see the file I'm viewing"
+      },
+      "value": true
+     },
+     {
+      "key": "workspace.draft",
+      "type": "bool",
+      "default": true,
+      "group": "workspace",
+      "label": "允许 agent 读取未保存的草稿",
+      "en": {
+       "label": "Allow the agent to read unsaved drafts"
+      },
+      "value": true
+     },
+     {
+      "key": "workspace.terminal",
+      "type": "enum",
+      "default": "type",
+      "group": "workspace",
+      "label": "agent 使用共享终端",
+      "options": [
+       {
+        "value": "type",
+        "label": "可读取屏幕并输入"
+       },
+       {
+        "value": "read",
+        "label": "仅读取屏幕"
+       },
+       {
+        "value": "off",
+        "label": "不允许"
+       }
+      ],
+      "en": {
+       "label": "Agent use of the shared terminal",
+       "options": {
+        "type": "Read the screen and type",
+        "read": "Read the screen only",
+        "off": "Not allowed"
+       }
+      },
+      "value": "type"
+     },
+     {
+      "key": "autoFixPullRequests",
+      "type": "bool",
+      "default": false,
+      "group": "git",
+      "label": "自动修复拉取请求",
+      "adminOnly": true,
+      "en": {
+       "label": "Auto-fix pull requests"
+      },
+      "value": false
+     },
+     {
+      "key": "attribution",
+      "type": "enum",
+      "default": "default",
+      "group": "git",
+      "label": "评审回复署名",
+      "options": [
+       {
+        "value": "default",
+        "label": "带 dimensio 署名"
+       },
+       {
+        "value": "none",
+        "label": "不署名"
+       }
+      ],
+      "adminOnly": true,
+      "en": {
+       "label": "Review reply attribution",
+       "options": {
+        "default": "Sign as dimensio",
+        "none": "No signature"
+       }
+      },
+      "value": "default"
+     },
+     {
+      "key": "branchPrefix",
+      "type": "text",
+      "default": "dimensio",
+      "group": "git",
+      "label": "分支前缀",
+      "maxLen": 40,
+      "adminOnly": true,
+      "en": {
+       "label": "Branch prefix"
+      },
+      "value": "dimensio"
+     },
+     {
+      "key": "debugMode",
+      "type": "bool",
+      "default": false,
+      "group": "debug",
+      "adminOnly": true,
+      "label": "调试模式",
+      "en": {
+       "label": "Debug mode"
+      },
+      "value": false
+     },
+     {
+      "key": "exampleNewSwitch",
+      "type": "bool",
+      "default": false,
+      "group": "chat",
+      "label": "示例新开关",
+      "en": {
+       "label": "Example new switch"
+      },
+      "value": false
+     },
+     {
+      "key": "exampleOther",
+      "type": "enum",
+      "default": "a",
+      "group": "lab",
+      "label": "示例新选项",
+      "options": [
+       {
+        "value": "a",
+        "label": "甲"
+       },
+       {
+        "value": "b",
+        "label": "乙"
+       }
+      ],
+      "en": {
+       "label": "Example new choice",
+       "options": {
+        "a": "A",
+        "b": "B"
+       }
+      },
+      "value": "a"
+     }
+    ]
+   }
+  },
+  "GET /api/harness/api/memory/overview": {
+   "unrecorded": "读它会把 dimensio 拉起来，不许录；逐个字段对着 harness/server/routes/memory.ts 的 /api/memory/overview，只用到各条的 status 与 declaredStatus 核对",
+   "body": {
+    "buckets": [
+     {
+      "id": "global",
+      "items": [
+       {
+        "id": "m-active-0",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-1",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-2",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-3",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-4",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-5",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-6",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-7",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-8",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-proposed-0",
+        "title": "示例记忆",
+        "status": "proposed",
+        "declaredStatus": "proposed"
+       },
+       {
+        "id": "m-proposed-1",
+        "title": "示例记忆",
+        "status": "proposed",
+        "declaredStatus": "proposed"
+       }
+      ]
+     },
+     {
+      "id": "site",
+      "items": [
+       {
+        "id": "m-active-0",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-1",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-2",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-3",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       },
+       {
+        "id": "m-active-4",
+        "title": "示例记忆",
+        "status": "active",
+        "declaredStatus": "active"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "GET /api/harness/api/mcp": {
+   "unrecorded": "读它会把 dimensio 拉起来，不许录；逐个字段对着 harness/server/mcp.ts 的 mcpStatus() 核对",
+   "body": {
+    "connectors": [
+     {
+      "id": "c1",
+      "key": "docs",
+      "name": "示例文档",
+      "transport": "http",
+      "status": "ready",
+      "tools": 6
+     },
+     {
+      "id": "c2",
+      "key": "board",
+      "name": "示例看板",
+      "transport": "stdio",
+      "status": "failed",
+      "tools": 0,
+      "error": "无法连接"
+     }
+    ]
+   }
+  },
+  "GET /api/harness/api/commands": {
+   "unrecorded": "读它会把 dimensio 拉起来，不许录；逐个字段对着 harness/server/commands.ts 的 commandList() 核对",
+   "body": {
+    "skills": [
+     {
+      "name": "示例一",
+      "description": "示例"
+     },
+     {
+      "name": "示例二",
+      "description": "示例"
+     },
+     {
+      "name": "示例三",
+      "description": "示例"
+     }
+    ]
+   }
+  },
+  "GET /api/harness/api/sessions": {
+   "unrecorded": "读它会把 dimensio 拉起来，不许录；逐个字段对着 harness/server/routes/sessions.ts 的 GET /api/sessions，只用到 id、title、updatedAt 核对",
+   "body": [
+    {
+     "id": "s1",
+     "title": "整理示例站点的导航",
+     "updatedAt": "2026-12-22T14:05:00Z"
+    },
+    {
+     "id": "s2",
+     "title": "",
+     "updatedAt": "2026-12-21T09:30:00Z"
+    },
+    {
+     "id": "s3",
+     "title": "示例脚本：批量改名",
+     "updatedAt": "2026-12-19T20:12:00Z"
+    }
+   ]
+  },
+  "GET /api/claude/dispatch?scope=dimensio": {
+   "unrecorded": "dimensio 那份的落点要它自己的实例来算，实例里没有；策略与图谱的字段照实例里 Claude 那份的回包，follow、claude 两处对着 src/routes/dispatch.mjs 与 runtime/dispatch-dimensio.mjs 的 claudeSummary() 核对",
+   "body": {
+    "ok": true,
+    "scope": "dimensio",
+    "policy": {
+     "v": 1,
+     "enabled": true,
+     "follow": true,
+     "scope": {
+      "workflow": true,
+      "subagent": true,
+      "session": false
+     },
+     "activeId": "s-example1",
+     "strategies": [
+      {
+       "id": "s-example1",
+       "name": "默认",
+       "floors": {
+        "top": null,
+        "hard": null,
+        "normal": null,
+        "light": null
+       },
+       "overrides": {
+        "top": null,
+        "hard": null,
+        "normal": null,
+        "light": null
+       },
+       "note": "",
+       "createdAt": 1790000000000,
+       "updatedAt": 1790000000000
+      }
+     ],
+     "rev": 3
+    },
+    "preview": {
+     "basis": "dimensio",
+     "tiers": [
+      {
+       "key": "top",
+       "title": "最难",
+       "use": "最难的裁决、最终验证",
+       "floor": 60.1,
+       "floorDefault": 60.1,
+       "source": "chart",
+       "short": false,
+       "overrideSkipped": false,
+       "pick": {
+        "model": "zhipu:glm-example-max",
+        "label": "GLM 示例 Max",
+        "effort": "max",
+        "ii": 61.6,
+        "cost": 15.8,
+        "basis": "api",
+        "provider": "GLM 示例 Max"
+       },
+       "agentTool": null
+      },
+      {
+       "key": "hard",
+       "title": "难",
+       "use": "设计取舍、难排查的问题",
+       "floor": 54.3,
+       "floorDefault": 54.3,
+       "source": "chart",
+       "short": false,
+       "overrideSkipped": false,
+       "pick": {
+        "model": "deepseek:v-example",
+        "label": "DeepSeek 示例",
+        "effort": "max",
+        "ii": 55.1,
+        "cost": 1.49,
+        "basis": "api",
+        "provider": "DeepSeek 示例"
+       },
+       "agentTool": null
+      },
+      {
+       "key": "normal",
+       "title": "常规",
+       "use": "常规实现、一般审查",
+       "floor": 37,
+       "floorDefault": 37,
+       "source": "chart",
+       "short": false,
+       "overrideSkipped": false,
+       "pick": {
+        "model": "kimi:k-example",
+        "label": "Kimi 示例",
+        "effort": "high",
+        "ii": 37.7,
+        "cost": 0.253,
+        "basis": "api",
+        "provider": "Kimi 示例"
+       },
+       "agentTool": null
+      },
+      {
+       "key": "light",
+       "title": "机械",
+       "use": "检索、读文件、机械改动、格式整理",
+       "floor": 24.7,
+       "floorDefault": 24.7,
+       "source": "chart",
+       "short": false,
+       "overrideSkipped": false,
+       "pick": {
+        "model": "mimo:flash-example",
+        "label": "MiMo 示例 Flash",
+        "effort": "high",
+        "ii": 26.3,
+        "cost": 0.0736,
+        "basis": "api",
+        "provider": "MiMo 示例 Flash"
+       },
+       "agentTool": null
+      }
+     ],
+     "candidates": [
+      {
+       "model": "zhipu:glm-example-max",
+       "label": "GLM 示例 Max",
+       "effort": "max",
+       "ii": 55.1,
+       "cost": 1.49,
+       "basis": "api",
+       "provider": "GLM 示例 Max",
+       "creator": "Zhipu"
+      },
+      {
+       "model": "deepseek:v-example",
+       "label": "DeepSeek 示例",
+       "effort": "xhigh",
+       "ii": 53.6,
+       "cost": 0.909,
+       "basis": "api",
+       "provider": "DeepSeek 示例",
+       "creator": "DeepSeek"
+      },
+      {
+       "model": "kimi:k-example",
+       "label": "Kimi 示例",
+       "effort": "high",
+       "ii": 47.6,
+       "cost": 0.519,
+       "basis": "api",
+       "provider": "Kimi 示例",
+       "creator": "Moonshot"
+      },
+      {
+       "model": "mimo:flash-example",
+       "label": "MiMo 示例 Flash",
+       "effort": "medium",
+       "ii": 44.7,
+       "cost": 0.368,
+       "basis": "api",
+       "provider": "MiMo 示例 Flash",
+       "creator": "Xiaomi"
+      },
+      {
+       "model": "zhipu:glm-example-max",
+       "label": "GLM 示例 Max",
+       "effort": "low",
+       "ii": 31.8,
+       "cost": 0.152,
+       "basis": "api",
+       "provider": "GLM 示例 Max",
+       "creator": "Zhipu"
+      },
+      {
+       "model": "deepseek:v-example",
+       "label": "DeepSeek 示例",
+       "effort": "max",
+       "ii": 52,
+       "cost": 1.47,
+       "basis": "api",
+       "provider": "DeepSeek 示例",
+       "creator": "DeepSeek"
+      },
+      {
+       "model": "kimi:k-example",
+       "label": "Kimi 示例",
+       "effort": "xhigh",
+       "ii": 46.4,
+       "cost": 0.607,
+       "basis": "api",
+       "provider": "Kimi 示例",
+       "creator": "Moonshot"
+      },
+      {
+       "model": "mimo:flash-example",
+       "label": "MiMo 示例 Flash",
+       "effort": "high",
+       "ii": 37.7,
+       "cost": 0.253,
+       "basis": "api",
+       "provider": "MiMo 示例 Flash",
+       "creator": "Xiaomi"
+      },
+      {
+       "model": "zhipu:glm-example-max",
+       "label": "GLM 示例 Max",
+       "effort": "medium",
+       "ii": 27.9,
+       "cost": 0.124,
+       "basis": "api",
+       "provider": "GLM 示例 Max",
+       "creator": "Zhipu"
+      },
+      {
+       "model": "deepseek:v-example",
+       "label": "DeepSeek 示例",
+       "effort": "low",
+       "ii": 23.1,
+       "cost": 0.0838,
+       "basis": "api",
+       "provider": "DeepSeek 示例",
+       "creator": "DeepSeek"
+      },
+      {
+       "model": "kimi:k-example",
+       "label": "Kimi 示例",
+       "effort": "max",
+       "ii": 34.1,
+       "cost": 0.204,
+       "basis": "api",
+       "provider": "Kimi 示例",
+       "creator": "Moonshot"
+      },
+      {
+       "model": "mimo:flash-example",
+       "label": "MiMo 示例 Flash",
+       "effort": "xhigh",
+       "ii": 31.2,
+       "cost": 0.117,
+       "basis": "api",
+       "provider": "MiMo 示例 Flash",
+       "creator": "Xiaomi"
+      }
+     ],
+     "unrated": [],
+     "poolPlans": [],
+     "chart": {
+      "source": "builtin",
+      "generated": "2026-12-21",
+      "hasPlanPoints": false
+     }
+    },
+    "canEdit": true,
+    "canImport": true,
+    "claude": {
+     "activeId": "s-example2",
+     "name": "均衡",
+     "enabled": true,
+     "rev": 5,
+     "note": "检索交给最便宜的一档。",
+     "overrides": {
+      "top": null,
+      "hard": null,
+      "normal": null,
+      "light": null
+     }
+    }
+   }
+  },
+  "GET /api/harness/dimensio": {
+   "unrecorded": "它在查版本以外还会顺手去问发布源；字段照实例里 /api/harness/claude 的回包，没有时间就会再查一次，所以写成刚查过",
+   "body": {
+    "agent": "dimensio",
+    "name": "dimensio",
+    "current": "1.42.0",
+    "parts": [],
+    "latest": "1.43.0",
+    "latestParts": [],
+    "newer": true,
+    "behind": null,
+    "checkedAt": 4102477200000,
+    "checkError": null,
+    "source": "server",
+    "path": "D:/示例/harness",
+    "update": {
+     "can": true,
+     "how": "",
+     "restart": false,
+     "cancel": false
+    },
+    "job": null,
+    "autoUpdate": null
+   }
+  }
+ },
+ "writes": {
+  "dimensio.permissionMode": {
+   "request": "POST /api/harness/api/config",
+   "body": {
+    "permissionMode": "$next"
+   }
+  },
+  "dimensio.access": {
+   "request": "POST /api/harness/api/config",
+   "body": {
+    "access": "$next"
+   }
+  },
+  "dimensio.workspace": {
+   "request": "POST /api/harness/api/config",
+   "body": {
+    "workspace": "$next"
+   }
+  },
+  "dimensio.promptSuggestions": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "promptSuggestions": "$next"
+    }
+   }
+  },
+  "dimensio.aiTitles": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "aiTitles": "$next"
+    }
+   }
+  },
+  "dimensio.awayDecision": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "awayDecision": "$next"
+    }
+   }
+  },
+  "dimensio.autoArchiveDays": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "autoArchiveDays": "$next"
+    }
+   }
+  },
+  "dimensio.quickRetention": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "quickRetention": "$next"
+    }
+   }
+  },
+  "dimensio.jobNotify": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "jobNotify": "$next"
+    }
+   }
+  },
+  "dimensio.cacheExpiry": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "cacheExpiry": "$next"
+    }
+   }
+  },
+  "dimensio.idleCompactMinTokens": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "idleCompactMinTokens": "$next"
+    }
+   }
+  },
+  "dimensio.memoryDream": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "memoryDream": "$next"
+    }
+   }
+  },
+  "dimensio.deferTools": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "deferTools": "$next"
+    }
+   }
+  },
+  "dimensio.inlineVisualizations": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "inlineVisualizations": "$next"
+    }
+   }
+  },
+  "dimensio.collab.newSessionPolicy": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "collab.newSessionPolicy": "$next"
+    }
+   }
+  },
+  "dimensio.collab.inbound": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "collab.inbound": "$next"
+    }
+   }
+  },
+  "dimensio.collab.maxAutoTurns": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "collab.maxAutoTurns": "$next"
+    }
+   }
+  },
+  "dimensio.workspace.view": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "workspace.view": "$next"
+    }
+   }
+  },
+  "dimensio.workspace.draft": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "workspace.draft": "$next"
+    }
+   }
+  },
+  "dimensio.workspace.terminal": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "workspace.terminal": "$next"
+    }
+   }
+  },
+  "dimensio.autoFixPullRequests": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "autoFixPullRequests": "$next"
+    }
+   }
+  },
+  "dimensio.attribution": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "attribution": "$next"
+    }
+   }
+  },
+  "dimensio.branchPrefix": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "branchPrefix": "$next"
+    }
+   }
+  },
+  "dimensio.debugMode": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "debugMode": "$next"
+    }
+   }
+  },
+  "dimensio.exampleNewSwitch": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "exampleNewSwitch": "$next"
+    }
+   }
+  },
+  "dimensio.exampleOther": {
+   "request": "POST /api/harness/api/prefs",
+   "body": {
+    "values": {
+     "exampleOther": "$next"
+    }
+   }
+  }
+ },
+ "unclaimed": [
+  "dimensio.exampleNewSwitch",
+  "dimensio.exampleOther"
+ ]
+}

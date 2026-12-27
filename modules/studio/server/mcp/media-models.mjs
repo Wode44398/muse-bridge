@@ -2,11 +2,11 @@
 // 不给 key = 按种类列模型（键、名字、服务、能收的素材、参数键）；给 key = 这一个模型的完整参数说明（取值、默认、生效条件），配音模型带音色。
 // 手机版与桌面版共用（桌面版 owner 固定 'admin'）。只读，不花钱；音色列表可能现问一次上游（只读接口）。
 
-import { publicDispatcher } from '@bridge/core/runtime/public-net.mjs';
+import { dispatcherFor } from '../net.mjs';
 import { catalog, resolveKey, resolvedModel } from '../catalog.mjs';
 import { ensureSchema } from '../discovery/index.mjs';
 import { adapterFor } from '../adapters/index.mjs';
-import { providerSecret, isMemberOwner } from '../providers.mjs';
+import { providerSecret } from '../providers.mjs';
 
 const KIND_NAME = { image: '图像', video: '视频', speech: '配音', music: '音乐' };
 const KINDS = Object.keys(KIND_NAME);
@@ -80,13 +80,13 @@ function summaryLine(m, groupName, isDefault) {
     + (m.custom?.recipe ? ' · 按调用配方调' : m.custom?.over ? ' · 补过参数' : '');
 }
 
-async function voicesOf(hit) {
+async function voicesOf(hit, owner) {
   const a = adapterFor(hit.provider.dialect);
   if (typeof a.voices !== 'function') return null;
   try {
     const v = await a.voices(hit.provider, {
       secret: providerSecret(hit.provider), signal: AbortSignal.timeout(20_000),
-      dispatcher: isMemberOwner(hit.provider.owner) ? publicDispatcher() : undefined,
+      dispatcher: dispatcherFor(hit.provider, owner),
     }, hit.entry.id);
     return Array.isArray(v) && v.length ? v : null;
   } catch { return null; }
@@ -115,7 +115,7 @@ export async function mediaModelsText(owner, { kind, key, q } = {}, { kinds = KI
     const same = new Map();
     for (const s of m.params || []) lines.push(paramLine(s, same));
     if (m.kind === 'speech') {
-      const v = await voicesOf(hit);
+      const v = await voicesOf(hit, owner);
       // 卡上的音色表已经列过（Gemini TTS）就不再重复；ElevenLabs 这类按账号拉的音色才另列
       const listed = (m.params || []).some((s) => s.type === 'voice' && Array.isArray(s.options) && s.options.length);
       if (v && !listed) lines.push('音色（params.voice 或 voice）：' + v.slice(0, 120).map((x) => x.id + (x.label && x.label !== x.id ? '=' + x.label : '')).join(' | ') + (v.length > 120 ? ' …共 ' + v.length + ' 个' : ''));

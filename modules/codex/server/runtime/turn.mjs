@@ -173,6 +173,7 @@ function createTurn(server, { threadId, signal, onText, onCommentary, onMidMessa
     sawFirstUser: false,
     firstUserItemId: null,
     emittedSteerIds: new Set(),
+    pendingSteers: new Map(),   // clientId -> onLost：Codex 收下了、还没真正进这一轮的插话
     usage: null,
     errorMsg: '',
     done: false,
@@ -336,6 +337,9 @@ function createTurn(server, { threadId, signal, onText, onCommentary, onMidMessa
       clearTimeout(turn.interruptTimer);
       if (signal) signal.removeEventListener?.('abort', turn.abort);
       if (server.turns.get(threadId) === turn) server.turns.delete(threadId);
+      const lost = [...turn.pendingSteers.values()];
+      turn.pendingSteers.clear();
+      for (const onLost of lost) { try { onLost(status); } catch {} }
       turn.releaseRequestHandler?.();
       const error = extraError || turn.errorMsg;
       const textOut = turn.finalText.trim() ? turn.finalText : (turn.fallbackText || '');
@@ -360,7 +364,7 @@ function createTurn(server, { threadId, signal, onText, onCommentary, onMidMessa
       // App Server owns the authoritative terminal status. Wait for its
       // turn/completed(interrupted) notification; only use this grace timer if
       // a broken transport never delivers that notification.
-      turn.interruptTimer = setTimeout(() => turn.finish('interrupted', ''), 15_000);
+      turn.interruptTimer = setTimeout(() => { server.runningThreads.delete(threadId); turn.finish('interrupted', ''); }, 15_000);
       turn.interruptTimer.unref?.();
     },
     killTimer: null,
@@ -369,6 +373,9 @@ function createTurn(server, { threadId, signal, onText, onCommentary, onMidMessa
   };
   return { turn, result };
 }
+
+// 成员沙箱里的进程：边界是外面那层沙箱，Codex 自己的命令沙箱在里面建不起来，一律按完全访问跑；「询问」「自动」靠审批策略落实
+const modeIn = (server, sandbox) => (server.seat ? 'danger-full-access' : sandbox);
 
 export class CodexAppServer extends AppServerClient {
   constructor(options) {
@@ -433,6 +440,7 @@ export class CodexAppServer extends AppServerClient {
         const item = params.item || {};
         onStep(turn, method, item);
         if (item.type === 'userMessage') {
+          if (item.clientId) turn.pendingSteers.delete(String(item.clientId));
           turn.emitUserMessage?.(item);
         } else if (item.type === 'agentMessage') {
           const meta = messageMetaOf(item);
@@ -493,7 +501,7 @@ export class CodexAppServer extends AppServerClient {
    * onNotification(method, params)：这一轮的原始通知，在映射之前先给调用方（新事件类型由调用方自己映射）。
    */
   async runTurn({
-    message, threadId, model, effort, serviceTier = null, images, audios, cwd, sandbox = 'workspace-write',
+    message, threadId, model, effort, serviceTier = null, images, audios, cwd, sandbox: wantSandbox = 'workspace-write',
     approvalPolicy = 'never', ephemeral = false, thread = null, turn: turnExtra = null, writableRoots = null,
     onText, onCommentary, onMidMessage, onThinking, onTool, onSteer, onSession, onUsage, onTurnStarted, onNotification, onServerRequest,
     signal, timeoutMs = 0,
@@ -504,7 +512,7 @@ export class CodexAppServer extends AppServerClient {
     }
 
     await this.ensureStarted();
-    const workDir = workDirOf(cwd);
+    const workDir = workDirOf(cwd), sandbox = modeIn(this, wantSandbox);
 
     let foundId = threadId || null;
     if (!foundId || !this.loadedThreads.has(foundId)) {
@@ -617,8 +625,9 @@ export class CodexAppServer extends AppServerClient {
     try { return await job; } finally { if (threadId && this.loadingThreads.get(threadId) === job) this.loadingThreads.delete(threadId); }
   }
 
-  async _loadThread(threadId, { cwd, sandbox = 'workspace-write', approvalPolicy = 'never', model = null, thread = null, ephemeral = false } = {}) {
+  async _loadThread(threadId, { cwd, sandbox: wantSandbox = 'workspace-write', approvalPolicy = 'never', model = null, thread = null, ephemeral = false } = {}) {
     await this.ensureStarted();
+    const sandbox = modeIn(this, wantSandbox);
     if (threadId && this.loadedThreads.has(threadId)) { thread?.onFailed?.(); return threadId; }
     const extra = { ...(thread?.params || {}) };
     if (threadId) delete extra.dynamicTools;
@@ -634,6 +643,8 @@ export class CodexAppServer extends AppServerClient {
     }
     const id = response?.thread?.id || threadId;
     if (!id) { thread?.onFailed?.(); throw new Error('Codex App Server 未返回 thread id'); }
+    // 成员沙箱里的进程：续的得是要的那一条，新建的得真是新的（member/seats.mjs brandNew）
+    if (this.vouch && (threadId ? id !== threadId : !await this.vouch(id))) { thread?.onFailed?.(); throw new Error('Codex 返回的会话编号无效'); }
     try { thread?.onBound?.(id, response?.thread || null); } catch {}
     this.loadedThreads.add(id);
     this.noteThreadSandbox(id, sandbox, response?.sandbox);
@@ -717,16 +728,45 @@ export class CodexAppServer extends AppServerClient {
     };
   }
 
+  /** 分叉也要按这个进程实际用的档给（threads/ops.mjs）。 */
+  sandboxFor(mode) { return modeIn(this, mode); }
+
   /** 在跑的那一轮的 id（steer / interrupt 用）；没有在跑返回 null。 */
   activeTurnId(threadId) {
     const turn = this.turns.get(threadId);
     return turn && !turn.done ? turn.turnId : null;
   }
 
+  /**
+   * 停下在跑的那一轮，但不算用户叫停（等用户答提问用）。收尾以 Codex 的 turn/completed 为准，
+   * 打断已收下、终态却一直不来时才由定时器兜底。
+   */
+  pauseTurn(threadId) {
+    const turn = this.turns.get(threadId);
+    if (!turn || turn.done || turn.aborted || !turn.turnId) return;
+    this._requestRaw('turn/interrupt', { threadId, turnId: turn.turnId }, 10_000).then(() => {
+      if (turn.done || turn.interruptTimer) return;
+      turn.interruptTimer = setTimeout(() => { this.runningThreads.delete(threadId); turn.finish('interrupted', ''); }, 15_000);
+      turn.interruptTimer.unref?.();
+    }, () => {});   // 打断没成（那一轮恰好自己收了）：等它的终态就行
+  }
+
   /** 记下已经经由 bridge steer 广播过的插话 id，避免随后 App Server 推 userMessage 通知时重复发一遍。 */
   noteSteer(threadId, clientId) {
     const turn = this.turns.get(threadId);
     if (turn && !turn.done) turn.noteSteer?.(clientId);
+  }
+
+  /**
+   * 盯住一条已经交给 turn/steer 的插话。Codex 收下只是放进这一轮的待办，等模型下一次采样才真正写进对话；
+   * 在那之前这一轮被打断，它就被悄悄丢掉，历史里也没有。发请求之前调；这一轮收尾时还没见到它就调 onLost(status)。
+   * @returns {() => void} 请求被拒时撤掉
+   */
+  trackSteer(threadId, clientId, onLost) {
+    const turn = this.turns.get(threadId);
+    if (!turn || turn.done) return () => {};
+    turn.pendingSteers.set(clientId, onLost);
+    return () => turn.pendingSteers.delete(clientId);
   }
 
   async deleteThread(threadId) {

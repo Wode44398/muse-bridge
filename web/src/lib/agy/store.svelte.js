@@ -483,6 +483,8 @@ function bindBus() {
       return;
     }
     if (ev.type === 'agy.sessions') { scheduleListSync(400, false); return; }
+    // 成员自己的账号变了（加了、移除了、服主改了开关）：能不能用、额度是谁的，当场跟上
+    if (ev.type === 'own.accounts' && ev.agent === 'agy' && agy.booted) { refreshAgyStatus(false); refreshAgyQuota(); return; }
     if (ev.type === 'agy.projects') {
       refreshAgyProjects({ preserveDefault: true });
       scheduleListSync(400, false);
@@ -819,7 +821,8 @@ function handleStreamEvent(ev) {
     return;
   }
   if (ev.type === 'account_switch') {
-    showToast(agySwitchToastText(ev), { ms: 4200 });
+    if (ev.own) applyAgyStreamEvent(ensureStreamingTurn(), ev);
+    else showToast(agySwitchToastText(ev), { ms: 4200 });
     refreshAgyQuota({ force: true });
     return;
   }

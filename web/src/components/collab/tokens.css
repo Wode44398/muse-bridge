@@ -5,6 +5,8 @@
 /* 详情卡变大的进度（GroupDetail 每帧写在外壳上，只有外壳自己的投影用）：注册成不继承——普通的自定义属性会继承，
    每帧一改，卡里一两百个子元素都要跟着重算样式 */
 @property --dt-sh { syntax: "<number>"; inherits: false; initial-value: 0; }
+/* 明亮主页：玻璃的底是浅的，全局那档三级字色（约三成黑）落在上面只剩 1.6 : 1，块和详情卡里加深一档 */
+.collab-ink:not(.dark) .nc, .collab-ink:not(.dark) > .shell { --i-label3: rgba(29, 27, 24, .58); }
 /* 详情卡整张的平滑圆角路径（GroupDetail 每帧写在外壳上，外壳自己的 clip-path 用）：同样不继承 */
 @property --dt-clip { syntax: "*"; inherits: false; }
 .collab-ink {

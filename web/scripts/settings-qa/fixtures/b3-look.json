@@ -1,0 +1,6 @@
+{
+ "pages": ["device/look"],
+ "replies": {},
+ "writes": {},
+ "linked": {"look.clock": ["look.mode"], "look.mode": ["look.clock"]}
+}

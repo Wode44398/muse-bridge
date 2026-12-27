@@ -1,8 +1,7 @@
 // 输入栏「外部预填」桥（.svelte.js：draft 是 runes 状态，Composer 订阅 nonce 变化把文本灌进输入框）。
 //
 // 为什么用「草稿 + 序号」推送、而不是把 Composer 的 DOM 句柄交出去：输入框是 contenteditable，
-// 同一时刻可能有不止一只 Composer（greeting 态 / chat 态各一只，转场期短暂并存；快照页又是
-// 另一只）——谁在场谁接单；lib 层的调用方（refusalRetry 的「编辑并重试」、日后助手转交等）
+// 同一时刻可能有不止一只 Composer（greeting 态 / chat 态各一只，转场期短暂并存）——谁在场谁接单；lib 层的调用方（refusalRetry 的「编辑并重试」、日后助手转交等）
 // 不需要知道哪只输入栏活着。nonce 单调递增：同一段文本连填两次也要各生效一次。
 export const draft = $state({ text: '', nonce: 0, send: false });
 

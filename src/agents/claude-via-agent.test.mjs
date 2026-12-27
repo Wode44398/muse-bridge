@@ -84,7 +84,7 @@ async function oneTurn(h, ctx, parsed, { internal }) {
     await io.user();
   }, CONTROL);
   const req = { headers: {}, ...(internal ? { [INTERNAL_IDENTITY]: { kind: 'admin' } } : {}) };
-  const viaAgent = viaAgentFor(req, parsed, { isSnap: false });
+  const viaAgent = viaAgentFor(req, parsed);
   const call = h.chat(chatArgs(ctx, parsed.message, { ...(viaAgent ? { viaAgent } : {}) }));
   await h.at(cli, 'user#2');
   await h.releaseWarm(ctx.key, sid);
@@ -93,14 +93,13 @@ async function oneTurn(h, ctx, parsed, { internal }) {
   return { sid, viaAgent };
 }
 
-test('viaAgentFor：只认进程内请求、只认几个 agent id；快照轮不给', () => {
+test('viaAgentFor：只认进程内请求、只认几个 agent id', () => {
   const inner = { [INTERNAL_IDENTITY]: { kind: 'admin' } };
   assert.equal(viaAgentFor(inner, { viaAgent: 'agy' }), 'agy');
   assert.equal(viaAgentFor(inner, { viaAgent: 'dimensio' }), 'dimensio');
   assert.equal(viaAgentFor(inner, { viaAgent: 'claude' }), '');
   assert.equal(viaAgentFor(inner, { viaAgent: 'evil' }), '');
   assert.equal(viaAgentFor({ headers: {} }, { viaAgent: 'agy' }), '', '网络上来的请求不认');
-  assert.equal(viaAgentFor(inner, { viaAgent: 'agy' }, { isSnap: true }), '');
 });
 
 test('agy 经 chat.send 发来的一轮：turn.start / turn.end 带 via，消息改写的 turn.via 也是 agy', async () => {

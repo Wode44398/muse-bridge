@@ -40,18 +40,18 @@
     restarting = true;
     const t0 = Date.now();
     const tick = async () => {
-      try { await api.get('/api/admin/ping'); if (Date.now() - t0 > 3000) { restarting = false; saToast(t('已重启服务')); sa.tick++; return; } } catch {}
-      if (Date.now() - t0 > 120_000) { restarting = false; saToast(t('服务未恢复，请检查服务器日志'), true); return; }
+      try { await api.get('/api/admin/ping'); if (Date.now() - t0 > 3000) { restarting = false; saToast(t('已重启服务器')); sa.tick++; return; } } catch {}
+      if (Date.now() - t0 > 120_000) { restarting = false; saToast(t('服务器未恢复，请检查日志'), true); return; }
       setTimeout(tick, 2000);
     };
     setTimeout(tick, 2500);
   }
   // 快速隧道（临时地址）跟着服务端一起重启、地址必变：确认框里说清楚（经这个临时地址远程连着的，服务端直接回 409）
-  const withQuickNote = (s) => (sa.publicAccess?.mode === 'quick' ? s + ' ' + t('当前使用临时地址，服务端重启后将更换新地址，需同步更新手机 App 与已分享的链接。') : s);
+  const withQuickNote = (s) => (sa.publicAccess?.mode === 'quick' ? s + ' ' + t('当前使用临时地址，服务器重启后将更换新地址，需同步更新手机 App 与已分享的链接。') : s);
   async function restart(mode) {
     if (mode === 'now') {
       const n = info?.liveTurns || 0;
-      if (!(await saConfirm(t('立即重启服务？'), withQuickNote(n ? t('{n} 轮对话正在运行，将被中断；对话记录将保留，之后可继续。所有用户将断开数秒，页面将自动重新连接。', { n }) : t('当前没有运行中的对话。所有用户将断开数秒，页面将自动重新连接。')), { yes: t('立即重启'), danger: !!n }))) return;
+      if (!(await saConfirm(t('立即重启服务器？'), withQuickNote(n ? t('{n} 轮对话正在运行，将被中断；对话记录将保留，之后可继续。所有用户将断开数秒，页面将自动重新连接。', { n }) : t('当前没有运行中的对话。所有用户将断开数秒，页面将自动重新连接。')), { yes: t('立即重启'), danger: !!n }))) return;
     }
     try {
       const r = await api.post('/api/admin/service/restart', { mode });
@@ -70,10 +70,10 @@
     if (v.action === 'check') { srvUpd.act('check'); return; }
     const n = info?.liveTurns || 0;
     const body = v.action === 'update'
-      ? t('由服务端所在电脑上的桌面客户端下载新版本，下载完成后将在所有对话结束时自动安装，服务端将重启一次。')
+      ? t('由服务器所在电脑上的桌面客户端下载新版本，下载完成后将在所有对话结束时自动安装，服务器将重启一次。')
       : t('在服务器上拉取最新代码、安装依赖并重新构建前端，约需数分钟；如有新代码，将在所有对话结束后自动重启。进度见下方「最近日志」。');
     const live = n ? ' ' + t('{n} 轮对话正在运行，不会被中断。', { n }) : '';
-    if (!(await saConfirm(v.action === 'update' ? t('更新服务端？') : t('更新到最新代码？'), withQuickNote(body + live), { yes: t('开始更新') }))) return;
+    if (!(await saConfirm(v.action === 'update' ? t('更新服务器？') : t('更新到最新代码？'), withQuickNote(body + live), { yes: t('开始更新') }))) return;
     await srvUpd.act(v.action);
     if (srvUpd.err) saToast(srvUpd.err, true);
     else if (srvUpd.note) saToast(srvUpd.note);
@@ -109,7 +109,7 @@
           <small>{info.apk.local ? (info.apk.local.source === 'cache' ? t('手机 App 安装包 · 发布页缓存') : t('手机 App 安装包 · 本机构建'))
             : info.apk.mirror?.usable ? t('手机 App 安装包 · OSS 镜像')
             : info.apk.release?.usable ? t('手机 App 安装包 · 公开发布页')
-            : info.apk.mirror?.configured ? (info.apk.mirror.latest ? t('镜像中的安装包版本高于服务端，暂不分发') : t('获取镜像清单失败'))
+            : info.apk.mirror?.configured ? (info.apk.mirror.latest ? t('镜像中的安装包版本高于服务器，暂不分发') : t('获取镜像清单失败'))
             : t('手机 App 安装包 · 此服务器无可用版本')}</small>
         </div>
       {/if}
@@ -119,7 +119,7 @@
       <div class="sa-rows">
         <div class="sa-row" title={srvUpd.st?.notes ? tr(srvUpd.st.notes) : ''}>
           <span class="sa-row-tx">
-            <span>{t('服务端版本')}</span>
+            <span>{t('服务器版本')}</span>
             <small class:warn={updView.tone === 'warn' || !!srvUpd.err}>{updSub}</small>
             {#if updView.how}<small>{updView.how}</small>{/if}
           </span>
@@ -139,12 +139,12 @@
       <div class="sa-rows">
         <div class="sa-row">
           <span class="sa-row-tx">
-            <span>{t('重启服务')}</span>
-            <small>{restarting ? t('正在重启，等待服务恢复…')
+            <span>{t('重启服务器')}</span>
+            <small>{restarting ? t('正在重启，等待服务器恢复…')
               : info.restart?.pending && info.restart?.reason === 'update' ? t('等待空闲：{n} 轮仍在运行，完成后将更新并重启（最长等待 30 分钟）', { n: info.liveTurns })
               : info.restart?.pending ? t('等待空闲：{n} 轮仍在运行，完成后将重启（最长等待 30 分钟）', { n: info.liveTurns })
               : info.supervisor ? t('{by}：进程退出后将自动启动，所有用户将断开数秒', { by: supervisedBy(info.supervisor) })
-              : t('未检测到守护进程（systemd / Docker / pm2），重启后服务不会自动恢复，请在服务器上操作')}</small>
+              : t('未检测到守护进程（systemd / Docker / pm2），重启后服务器不会自动恢复，请在服务器本机上操作')}</small>
           </span>
           {#if info.supervisor && !restarting}
             {#if info.restart?.pending}

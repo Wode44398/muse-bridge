@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
 import { agyDataDirsOf } from './acp/index.mjs';
 
 export const OUTSIDE_OF_PROJECT = 'outside-of-project';
@@ -88,6 +89,8 @@ function readOutsideIds(file) {
 /** 这个身份名下，官方客户端里不选项目发起的会话 id 集合 */
 export function outsideProjectIds(ctx, dataDirs = agyDataDirsOf(ctx)) {
   const out = new Set();
+  // 进沙箱的成员没有官方客户端里发起的会话；他的库也不在服务进程里打开（member/db.mjs）
+  if (boxed(ctx)) return out;
   for (const dir of dataDirs || []) {
     if (!dir) continue;
     for (const id of readOutsideIds(path.join(dir, 'conversation_summaries.db'))) out.add(id);

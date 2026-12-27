@@ -380,7 +380,7 @@ function codexMember(parent, title, { working = true } = {}) {
 const memberEnds = (m, parent, text) => F.familyAgentTurnEnded(ctx, 'codex', { sessionId: m.id, family: { origin: { kind: 'spawn', from: [parent] }, calls: [m.call] } }, { status: 'done', text });
 const boardOfMsg = (msg) => { const i = String(msg).indexOf('<group-board'); return i < 0 ? '' : String(msg).slice(i); };
 
-test('11 规划者空闲被唤醒：成员的调用记录还是 running 时，这一包的摘要里它已是「已回报」、交了 1；下一次唤醒（状态已正常更新）不重复附分工表', async () => {
+test('11 规划者空闲被唤醒：成员的调用记录还是 running 时，这一包的摘要里它已是「已回报」、等规划者处理；下一次唤醒（状态已正常更新）不重复附分工表', async () => {
   const undo = registerCollabDriver(codex);
   try {
   // 空闲那条路要等子会话都停下才唤醒（官方规矩），所以两个成员此刻都不在跑；看的是「调用记录还是 running」那一刻
@@ -393,7 +393,7 @@ test('11 规划者空闲被唤醒：成员的调用记录还是 running 时，�
   const toP = replays.find((x) => x.body.sessionId === P);
   assert.ok(toP, '规划者被唤醒');
   const b = boardOfMsg(toP.body.message);
-  assert.match(b, /分工（交了 1 \/ 派了 2）/);
+  assert.match(b, /分工（有答复等你处理 1，在干活 1）/);
   assert.match(b, /Codex「审契约」— 已回报/);
   assert.match(b, /Codex「补词条」— 还没回报/);
   assert.doesNotMatch(b, /Codex「审契约」— 还没回报/);
@@ -425,7 +425,7 @@ test('12 规划者正在跑、汇报插进当前这一轮：这一包的摘要�
   memberEnds(m, P, '契约有 2 处要改');
   assert.equal(steered.length, 1, '插进了在跑的那一轮');
   const b = boardOfMsg(steered[0]);
-  assert.match(b, /分工（交了 1 \/ 派了 2）/);
+  assert.match(b, /分工（有答复等你处理 1，在干活 1）/);
   assert.match(b, /Codex「审契约」— 已回报/);
   assert.match(b, /Codex「补词条」— 运行中/);
   assert.equal(codex.sessions.get(m.id).st, 'working', '插入那一刻它在跑表里还是 working');

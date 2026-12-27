@@ -2,10 +2,13 @@
 // 外加 bridge 会话侧车 sessions-meta.json 里记的模型——老版本 agy 的转录步骤不带 model，核心解析器（src/runtime/usage-stats/agy.mjs）拿它兜底。
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
 import { agyDataDirsOf } from './acp/index.mjs';
+import { settleData } from './member/records.mjs';
 
 export async function agyUsageSource(ctx) {
-  const models = {};
+  const models = {}, member = boxed(ctx);
+  await settleData(ctx);
   if (ctx?.agyDir) {
     try {
       const store = JSON.parse(await readFile(path.join(ctx.agyDir, 'sessions-meta.json'), 'utf8'));
@@ -15,5 +18,5 @@ export async function agyUsageSource(ctx) {
       }
     } catch {}
   }
-  return { dataDirs: agyDataDirsOf(ctx), models };
+  return { dataDirs: agyDataDirsOf(ctx), models, noDb: !!member };
 }

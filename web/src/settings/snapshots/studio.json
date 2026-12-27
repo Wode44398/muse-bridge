@@ -1,0 +1,348 @@
+{
+ "未登录的网页": {},
+ "成员的手机": {
+  "agents/studio | agent:studio": [
+   "[common] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.common：panel AgentCommon",
+   "[all] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.pages：panel AgentPages"
+  ],
+  "agents/studio/services ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[list] ? 非（studio.viaHub）",
+   "studio.services：panel studio/Services",
+   "studio.services › studio.addService",
+   "[shared] ? studio.shared",
+   "studio.shared：panel studio/Services"
+  ],
+  "agents/studio/new ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.defaults.image：choice",
+   "studio.defaults.video：choice",
+   "studio.defaults.speech：choice",
+   "studio.defaults.music：choice"
+  ],
+  "agents/studio/storage ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.autoSave：toggle",
+   "studio.saveDir：text ? studio.autoSave"
+  ]
+ },
+ "完全信任成员的网页": {
+  "agents/studio | agent:studio": [
+   "[common] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.common：panel AgentCommon",
+   "[all] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.pages：panel AgentPages"
+  ],
+  "agents/studio/services ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[list] ? 非（studio.viaHub）",
+   "studio.services：panel studio/Services",
+   "studio.services › studio.addService",
+   "[shared] ? studio.shared",
+   "studio.shared：panel studio/Services"
+  ],
+  "agents/studio/new ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.defaults.image：choice",
+   "studio.defaults.video：choice",
+   "studio.defaults.speech：choice",
+   "studio.defaults.music：choice"
+  ],
+  "agents/studio/storage ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.autoSave：toggle",
+   "studio.saveDir：text ? studio.autoSave"
+  ]
+ },
+ "管理员的手机": {
+  "agents/studio | agent:studio": [
+   "[setup] | who:admin",
+   "studioSetup.install：action agents.install.studio ? agents.need.studio = \"install\" 且 agents.remote.studio",
+   "studioSetup.upload：link → plugins/manage@pages ? agents.need.studio = \"install\" 且 非（agents.remote.studio）",
+   "studioSetup.login：link → shared/models ? agents.need.studio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.common：panel AgentCommon",
+   "[all] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.pages：panel AgentPages"
+  ],
+  "agents/studio/services ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[hub] ? who:admin 且 studio.viaHub",
+   "studio.hub：link → shared/models",
+   "[vertex] ? who:admin 且 非（studio.viaHub） 且 studio.vertex",
+   "studio.vertex：panel studio/Import",
+   "studio.vertex › studio.fromVertex",
+   "[list] ? 非（studio.viaHub）",
+   "studio.services：panel studio/Services",
+   "studio.services › studio.addService",
+   "[shared] ? studio.shared",
+   "studio.shared：panel studio/Services"
+  ],
+  "agents/studio/new ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.defaults.image：choice",
+   "studio.defaults.video：choice",
+   "studio.defaults.speech：choice",
+   "studio.defaults.music：choice"
+  ],
+  "agents/studio/storage ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.autoSave：toggle",
+   "studio.saveDir：text ? studio.autoSave"
+  ],
+  "agents/studio/tools ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[agents]",
+   "studio.claudeMedia：toggle",
+   "studio.claudeProactive：toggle ? studio.claudeMedia",
+   "studio.dimensioMedia：toggle",
+   "studio.codexMedia：toggle",
+   "studio.agyMedia：toggle",
+   "studio.apiMedia：toggle",
+   "[kinds]",
+   "studio.agentImage：toggle",
+   "studio.agentVideo：toggle",
+   "studio.agentVideoMaxRes：choice ? studio.agentVideo",
+   "studio.agentSpeech：toggle",
+   "studio.agentMusic：toggle"
+  ],
+  "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
+   "[main]",
+   "studio.safetyHarassment：choice",
+   "studio.safetyHate：choice",
+   "studio.safetySexual：choice",
+   "studio.safetyDangerous：choice"
+  ]
+ },
+ "管理员的桌面客户端，服务器在本机": {
+  "agents/studio | agent:studio": [
+   "[setup] | who:admin",
+   "studioSetup.install：action agents.install.studio ? agents.need.studio = \"install\" 且 agents.remote.studio",
+   "studioSetup.upload：link → plugins/manage@pages ? agents.need.studio = \"install\" 且 非（agents.remote.studio）",
+   "studioSetup.login：link → shared/models ? agents.need.studio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.common：panel AgentCommon",
+   "[all] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.pages：panel AgentPages"
+  ],
+  "agents/studio/services ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[hub] ? who:admin 且 studio.viaHub",
+   "studio.hub：link → shared/models",
+   "[vertex] ? who:admin 且 非（studio.viaHub） 且 studio.vertex",
+   "studio.vertex：panel studio/Import",
+   "studio.vertex › studio.fromVertex",
+   "[list] ? 非（studio.viaHub）",
+   "studio.services：panel studio/Services",
+   "studio.services › studio.addService",
+   "[shared] ? studio.shared",
+   "studio.shared：panel studio/Services"
+  ],
+  "agents/studio/new ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.defaults.image：choice",
+   "studio.defaults.video：choice",
+   "studio.defaults.speech：choice",
+   "studio.defaults.music：choice"
+  ],
+  "agents/studio/storage ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.autoSave：toggle",
+   "studio.saveDir：text ? studio.autoSave"
+  ],
+  "agents/studio/tools ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[agents]",
+   "studio.claudeMedia：toggle",
+   "studio.claudeProactive：toggle ? studio.claudeMedia",
+   "studio.dimensioMedia：toggle",
+   "studio.codexMedia：toggle",
+   "studio.agyMedia：toggle",
+   "studio.apiMedia：toggle",
+   "[kinds]",
+   "studio.agentImage：toggle",
+   "studio.agentVideo：toggle",
+   "studio.agentVideoMaxRes：choice ? studio.agentVideo",
+   "studio.agentSpeech：toggle",
+   "studio.agentMusic：toggle"
+  ],
+  "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
+   "[main]",
+   "studio.safetyHarassment：choice",
+   "studio.safetyHate：choice",
+   "studio.safetySexual：choice",
+   "studio.safetyDangerous：choice"
+  ]
+ },
+ "管理员的桌面客户端，连远端": {
+  "agents/studio | agent:studio": [
+   "[setup] | who:admin",
+   "studioSetup.install：action agents.install.studio ? agents.need.studio = \"install\" 且 agents.remote.studio",
+   "studioSetup.upload：link → plugins/manage@pages ? agents.need.studio = \"install\" 且 非（agents.remote.studio）",
+   "studioSetup.login：link → shared/models ? agents.need.studio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.common：panel AgentCommon",
+   "[all] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.pages：panel AgentPages"
+  ],
+  "agents/studio/services ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[hub] ? who:admin 且 studio.viaHub",
+   "studio.hub：link → shared/models",
+   "[vertex] ? who:admin 且 非（studio.viaHub） 且 studio.vertex",
+   "studio.vertex：panel studio/Import",
+   "studio.vertex › studio.fromVertex",
+   "[list] ? 非（studio.viaHub）",
+   "studio.services：panel studio/Services",
+   "studio.services › studio.addService",
+   "[shared] ? studio.shared",
+   "studio.shared：panel studio/Services"
+  ],
+  "agents/studio/new ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.defaults.image：choice",
+   "studio.defaults.video：choice",
+   "studio.defaults.speech：choice",
+   "studio.defaults.music：choice"
+  ],
+  "agents/studio/storage ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.autoSave：toggle",
+   "studio.saveDir：text ? studio.autoSave"
+  ],
+  "agents/studio/tools ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[agents]",
+   "studio.claudeMedia：toggle",
+   "studio.claudeProactive：toggle ? studio.claudeMedia",
+   "studio.dimensioMedia：toggle",
+   "studio.codexMedia：toggle",
+   "studio.agyMedia：toggle",
+   "studio.apiMedia：toggle",
+   "[kinds]",
+   "studio.agentImage：toggle",
+   "studio.agentVideo：toggle",
+   "studio.agentVideoMaxRes：choice ? studio.agentVideo",
+   "studio.agentSpeech：toggle",
+   "studio.agentMusic：toggle"
+  ],
+  "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
+   "[main]",
+   "studio.safetyHarassment：choice",
+   "studio.safetyHate：choice",
+   "studio.safetySexual：choice",
+   "studio.safetyDangerous：choice"
+  ]
+ },
+ "管理员的网页，服务器关着远程管理": {
+  "agents/studio | agent:studio": [
+   "[setup] | who:admin",
+   "studioSetup.install：action agents.install.studio ? agents.need.studio = \"install\" 且 agents.remote.studio",
+   "studioSetup.upload：link → plugins/manage@pages ? agents.need.studio = \"install\" 且 非（agents.remote.studio）",
+   "studioSetup.login：link → shared/models ? agents.need.studio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.common：panel AgentCommon",
+   "[all] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.pages：panel AgentPages"
+  ],
+  "agents/studio/services ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[hub] ? who:admin 且 studio.viaHub",
+   "studio.hub：link → shared/models",
+   "[vertex] ? who:admin 且 非（studio.viaHub） 且 studio.vertex",
+   "studio.vertex：panel studio/Import",
+   "studio.vertex › studio.fromVertex",
+   "[list] ? 非（studio.viaHub）",
+   "studio.services：panel studio/Services",
+   "studio.services › studio.addService",
+   "[shared] ? studio.shared",
+   "studio.shared：panel studio/Services"
+  ],
+  "agents/studio/new ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.defaults.image：choice",
+   "studio.defaults.video：choice",
+   "studio.defaults.speech：choice",
+   "studio.defaults.music：choice"
+  ],
+  "agents/studio/storage ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.autoSave：toggle",
+   "studio.saveDir：text ? studio.autoSave"
+  ],
+  "agents/studio/tools ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[agents]",
+   "studio.claudeMedia：toggle",
+   "studio.claudeProactive：toggle ? studio.claudeMedia",
+   "studio.dimensioMedia：toggle",
+   "studio.codexMedia：toggle",
+   "studio.agyMedia：toggle",
+   "studio.apiMedia：toggle",
+   "[kinds]",
+   "studio.agentImage：toggle",
+   "studio.agentVideo：toggle",
+   "studio.agentVideoMaxRes：choice ? studio.agentVideo",
+   "studio.agentSpeech：toggle",
+   "studio.agentMusic：toggle"
+  ],
+  "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
+   "[main]",
+   "studio.safetyHarassment：choice",
+   "studio.safetyHate：choice",
+   "studio.safetySexual：choice",
+   "studio.safetyDangerous：choice"
+  ]
+ },
+ "平台托管实例的管理员": {
+  "agents/studio | agent:studio": [
+   "[setup] | who:admin",
+   "studioSetup.install：action agents.install.studio ? agents.need.studio = \"install\" 且 agents.remote.studio",
+   "studioSetup.upload：link → plugins/manage@pages ? agents.need.studio = \"install\" 且 非（agents.remote.studio）",
+   "studioSetup.login：link → shared/models ? agents.need.studio = \"login\" 且 probe:hub",
+   "[common] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.common：panel AgentCommon",
+   "[all] ? agents.need.studio 属于 [\"\",\"login\"]",
+   "studio.pages：panel AgentPages"
+  ],
+  "agents/studio/services ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[hub] ? who:admin 且 studio.viaHub",
+   "studio.hub：link → shared/models",
+   "[vertex] ? who:admin 且 非（studio.viaHub） 且 studio.vertex",
+   "studio.vertex：panel studio/Import",
+   "studio.vertex › studio.fromVertex",
+   "[list] ? 非（studio.viaHub）",
+   "studio.services：panel studio/Services",
+   "studio.services › studio.addService",
+   "[shared] ? studio.shared",
+   "studio.shared：panel studio/Services"
+  ],
+  "agents/studio/new ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.defaults.image：choice",
+   "studio.defaults.video：choice",
+   "studio.defaults.speech：choice",
+   "studio.defaults.music：choice"
+  ],
+  "agents/studio/storage ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"]": [
+   "[main]",
+   "studio.autoSave：toggle",
+   "studio.saveDir：text ? studio.autoSave"
+  ],
+  "agents/studio/tools ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[agents]",
+   "studio.claudeMedia：toggle",
+   "studio.claudeProactive：toggle ? studio.claudeMedia",
+   "studio.dimensioMedia：toggle",
+   "studio.codexMedia：toggle",
+   "studio.agyMedia：toggle",
+   "studio.apiMedia：toggle",
+   "[kinds]",
+   "studio.agentImage：toggle",
+   "studio.agentVideo：toggle",
+   "studio.agentVideoMaxRes：choice ? studio.agentVideo",
+   "studio.agentSpeech：toggle",
+   "studio.agentMusic：toggle"
+  ],
+  "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
+   "[main]",
+   "studio.safetyHarassment：choice",
+   "studio.safetyHate：choice",
+   "studio.safetySexual：choice",
+   "studio.safetyDangerous：choice"
+  ]
+ },
+ "只开一个分页的管理员": {}
+}

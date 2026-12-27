@@ -9,7 +9,7 @@
 // 调用结局的原文也去掉（体积；完整组表到了再补）。另带 spaceName / spaceAgents（这个协作空间的名字与参与名单），
 // 前端总览还没到时据此认出文件夹是不是协作空间。同一个组的摘要在一份响应里只挂在它的第一条会话上，其余只带 gid / role。
 // 只标这一家参与的协作空间里的组（同前端 spaceOfFolder：不参与的文件夹在这一页上与没开协作完全相同）。
-// 这个身份一个协作空间都没有、快照访客、出错：一条都不标（返回 null），列表与原来逐字相同。
+// 这个身份一个协作空间都没有、插件沙箱、出错：一条都不标（返回 null），列表与原来逐字相同。
 import { readSpaces } from './spaces.mjs';
 import { samePath } from './paths.mjs';
 import { groupOfSession, groupById, rememberGroupsCtx } from './groups.mjs';

@@ -1,14 +1,15 @@
 // 模型中心 ⇄ Media Studio 的桥（方案 §3.8；模型中心 v2 契约 §6）。
 //
 // 模型中心（src/runtime/model-hub/）经 getModule('studio')?.hub 调这里增删改「托管服务」：数据仍存在 Studio 自己的注册表
-// （providers.mjs），记录上多 managedBy:'hub' + hubRef:'h-…'。只动主机管理员（owner 'admin'）的服务——模型中心只对管理员开放。
+// （providers.mjs），记录上多 managedBy:'hub' + hubRef:'h-…'。
+// 谁的模型中心只动谁的服务：每个函数第一个参数都是 owner，对外经 hubFor(owner) 绑好（主机那份是 hub）。
 // 托管服务的 id 永远不变（任务、作品历史、默认模型都按 '<服务 id>/<模型 id>' 引用它），收编 / 取消托管都是原地打标去标。
 //
 // 种类：这里进出一律用 Studio 的叫法（配音 = 'speech'）；入参 'voice' 也收（模型中心那边叫 voice），出参由调用方自己换回去。
 // Key：adopt 会回明文 Key（模型中心要把它抄成自己服务的 Key），只在服务端内部流转；别的出参只有 keyTail。
 
 import {
-  HOST_OWNER, hostProviders, getProvider, createProvider, updateProvider, deleteProvider, providerSecret, normalizeProvider,
+  HOST_OWNER, hostProviders, ownedProviders, getProvider, createProvider, updateProvider, deleteProvider, providerSecret, publicProvider, normalizeProvider,
   isManaged, HUB_REF_RE, MODEL_ID_RE, MAX_MODELS, HEADER_RE, RESERVED_HEADERS,
 } from './providers.mjs';
 import { DIALECTS, KINDS, DIALECT_AUTH, AUTH_STYLES, NO_BASEURL, PRESET_BY_ID, hostKinds } from './presets.mjs';
@@ -19,6 +20,7 @@ import { syncProvider } from './discovery/index.mjs';
 import { SCHEMA_DIALECTS } from './discovery/sources.mjs';
 import { dropLog } from './log.mjs';
 import { Agent } from 'undici';
+import { dispatcherFor } from './net.mjs';
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const KIND_NAME = { image: '图像', video: '视频', speech: '配音', music: '音乐' };
@@ -39,7 +41,7 @@ function checkRef(hubRef) {
   if (!HUB_REF_RE.test(s)) throw bad('模型中心服务的 id 不合法');
   return s;
 }
-const findManaged = (hubRef) => hostProviders().find((p) => isManaged(p) && p.hubRef === hubRef) || null;
+const findManaged = (owner, hubRef) => ownedProviders(owner).find((p) => isManaged(p) && p.hubRef === hubRef) || null;
 
 // —— 地址 → 方言 ——
 // 按 host 认官方服务（媒体接口的地址跟文本接口常常不是同一个路径：OpenRouter 文本 /api/v1、fal 文本走 fal.run 等），
@@ -105,18 +107,18 @@ function cleanHeaders(h) {
 const headerList = (h) => Object.entries(h || {}).map(([name, value]) => ({ name, value: String(value) }));
 
 // —— list ——
-/** 主机的全部 Studio 服务（模型中心首页「Media Studio」一栏、收编前挑服务用）。不带 Key，只有 keyTail。 */
-export function list() {
-  return hostProviders().map((p) => {
-    const { key, sa } = providerSecret(p);
+/** 这个人的全部 Studio 服务（模型中心首页「Media Studio」一栏、收编前挑服务用）。不带 Key，只有 keyTail。 */
+function list(owner) {
+  return ownedProviders(owner).map((p) => {
+    const { hasKey: stored, keyTail, hasServiceAccount } = publicProvider(p);   // 有没有存，不是现在给不给用
     const act = activeModels(p);
     const kinds = { image: 0, video: 0, speech: 0, music: 0 };
     for (const m of act) if (m.kind in kinds) kinds[m.kind] += 1;
     // vertex 用 Google 凭据：本机 ADC（主机的 gcloud 登录）或服务账号；本机模型不要 Key
-    const hasKey = p.dialect === 'vertex' ? (p.google?.credMode !== 'json' || !!sa) : p.dialect === 'local' ? true : !!key;
+    const hasKey = p.dialect === 'vertex' ? (p.google?.credMode !== 'json' || !!hasServiceAccount) : p.dialect === 'local' || stored;
     return {
       id: p.id, name: p.name, dialect: p.dialect, preset: p.preset, baseUrl: p.baseUrl, host: hostOf(p.baseUrl),
-      enabled: p.enabled, shared: p.shared, hasKey, keyTail: key ? key.slice(-4) : '',
+      enabled: p.enabled, shared: p.shared, hasKey, keyTail,
       managed: isManaged(p), hubRef: isManaged(p) ? p.hubRef : '',
       kinds, models: act.length,
     };
@@ -149,18 +151,18 @@ function withTimeout(promise, ms) {
  * 只回有种类、且该方言能做的。上游列表拉不到（没有 /models、没填 Key、404…）不算错，只回内置卡；
  * 连不上、超时、Key 被拒抛 Error（message 是人话，status 400 / 502 / 504，code 'auth' | 'network' | 'timeout'）。
  */
-export async function detect({ baseUrl, apiKey, authStyle, headers, dialect, useProxy } = {}) {
+async function detect(owner, { baseUrl, apiKey, authStyle, headers, dialect, useProxy } = {}) {
   const c = connFor(baseUrl, wantedDialect(dialect));
   const host = hostOf(c.baseUrl);
   // 走一遍规范化：地址不合法在这里就报人话（status 400）
   const draft = {
     ...normalizeProvider({ name: host || '模型中心', preset: c.preset, dialect: c.dialect, baseUrl: c.baseUrl, authStyle: studioAuth(c.dialect, c.preset, authStyle), headers: cleanHeaders(headers), models: [] }),
-    id: 'p-draft000', owner: HOST_OWNER,
+    id: 'p-draft000', owner,
   };
   const key = typeof apiKey === 'string' ? apiKey.trim() : '';
   let remote = [];
   try {
-    const got = await withTimeout(Promise.resolve().then(() => adapterFor(c.dialect).listModels(draft, { secret: { key, sa: '' }, signal: AbortSignal.timeout(DETECT_MS), ...(useProxy === false ? { dispatcher: DIRECT } : {}) })), DETECT_MS);
+    const got = await withTimeout(Promise.resolve().then(() => adapterFor(c.dialect).listModels(draft, { secret: { key, sa: '' }, signal: AbortSignal.timeout(DETECT_MS), dispatcher: dispatcherFor(draft, owner) || (useProxy === false ? DIRECT : undefined) })), DETECT_MS);
     remote = Array.isArray(got) ? got : [];
   } catch (e) {
     if (isAuthError(e) || isNetError(e)) throw detectError(e, host, key);
@@ -247,11 +249,11 @@ function hubModels(listIn, cur, conn, skipped) {
 
 // 托管服务的参数 schema 后台刷新（巡检只刷 schema，见 discovery/index.mjs）；单测换成假的，免得真去连上游
 const refreshesSchema = (p) => !!p && p.enabled && (p.dialect === 'openrouter' || SCHEMA_DIALECTS.has(p.dialect));
-const defaultSchemaRefresh = (id) => syncProvider(HOST_OWNER, id, { reason: 'hub' });
+const defaultSchemaRefresh = (id, owner) => syncProvider(owner, id, { reason: 'hub' });
 let schemaRefresh = defaultSchemaRefresh;
 export function _setSchemaRefreshForTests(fn) { schemaRefresh = typeof fn === 'function' ? fn : defaultSchemaRefresh; }
-function kickSchema(id) {
-  try { Promise.resolve(schemaRefresh(id)).catch(() => {}); } catch {}
+function kickSchema(id, owner) {
+  try { Promise.resolve(schemaRefresh(id, owner)).catch(() => {}); } catch {}
 }
 
 /**
@@ -261,10 +263,10 @@ function kickSchema(id) {
  * 没列的停用 / 备选 / 下架条目原样留着，见 hubModels）。
  * 数量上限、地址不合法等校验错误原样抛（status 400）。
  */
-export function upsert(input = {}) {
+function upsert(owner, input = {}) {
   input = input && typeof input === 'object' ? input : {};
   const hubRef = checkRef(input.hubRef);
-  const cur = findManaged(hubRef);
+  const cur = findManaged(owner, hubRef);
   const conn = nextConn(input, cur);
   const dialectChanged = !!cur && cur.dialect !== conn.dialect;
   const connChanged = !cur || dialectChanged || cur.baseUrl !== conn.baseUrl || cur.preset !== conn.preset;
@@ -297,19 +299,19 @@ export function upsert(input = {}) {
     const p = createProvider({
       headers: {}, models: [], ...patch,
       shared: patch.shared === true, autoSync: false, managedBy: 'hub', hubRef,
-    }, HOST_OWNER);
+    }, owner);
     id = p.id; created = true;
   } else {
-    updateProvider(cur.id, patch, HOST_OWNER);
+    updateProvider(cur.id, patch, owner);
     id = cur.id;
   }
 
   // 新建、换地址 / 方言 / Key、加了新模型、重新启用时，后台补一次 schema（OpenRouter 非 GPT 的生图模型缺 schema 会退到 GPT Image 驱动）
-  const next = getProvider(id, HOST_OWNER);
+  const next = getProvider(id, owner);
   const oldIds = new Set((cur?.models || []).map((m) => m.id));
   const gotNew = (next?.models || []).some((m) => !oldIds.has(m.id));
   const reEnabled = !!cur && !cur.enabled && next?.enabled;
-  if (refreshesSchema(next) && (created || connChanged || typeof input.apiKey === 'string' || gotNew || reEnabled)) kickSchema(id);
+  if (refreshesSchema(next) && (created || connChanged || typeof input.apiKey === 'string' || gotNew || reEnabled)) kickSchema(id, owner);
   return { id, dialect: conn.dialect, created, skipped };
 }
 
@@ -321,17 +323,17 @@ export function upsert(input = {}) {
  * （模型中心记进目录当「未添加」，不进它的清单；upsert 也不会动这些条目，见 hubModels）。
  * headers 回模型中心的格式 [{ name, value }]，authStyle 回模型中心的叫法（fal / ElevenLabs 这类没有对应的回 ''）。
  */
-export function adopt(id, hubRef) {
+function adopt(owner, id, hubRef) {
   hubRef = checkRef(hubRef);
-  const p = getProvider(String(id ?? ''), HOST_OWNER);
+  const p = getProvider(String(id ?? ''), owner);
   if (!p) throw bad('没有这个媒体服务', 404);
   if (p.dialect === 'vertex') throw bad('Vertex 服务用的是 Google 云凭据，不能收编进模型中心（在 设置 › 模型中心 的 Vertex 卡里管）');
   if (p.dialect === 'local') throw bad('本机图像模型不用地址和 Key，不能收编进模型中心');
   if (isManaged(p) && p.hubRef !== hubRef) throw bad('这个媒体服务已经由模型中心的另一个服务管理');
-  const other = findManaged(hubRef);
+  const other = findManaged(owner, hubRef);
   if (other && other.id !== p.id) throw bad(`模型中心的这个服务已经托管了媒体服务「${other.name}」`);
-  if (!isManaged(p)) updateProvider(p.id, { managedBy: 'hub', hubRef }, HOST_OWNER);
-  const cur = getProvider(p.id, HOST_OWNER) || p;
+  if (!isManaged(p)) updateProvider(p.id, { managedBy: 'hub', hubRef }, owner);
+  const cur = getProvider(p.id, owner) || p;
   return {
     id: cur.id, name: cur.name, dialect: cur.dialect, preset: cur.preset, baseUrl: cur.baseUrl,
     authStyle: hubAuth(cur.authStyle), headers: headerList(cur.headers), apiKey: providerSecret(cur).key,
@@ -343,19 +345,19 @@ export function adopt(id, hubRef) {
 }
 
 /** 取消托管：去掉 managedBy / hubRef，服务与模型原样留下，变回普通服务。回 { id } | null（没有这个托管服务）。 */
-export function release(hubRef) {
-  const p = findManaged(checkRef(hubRef));
+function release(owner, hubRef) {
+  const p = findManaged(owner, checkRef(hubRef));
   if (!p) return null;
-  updateProvider(p.id, { managedBy: '', hubRef: '' }, HOST_OWNER);
+  updateProvider(p.id, { managedBy: '', hubRef: '' }, owner);
   return { id: p.id };
 }
 
 /** 删除托管服务（同设置页删除：连 Key、巡检状态、调用日志一起清）。回 { id } | null。 */
-export function remove(hubRef) {
-  const p = findManaged(checkRef(hubRef));
+function remove(owner, hubRef) {
+  const p = findManaged(owner, checkRef(hubRef));
   if (!p) return null;
-  deleteProvider(p.id, HOST_OWNER);
-  dropLog(HOST_OWNER, p.id);
+  deleteProvider(p.id, owner);
+  dropLog(owner, p.id);
   return { id: p.id };
 }
 
@@ -413,4 +415,17 @@ export async function syncBuiltin(id) {
   };
 }
 
-export const hub = Object.freeze({ list, dialectFor, detect, upsert, adopt, release, remove, builtins, setBuiltin, syncBuiltin });
+const bound = new Map();   // owner → 绑好的一份
+/** 某个人的那一份桥。内置媒体服务（Vertex、本机）是主机的，成员没有。 */
+export function hubFor(owner) {
+  let b = bound.get(owner);
+  if (!b) {
+    b = Object.freeze({
+      list: () => list(owner), dialectFor, detect: (x) => detect(owner, x), upsert: (x) => upsert(owner, x), adopt: (id, ref) => adopt(owner, id, ref),
+      release: (ref) => release(owner, ref), remove: (ref) => remove(owner, ref), ...(owner === HOST_OWNER ? { builtins, setBuiltin, syncBuiltin } : {}),
+    });
+    bound.set(owner, b);
+  }
+  return b;
+}
+export const hub = hubFor(HOST_OWNER);

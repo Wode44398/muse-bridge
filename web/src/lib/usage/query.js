@@ -14,7 +14,7 @@ export function query(ds, d0, d1) {
   const nb = Math.ceil((h1 - h0) / step);
   const off = nb * step - (h1 - h0);   // 按周分柱时让最后一根在范围末尾收齐
   const bins = Array.from({ length: nb }, (_, i) => ({ h: h0 - off + i * step, step, all: 0, req: 0, a: {}, m: {} }));
-  const q = { d0, d1, days, step, bins, tot: zero(), a: {}, m: {}, x: {}, heat: new Float64Array(168), hour: new Float64Array(24), prev: null };
+  const q = { d0, d1, days, step, bins, tot: zero(), a: {}, m: {}, x: {}, s: {}, heat: new Float64Array(168), hour: new Float64Array(24), prev: null };
   const slotOf = Object.fromEntries(ds.models.map((m) => [m.id, m.slot ? m.id : '_other']));
   const p0 = h0 - (h1 - h0);
   let prev = 0;
@@ -26,6 +26,7 @@ export function query(ds, d0, d1) {
     if (h < h0) { prev += all; continue; }
     const L = ds.lanes[r[1]], mk = slotOf[L.m];
     add(q.tot, r);
+    if (L.side !== undefined) q.s[L.side] = (q.s[L.side] || 0) + all;
     add(q.a[L.a] || (q.a[L.a] = zero()), r);
     add(q.m[mk] || (q.m[mk] = zero()), r);
     add(q.x[L.a + '|' + L.m] || (q.x[L.a + '|' + L.m] = zero()), r);

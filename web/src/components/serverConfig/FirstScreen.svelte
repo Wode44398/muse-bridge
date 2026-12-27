@@ -43,8 +43,8 @@
       <button class="ob-lnk" type="button" bind:this={whereBtn} aria-expanded={whereOpen} onclick={toggleWhere}>{t('二维码位置')}</button>
       {#if whereOpen}
         <div class="card" bind:this={whereCard} role="dialog" aria-label={t('二维码位置')}>
-          <div class="row"><b>{t('桌面客户端')}</b><span>{t('设置 › 连接与更新 › 手机扫码连接，或本机服务端托盘菜单中的「访问信息」')}</span></div>
-          <div class="row"><b>{t('网页版')}</b><span>{t('设置 › 关于 › 供其他设备扫码连接')}</span></div>
+          <div class="row"><b>{t('桌面客户端')}</b><span>{t('设置 › 连接与更新 › 添加设备，或系统托盘菜单中的「访问信息」')}</span></div>
+          <div class="row"><b>{t('网页版')}</b><span>{t('设置 › 关于 › 添加设备')}</span></div>
           <div class="row"><b>{t('Linux 服务器')}</b><span>{t('在服务器终端运行')} <code>bridgectl pair</code></span></div>
         </div>
       {/if}
@@ -62,7 +62,7 @@
         {/each}
       </div>
     {/if}
-    <Btn kind="pri" size="xl" block onclick={onscan}>{@html icon('scan')}{t('扫码连接')}</Btn>
+    <Btn kind="pri" size="xl" block onclick={onscan}>{@html icon('scan')}{t('扫码登录')}</Btn>
     <Btn kind="ghost" size="lg" block onclick={onmanual} label={t('手动填写地址')} />
   </div>
 </div>

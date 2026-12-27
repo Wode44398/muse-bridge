@@ -2,7 +2,7 @@
 //
 // 一、环境变量。服务进程的环境里可能有部署者自己的各种凭据（各家 API key、令牌、云厂商凭据、bridge 的访问令牌……），
 //    以前成员的 Claude CLI 与终端一律 {...process.env} 原样继承。现在分两种：
-//    · 白名单（memberProcessEnv shell:false）：没有命令行的身份——普通档成员、聊天快照访客。只留系统必需项
+//    · 白名单（memberProcessEnv shell:false）：没有命令行的身份——普通档成员、插件沙箱。只留系统必需项
 //      （PATH、SystemRoot、语言、代理、证书……）与 Claude Code 自己的开关；HOME / USERPROFILE / APPDATA / TEMP
 //      指到他自己的目录（<dataDir>/home、<dataDir>/tmp）。他碰不到命令行，这层是纵深防御。
 //    · 剔除（shell:true）：有命令行的成员（Pro / 完全信任档）与成员工作区里开的终端。照常继承（他们的 git、npm、
@@ -11,7 +11,7 @@
 //    CLI 认证要用的那一份（claudeAuthCarry）由 claudeEngineEnv 单独补回去，别的一概不带。
 //    没有命令行的 Claude CLI 还关掉开会话时取 git 状态（CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS），并带一组 git 配置覆盖
 //    （memberGitConfigEnv）：CLI 会在他目录里跑 git，仓库配置是他能写的。理由见 memberEngineBase。
-//    两种模式都带 git 的天花板（GIT_CEILING_DIRECTORIES = 用户根、快照桶总目录）：终端、服务端替成员跑的 git 不会往上
+//    两种模式都带 git 的天花板（GIT_CEILING_DIRECTORIES = 用户根）：终端、服务端替成员跑的 git 不会往上
 //    找到 bridge 自己的仓库（CLI 自己取 git 状态时不认它，所以上一条另外关掉）。
 //    dimensio 的租户进程有自己的一套（modules/dimensio TENANT_ENV_DROP + harness 子进程白名单），不走这里。
 //
@@ -22,8 +22,9 @@
 
 import path from 'node:path';
 import { mkdirSync, realpathSync } from 'node:fs';
-import { NATIVE_ROOT, ROOT } from '../config/index.mjs';
+import { NATIVE_ROOT } from '../config/index.mjs';
 import { resolveNearest, realPathOr, winSegment, winNormalPath } from './real-path.mjs';
+import { boxEnv, boxed } from './member-box.mjs';
 
 const up = (k) => String(k).toUpperCase();
 
@@ -65,12 +66,12 @@ export function cloudClaude(src = process.env) {
   return truthy(src.CLAUDE_CODE_USE_BEDROCK) || truthy(src.CLAUDE_CODE_USE_VERTEX) || truthy(src.CLAUDE_CODE_USE_FOUNDRY);
 }
 
-// git 往上找仓库的天花板：用户根与快照桶的总目录。数据根就是程序目录的部署（源码直跑；开源版默认用户根是
-// <仓库>/users），成员目录与快照桶都在 bridge 自己的 git 工作树里——不设的话，成员目录里没有仓库时 git 会一路找到
-// bridge 的仓库，CLI 开会话时把它的分支、改动文件名、最近的提交写进系统上下文，快照访客问一句就拿到了。
-// 天花板只挡「往上找进这两个目录本身或更上面」，成员自己目录里的仓库照常。
+// git 往上找仓库的天花板：用户根。数据根就是程序目录的部署（源码直跑；开源版默认用户根是
+// <仓库>/users），成员目录在 bridge 自己的 git 工作树里——不设的话，成员目录里没有仓库时 git 会一路找到
+// bridge 的仓库，CLI 开会话时把它的分支、改动文件名、最近的提交写进系统上下文，成员问一句就拿到了。
+// 天花板只挡「往上找进这个目录本身或更上面」，成员自己目录里的仓库照常。
 export function memberGitCeilings() {
-  return [NATIVE_ROOT, path.join(ROOT, 'chat-snapshots')].map((p) => path.resolve(p));
+  return [path.resolve(NATIVE_ROOT)];
 }
 function withCeilings(out, src, ceilings) {
   if (!ceilings || !ceilings.length) return out;
@@ -125,11 +126,11 @@ export function claudeAuthCarry(src = process.env) {
 
 /**
  * 成员身份的 Claude CLI 基础环境（claudeEngineEnv 在它上面再加 CLAUDE_CONFIG_DIR、号池令牌、上游代理）。
- * 没有命令行的（普通档成员、快照访客）再加两样：
+ * 没有命令行的（普通档成员、插件沙箱）再加两样：
  *   · CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1：CLI 开会话时不再取 git 状态写进系统上下文（git status、git log -n 5、
  *     分支）。这是真正起作用的那道闸——CLI（2.1.299 实测源码）找仓库是自己往上逐级找 .git，不认 GIT_CEILING_DIRECTORIES；
  *     跑这几条 git 时还会把环境里的 GIT_CEILING_DIRECTORIES、GIT_CONFIG_COUNT / KEY / VALUE 一并剥掉、换成它自己的。
- *     不关的话：成员目录、快照桶在 bridge 自己的仓库里时（源码直跑），访客一问就拿到 bridge 仓库的分支、改动文件名、
+ *     不关的话：成员目录、插件沙箱在 bridge 自己的仓库里时（源码直跑），一问就拿到 bridge 仓库的分支、改动文件名、
  *     最近的提交；仓库配置里埋了 log.showSignature + gpg.program 时，那条 git log 还会以服务器账户执行它。
  *     他们没有命令行，git 的提交 / PR 说明本来也用不上。
  *   · memberGitConfigEnv：CLI 不经那套剥环境变量的路子直接跑的 git 照样吃这组覆盖（纵深防御）。
@@ -137,17 +138,20 @@ export function claudeAuthCarry(src = process.env) {
  */
 export function memberEngineBase(ctx, src = process.env) {
   const shell = !!(ctx && ctx.shell);
+  // 在沙箱里跑的：环境从白名单起、家目录指到他自己那份，服务进程的认证一样都不带进去（要用服主的号由本机代理代签）
+  const id = boxed(ctx);
+  if (id) return { ...boxEnv(id), ...(shell ? {} : { ...memberGitConfigEnv(), CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1' }) };
   const home = !shell && ctx && ctx.dataDir ? path.join(ctx.dataDir, 'home') : '';
   const noShell = shell ? {} : { ...memberGitConfigEnv(), CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1' };
   return { ...memberProcessEnv(src, { shell, home }), ...claudeAuthCarry(src), ...noShell };
 }
 
-// 终端（claude-term.mjs）：按工作区判断是不是成员的——在用户根或快照桶下面的，走剔除模式。
+// 终端（claude-term.mjs）：按工作区判断是不是成员的——在用户根下面的，走剔除模式。
 const fold = (p) => { const r = path.resolve(String(p || '')); return process.platform === 'win32' ? r.toLowerCase() : r; };
 const under = (root, p) => { const b = fold(root); const a = fold(p); return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep); };
 export function isMemberPath(ws) {
   if (!ws) return false;
-  return under(NATIVE_ROOT, ws) || under(path.join(ROOT, 'chat-snapshots'), ws);
+  return under(NATIVE_ROOT, ws);
 }
 // owner = 池键里的属主（principal.poolRef）：不是主机身份的一律按成员处理；只给路径的老调用方按路径判。
 export function terminalEnv(ws, src = process.env, { owner = '' } = {}) {
@@ -329,7 +333,7 @@ export const memberGitEnv = (src = process.env) => ({ ...memberProcessEnv(src, {
 
 // 服务端替某个工作目录跑 git 时的参数与环境（工作台审阅 routes/claude-dock.mjs、worktree claude-worktrees.mjs、
 // PR runtime/pr-git.mjs、会话家族 runtime/session-family.mjs 共用）：
-//   · 目录在用户根或快照桶下面（成员的，isMemberPath）→ 子命令前加 memberGitArgs，diff / show / log 在子命令后加
+//   · 目录在用户根下面（成员的，isMemberPath）→ 子命令前加 memberGitArgs，diff / show / log 在子命令后加
 //     MEMBER_GIT_DIFF_FLAGS，环境换成 memberGitEnv（剔凭据、带 GIT_CEILING_DIRECTORIES）；
 //   · 主机自己的目录 → 原样（老行为）。
 // args 是 git 后面的全部参数（可以带 -c k=v / -C 目录 这类全局参数在前）；extraEnv 是 GIT_OPTIONAL_LOCKS 这类无害开关。

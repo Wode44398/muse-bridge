@@ -1,6 +1,6 @@
 // 桌面主页静态壁纸的「解码一次、几层共用」（2026-11-27 切明暗掉帧修复）。
 //
-// 之前 GlassScene（WebGL 壁纸 + 玻璃）和 FigmaGlassDock（WebGPU Dock 玻璃）各自 new Image() 加载同一张图，
+// 之前 GlassScene（WebGL 壁纸 + 玻璃）和 WebGPU 的 Dock 玻璃各自 new Image() 加载同一张图，
 // 再分别 texImage2D / drawImage——这两步都会在主线程上【同步】把 JPEG 解码一遍（多洛米蒂 3992×3000，
 // 一次约 90ms），暗→明切一次就在主线程卡两回，外加上传。
 // 现在：fetch 成 Blob → createImageBitmap 在浏览器的解码线程里解好，按 url 缓存这份位图，两层直接拿来上传 / 绘制，

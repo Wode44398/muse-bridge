@@ -14,6 +14,12 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from '../jsonfile.mjs';
+import { fleetManaged } from '../config/fleet.mjs';
+
+// 插件已登记的计划和手动触发的执行都应阻止实例休眠，无需访问插件私有的历史记录。
+const monitoredJobs = new Set();
+export const scheduledPluginJobs = () => [...monitoredJobs].filter((job) => job.enabled).map((job) => job.nextAt);
+export const hasRunningPluginJob = () => [...monitoredJobs].some((job) => job.running);
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
 const MAX_DELAY = 2 ** 31 - 1;
@@ -149,6 +155,10 @@ export function makeScheduleService(ctx) {
     }
 
     jobs.set(name, job);
+    if (fleetManaged()) {
+      monitoredJobs.add(job);
+      ctx.onDispose(() => monitoredJobs.delete(job));
+    }
     ctx.onDispose(() => { clearTimeout(job.timer); jobs.delete(name); });
     if (job.enabled) {
       const last = readRec()[name]?.lastRun || null;

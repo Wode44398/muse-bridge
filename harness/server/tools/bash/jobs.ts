@@ -535,6 +535,9 @@ export function liveJobCount(owner: string): number {
   return ownedJobs(owner).filter((j) => !j.done).length;
 }
 
+/** 所有会话加起来还有几个后台命令在跑（托管实例判断能不能休眠用）。 */
+export const liveJobTotal = (): number => [...jobState.jobs.values()].filter((j) => !j.done).length;
+
 // C4：这个会话已经结束的后台 job（World State 的 jobs 节）。只列结束了的——开跑是模型自己做的，结束它才不知道；
 // 不带耗时之类每轮都变的东西，只在又有 job 结束时才变。模型已经 poll / wait 到结局或自己 kill 的不算新消息，不列。
 export function finishedJobsSummary(owner: string): string {

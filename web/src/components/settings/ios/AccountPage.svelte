@@ -40,6 +40,13 @@
   <div class="hero-name" class:cjk={hasCjk(name)}>{name}</div>
   <div class="hero-sub srvline"><span>{acc.roleLabel}</span>{#if srv.name}<i class="vbar" aria-hidden="true"></i>{#if srv.color}<i class="sdot" style:background={srv.color} aria-hidden="true"></i>{/if}<span class="srv">{srv.name}</span>{/if}</div>
 </div>
+{#if acc.portal}
+  <div class="ig">
+    <button class="r" type="button" onclick={acc.returnToPortal}>
+      <span class="r-main"><span class="r-tx accent">{t('返回成员门户')}</span>{@render chev()}</span>
+    </button>
+  </div>
+{/if}
 <div class="vseg"><Segmented options={[{ value: 'usage', label: t('用量') }, { value: 'account', label: t('账户') }]} value={view} onchange={(v) => (view = v)} label={t('账户')} /></div>
 
 {#if view === 'usage'}

@@ -38,8 +38,10 @@ const STUBS = {
   'lib/bus.js': `export const busOn = () => () => {};`,
   'lib/lastKnown.js': `export const recall = () => undefined; export const remember = () => {}; export const forget = () => {};`,
   'lib/state.svelte.js': `export const me = { kind: 'admin' };`,
+  'lib/whoChange.svelte.js': 'export const onWhoChange = () => {};',
   'lib/i18n.js': `export * from '${realI18n}';`,
   'lib/providerLogos.js': readFileSync(join(webRoot, 'src', 'lib', 'providerLogos.js'), 'utf8'),
+  'lib/latestRead.js': readFileSync(join(webRoot, 'src', 'lib', 'latestRead.js'), 'utf8'),
   'modules/studio/settingsRegistry.js': readFileSync(join(here, 'settingsRegistry.js'), 'utf8').replaceAll('../../../../src/config/studio-settings.mjs', registryUrl),
   'modules/studio/icons.js': readFileSync(join(here, 'icons.js'), 'utf8'),   // 种类字形（设置页与 Studio 共用一套线稿）
 };

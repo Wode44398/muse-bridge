@@ -10,7 +10,7 @@ export function panelPluginOpenItems(P, it) {
   // 手机本地（SAF）与桌面额外授权位置服务端读不到，签不出句柄，不出这一项。
   // 单开对话页（分屏格、拖出的窗口）也不出：那里没有应用分页可落脚，打开应用会把 ui.screen 改走，
   // 而这一页的直播挂载与工作台快捷键都按 ui.screen 判活
-  if (!it.isDir && !P.readonly && !P.guest && !P.isLocal && !P.desktopExtra && !IS_SOLO) {
+  if (!it.isDir && !P.readonly && !P.isLocal && !P.desktopExtra && !IS_SOLO) {
     for (const h of fileHandlersFor(it.name)) {
       L.push({ label: t('用「{name}」打开', { name: fileHandlerTitle(h) }), symbol: 'arrow.up.forward.app',
         onclick: () => { P.menu = null; openFileWithHandler(h, { rel: P.itemRel(it), ws: P.desktopNative ? '' : P.cloudRoot }); } });

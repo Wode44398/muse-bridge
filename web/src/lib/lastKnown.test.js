@@ -34,7 +34,7 @@ const flushTimers = () => new Promise((r) => setTimeout(r, 450));
 const dir = mkdtempSync(join(tmpdir(), 'lastknown-test-'));
 mkdirSync(join(dir, 'lib'));
 writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-writeFileSync(join(dir, 'lib', 'lastKnown.js'), readFileSync(join(here, 'lastKnown.js'), 'utf8'));
+for (const f of ['lastKnown.js', 'latestRead.js']) writeFileSync(join(dir, 'lib', f), readFileSync(join(here, f), 'utf8'));
 writeFileSync(join(dir, 'lib', 'serverProfiles.js'), 'export const cacheNamespace = () => "";');
 writeFileSync(join(dir, 'lib', 'accountVault.js'), 'export const bootCacheTag = () => "";');
 writeFileSync(join(dir, 'lib', 'store.js'), 'export const storeGet = (k) => localStorage.getItem(k);');
@@ -45,7 +45,9 @@ for (const f of ['agentSettings.svelte.js', 'modelHub.svelte.js']) {
 writeFileSync(join(dir, 'lib', 'api.js'), 'export const api = { get: async () => ({}), post: async () => ({}) };');
 writeFileSync(join(dir, 'lib', 'i18n.js'), 'export const t = (s) => s; export const tr = (s) => s;');
 writeFileSync(join(dir, 'lib', 'state.svelte.js'), 'export const me = { kind: "admin" };');
-writeFileSync(join(dir, 'lib', 'claudeProviders.svelte.js'), 'export const cpSummaryText = () => "";');
+writeFileSync(join(dir, 'lib', 'whoChange.svelte.js'), 'export const onWhoChange = () => {};');
+writeFileSync(join(dir, 'lib', 'claudeProviders.svelte.js'), 'export const cp = { own: null }; export const cpSummaryText = () => "";');
+writeFileSync(join(dir, 'lib', 'bus.js'), 'export const busOn = () => () => {};');
 writeFileSync(join(dir, 'lib', 'settingsNav.svelte.js'), 'export const openSettingsFromChat = () => true;');
 
 const LK = await import(pathToFileURL(join(dir, 'lib', 'lastKnown.js')).href);

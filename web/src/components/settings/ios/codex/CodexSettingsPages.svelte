@@ -216,8 +216,9 @@
     </div>
   {:else if cx.effective}
     <div in:swap>
-    <!-- 成员视图：只读的有效档 + 外观 + 自己的已归档对话 -->
+    <!-- 成员视图：自己的账号（外壳经 lead 给，服务器允许时才有）+ 只读的有效档 + 外观 + 自己的已归档对话 -->
     <Meters items={meters} />
+    {#if lead}<div class="ig">{@render lead()}</div>{/if}
     <h2 class="ghead">{t('你的默认设置')}</h2>
     <div class="ig">
       <div class="r">
@@ -299,6 +300,12 @@
       <span class="r-main">
         <span class="r-tx">{t('请求用户输入')}</span>
         <Toggle checked={bh.askUser !== false} onchange={() => behaviorIn('exp', 'askUser', bh.askUser === false)} label={t('请求用户输入')} />
+      </span>
+    </div>
+    <div class="r" data-k="askwait">
+      <span class="r-main">
+        <span class="r-tx">{t('提问后等待回答')}</span>
+        <Toggle checked={bh.askWait !== false} onchange={() => behaviorIn('exp', 'askWait', bh.askWait === false)} label={t('提问后等待回答')} />
       </span>
     </div>
     <div class="r" data-k="goals">

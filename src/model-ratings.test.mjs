@@ -570,7 +570,7 @@ test('ladderPreview：完整形状；第三方按真实地址认 plan（basis pl
     D.saveStrategy(host, { id: 's-00000000', floors: { top: 70 } });
     const p4 = R.ladderPreview(host);
     assert.deepEqual([p4.tiers[0].floor, p4.tiers[0].floorDefault, p4.tiers[0].short, p4.tiers[0].pick.model], [70, 56.5, true, 'opus']);
-    // 快照访客：没有服务清单，照样能算（只剩订阅）
+    // 插件沙箱：没有服务清单，照样能算（只剩订阅）
     const ps = R.ladderPreview({ kind: 'snap', shell: false, snap: { token: 't' } });
     assert.equal(ps.tiers.length, 4);
     assert.ok(ps.candidates.every((c) => c.basis === 'sub'));
@@ -583,7 +583,7 @@ test('ladderPreview：完整形状；第三方按真实地址认 plan（basis pl
   }
 });
 
-test('ladderPreview.poolPlans：只给能改策略的身份、只给去重后的套餐名；快照访客 / 没命令行的成员 / 分享 → []（其余照算）', () => {
+test('ladderPreview.poolPlans：只给能改策略的身份、只给去重后的套餐名；插件沙箱 / 没命令行的成员 / 分享 → []（其余照算）', () => {
   R._setRatingsForTests(RATINGS2);
   D._resetPolicyForTests();
   const cfg = process.env.CLAUDE_CONFIG_DIR;

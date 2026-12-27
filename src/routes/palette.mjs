@@ -27,7 +27,7 @@ function originOf(req) {
   return pickOrigin(host, proto, PUBLIC_ORIGIN);
 }
 
-// 登录用户（管理员 / 成员）才进得来；分享链接、快照访客、没登录的一律不给
+// 登录用户（管理员 / 成员）才进得来；分享链接、插件沙箱、没登录的一律不给
 function callerOf(identify, req, res) {
   const who = identify(req);
   if (!who || who.kind === 'none' || who.kind === 'share') { json(res, 401, { ok: false, error: { code: 'unauthorized', message: 'unauthorized' } }); return null; }

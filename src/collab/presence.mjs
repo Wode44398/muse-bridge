@@ -28,7 +28,8 @@ import { plainOfEnvelope, plainOfTurnStart } from '../runtime/session-family/env
 // 3（第 4 期 G3）：总览多 groups 与 agents[].hint；多了 /api/collab/groups、/board、/group、/group/set、/group/handover、/agents 与总线 collab.groups、collab.agents
 // 4（前端落地方案 S1–S10）：collab.runs 多 groups / groupsRev / wsInfo；step 多 act / obj；need 多 obj / tool；title / userText 去掉信封；
 //    驱动可给 recent(ctx) 补最近结局；多了 GET /api/collab/spaces；兜底问答卡标题「派发确认」
-export const COLLAB_V = 4;
+// 5：工作组能全组暂停 / 继续、已有会话能入组退组（/api/collab/group/pause、resume、member）；组员带 answer / todo / tasks / offline
+export const COLLAB_V = 5;
 
 // 听这些总线事件标脏（契约 4.5）；collab.* 自己发的不在里面，免得自激
 export const WATCHED = new Set(['run.start', 'run.end', 'question', 'agy.run', 'agy.subagents', 'agy.bg_update', 'codex.run', 'notice', 'dimensio.run']);
@@ -218,7 +219,7 @@ function stateOf(key) {
   return s;
 }
 
-/** 记下这个身份的 ctx（推送时要用它问驱动）。快照访客、分享身份不记。 */
+/** 记下这个身份的 ctx（推送时要用它问驱动）。插件沙箱、分享身份不记。 */
 export function rememberCtx(ctx) {
   try {
     if (!ctx || !ctx.key || ctx.snap || (ctx.kind !== 'admin' && ctx.kind !== 'user')) return;

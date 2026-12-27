@@ -182,3 +182,14 @@ usage-ledger.json*
 /harness/prefs.json
 /harness/memory/
 *.apk.release-tmp
+
+# 安装时写的渠道声明、写配置时的临时文件（内容同 config.json）
+/bridge-build.json
+/bridge-build.json.*.tmp
+config.json.tmp
+config.json.*.tmp
+# 网络中断后待自动继续的会话（含重放用的身份头，见 src/runtime/net-resume.mjs）
+claude-net-resume.json
+claude-net-resume.json.tmp
+# 手机性能监控传上来的记录（src/runtime/perf/）
+/perf-log/

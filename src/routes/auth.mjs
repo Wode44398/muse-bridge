@@ -2,7 +2,7 @@
 // against the account store (sets bridge_user session cookie). Registration needs a
 // single-use invite code. /api/auth reports the caller's identity to the page.
 
-import { pluginsOff, pluginOn, pluginUpdates } from '../plugins/state.mjs';
+import { pluginsOff, pluginUpdates } from '../plugins/state.mjs';
 import { can } from '../runtime/principal.mjs';
 import { emitBridgeEvent } from '../plugins/events.mjs';
 import { registerAuthProviderRoutes } from '../plugins/auth-providers.mjs';
@@ -10,6 +10,7 @@ import { readBody } from '../runtime/body.mjs';
 import * as users from '../users.mjs';
 import { contextFor, ownerKey } from '../runtime/identity.mjs';
 import { FEATURES, TOKEN_HASH, DEPLOY } from '../config/index.mjs';
+import { fleetFeature } from './fleet.mjs';
 import { enabledAgents } from '../runtime/agent-status.mjs';
 import { registrationOpen } from '../runtime/policy.mjs';
 import { describeClient } from './pair.mjs';
@@ -41,6 +42,7 @@ function clientIp(req) {
 }
 
 export function registerAuthRoutes(router, { adminCredential, adminGen, identify, getCookie, bearerToken, authCookie, clearAuthCookie, userCookie, clearUserCookie }) {
+  const fleet = fleetFeature();
   // 插件提供的外部登录（plugins/auth-providers.mjs，四期）：/api/auth/providers、/api/auth/ext/{start,callback}
   registerAuthProviderRoutes(router, { userCookie });
   // "Who am I?" — the page polls this on load to decide login vs app.
@@ -69,11 +71,11 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
       hosting: (DEPLOY && DEPLOY.hosting) || 'host',
       // 没登录时给全局已启用的名单：只开了一个 agent 的服务器，访客打开网址就该直接落在那一页的登录框上。
       agents: ctx ? ctx.agents : enabledAgents(),
-      features: { multiUser: FEATURES.multiUser, register: registrationOpen(), remoteAdmin: FEATURES.remoteAdmin },
+      features: { multiUser: FEATURES.multiUser, register: registrationOpen() || (FEATURES.multiUser && users.setupPending()), remoteAdmin: FEATURES.remoteAdmin,
+        ...(fleet && ctx && can(ctx, 'server.manage') ? { fleet } : {}) },
       // 关着的内置功能（插件）：界面据此藏掉对应入口（设置 › 扩展 › 功能扩展里开关）
       // updates：插件市场里有更新的个数（只给主机；只提示、不自动装）
       plugins: { off: pluginsOff(), ...(ctx && can(ctx, 'server.manage') ? { updates: pluginUpdates().length } : {}) },
-      canSnapshot: !!ctx?.canSnapshot && pluginOn('chat-snapshot'),
       service: !!ctx?.service,
       allowCodex: !!ctx?.allowCodex,
       allowAgy: !!ctx?.allowAgy,
@@ -129,7 +131,6 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
   // Register with an invite code; auto-login on success.
   router.on('POST', '/api/register', async (req, res) => {
     if (!FEATURES.multiUser) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '此服务器未开放注册' })); return; }
-    if (!registrationOpen()) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '注册已关闭，请联系管理员为你创建账号' })); return; }
     // 限流：按来源 IP（复用登录的 20 次/15 分钟规则）——堵邀请码爆破（注册端点之前无任何限流）。
     const ipKey = 'ip:' + clientIp(req);
     if (locked(ipKey)) { res.writeHead(429, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '注册尝试过多，请稍后重试' })); return; }
@@ -142,6 +143,18 @@ export function registerAuthRoutes(router, { adminCredential, adminGen, identify
     if (!users.validName(username)) return fail('用户名须为 2–32 位字母、数字、下划线或连字符，且不能以 _ 或 - 开头');
     if (password.length < 8) return fail('密码至少 8 位');
     if (password !== password2) return fail('两次输入的密码不一致');
+    // 迁来的账号设密码：账号早就在了，关了注册也能用
+    const setup = await users.redeemSetup(invite, username, password);
+    if (setup) {
+      if (setup.error) { noteFail(ipKey); return fail(setup.error); }
+      clearFail(ipKey);
+      const tok = users.createSession(setup.id);
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': userCookie(req, tok) });
+      emitBridgeEvent('user.login', { kind: 'user', login: setup.name, id: setup.id, via: 'setup', ip: clientIp(req) });
+      res.end(JSON.stringify({ ok: true, kind: 'user', user: setup.name, token: tok }));
+      return;
+    }
+    if (!registrationOpen()) return fail('注册已关闭，请联系管理员为你创建账号', 403);
     if (users.getUser(username)) return fail('该用户名已存在');
     // Consume the invite only after everything else validates, so a bad form
     // doesn't burn a code. createUser 若仍失败（极小概率竞态/校验），回滚邀请码。

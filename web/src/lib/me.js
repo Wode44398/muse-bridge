@@ -65,5 +65,15 @@ export function quotaMeters(u) {
 /** 花费是怎么算的（订阅号池下不是真花出去的钱）：界面在额度旁边带这一句。 */
 export const costNote = () => t('费用按 API 价格估算；共用订阅账号池时仅反映用量，不代表实际支出。');
 
+/** 向成员提供服务器的 Claude / ChatGPT 订阅、Antigravity 账号：开、关各问一句 @param {boolean} next @param {'claude' | 'chatgpt' | 'agy'} [which] */
+export const askLend = (next, which = 'claude') => (which === 'chatgpt' ? askLendChatgpt(next) : which === 'agy' ? askLendAgy(next) : next ? { title: t('允许成员使用服务器的 Claude 订阅？'), yes: t('允许'), body: t('开通了 Claude 的成员将使用账号池中的订阅账号，用量计入你的订阅。') }
+  : { title: t('不再允许成员使用服务器的 Claude 订阅？'), yes: t('停用'), body: t('成员正在使用该订阅的对话将停止，或改用服务器的 API Key 继续。服务器未配置 API Key 时，成员需使用自己的账号或模型服务。') });
+
+const askLendChatgpt = (next) => (next ? { title: t('允许成员使用服务器的 ChatGPT 订阅？'), yes: t('允许'), body: t('开通了 Codex 的成员将使用账号池中已共享的 ChatGPT 账号，用量计入你的订阅。') }
+  : { title: t('不再允许成员使用服务器的 ChatGPT 订阅？'), yes: t('停用'), body: t('成员正在使用该订阅的对话将停止。已共享的 API Key 账号不受影响；没有共享此类账号时，成员需使用自己的账号。') });
+
+const askLendAgy = (next) => (next ? { title: t('允许成员使用服务器的 Antigravity 账号？'), yes: t('允许'), body: t('开通了 Antigravity 的成员将使用账号池中的 Google 账号，用量计入你的额度。') }
+  : { title: t('不再允许成员使用服务器的 Antigravity 账号？'), yes: t('停用'), body: t('成员正在使用该账号的对话将停止。启用成员沙箱后，成员可使用自己的账号。') });
+
 /** 这个人有没有被设上限（没有的话界面上只说「不限」就行）。 */
 export const hasLimits = (u) => !!u && !u.unlimited && (Object.keys(u.limits || {}).length > 0 || Object.values(u.features || {}).some((v) => v === false));

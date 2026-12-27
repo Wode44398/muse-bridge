@@ -63,7 +63,7 @@
     {/if}
     {#if mismatch}<p class="ccs-n">{t('需要 {want}，当前使用本机的 {have}，部分功能可能无法正常使用。', { want: st.want || '?', have: st.version || '?' })}</p>{/if}
     {#if st.error}<p class="ccs-n" class:err={bad}>{tr(st.error)}</p>{/if}
-    {#if st.state === 'missing'}<p class="ccs-n">{t('未找到 Claude Code {want}。请在运行 Bridge 服务端的电脑上安装，或在服务端 config.json 中通过 claudeCliPath 指定路径。', { want: st.want || '' })}</p>{/if}
+    {#if st.state === 'missing'}<p class="ccs-n">{t('未找到 Claude Code {want}。请在运行 Bridge 服务器的电脑上安装，或在服务器的 config.json 中通过 claudeCliPath 指定路径。', { want: st.want || '' })}</p>{/if}
     {#if canRetry}<button type="button" class="ccs-btn" onclick={retry} disabled={busy}>{busy ? t('正在重试…') : t('重试')}</button>{/if}
   </div>
 {/if}

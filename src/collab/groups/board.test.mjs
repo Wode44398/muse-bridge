@@ -130,7 +130,7 @@ test('看板摘要块：只给规划者；整块 → 都没变不给 → 只有�
   assert.match(first, new RegExp(`^<group-board group="${id}" rev="\\d+">`));
   assert.match(first, /<\/group-board>$/);
   assert.match(first, /你是工作组「主页协作通览（用户定）」的规划者/);
-  assert.match(first, /分工（交了 0 \/ 派了 2）/);
+  assert.match(first, /分工（在干活 2）/);
   assert.match(first, /计划：/);
   assert.match(first, /mcp__bridge__call/);
   assert.ok(first.length <= G.BLOCK_MAX);
@@ -141,7 +141,7 @@ test('看板摘要块：只给规划者；整块 → 都没变不给 → 只有�
   G.invalidateGroups(ctx);
   const second = G.boardBlock(ctx, 'claude', P);
   assert.match(second, /已回报：契约有 2 处要改/);
-  assert.match(second, /交了 1 \/ 派了 2/);
+  assert.match(second, /分工（有答复等你处理 1，在干活 1）/);
   assert.doesNotMatch(second, /计划/, '只有分工表变了：不重复计划');
   sentOk();
   G.setBoard(ctx, { by: me(P), decide: '契约先改 rev 字段' });

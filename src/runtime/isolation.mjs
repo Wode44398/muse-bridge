@@ -4,11 +4,11 @@
 //   L1 逻辑隔离：路径围栏 + SDK 禁用命令行 + 账号各自的目录与会话。所有平台都有，也是原生 Windows 能做到的上限。
 //                只有「普通档」（没有命令行）的隔离是真的；完全信任档的命令行、终端、浏览器跑在服务进程的同一个系统账户下，
 //                能读到服务器上所有人的数据和全部凭据——等同管理员。
-//   L2 进程隔离：SDK 自带的 sandbox（Linux bubblewrap / macOS seatbelt），终端与浏览器另行包装。尚未接入（S2-16）。
+//   L2 进程隔离：成员沙箱（runtime/member-box.mjs，Linux）：每个成员的全部进程只看得到自己的目录、进程与网络。
+//                自检通过才算；开了却用不了时成员的进程一律不起，不会退回 L1 照跑。
 //   L3 容器隔离：每人一个容器（spawnClaudeCodeProcess），终端和浏览器在同一个容器里。尚未接入（S2-17）。
 //
-// 今天所有形态都停在 L1：Docker 镜像里所有成员也是同一个 uid，只把成员和宿主隔开了，成员之间并没有隔开。
-// 接入 L2 / L3 后在这里按自检结果升级，控制台与档位闸门跟着变，调用方不用改。
+// 没开成员沙箱的形态都停在 L1：Docker 镜像里所有成员也是同一个 uid，只把成员和宿主隔开了，成员之间并没有隔开。
 // 纯函数（只看平台与容器标记），任何模块都能放心 import。
 import { existsSync } from 'node:fs';
 
@@ -28,15 +28,15 @@ function inContainer(env, exists) {
  *   fullTrustIsolated：完全信任档是否在系统层被隔开（L2 / L3 才是）；false = 完全信任等同管理员。
  *   issuable：这一隔离等级下「放心发」的档位。不在里面的档位控制台默认不发，要发得管理员逐个确认。
  */
-export function isolationInfo({ platform = process.platform, env = process.env, exists = existsSync } = {}) {
-  const lv = LEVELS.L1;
+export function isolationInfo({ platform = process.platform, env = process.env, exists = existsSync, boxed = false } = {}) {
+  const lv = boxed ? LEVELS.L2 : LEVELS.L1;
   return {
     level: lv.id,
     label: lv.label,
     labelEn: lv.labelEn,
     platform,
     container: platform !== 'win32' && inContainer(env, exists),
-    fullTrustIsolated: false,
-    issuable: ['user'],
+    fullTrustIsolated: boxed,
+    issuable: boxed ? ['user', 'pro'] : ['user'],
   };
 }

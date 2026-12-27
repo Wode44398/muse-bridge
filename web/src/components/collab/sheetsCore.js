@@ -3,7 +3,7 @@
 //
 // 文案口径（memory/feedback_ui_copy_neutral_graphical）：只用中性术语，不出现口头话；服务端的报错原文是口语，
 // 不直接上界面——按状态码与原文里的关键词归到下面这几句（原文只拿来分辨是哪一种，比较用的中文行尾标 i18n-ignore）。
-import { t } from '../../lib/i18n.js';
+import { t, tc } from '../../lib/i18n.js';
 import { AGENT_ORDER, agentName, isAgent, parseRef } from '../../lib/collab/agents.js';
 
 /** 目标的字数上限（服务端 groups/lifecycle 的 LIMITS.GOAL）。 */
@@ -146,19 +146,53 @@ export function createErrorText(e, agent = '', { waitedMs = 0 } = {}) {
       // 开会话那一步结果不确定（等满 90 秒等）：服务端在原文后面接了「工作组还没建」、留着占位等那条会话晚到认领。
       // 明确失败（模型名不对、并发上限……）不带这句、也不留占位：按状态码归普通的失败
       if (s >= 500 && /工作组还没建/.test(msg)) return unconfirmed();   // i18n-ignore 匹配服务端原文
-      if (s >= 500) return t('创建工作组失败：服务端异常');
+      if (s >= 500) return t('创建工作组失败：服务器异常');
       return t('创建工作组失败（{code}）', { code: s });
   }
 }
 
+// 整组操作与入组 / 退组失败的说明；归不进来的回 ''，走 groupErrorText 后面的通用那几句
+function groupActError(s, msg, op) {
+  // 老服务端没有这几条接口：404 的原文里既没提工作组也没提会话
+  if (s === 404) return /会话/.test(msg) ? t('会话不存在') : /不在这个组/.test(msg) ? t('此会话不在该工作组中') : /工作组/.test(msg) ? t('工作组不存在') : t('当前服务器不支持此操作');   // i18n-ignore 匹配服务端原文
+  if (op === 'join') {
+    if (/派生关系/.test(msg)) return t('此会话与该工作组存在派生关系，无法加入');   // i18n-ignore 匹配服务端原文
+    if (/已经是工作组|已经在这个组|是这个组的规划者/.test(msg)) return t('此会话已属于工作组');   // i18n-ignore 匹配服务端原文
+    if (/没有规划者/.test(msg)) return t('工作组待接任，暂无法加入');   // i18n-ignore 匹配服务端原文
+    if (/同一协作空间/.test(msg)) return t('仅可加入同一协作空间内的工作组');   // i18n-ignore 匹配服务端原文
+    if (/暂不支持入组/.test(msg)) return t('该会话暂不支持加入工作组');   // i18n-ignore 匹配服务端原文
+    if (s === 403) return t('当前账号或协作空间不允许此会话加入');
+    return s === 503 ? '' : t('加入工作组失败');
+  }
+  if (op === 'leave') return s === 409 ? t('此会话由工作组派出，无法退出') : s === 503 ? '' : t('退出工作组失败');
+  if (s === 403) return t('当前账号无法修改此工作组');
+  if (op === 'resume') return s === 409 ? t('工作组未处于暂停状态') : s === 503 ? '' : t('继续工作组失败');
+  return s === 409 ? t('项目对话的工作组请在项目中暂停') : s === 503 ? '' : t('暂停工作组失败');
+}
+const GROUP_ACTS = new Set(['pause', 'resume', 'join', 'leave']);
+
 /**
- * 工作组详情里各项操作失败的说明。op = 'goal' | 'strict' | 'handover' | 'archive' | 'load'；agent = 接任者那一家（接任时）。
+ * 全组暂停 / 继续之后没做到的那几条会话的说明；都做到了回 ''。r = 接口的返回，act = 'pause' | 'resume'。
+ * 名字最多列 3 个：提示条只有一两行。nameOf(ref)：接口没给标题时从视图里取。
+ */
+export function unmovedText(r, act = 'pause', nameOf = null) {
+  const left = arr(r && r.members).filter((m) => m && (act === 'resume' ? m.ok === false : m.stopped === false));
+  if (!left.length) return '';
+  const names = left.slice(0, 3).map((m) => { const p = parseRef(m.ref); return clipTitle(m.title || (nameOf && nameOf(m.ref)) || m.name || (p ? agentName(p.agent) : ''), 14); }).filter(Boolean).join(t('、'));
+  if (act === 'resume') return left.length > 3 ? t('{names} 等 {n} 个会话未恢复', { names, n: left.length }) : t('{names} 未恢复', { names });
+  return left.length > 3 ? t('{names} 等 {n} 个会话未停止', { names, n: left.length }) : t('{names} 未停止', { names });
+}
+
+/**
+ * 工作组详情里各项操作失败的说明。op = 'goal' | 'strict' | 'handover' | 'archive' | 'load' | 'pause' | 'resume' | 'join' | 'leave'；
+ * agent = 接任者那一家（接任时）。
  */
 export function groupErrorText(e, op = '', agent = '') {
   const s = statusOf(e), msg = serverMsg(e), name = agentName(agent);
   if (!s) return t('无法连接服务器');
   if (viaGateway(e)) return t('连接中断，结果未确认');
   if (s === 401) return t('登录已失效');
+  if (GROUP_ACTS.has(op)) { const x = groupActError(s, msg, op); if (x) return x; }
   if (s === 404) return op === 'handover' && /会话/.test(msg) ? t('会话不存在') : t('工作组不存在');   // i18n-ignore 匹配服务端原文
   if (op === 'strict' && s === 409) {
     if (/项目对话/.test(msg)) return t('项目对话的工作组始终开启此设置');   // i18n-ignore 匹配服务端原文
@@ -179,7 +213,7 @@ export function groupErrorText(e, op = '', agent = '') {
       return t('请求无效');
     }
     if (s === 403) return /参与/.test(msg) ? t('此协作空间未启用 {agent}', { agent: name }) : t('当前账号无法使用 {agent}', { agent: name });   // i18n-ignore 匹配服务端原文
-    if (s === 501) return t('当前服务端不支持接任');
+    if (s === 501) return t('当前服务器不支持接任');
     if (s === 503) return t('无法确认会话状态');
     if (s >= 500) return t('接任失败');
   }
@@ -256,11 +290,15 @@ const NEED_WORD = { permission: () => t('待批准'), question: () => t('待回�
  * 调用状态（被停止）看成员记录：通览里的行不带 call。
  */
 export function memberState(m, row = null) {
+  // 有答复请规划者决定：比它此刻在不在跑更要紧（在跑、在等用户、出错的照原来的写）
+  const ask = row ? row.todo === 'ask' : !!(m && m.todo && m.answer && m.answer.kind === 'ask' && m.live !== 'working');
   if (row && row.st) {
+    if (ask && (row.st === 'seen' || row.st === 'idle' || row.st === 'bg' || row.st === 'paused')) return { st: row.st, word: tc('collab', '待规划者确认') };
     const call = row.call || (m && m.call) || null;
     switch (row.st) {
       case 'run': return { st: 'run', word: t('运行中') };
-      case 'bg': return { st: 'bg', word: row.step?.bgPhase ? row.step.t : row.step?.w === 'reports' ? t('等待回报') : t('后台运行中') };
+      case 'paused': return { st: 'paused', word: t('已暂停') };
+      case 'bg': return { st: 'bg', word: row.step?.w === 'offline' ? row.step.t : row.step?.bgPhase && !row.step.task ? row.step.t : row.step?.w === 'reports' ? t('等待回报') : t('后台运行中') };
       case 'need': return { st: 'need', word: (NEED_WORD[row.need && row.need.kind] || NEED_WORD.question)() };
       case 'done': return { st: 'done', word: t('已完成') };
       case 'err': return { st: 'err', word: call && call.state === 'stopped' ? t('已停止') : t('失败') };
@@ -269,6 +307,7 @@ export function memberState(m, row = null) {
     }
   }
   if (!m) return { st: 'idle', word: '' };
+  if (ask) return { st: m.reported ? 'seen' : m.live === 'background' ? 'bg' : 'idle', word: tc('collab', '待规划者确认') };
   if (m.live === 'working') return { st: 'run', word: t('运行中') };
   if (m.live === 'background') return { st: 'bg', word: t('后台运行中') };
   if (m.reported) return { st: 'seen', word: t('已回报') };

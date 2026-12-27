@@ -84,6 +84,12 @@ function adoptPool(res) {
   keep();
 }
 
+// 新设置外壳（settings/ext/agy）自己发请求、自己判断成败，结果从这两个口子记进来：旧外壳看的是同一份
+export function adoptAgyPool(res) { adoptPool(res); agyPool.ok = true; agyPool.loaded = true; agyPool.snap = false; }
+export function adoptAgyUsage(res) { if (res?.usage && typeof res.usage === 'object') { agyPool.usage = res.usage; keep(); } agyPool.usageLoaded = true; }
+/** 这个身份没有账号池：快照作废 */
+export function dropAgyPool() { forget('agyPool'); Object.assign(agyPool, { snap: false, accounts: [], usage: {}, router: null }); }
+
 export const routerStrategy = () => agyPool.router?.settings?.strategy || 'smart';
 export const smartRouting = () => !!agyPool.router?.settings?.enabled && routerStrategy() === 'smart';
 export const routerEnabled = () => !!agyPool.router?.settings?.enabled;
@@ -117,13 +123,7 @@ export function loadAgyPool({ usage = true, forceUsage = false } = {}) {
       clearErr();
       if (usage) loadAgyPoolUsage(forceUsage);
     } catch (e) {
-      if (gone(e)) {
-        forget('agyPool');
-        agyPool.snap = false;
-        agyPool.accounts = [];
-        agyPool.usage = {};
-        agyPool.router = null;
-      }
+      if (gone(e)) dropAgyPool();
       if (!agyPool.loaded) agyPool.ok = false;
       setErr(e, t('读取账号池状态失败'));
     } finally {

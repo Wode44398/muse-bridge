@@ -7,6 +7,7 @@ import { t, tr } from '../../../lib/i18n.js';
 import { signIn, signUp, signInToken, signOut, recentUsers, forgetUser, savedAccounts, switchTo, parkCurrent, forgetAccount } from '../../../lib/account.js';
 import { fetchAdminAccess, saveAdminAccess, onAdminAccess } from '../../../lib/adminAccess.js';
 import { isOffline } from '../../../lib/server.js';
+import { fleetPortal, returnToPortal } from '../../../lib/fleetPortal.js';
 import { loadAuthProviders } from '../../../lib/authProviders.svelte.js';
 import { roleLabelOf } from '../../../lib/settings/common.js';
 import { shownName as shownNameOf } from '../../../lib/profile.svelte.js';
@@ -124,6 +125,7 @@ export function createAccount(S) {
     get pair() { return pairing.pair; }, get pairCtl() { return pairing.pairCtl; }, get pairMsg() { return pairing.pairMsg; },
     get pw() { return pwc.form; }, set pw(v) { pwc.form = v; }, get pwDone() { return pwc.done; }, set pwDone(v) { pwc.done = v; }, savePw: () => pwc.save(),
     get acctAsk() { return acctAsk; }, set acctAsk(v) { acctAsk = v; }, get acctBusy() { return acctBusy; }, acctConfirm,
+    get portal() { return fleetPortal(); }, returnToPortal,
     openWorkspaceFromAcct, openScanFromAcct,
   };
 }

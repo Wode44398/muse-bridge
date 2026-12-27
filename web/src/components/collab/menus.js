@@ -3,7 +3,7 @@
 // 手势用现成的 lib/longPress.js 的 longPress action（长按与右键同一个出口，自己吞掉随后的 click）。通览上不加任何看得见的控件。
 //
 //   行（rowMenu）：任意一行「打开会话」；已完成 / 失败且未读的「标为已读」；规划者「工作组详情」「归档」；
-//                 成员「设为规划者」（直达接任确认）；规划者空缺的那一行「工作组详情」（落在接任那一步）「归档」。
+//                 规划者另有「暂停全组」/「继续全组」（host.ctlOf 给了才出）；成员「设为规划者」（直达接任确认）、加入进来的「退出工作组」；规划者空缺的那一行「工作组详情」（落在接任那一步）「归档」。
 //   卡头（spaceMenu）：协作空间「新建目标」「协作设置…」「关闭协作」；没开协作的工作空间「开启协作」；临时对话没有菜单。
 //
 // 拆两层：*Spec 只给「出哪几项」（纯函数，node --test 直接测）；rowMenu / spaceMenu 再接上文案、图标与处理函数。
@@ -12,6 +12,7 @@ import { t } from '../../lib/i18n.js';
 import { isAgent } from '../../lib/collab/agents.js';
 import { seenRefsFor } from '../../lib/collab/viewCore.js';
 import { groupErrorText, clipTitle } from './sheetsCore.js';
+import { GROUP_ICONS } from './groupIcons.js';
 
 // 线稿图标（符号表里没有的几样）：24 格、1.7 线宽，同 HomeEntryMenu 的那几枚
 const ARCHIVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.2"/><path d="M5 9v8.8A1.7 1.7 0 0 0 6.7 19.5h10.6A1.7 1.7 0 0 0 19 17.8V9"/><path d="M10 12.8h4"/></svg>';   // i18n-ignore 图标
@@ -30,20 +31,21 @@ function promotable(s, G) {
 }
 
 /**
- * 一行的菜单出哪几项（按出现的先后）：'open' | 'read' | 'group' | 'promote' | 'archive'。
- * 这一行不在视图里回 []（调用方据此不弹菜单）。
+ * 一行的菜单出哪几项（按出现的先后）：'open' | 'read' | 'group' | 'pause' | 'resume' | 'promote' | 'leave' | 'archive'。
+ * 这一行不在视图里回 []（调用方据此不弹菜单）。act = 这个组此刻的整组操作（'pause' | 'resume' | ''），member = 服务端有没有退组的接口。
  */
-export function rowMenuSpec(view, sid) {
+export function rowMenuSpec(view, sid, { act = '', member = false } = {}) {
   const s = view && view.sess && view.sess[sid];
   if (!s) return [];
   const G = s.group && view.groups ? view.groups[s.group] : null;
   // 规划者空缺的那一行：没有会话可开，点它与菜单都进工作组详情的接任那一步
-  if (s.need && s.need.kind === 'vacant') return G ? ['group', 'archive'] : [];
+  if (s.need && s.need.kind === 'vacant') return G ? ['group', ...(act ? [act] : []), 'archive'] : [];
   const out = [];
   if (isAgent(s.agent)) out.push('open');
   if (UNREAD.has(s.st) && s.unreadAt > 0) out.push('read');
-  if (s.role === 'planner' && G) out.push('group');
+  if (s.role === 'planner' && G) { out.push('group'); if (act) out.push(act); }
   if (promotable(s, G)) out.push('promote');
+  if (member && s.joined && G) out.push('leave');
   if (s.role === 'planner' && G) out.push('archive');
   return out;
 }
@@ -64,6 +66,7 @@ const DEFAULT_DEPS = {
   openAgentSession: async (o) => (await import('../../lib/collab/open.js')).openAgentSession(o),
   markSeen: async (items) => (await import('../../lib/collab/hub.svelte.js')).markSeen(items),
   setGroup: async (body) => (await import('../../lib/collab/api.js')).setGroup(body),
+  moveMember: async (gid, ref, on) => (await import('../../lib/collab/groupActs.svelte.js')).moveMember(gid, ref, on),
   setSpace: async (body) => (await import('../../lib/collab/api.js')).setSpace(body),
   confirm: async (msg, o) => (await import('../../lib/dialogs.js')).uiConfirm(msg, o),
   toast: async (text, kind) => (await import('../../lib/toast.svelte.js')).showToast(text, kind),
@@ -81,12 +84,14 @@ function withSeps(items, ids) {
 /**
  * 一行的菜单：{ title, fullTitle, items }（items 直接交给 HomeEntryMenu / MorphMenu）；没有可出的项回 null。
  *   title 截到菜单头两行以内（目标最长 200 字，整段放上去会占五六行）；fullTitle 是全文（给读屏 / 悬停，看宿主怎么接）。
- *   host = { openGroup(gid, { page: 'main' | 'handover', to? }) }（工作组详情由 CollabHome 挂；to = 预选的接任者 ref，直达接任确认）
+ *   host = { openGroup(gid, { page: 'main' | 'handover', to? }), ctlOf?(G) → { act, busy, run } | null, canMove? }（工作组详情由 CollabHome 挂；to = 预选的接任者 ref，直达接任确认）
  *   opts.el   = longPress 的 onTrigger 给的那个元素（行的容器或 .hit）：「打开会话」从这一行长出分页、返回时收回到它
  *   opts.deps = 换掉处理函数用的数据层与对话框（单测）
  */
 export function rowMenu(view, sid, host = {}, { el = null, deps = null } = {}) {
-  const ids = rowMenuSpec(view, sid);
+  const row = view && view.sess ? view.sess[sid] : null;
+  const ctl = row && row.group && typeof host.ctlOf === 'function' ? host.ctlOf(view.groups[row.group]) : null;
+  const ids = rowMenuSpec(view, sid, { act: ctl ? ctl.act : '', member: !!host.canMove });
   if (!ids.length) return null;
   const D = { ...DEFAULT_DEPS, ...(deps || {}) };
   const s = view.sess[sid];
@@ -110,6 +115,9 @@ export function rowMenu(view, sid, host = {}, { el = null, deps = null } = {}) {
       label: t('设为规划者'), icon: PLANNER,
       onclick: () => host.openGroup?.(G.id, { page: 'handover', to: s.ref }),
     },
+    pause: { label: t('暂停全组'), icon: GROUP_ICONS.pause, disabled: !!(ctl && ctl.busy), onclick: () => ctl.run() },
+    resume: { label: t('继续全组'), icon: GROUP_ICONS.resume, disabled: !!(ctl && ctl.busy), onclick: () => ctl.run() },
+    leave: { label: t('退出工作组'), icon: GROUP_ICONS.leave, onclick: () => D.moveMember(G.id, s.ref, false) },
     archive: {
       label: t('归档'), icon: ARCHIVE, destructive: true,
       onclick: () => archiveGroup(G, D),

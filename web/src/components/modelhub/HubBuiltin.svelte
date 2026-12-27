@@ -6,12 +6,14 @@
   // 打开插件面板的写法同 HubHome 的插件行：桌面 / 网页推设置里的 plg-<id>，安卓 App 交给原生另起的 WebView。
   import SToggle from '../settings/SToggle.svelte';
   import BuiltinModels from './BuiltinModels.svelte';
-  import { hubPost } from '../../lib/modelHub.svelte.js';
+  import { hubPost, hubUi } from '../../lib/modelHub.svelte.js';
   import { cp, loadProviders, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { openSettings } from '../../lib/settingsNav.svelte.js';
   import { pluginPanels, watchPluginPanels, openPluginStandalone, inAndroidApp, panelTitle } from '../../lib/pluginPanels.svelte.js';
-  import { uiAlert, uiConfirm } from '../../lib/dialogs.js';
+  import { uiAlert } from '../../lib/dialogs.js';
+  import { hubConfirm } from './confirm.svelte.js';
+  import HubHead from './HubHead.svelte';
   import { t, tr } from '../../lib/i18n.js';
 
   let { builtin, onClose, dirtyOut = $bindable(false) } = $props();
@@ -31,8 +33,8 @@
   async function openPlugin() {
     if (!panel) return;
     // 桌面 / 网页要先关掉这张面板才能推设置页：有没保存的开关先问一句（安卓另起 WebView，这张面板留着）
-    if (!inAndroidApp() && dirtyOut && !(await uiConfirm(t('放弃未保存的更改？')))) return;
-    if (inAndroidApp()) { openPluginStandalone(panel.id, { title: panelTitle(panel) }).catch((e) => uiAlert(tr(e?.body?.error || e?.message || String(e)), { type: 'error' })); return; }
+    if (!inAndroidApp() && dirtyOut && !(await hubConfirm(t('放弃未保存的更改？'), hubUi.look ? { danger: true, okLabel: t('放弃') } : undefined))) return;
+    if (inAndroidApp()) { openPluginStandalone(panel.id, { title: panelTitle(panel) }).catch((e) => { const why = tr(e?.body?.error || e?.message || String(e)); if (hubUi.look) showToast(why, 'err'); else uiAlert(why, { type: 'error' }); }); return; }
     onClose?.();
     openSettings('plg-' + panel.id);
   }
@@ -52,7 +54,7 @@
   }
 </script>
 
-<div class="body">
+<div class="body" data-lk-scroll><HubHead />
   {#if managed}
     <button type="button" class="mgd" disabled={!panel} onclick={openPlugin}
       aria-label={panel ? t('打开 {name}', { name: panelTitle(panel) || managed.pluginName }) : undefined}>

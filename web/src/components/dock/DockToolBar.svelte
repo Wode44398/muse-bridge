@@ -8,8 +8,7 @@
   // `?oldglass` 退回原来的纯毛玻璃；鼠标设备（电脑浏览器、桌面壳）一律扁平实底（.flat）。
   import { session } from '../../lib/state.svelte.js';
   import { toggleRail, railVisible } from '../../lib/sessionRail.svelte.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
-  import { dock, toggleDockView, closeDock, ensureDockMeta, claudeHost, claudeTools, dockSnapMode, browserMountedNow } from '../../lib/dock.svelte.js';
+  import { dock, toggleDockView, closeDock, ensureDockMeta, claudeHost, claudeTools, browserMountedNow } from '../../lib/dock.svelte.js';
   import { toolAllowed } from '../../lib/dock/tools.js';
   import { bgHoldNow } from '../../lib/chat.svelte.js';
   import { dockIcon } from '../../lib/dockIcons.js';
@@ -25,7 +24,7 @@
   // 标题栏常驻三颗（官方同款），其余收进 ⋮——先是文件 / 记忆 / 任务，后面跟插件标签和以后新登记的共用工具。
   const BAR = ['term', 'review', 'browser'];
   const MORE = ['files', 'memory', 'tasks'];
-  const tools = $derived(claudeTools().filter((x) => toolAllowed(x, claudeHost, { snap: dockSnapMode() })));
+  const tools = $derived(claudeTools().filter((x) => toolAllowed(x, claudeHost)));
   const toolOf = (k) => tools.find((x) => x.key === k);
   const pick = (order, rest) => [...order.filter(toolOf), ...(rest ? tools.map((x) => x.key).filter((k) => !BAR.includes(k) && !MORE.includes(k)) : [])];
   const barTools = $derived(pick(BAR, false));
@@ -66,7 +65,7 @@
 </script>
 
 <div class="tbar" class:fg class:flat class:split class:docked style:top={docked ? null : top} bind:this={barEl}>
-  {#if session.id && !dock.snap && !IS_CSNAP}
+  {#if session.id}
     <!-- 会话信息面板开关（官方标题栏第一颗 Info：Show/Hide session rail） -->
     <button class="tb" class:on={railVisible()} aria-pressed={railVisible()} data-rail-toggle aria-label={t('会话信息')}
       title={railVisible() ? t('隐藏会话信息') : t('显示会话信息')} onclick={() => toggleRail()}>{@html dockIcon('info')}</button>
@@ -184,7 +183,7 @@
   :global(html[data-wco="1"]) .tb, :global(html[data-wco-band="1"]) .tb { height: 26px; width: 30px; border-radius: 7px; }
 
   /* —— 桌面主页 Dock 同款 Figma 液态玻璃（默认；?oldglass 退回上面的毛玻璃）——
-     材质＝桌面 Dock 的 Clear Glass（Figma「Notification」，同 FigmaGlassDock 去掉三道 LINEAR_BURN 描边）。
+     材质＝桌面 Dock 的 Clear Glass（Figma「Notification」，去掉三道 LINEAR_BURN 描边）。
      ::before 外扩 24px 画构建期用 Figma 原版着色器烘焙的图层（做法与核对数据见
      bridge build/design/figma-glass-controls，锚点＝--bg + 正文那一端），三段切片横向拉伸（两端各 56px 原样）；
      圆角与这里的 border-radius 同值、不平滑，backdrop 裁切与玻璃形状严丝合缝。

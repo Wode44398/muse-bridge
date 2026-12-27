@@ -236,8 +236,8 @@ class Graph {
   flood(rgb, a) { return this.add('feFlood', { 'flood-color': `rgb(${rgb.map((v) => Math.round(v * 255)).join(',')})`, 'flood-opacity': a }); }
   comp(op, a, b, k) { return this.add('feComposite', Object.assign({ operator: op }, k ? { k1: k[0], k2: k[1], k3: k[2], k4: k[3] } : {}), [a, b]); }
 }
-// 有原生壁纸能力的 App 才给滤镜装闸门（AndroidStore.nhVersion ≥ 2，同 lib/nativeHome 的 NH_AVAIL）
-const GATED = (() => { try { return typeof window !== 'undefined' && (window.AndroidStore?.nhVersion?.() || 0) >= 2; } catch { return false; } })();
+// 有原生壁纸能力的 App 才给滤镜装闸门（AndroidStore.nhWallVersion；iframe 里也会装，只是多一个直通的节点）
+const GATED = (() => { try { return typeof window !== 'undefined' && (window.AndroidStore?.nhWallVersion?.() || 0) >= 4; } catch { return false; } })();
 let nativeBackdrop = typeof document !== 'undefined' && document.documentElement.classList.contains('nh-home');
 /** 原生壁纸接管 / 交还主页时调（lib/nativeHome）：所有液态玻璃滤镜的背景闸门一起切 */
 export function setNativeBackdrop(on) {

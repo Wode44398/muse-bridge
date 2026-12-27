@@ -11,6 +11,7 @@
   import { agyArtifactUrl, openPreview } from '../../lib/preview.svelte.js';
   import { attDragSrc } from '../../lib/dragOut.js';
   import { attLook } from '../../lib/agy/attach-look.js';
+  import { agyPoolResetAt as poolResetAt } from '../../lib/agy/pool-logic.js';
   import { openQuoted } from '../../lib/sessionRef.svelte.js';
   import { isVoiceAtt } from '../../lib/agy/voice-peaks.js';
   import { relativeToWorkspace } from '../../lib/agy/workspace-logic.js';
@@ -459,6 +460,9 @@
       <RelayCard {item} agent="agy" {sessionId} {dark} onopen={openOwnSession} />
     {/each}
 
+    <!-- 成员自己的账号用尽了、换到下一个接着做的 -->
+    {#each msg.moves || [] as m, i (i)}<div class="agy-interrupted">{t('{reason}，已切换至「{to}」继续运行', { reason: tr(m.reason), to: tr(m.to) })}</div>{/each}
+
     {#if msg.status === 'interrupted' && !isLast}
       <div class="agy-interrupted">{t('已停止')}</div>
     {/if}
@@ -466,7 +470,7 @@
     {#if msg.status === 'error'}
       <div class="agy-err-banner" class:agy-rise={isLast}>
         <span class="msr4">error</span>
-        <span class="err-txt sel-text">{tr(msg.error) || t('请求失败')}</span>
+        <span class="err-txt sel-text">{tr(msg.error) || t('请求失败')}{#if msg.limit?.until > Date.now()}<small>{poolResetAt(msg.limit.until)}</small>{/if}</span>
         {#if onRetry}
           <button type="button" class="agy-err-retry" onclick={onRetry}>
             <span>{t('重试')}</span>
@@ -648,6 +652,7 @@
   }
   .agy-err-banner .msr4 { font-size: 18px; margin-top: 1px; }
   .err-txt { flex: 1; min-width: 0; word-break: break-word; }
+  .err-txt small { display: block; font-size: 12px; opacity: .8; }
   .agy-err-retry {
     flex: none;
     height: 26px;

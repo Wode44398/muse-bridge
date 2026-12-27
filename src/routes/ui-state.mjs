@@ -2,8 +2,7 @@
 //   POST /api/ui/state  — 前端防抖上报「用户此刻在看什么」（dock/文件面板/预览状态）；带 visible，
 //                         前台时每分钟一次、切后台时一次心跳（beat:true）
 //   POST /api/ui/answer — 前端应答 agent 的 wsx 请求（截图 base64 / 草稿文本），以及 ui.cmd 的回执
-// 鉴权：requireCtx（share 401；snap 允许——快照页也有工作台，访客视图对快照里的
-// Claude 同样有用）。answer 按发起时的身份 key 校验，跨身份答不进来。
+// 鉴权：requireCtx（share 401）。answer 按发起时的身份 key 校验，跨身份答不进来。
 
 import { readBody } from '../runtime/body.mjs';
 import { requireCtx } from '../runtime/identity.mjs';

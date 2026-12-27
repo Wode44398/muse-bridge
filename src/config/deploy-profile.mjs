@@ -29,6 +29,8 @@
 //
 // 本模块是纯函数：不读 config/index.mjs（那边导入即建目录、缺令牌就退出），命令行（src/cli.mjs）与单测都能直接用。
 
+import { fleetManaged } from './fleet.mjs';
+
 export const DEFAULTS_VERSION = 2;
 export const PROFILES = Object.freeze(['desktop', 'server', 'docker']);
 
@@ -108,13 +110,15 @@ export function resolveDeployProfile({ env = process.env, platform = process.pla
   const envAudience = normalizeAudience(env.BRIDGE_AUDIENCE);
   // BRIDGE_EDITION 现在也表示发行渠道（public / private，见 modules/registry.mjs）——只有 server / host 这两个老值在这里算数
   const edition = str(env.BRIDGE_EDITION || cfg.edition);
-  if (envAudience) { audienceDefault = envAudience; audienceSource = 'env'; }
+  // 托管平台明确指定 shared 才开放多人；复用旧卷时不能沿用上一个部署的开放范围。
+  if (fleetManaged(env)) { audienceDefault = envAudience || 'self'; audienceSource = 'fleet'; }
+  else if (envAudience) { audienceDefault = envAudience; audienceSource = 'env'; }
   else if (edition === 'server') { audienceDefault = 'shared'; audienceSource = 'edition'; }
   else if (edition === 'host') { audienceDefault = 'self'; audienceSource = 'edition'; }
   else if (legacy) { audienceDefault = platform !== 'win32' ? 'shared' : 'self'; audienceSource = 'legacy'; }
   else { audienceDefault = base.audience; audienceSource = 'profile'; }
   const features = cfg.features && typeof cfg.features === 'object' ? cfg.features : {};
-  const audience = typeof features.multiUser === 'boolean' ? (features.multiUser ? 'shared' : 'self') : audienceDefault;
+  const audience = audienceSource !== 'fleet' && typeof features.multiUser === 'boolean' ? (features.multiUser ? 'shared' : 'self') : audienceDefault;
 
   // 监听地址（NO_AUTH 的桌面实例另由 server.mjs 钉在 127.0.0.1）。config.json 的 bindHost 与桌面客户端向导写的是同一个键
   // （client/agent/server-run.mjs 把它翻成 BRIDGE_HOST 交过来）；Windows 计划任务带不了环境变量，靠它改。

@@ -126,7 +126,7 @@
       </header>
     {/if}
 
-    <div class="pp-body" class:keep-sat={!wide}>
+    <div class="pp-body">
       {#if loadErr}
         <div class="pp-msg">
           {#if !wide}
@@ -302,12 +302,10 @@
     min-height: 0;
     overflow: clip;
     transform: translateZ(0);
-    --sat: 0px;
   }
-  .pp-body.keep-sat {
-    --sat: env(safe-area-inset-top, 0px);
-    --sab: env(safe-area-inset-bottom, 0px);
-  }
+  /* 居中弹窗碰不到系统栏，顶部不留白。窄屏整屏接管，沿用根上的 --sat / --sab：
+     apk 的真值由原生写在根元素上，在这里重设成 env() 会盖掉它（安卓 WebView 里 env() 是 0） */
+  .pp-root.wide .pp-body { --sat: 0px; }
 
   .pp-msg {
     position: absolute;

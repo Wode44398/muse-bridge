@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HERE, REPO, QA_ROOT, SAMPLES_DIR, SAMPLES_REL, parseArgs, readJson, pidFile, sleep } from './lib/paths.mjs';
+import { sameRepo } from './lib/instance.mjs';
 import { PROFILES, DEFAULT_PROFILES, newSession, bind, emulate } from './gestures.mjs';
 import { installLocalStub } from './localstub.mjs';
 import { PVQA_SRC, ROOT_SEL } from './lib/page.mjs';
@@ -21,6 +22,7 @@ import { PROBE_SRC, checkShot, shotCheckAvailable } from '../studio-qa/shotcheck
 const a = parseArgs(process.argv.slice(2));
 const inst = a.name ? readJson(pidFile(String(a.name))) : null;
 if (a.name && !inst) { console.error('找不到实例 ' + a.name + ' 的 pid.json：先 node web/scripts/preview-qa/dev.mjs start --name ' + a.name); process.exit(2); }
+if (inst && !sameRepo(inst.repo)) { console.error(`实例 ${a.name} 是另一棵工作树起的（${inst.repo}），会测到那边的代码。在这棵树里另起一个，或用 --url 指定`); process.exit(2); }
 // 同一实例同时只许一路 runner：两路并跑时 vite / 后端被抢，每个场景截图都多卡约 30 秒，还会串场（--force 硬上）
 const LOCK = a.name && !a.list ? path.join(path.dirname(pidFile(String(a.name))), 'runner.lock') : '';
 if (LOCK) {

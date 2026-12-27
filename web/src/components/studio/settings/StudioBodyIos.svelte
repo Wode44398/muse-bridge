@@ -20,6 +20,7 @@
   // Studio 列表读失败时，照旧在这里管自己的媒体服务。引的是核心 lib，不违反「核心不静态引扩展」。
   import { hub, loadHub, openHubSheet } from '../../../lib/modelHub.svelte.js';
   import { openSettings } from '../../../lib/settingsNav.svelte.js';
+  import { closedNote } from '../../../lib/ownKeys.js';
   import { me } from '../../../lib/state.svelte.js';
   import { grow, swap } from '../../../lib/arrive.js';
 
@@ -28,7 +29,8 @@
   // 设置外壳打开时已经拉过；这一页单独挂起来也补一次，同一时刻只发一个请求
   if (!hub.ok) loadHub();
   // 管理员第一次打开、总览还在路上时先按「经模型中心」排（v2 服务端都是这样），别先画一整组「添加服务…」再整块换掉
-  const viaHub = $derived(hub.ok ? !!hub.v2 && !hub.studioErr : me.kind === 'admin' && !!hub.loading);
+  // 成员的照旧在这里管：他那一份只管交过去的几个，点开时各自去模型中心
+  const viaHub = $derived(hub.ok ? !hub.member && !!hub.v2 && !hub.studioErr : me.kind === 'admin' && !!hub.loading);
   // 行尾状态：只数 Studio 自己的服务与启用的模型（同服务管理器顶上那句），没有服务就不写
   const svcSum = $derived.by(() => {
     if (!sp.providers.length) return '';
@@ -115,12 +117,14 @@
           <span class="r-main"><span class="r-tx">{t('全部 {n} 个服务', { n: sp.providers.length })}</span>{@render chev()}</span>
         </button>
       {/if}
-      <button class="r" type="button" onclick={() => openMgr({ view: 'presets' })}>
-        <span class="r-main"><span class="r-tx accent">{t('添加服务…')}</span></span>
-      </button>
+      {#if sp.own?.ok !== false}
+        <button class="r" type="button" onclick={() => openMgr({ view: 'presets' })}>
+          <span class="r-main"><span class="r-tx accent">{t('添加服务…')}</span></span>
+        </button>
+      {/if}
     </div>
   {/if}
-  {#if sp.err}<p class="gfoot err">{sp.err}</p>{/if}
+  {#if sp.err}<p class="gfoot err">{sp.err}</p>{:else if sp.own?.ok === false}<p class="gfoot">{closedNote(sp.own)}</p>{/if}
 
   {#if sp.shared.length}
     <h4 class="ghead">{t('管理员共享的服务')}</h4>

@@ -2,7 +2,7 @@
 // 调研：bridge build/bridge前端设计/claude页面设计参考资源/桌面端对齐-1020/A1（官方 UI 与文案）、B1（bridge 现状与 SDK 核实）。
 //
 // 一、权限模式——每轮显式传给 SDK（以前不传，CLI 按 GrowthBook 闸自己挑 default / auto，服务端开关一翻全变）：
-//   resolveTurnMode 取值顺序：无人值守（快照访客 / 管理台代聊）固定 default
+//   resolveTurnMode 取值顺序：无人值守（插件沙箱 / 管理台代聊）固定 default
 //     → 这一轮请求里带的（新会话草稿里选的）→ 会话级记忆（chat-prefs 的 permissionMode）
 //     → 父会话的（派生的子会话继承）→ 按文件夹记忆（folderKey；plan 不记）→ 设置默认 defaultPermissionModeFor
 //     → clampMode 夹到这个身份能选的（permissionModesFor：沙箱身份永远没有 bypass / auto）。
@@ -49,7 +49,7 @@ export function folderKey(cwd) {
   if (process.platform === 'win32') p = p.toLowerCase();
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
-// 带身份的版本：快照对话的一次性桶共用一个「scratch:」键（官方 scratch 同款），别给每只桶各记一条
+// 带身份的版本：临时对话的一次性桶共用一个「scratch:」键（官方 scratch 同款），别给每只桶各记一条
 export const folderKeyFor = (ctx, cwd) => (isQuickDir(ctx, cwd) ? 'scratch:' : folderKey(cwd));
 
 // 按身份的小台账（ctx.dataDir/claude-permission-modes.json）：
@@ -156,7 +156,7 @@ function resolveWantedMode(ctx, { sessionId, requested, policy, inheritFrom }) {
   return { mode: clampMode(ctx, want), source };
 }
 
-// CLI 报来的模式（或这一轮按它 spawn 的模式）记进会话记忆。快照访客不记。
+// CLI 报来的模式（或这一轮按它 spawn 的模式）记进会话记忆。插件沙箱不记。
 // ifUnset：只在这个会话还没记过模式时落（init 帧用——见 claude.mjs notePermMode：会话记忆同时承载「待生效的选择」，
 // 后到的 init 只报实况，不许把用户刚选的冲掉）。
 export function noteSessionMode(ctx, sessionId, mode, { ifUnset = false } = {}) {
@@ -280,7 +280,7 @@ function alwaysScope(list) {
 // pr（拉取请求状态 / 绑定 / 同步基线）与 visualize（纯展示；开着时另经 SDK allowedTools 直接放行）也在内——
 // 但 pr 里开长期授权的那两样（needsUserApproval：开自动合并、开 Auto-fix）照官方要用户逐次批准，见 tool-approvals.mjs。
 // project（项目记忆，mcp/project-tools.mjs）只读写 bridge 自己的数据目录，同属这一类。
-const OWN_MCP = new Set(['workspace', 'sessions', 'browser', 'media', 'phone', 'phoneControl', 'snapshot', 'pr', 'visualize', 'project']);
+const OWN_MCP = new Set(['workspace', 'sessions', 'browser', 'media', 'phone', 'phoneControl', 'pr', 'visualize', 'project']);
 // 用户的电脑（mcp/device-tools.mjs）里只看不动的几样：列设备、看屏幕 / 读界面、设备自己那个独立分区的浏览器
 // （与服务器上的 browser 同一取舍）。动鼠标键盘、跑命令、读写文件照常审批——设备端另有档位与授权弹窗，两道都在。
 const OWN_DEVICE_TOOLS = new Set(['mcp__device__devices', 'mcp__device__inspect', 'mcp__device__browser']);
@@ -667,9 +667,9 @@ function viewFor(ctx, { sessionId, projectId }) {
     ...(pending ? { pendingMode: pending } : {}),
     modes: permissionModesFor(ctx),
     folderDefault: l.folders[fk] || null,
-    // 快照桶不记绕过权限的确认（官方：scratch 每次都问，确认框也不写「这个工作区以后不会再问」）
+    // 临时对话的桶不记绕过权限的确认（官方：scratch 每次都问，确认框也不写「这个工作区以后不会再问」）
     consent: { auto: !!l.autoConsented, bypass: !scratch && l.bypassAcks.includes(fk) },
-    // 绕过权限确认框用等宽字显示工作区路径——只有主机 admin 能选 bypass，路径不外泄给别的身份；快照桶不给
+    // 绕过权限确认框用等宽字显示工作区路径——只有主机 admin 能选 bypass，路径不外泄给别的身份；临时对话的桶不给
     ...(ctx.kind === 'admin' && !scratch ? { folder: cwd } : {}),
   };
 }
@@ -710,7 +710,7 @@ export function registerPermissionRoutes(router, { identify }) {
       saveLedger(ctx);
     }
     if (!sessionId) {
-      // 新会话草稿：按文件夹记（plan 不记——它是「这一次先出计划」，不是这个文件夹的习惯；快照桶不记绕过权限）
+      // 新会话草稿：按文件夹记（plan 不记——它是「这一次先出计划」，不是这个文件夹的习惯；临时对话的桶不记绕过权限）
       const fk = folderKeyFor(ctx, cwdFor(ctx, { projectId }));
       // project:true = 项目草稿里选的讨论串权限（runtime/project-mode.mjs）：只属于那条项目对话、随首条消息带过去，不当文件夹的习惯记
       if (mode !== 'plan' && b.project !== true && !(fk === 'scratch:' && mode === 'bypassPermissions')) { l.folders[fk] = mode; saveLedger(ctx); }

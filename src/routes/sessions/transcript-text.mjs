@@ -42,7 +42,7 @@ export function trimTitle(s) {
   // 标题取的是第一条用户消息【原文】，带附件发送时 claude.mjs 会把「[用户上传了以下
   // 附件…绝对路径如下]」整段注进 prompt，也就一并写进 transcript。气泡那条通道由
   // splitAttachments() 剥掉了，标题这条以前没剥——于是会话列表里直接显示内部提示词
-  // 加服务器绝对路径（体检时线上实测到）。/api/sessions 对 user 与公开快照访客同样
+  // 加服务器绝对路径（体检时线上实测到）。/api/sessions 对 user 同样
   // 开放，注释里那条「绝对路径不出服务器」的规矩在这里被绕过去了。
   const { text, attachments } = splitAttachments(String(s));
   // 会话间消息的信封（session-family.mjs）：派生的子会话第一条就是父会话发来的任务说明——

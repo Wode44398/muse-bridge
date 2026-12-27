@@ -8,19 +8,26 @@
   // 编辑器页脚不再放「关闭」（复核 11-06：桌面上「‹」「×」「关闭」三个出口）。标题两端都用衬线。
   // 模型中心托管的服务（方案 §3.8，managed）：行 / 卡标「模型中心」、不出启用开关；点开不进本地编辑器，关掉面板、打开模型中心的那个服务
   // （连接、Key、模型清单都归模型中心，在这里改了下次同步会被盖掉）。从别处直接要求编辑它（initial.view 'edit'）同样转过去。
-  import { onMount, untrack } from 'svelte';
+  // 服务器停用了成员自己的 Key（locked）：只剩列表，能删，不能加、不能改（同新外壳的 settings/ext/studio/panels/Services）。
+  import { onMount, setContext, untrack } from 'svelte';
+  import '../../modelhub/look.css';
+  import './look.css';
   import SToggle from '../../settings/SToggle.svelte';
   import MediaProviderEditor from './MediaProviderEditor.svelte';
   import VertexCredentials from '../../modelhub/VertexCredentials.svelte';
-  import { sp, loadProviders, updateProvider, providerLog, providerKinds, providerSummary, lacksCredential, kindName, kindSvg, logoFor, logOk, logBad, enabledModels, hasNewModels, syncFailed } from '../../../modules/studio/settings.svelte.js';
+  import { sp, loadProviders, updateProvider, deleteProvider, providerLog, providerKinds, providerSummary, lacksCredential, kindName, kindSvg, logoFor, logOk, logBad, enabledModels, hasNewModels, syncFailed } from '../../../modules/studio/settings.svelte.js';
   import { pushBackLayer } from '../../../lib/nav.js';
   import { uiConfirm, uiAlert } from '../../../lib/dialogs.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
-  import { openHubSheet } from '../../../lib/modelHub.svelte.js';
+  import { hub, hubOpen, hubUi, loadHub, openHubSheet } from '../../../lib/modelHub.svelte.js';
+  import { closedNote } from '../../../lib/ownKeys.js';
 
   // initial：{ view: 'list' | 'presets' | 'edit' | 'google', id?, only? }——设置页上点某个服务直接进它的编辑器；
   // only 是预设 id 白名单（模型中心接管「地址 + Key」类服务后，设置页只从这里加 Vertex / 本机，不出「从头配置」）
   let { onClose, initial = null } = $props();
+  // 新设置外壳开着时跟着换成多孔桥的样子（同模型中心的浮层），里面的开关也不换成 iOS 那一种
+  const look = $derived(hubUi.look);
+  setContext('hub-look', () => hubUi.look);
 
   const init = untrack(() => initial) || {};
   let view = $state(init.view === 'edit' && !init.id ? 'list' : init.view || 'list');   // list | presets | edit | google
@@ -33,6 +40,8 @@
   let toggling = $state({});
   // 直接从设置页进编辑器 / 凭据页的，后退一步就关面板（不先落到列表）
   const directEntry = init.view === 'edit' || init.view === 'google' || init.view === 'presets';
+  const locked = $derived(sp.own?.ok === false);
+  $effect(() => { if (locked && !editorDirty && (view === 'presets' || view === 'edit')) { view = 'list'; editing = null; } });
 
   const NARROW = '(max-width: 699px)';
   let narrow = $state(typeof window !== 'undefined' && window.matchMedia?.(NARROW).matches);
@@ -97,8 +106,17 @@
   // 宽屏的「‹」只在有上一层时出（直接从设置页进来的、列表页没有上一层，只留「×」）
   const canBack = $derived(view !== 'list' && !directEntry);
   function openEdit(src) { editing = src; editorKey++; view = 'edit'; editorDirty = false; }
-  // 托管服务：先关面板（两层盖在一起返回键会乱），再打开模型中心的那个服务
-  function openHub(p) { onClose?.(); openHubSheet({ type: 'service', id: p.hubRef }); }
+  // 托管服务：先关面板（两层盖在一起返回键会乱），再打开模型中心的那个服务。成员那一份没放行时打不开：留在这里说明原因
+  async function openHub(p) {
+    if (sp.member && !hub.known) await loadHub();
+    if (sp.member && !hubOpen()) {
+      if (redirecting) onClose?.();
+      uiAlert(tr(hub.own?.text || hub.err || '') || t('没有权限'), { type: 'warning' });
+      return;
+    }
+    onClose?.();
+    openHubSheet({ type: 'service', id: p.hubRef });
+  }
   const openRow = (p) => (p.managed ? openHub(p) : openEdit(p));
   function pickPreset(pr) {
     openEdit(pr
@@ -109,6 +127,14 @@
   async function toggleEnabled(p, v) {
     toggling = { ...toggling, [p.id]: true };
     try { await updateProvider(p.id, { enabled: v }); } catch (e) { uiAlert(e.message || String(e), { type: 'error' }); }
+    toggling = { ...toggling, [p.id]: false };
+  }
+
+  async function drop(p) {
+    if (toggling[p.id]) return;
+    if (!(await uiConfirm(t('删除「{name}」？', { name: tr(p.name) }), { detail: t('已保存的 API Key 将一并删除。此操作无法撤销。'), okLabel: t('删除'), danger: true }))) return;
+    toggling = { ...toggling, [p.id]: true };
+    try { await deleteProvider(p.id); } catch (e) { uiAlert(e.message || String(e), { type: 'error' }); }
     toggling = { ...toggling, [p.id]: false };
   }
 
@@ -134,13 +160,19 @@
 {#snippet chev()}
   <svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg>
 {/snippet}
+<!-- 行尾：归模型中心管的是去那边的箭头（启停在那边）；自己的是启用开关，停用了自带 Key 时换成删除 -->
+{#snippet tail(p)}
+  {#if p.managed}<span class="c-go">{@render chev()}</span>
+  {:else if locked}<div class="c-sw"><button type="button" class="btn sm" disabled={!!toggling[p.id]} aria-label={t('删除 {name}', { name: tr(p.name) })} onclick={() => drop(p)}>{t('删除')}</button></div>
+  {:else}<div class="c-sw"><SToggle checked={p.enabled !== false} disabled={!!toggling[p.id]} onchange={(v) => toggleEnabled(p, v)} label={t('启用 {name}', { name: tr(p.name) })} /></div>{/if}
+{/snippet}
 {#snippet kinds(list)}
   <span class="kinds">{#each list as k (k)}<span class="kd" data-k={k}>{@html kindSvg(k)}{kindName(k)}</span>{/each}</span>
 {/snippet}
 
 <!-- 要编辑的是托管服务、缓存里就认得出：整块不画（挂上就关面板转去模型中心），免得闪一帧本地编辑器 -->
 {#if !redirecting}
-<div class="ov" class:narrow role="presentation" onclick={(e) => { if (e.target === e.currentTarget && view !== 'edit') onClose?.(); }}>
+<div class="ov" class:narrow class:look class:hbl={look} class:msl={look} class:lk-raw={look} class:phone={look && narrow} role="presentation" onclick={(e) => { if (e.target === e.currentTarget && view !== 'edit') onClose?.(); }}>
   <div class="dlg" role="dialog" aria-modal="true" aria-label={title}>
     <header class="top">
       {#if canBack || narrow}
@@ -159,11 +191,12 @@
     {#if view === 'list' && narrow}
       <div class="scroll">
         {#if sp.err}<div class="note warn">{sp.err}</div>{/if}
+        {#if locked}<div class="note">{closedNote(sp.own)}</div>{/if}
         {#if sp.providers.length}<div class="ghead">{t('{n} 个服务', { n: sum.p }) + ' · ' + t('{n} 个模型', { n: sum.m })}</div>{/if}
         <div class="ig">
           {#each sp.providers as p (p.id)}
-            <div class="row" class:dis={p.enabled === false}>
-              <button type="button" class="row-hit" aria-label={p.managed ? t('在模型中心打开 {name}', { name: tr(p.name) }) : t('编辑 {name}', { name: tr(p.name) })} onclick={() => openRow(p)}></button>
+            <div class="row" class:dis={p.enabled === false || locked}>
+              {#if p.managed || !locked}<button type="button" class="row-hit" aria-label={p.managed ? t('在模型中心打开 {name}', { name: tr(p.name) }) : t('编辑 {name}', { name: tr(p.name) })} onclick={() => openRow(p)}></button>{/if}
               {@render avatar(p)}
               <div class="rtx">
                 <div class="n1"><span class="nm">{tr(p.name)}</span>{#if !p.managed && hasNewModels(p)}<span class="nw" title={t('有新模型')}>{t('新')}</span>{/if}{#if health[p.id]}<span class="hdot" class:ok={health[p.id] === 'ok'} class:bad={health[p.id] === 'bad'}></span>{/if}</div>
@@ -175,14 +208,15 @@
                   {#if p.shared && sp.canShare}<span class="flag">{t('已共享')}</span>{/if}
                 </div>
               </div>
-              <!-- 托管服务的启停在模型中心：这里换成去那边的箭头 -->
-              {#if p.managed}{@render chev()}{:else}<div class="c-sw"><SToggle checked={p.enabled !== false} disabled={!!toggling[p.id]} onchange={(v) => toggleEnabled(p, v)} label={t('启用 {name}', { name: tr(p.name) })} /></div>{/if}
+              {@render tail(p)}
             </div>
           {/each}
-          <button type="button" class="row add" onclick={() => (view = 'presets')}>
-            <span class="av plain"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11"/></svg></span>
-            <span class="add-tx">{t('添加服务')}</span>
-          </button>
+          {#if !locked}
+            <button type="button" class="row add" onclick={() => (view = 'presets')}>
+              <span class="av plain"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11"/></svg></span>
+              <span class="add-tx">{t('添加服务')}</span>
+            </button>
+          {/if}
         </div>
         {#if sp.shared.length}
           <div class="ghead">{t('管理员共享的服务')}</div>
@@ -226,22 +260,22 @@
       <div class="scroll">
         <div class="intro">
           <div class="intro-tx">{#if sp.providers.length}<span class="meta">{t('{n} 个服务', { n: sum.p }) + ' · ' + t('{n} 个模型', { n: sum.m })}</span>{/if}</div>
-          <button type="button" class="btn primary" onclick={() => (view = 'presets')}>＋ {t('添加服务')}</button>
+          {#if !locked}<button type="button" class="btn primary" onclick={() => (view = 'presets')}>＋ {t('添加服务')}</button>{/if}
         </div>
         {#if sp.err}<div class="note warn">{sp.err}</div>{/if}
+        {#if locked}<div class="note">{closedNote(sp.own)}</div>{/if}
         {#if sp.providers.length}
           <div class="grid">
             {#each sp.providers as p (p.id)}
-              <div class="card" class:dis={p.enabled === false}>
-                <button type="button" class="card-hit" aria-label={p.managed ? t('在模型中心打开 {name}', { name: tr(p.name) }) : t('编辑 {name}', { name: tr(p.name) })} onclick={() => openRow(p)}></button>
+              <div class="card" class:dis={p.enabled === false || locked}>
+                {#if p.managed || !locked}<button type="button" class="card-hit" aria-label={p.managed ? t('在模型中心打开 {name}', { name: tr(p.name) }) : t('编辑 {name}', { name: tr(p.name) })} onclick={() => openRow(p)}></button>{/if}
                 <div class="c-top">
                   {@render avatar(p)}
                   <div class="c-name">
                     <div class="n1">{tr(p.name)}{#if !p.managed && hasNewModels(p)}<span class="nw" title={t('有新模型')}>{t('新')}</span>{/if}{#if health[p.id]}<span class="hdot" class:ok={health[p.id] === 'ok'} class:bad={health[p.id] === 'bad'} title={health[p.id] === 'ok' ? t('最近一次请求成功') : t('最近一次请求失败')}></span>{/if}</div>
                     <div class="n2">{subOf(p)}</div>
                   </div>
-                  <!-- 托管服务的启停、Key、模型都在模型中心改；这里只留去那边的箭头，免得两头开关打架 -->
-                  {#if p.managed}<span class="c-go">{@render chev()}</span>{:else}<div class="c-sw"><SToggle checked={p.enabled !== false} disabled={!!toggling[p.id]} onchange={(v) => toggleEnabled(p, v)} label={t('启用 {name}', { name: tr(p.name) })} /></div>{/if}
+                  {@render tail(p)}
                 </div>
                 <!-- 卡上只留模型数和要处理的状态；方言、种类、导入来源、共享这些在编辑器里（复核 11-06：每张卡六七个胶囊太像模板） -->
                 <div class="c-tags">
@@ -257,7 +291,7 @@
           <div class="empty">
             <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="13" width="46" height="38" rx="9"/><circle cx="22" cy="40" r="3.2"/><circle cx="32" cy="27" r="3.2"/><circle cx="42" cy="36" r="3.2"/><path d="M24.4 37.6 29.6 29.6M34.6 28.9l5 5"/></svg>
             <div class="e1">{t('暂无媒体服务')}</div>
-            <button type="button" class="btn primary" onclick={() => (view = 'presets')}>＋ {t('添加服务')}</button>
+            {#if !locked}<button type="button" class="btn primary" onclick={() => (view = 'presets')}>＋ {t('添加服务')}</button>{/if}
           </div>
         {/if}
         {#if sp.shared.length}
@@ -364,7 +398,7 @@
   .note.warn { background: color-mix(in srgb, var(--pm-warn) 16%, transparent); color: var(--text); }
   .meta { margin: 22px 0 10px; font-size: 12.5px; color: var(--st-muted); }
   .intro .meta { display: block; margin: 0; font-size: 13px; }
-  .intro + .grid { margin-top: 16px; }
+  .intro + .grid, .note + .grid { margin-top: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 12px; }
   .card { min-width: 0; position: relative; padding: 16px; border: 1px solid var(--st-line); border-radius: 14px; background: var(--st-surface); transition: border-color .15s, background-color .15s; }
   .card:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); background: color-mix(in srgb, var(--st-seg) 40%, var(--st-surface)); }
@@ -413,6 +447,7 @@
   .ptile.blank { border-style: dashed; }
   .pn { font-size: 14px; font-weight: 600; }
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border: 1px solid var(--st-line); border-radius: 999px; background: var(--st-surface); color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; white-space: nowrap; flex: none; }
+  .btn.sm { height: 30px; padding: 0 12px; font-size: 13px; }
   .btn.primary { background: var(--st-primary); color: var(--st-primary-ink); border-color: transparent; }
   .btn.primary:hover { opacity: .88; }
   /* 凭据卡读 --i-*：在这里映射到面板的墨与象牙 */

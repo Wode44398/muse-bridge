@@ -9,12 +9,15 @@ import { codexSource } from './codex.mjs';
 import { agySource } from './agy.mjs';
 import { dimensioSource } from './dimensio.mjs';
 import { studioSource } from './studio.mjs';
+import { sourceReader } from '../member-accounts/sources.mjs';
 
 export const sources = [claudeSource, codexSource, agySource, dimensioSource, studioSource];
 
 export async function describe(ctx, hooks) {
   return { ...(hooks ?? await moduleUsageSources(ctx)), claude: claudeDesc(ctx) };
 }
+// 成员的每条记录花的是谁的（服主提供的 / 他自己的）；管理员没有这个区分，回 null
+const sideFor = (ctx, agent) => { const of = ctx.kind === 'user' ? sourceReader(ctx) : null; return of && ((sid, model, ms) => of(agent, sid, model, ms)); };
 
 // 一条会话可能被归档、迁号、压缩或回退。短副本不能抹掉已结算的请求。
 function retain(previous, current) {
@@ -24,7 +27,7 @@ function retain(previous, current) {
   return totals(previous) > totals(current) ? previous : current;
 }
 
-async function collect(src, desc, ledger, old, restrict, receipts) {
+async function collect(src, desc, ledger, old, restrict, receipts, side) {
   const t = Date.now();
   let read = 0, bytes = 0, failed = 0;
   const cands = await src.list(desc);
@@ -34,6 +37,7 @@ async function collect(src, desc, ledger, old, restrict, receipts) {
     const id = sourceKey(src.id, cand.file);
     if (visited.has(id)) return;
     visited.add(id);
+    if (side) cand.side = side;
     try {
       const st = cand.st ??= await stat(cand.file);
       if (!st.isFile()) return;
@@ -89,7 +93,7 @@ export async function synchronize(ctx, { hooks, only, restrict, onSources } = {}
         return;
       }
       try {
-        statuses[src.id] = await collect(src, d, ledger, old, restrict, receipts);
+        statuses[src.id] = await collect(src, d, ledger, old, restrict, receipts, sideFor(ctx, src.id));
       } catch (e) { statuses[src.id] = { ok: false, reason: String(e?.message || e) }; }
     }));
     ledger.commit(!only && !restrict);

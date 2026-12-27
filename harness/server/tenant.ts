@@ -105,6 +105,17 @@ export function deniedRootLiteral(command: string, allow: string[] = []): string
   return null;
 }
 
+// 服主停用了「成员使用自己的 API Key」（bridge 的 src/runtime/own-keys.mjs）：自己填的 Key 留着、一律不拿来用，服务只能看和删，
+// 重新启用就恢复。起进程时由 DIMENSIO_OWN_KEYS=0 带来，之后服主改了由 bridge 推过来（POST /api/family/own-keys），不用重启、不打断别的轮。
+export const OWN_KEYS_CLOSED = "管理员已停用成员自己的 API Key";
+let ownKeysPushed: boolean | null = null;
+export function setOwnKeysOpen(open: boolean): void {
+  ownKeysPushed = open;
+}
+export function ownKeysClosed(): boolean {
+  return tenantMode() && (ownKeysPushed === null ? process.env.DIMENSIO_OWN_KEYS === "0" : !ownKeysPushed);
+}
+
 // 关掉的工具。
 export function disabledTools(): Set<string> {
   const set = new Set(

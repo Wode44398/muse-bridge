@@ -46,7 +46,7 @@ defineOp({
   desc: '返回调用者身份、档位、对他开着的 agent、服务器版本与地址，以及能用的操作数。第一次接入先调它。'
     + 'server.hosting：host = 服务端跑在用户自己的电脑上，server = 跑在服务器 / 云主机 / 容器里（跟用户说「电脑」还是「服务器」照它）；'
     + 'server.brand / distro：发行版（如 Muse Bridge）的产品名与标识，bridge 本体不带 distro。'
-    + 'server.origin 是对外地址（没配公网地址、又是从本机 MCP 调的时候为空）；server.local 是服务端在本机监听的地址，'
+    + 'server.origin 是公网地址（没配公网地址、又是从本机 MCP 调的时候为空）；server.local 是服务端在本机监听的地址，'
     + '和服务端在同一台机器上（bridge 拉起的 Claude 就是）自测接口、插件、应用页面用它，别去扫端口猜。',
   handler: async (ctx, args, env) => {
     const ops = allOps();
@@ -90,7 +90,7 @@ defineOp({
   name: 'overview', title: '现在在跑什么',
   desc: '一眼看全：正在跑的 Claude 对话、在等人回答的提问与审批、定时任务、在线的设备、用户此刻开着哪些 bridge 界面。用户问「现在哪个 AI 在干活 / 任务跑完没」就看这个。'
     + 'claude.interrupted：被 bridge 服务中途退出（崩溃、重启）打断、还没人打开看过的会话；autoResume=true 表示服务端马上会自动让 Claude 接着做'
-    + '（设置 › Claude ›「服务意外重启时」），否则要接着做就 chat.send 在那个会话里说一句「继续」。'
+    + '（设置 › Claude ›「服务器意外重启时」），否则要接着做就 chat.send 在那个会话里说一句「继续」。'
     + 'agents：别的 agent（如 Antigravity，agent=agy）眼下在跑的轮与在等你的审批 / 提问，只在有东西时出现；'
     + '要接着看或回答，sessions.* / chat.* 带上同一个 agent 参数。',
   handler: async (ctx) => {

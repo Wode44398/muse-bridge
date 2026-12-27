@@ -12,6 +12,8 @@ test('usage 折成权重：读缓存 0.1、写缓存 1.25 / 1 小时档 2、输�
 
 test('先验按套餐缩放：Pro 的 1% 比 Ultra 的小得多', () => {
   assert.ok(priorRate('pro', 'five_hour', 'opus') > priorRate('ultra', 'five_hour', 'opus') * 10);
+  assert.equal(priorRate('pro', 'five_hour', 'opus') / priorRate('ultra', 'five_hour', 'opus'), 20);
+  assert.equal(Math.round(priorRate('pro', 'seven_day', 'opus') / priorRate('ultra', 'seven_day', 'opus')), 10, 'Ultra 一周只有 Pro 的 10 倍');
   assert.ok(priorRate('max5x', 'seven_day_overage_included', 'fable') > priorRate('max5x', 'seven_day', 'fable'));
 });
 

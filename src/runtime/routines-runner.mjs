@@ -28,8 +28,10 @@ import { emitBridgeEvent, ownerOf as eventOwner } from '../plugins/events.mjs';
 import { randomUUID } from 'node:crypto';
 import * as routines from '../routines.mjs';
 import { markRoutineSession, findGenBySession } from './gen.mjs';
-import { billingUser, quotaBlock } from './quota.mjs';
-import { contextFor, userIdentity, REPLAY_AS_HEADER } from './identity.mjs';
+import { claudeQuotaBlock } from './member-accounts.mjs';
+import { ownsCustomModel } from './claude-providers.mjs';
+import { contextFor, inLane, userIdentity, REPLAY_AS_HEADER } from './identity.mjs';
+import { laneKey } from './principal.mjs';
 import { replayChat } from './claude-queue.mjs';
 import { sessionQuestions } from './questions.mjs';
 import { busPublish } from './bus.mjs';
@@ -37,6 +39,7 @@ import { postNotice } from './notices.mjs';
 import * as claudeProjects from '../claude-projects.mjs';
 import { FEATURES } from '../config/index.mjs';
 import { getModule } from '../modules/registry.mjs';
+import { pluginOn } from '../plugins/state.mjs';
 import * as users from '../users.mjs';
 
 const ROUTINE_NUDGE = '\n\n【运行环境：这是一个定时自动触发的任务，无人值守、当前没有用户在线实时查看或作答。请完整、自主地把任务做完；需要决策时按最合理的默认判断推进，不要中途停下来提问等待。做完后用简洁要点给出结果，方便用户事后在历史里回看。】';
@@ -57,6 +60,9 @@ function ownerContexts() {
   }
   return ctxs;
 }
+
+// 「定时任务」功能关着时到点也不会执行，不能让它拦着休眠
+export const scheduledRoutineRuns = () => (!pluginOn('routines') ? [] : ownerContexts().flatMap((ctx) => routines.enabledRuns(ctx.dataDir)));
 
 // —— dimensio：经扩展的 familyCall 直连属主自己的 harness 实例（测试用 _setRoutineDimCall 顶替这一层）——
 let dimCallOverride = null;
@@ -102,6 +108,7 @@ const clipPreview = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 
 export async function runRoutine(ctx, id, trigger = 'manual') {
   const r = routines.get(ctx.dataDir, id);
   if (!r) return;
+  if (r.lent) ctx = inLane(ctx, true);
   if (routineRunning.has(id)) {
     routines.startRun(ctx.dataDir, id, { trigger, status: 'skipped', preview: '上次运行尚未结束，已跳过本次运行。', endedAt: Date.now() });
     return;
@@ -117,14 +124,11 @@ export async function runRoutine(ctx, id, trigger = 'manual') {
     return;
   }
   // 额度（开源路线 S2-6）：先看一眼，用完了就记一条说清楚。记账在聊天路由里（与聊天同一道闸）。管理员不限。
-  // dimensio 的对话不记这本账（反代也不拦），它的定时任务同样不拦。
-  const billTo = dim ? null : billingUser(ctx);
-  if (billTo) {
-    const block = quotaBlock(billTo);
-    if (block) {
-      routines.startRun(ctx.dataDir, id, { trigger, status: 'error', preview: block.title + '：' + block.message + '本次未运行。', endedAt: Date.now() });
-      return;
-    }
+  // dimensio 的对话不记这本账（反代也不拦），它的定时任务同样不拦。花他自己的账号或 Key 的也不拦。
+  const block = dim ? null : claudeQuotaBlock(ctx, { model: r.model || '', ownKey: ownsCustomModel(r.model, ctx) });
+  if (block) {
+    routines.startRun(ctx.dataDir, id, { trigger, status: 'error', preview: block.title + '：' + block.message + '本次未运行。', endedAt: Date.now() });
+    return;
   }
   routineRunning.add(id);
   const run = routines.startRun(ctx.dataDir, id, { trigger, ...(dim ? { agent: 'dimensio' } : {}) });
@@ -205,7 +209,7 @@ async function runClaudeRoutine(ctx, r, onSession) {
   };
   let rr;
   try {
-    rr = await replayChat({ headers: { [REPLAY_AS_HEADER]: ctx.key, 'user-agent': 'bridge-routine' }, url: '/api/chat', body, family });
+    rr = await replayChat({ headers: { [REPLAY_AS_HEADER]: laneKey(ctx), 'user-agent': 'bridge-routine' }, url: '/api/chat', body, family });
   } catch (e) { return { sessionId: cont, text: String((e && e.message) || e), isError: true }; }
   if (!rr || !rr.status || rr.status >= 400) {
     let reason = `启动失败（状态 ${rr && rr.status || '未知'}）`;

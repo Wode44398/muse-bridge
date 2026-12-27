@@ -34,6 +34,11 @@ export function closeByCodex(threadId, requestId) {
   settleIfSame(qid, pendingQuestions.get(qid), settledBy('codex'));
 }
 
+/** 这张卡不用再等了（这条线程上开了别的轮）：按「这一轮已收尾」收掉。 */
+export function closeCard(qid) {
+  settleIfSame(qid, pendingQuestions.get(qid), settledBy('closed'));
+}
+
 /**
  * 这一轮的无人值守判断：调用方给的优先（布尔或函数），否则看 gen 上有没有标。
  * @returns {() => boolean}

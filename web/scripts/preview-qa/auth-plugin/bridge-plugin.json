@@ -1,0 +1,10 @@
+{
+  "id": "qa-login",
+  "name": "测试用外部登录",
+  "version": "1.0.0",
+  "description": "只给一次性实例用：假装跳到外部身份源再回来，登录成预建的成员。",
+  "author": "claude-bridge",
+  "category": "third-party",
+  "engines": { "pluginApi": 3 },
+  "permissions": ["auth"]
+}

@@ -1,7 +1,9 @@
 // dimensio 英文界面文案 · hx-state：全局状态（提示、会话操作、配置、厂商）与时间线归约（活动行、提示条、卡片提醒）（键 = 中文原文，见 lib/i18n.ts）
 export default {
   // ── lib/state.svelte.ts：连接与版本 ──
+  "App 版本过旧，服务器已不再支持，请更新到最新版": "This app version is no longer supported by the server. Update to the latest version.",
   "App 版本过旧，服务端已不再支持，请更新到最新版": "This app version is no longer supported by the server. Update to the latest version.",
+  "服务器版本较旧，部分功能可能无法使用，请更新服务器": "The server is out of date, so some features may not work. Update the server.",
   "服务端版本较旧，部分功能可能无法使用，请更新服务端": "The server is out of date, so some features may not work. Update the server.",
   "连接失败": "Connection failed",
 
@@ -153,6 +155,7 @@ export default {
 
   // ── 斜杠内置命令 / 目标 ──
   "本轮完成后可用": "Available after this turn finishes",
+  "服务器尚未支持": "Not supported by the server yet",
   "服务端尚未支持": "Not supported by the server yet",
   "还没有对话": "No chat yet",
   "暂无对话": "No chats yet",

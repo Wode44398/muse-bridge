@@ -7,6 +7,7 @@ import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import {
   collabOverview, setCollabSpace, setCollabGlobalLimits, collabCalls, markCollabSeen,
   collabGroups, collabBoard, collabBoardSet, collabGroupNew, collabGroupSet, collabHandover, collabAgents, collabAgentsSet,
+  collabGroupPause, collabGroupResume, collabGroupMember,
 } from '../../collab/service.mjs';
 import { getDriver } from '../../collab/drivers.mjs';
 import { groupById, groupOfSession, groupForSession, verifySessionCaller } from '../../collab/groups.mjs';
@@ -32,6 +33,19 @@ const groupBrief = (g) => ({
   planner: g.planner && g.planner.vacant ? { vacant: true } : { ref: g.planner.ref, agent: g.planner.agent, title: clip(g.planner.title, 60), live: g.planner.live },
   counts: g.counts, ...(g.board && g.board.phase ? { phase: g.board.phase } : {}), brief: true,
 });
+// 整组操作：谁在调（会话 = 它自己，按规划者 / 组员判权；外部 = 用户）；给会话的回执不带整张组视图
+const callerBy = (ctx, env) => {
+  if (!calledFromSession(env)) return 'user';
+  const me = sessionCaller(ctx, env);
+  if (!me) throw new OpError('bad_args', NO_CALLER);
+  return { agent: me.agent, sid: me.sid };
+};
+const forCaller = (env, r) => {
+  if (!calledFromSession(env)) return r;
+  const g = r.group;
+  return { ...r, group: g ? { id: g.id, paused: g.paused === true, counts: g.counts } : null,
+    ...(r.member ? { member: { ref: r.member.ref, name: r.member.name, title: groupForSession({ planner: {}, members: [r.member] }).members[0].title } } : {}) };
+};
 // 看板给会话：roster 就是 group.members（重复，去掉）；history 只在要时给
 function boardForSession(board, { history = false, dropPlan = false } = {}) {
   if (!board || typeof board !== 'object') return board;
@@ -229,7 +243,7 @@ defineOp({
     const m = g.members.find(m => m.agent === 'claude' && m.sessionId === args.sessionId);
     if (!m) throw new OpError('not_found', '未找到该组员');
     if (!m.wait || m.wait.waitId !== args.waitId || !getDriver(m.agent)?.releaseWait?.(ctx, m.sessionId, g.id, args.waitId)) {
-      throw new OpError('conflict', '等待状态已变化或有待确认事项，请重新核对看板');
+      throw new OpError('conflict', '没有结束等待：' + (getDriver(m.agent)?.waitBlock?.(ctx, m.sessionId, g.id, args.waitId) || '等待状态已变化，请重新核对看板'));
     }
     return { ok: true, released: true, sessionId: m.sessionId, count: m.wait.count };
   },
@@ -321,6 +335,50 @@ defineOp({
   handler: async (ctx, args) => {
     try { return collabGroupSet(ctx, args); } catch (e) { throw asOpError(e); }
   },
+});
+
+const REF_DESC = '<agent>:<会话 id>（collab.board 的 members[].ref；别的会话看 list_sessions）';
+defineOp({
+  name: 'collab.group_pause', title: '全组暂停', access: 'write', slow: true,
+  desc: '停下一个工作组里所有在跑的组员（连同各自的后台任务），之后发给组员的消息先存着、不叫醒谁，直到 collab.group_resume。规划者自己调时不停它自己；用户或组外会话调时规划者也一起停。'
+    + '返回 { ok, group, planner, members: [{ name, was（停下前的状态）, stopped, tasks（一起结束的后台任务）, held（扣住几条消息）, reason? }] }。组员交给外部程序或队列去跑的活停不到，要另外处理。组员自己不能调。项目对话的组用项目自己的暂停。',
+  params: { group: { type: 'string', max: 20, desc: '组 id；从会话里调时不给 = 你所在的组' } },
+  handler: async (ctx, args, env) => { try { return forCaller(env, await collabGroupPause(ctx, args, callerBy(ctx, env))); } catch (e) { throw asOpError(e); } },
+});
+
+defineOp({
+  name: 'collab.group_resume', title: '全组继续', access: 'write', slow: true,
+  desc: '恢复暂停的工作组：把停下前在干活的组员逐个叫起来，告诉它是暂停不是出错、哪些后台任务要重跑，扣着的消息一起送到。text = 附给每个人的话；notes = 单独给某几个人的话（没在干活的，点了名也会叫起来）。'
+    + '返回 { ok, group, members: [{ name, ok, reason? }], idle（没叫的，停下前就闲着）, planner }。',
+  params: {
+    group: { type: 'string', max: 20, desc: '组 id；从会话里调时不给 = 你所在的组' },
+    text: { type: 'string', max: 4000, desc: '附给每个人的话（可省）' },
+    notes: { type: 'object', desc: '{ <组员 name / 会话 id / ref>: 单独给它的话 }（可省）' },
+  },
+  example: { notes: { grain: '先交一版再做别的' } },
+  handler: async (ctx, args, env) => { try { return forCaller(env, await collabGroupResume(ctx, args, callerBy(ctx, env), env)); } catch (e) { throw asOpError(e); } },
+});
+
+defineOp({
+  name: 'collab.group_add', title: '把已有会话加进工作组', access: 'write', slow: true,
+  desc: '让同一协作空间里一个本来就开着的会话加入工作组：之后它收得到组播、出现在看板和侧栏的组里，规划者派给它的活按组员汇报。它的历史、标题都不变，随时能用 collab.group_remove 退出。它已经在别的组里、或和这个组有派生关系时不行；dimensio 会话暂不支持。'
+    + '入组不会叫醒它；要派活接着用发消息的工具。返回 { ok, group, member }。',
+  params: {
+    group: { type: 'string', max: 20, desc: '组 id；从会话里调时不给 = 你所在的组' },
+    session: { type: 'string', required: true, max: 120, desc: REF_DESC },
+    name: { type: 'string', max: 24, desc: '组里用的短名（[a-z0-9-]，可省）' },
+  },
+  handler: async (ctx, args, env) => { try { return forCaller(env, await collabGroupMember(ctx, { ...args, on: true }, callerBy(ctx, env))); } catch (e) { throw asOpError(e); } },
+});
+
+defineOp({
+  name: 'collab.group_remove', title: '让会话退出工作组', access: 'write',
+  desc: '退出用 collab.group_add 加进来的会话，它回到原来的位置，不停它、不删任何东西。规划者派出去的会话不能退组（不需要了就归档）。返回 { ok, group }。',
+  params: {
+    group: { type: 'string', max: 20, desc: '组 id；从会话里调时不给 = 你所在的组' },
+    session: { type: 'string', required: true, max: 120, desc: REF_DESC },
+  },
+  handler: async (ctx, args, env) => { try { return forCaller(env, await collabGroupMember(ctx, { ...args, on: false }, callerBy(ctx, env))); } catch (e) { throw asOpError(e); } },
 });
 
 defineOp({

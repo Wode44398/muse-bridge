@@ -17,6 +17,7 @@ import path from 'node:path';
 import { busPublish } from './bus.mjs';
 import { findGenBySession } from './gen.mjs';
 import { INTERNAL_IDENTITY, REPLAY_AS_HEADER, identityFromReplayTag } from './identity.mjs';
+import { isLentKey } from './principal.mjs';
 
 const MAX_ITEMS = 20;
 const MAX_TEXT = 100_000;
@@ -24,6 +25,7 @@ const DRAIN_DELAY_MS = 400;     // run.end 之后稍等：挂起接力（handoff
 const store = new Map();        // `${key}|${sessionId}` → { items: [...] }
 let replayer = null;            // chat 路由注入：({ headers, url, body }) => Promise<{ status }>
 const timers = new Map();
+export const hasQueuedMessages = () => store.size > 0 || timers.size > 0;
 
 const k = (key, sid) => key + '|' + sid;
 
@@ -46,7 +48,7 @@ export function listQueue(key, sid) {
   return view(store.get(k(key, sid))?.items || []);
 }
 
-// headers / url：重放时用的身份（authorization / cookie / user-agent / x-bridge-device 头；快照身份在 url 的 ?ct=）；body：原请求体
+// headers / url：重放时用的身份（authorization / cookie / user-agent / x-bridge-device 头）；body：原请求体
 export function enqueue(key, sid, { message, attachments, body, headers, url }) {
   const slot = store.get(k(key, sid)) || { items: [] };
   if (slot.items.length >= MAX_ITEMS) { const e = new Error('排队消息太多了（最多 ' + MAX_ITEMS + ' 条），等 Claude 处理完再加'); e.status = 429; throw e; }
@@ -134,8 +136,11 @@ export async function drain(key, sid, ids) {
   if (liveTurn(key, sid) || !replayer) return false;
   const slot = store.get(k(key, sid));
   if (!slot || !slot.items.length) return false;
-  const take = ids ? slot.items.filter((it) => ids.includes(it.id)) : slot.items.slice();
+  let take = ids ? slot.items.filter((it) => ids.includes(it.id)) : slot.items.slice();
   if (!take.length) return false;
+  // 合成一条发出的共用一份身份：管理员代发的和成员本人的分开，这次发排在前面的那几条，剩下的等这一轮收尾
+  const lent = (it) => isLentKey(it.headers?.[REPLAY_AS_HEADER]), n = take.findIndex((it) => lent(it) !== lent(take[0]));
+  if (n > 0) take = take.slice(0, n);
   slot.items = slot.items.filter((it) => !take.includes(it));
   if (!slot.items.length) store.delete(k(key, sid));
   publish(key, sid, { sending: take.map((it) => it.id) });

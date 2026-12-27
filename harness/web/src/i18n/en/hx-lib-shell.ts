@@ -152,7 +152,9 @@ export default {
   // ── components/shell/Hero.svelte：空态首屏 ──
   "正在连接…": "Connecting…",
   "无法连接服务器，请检查连接设置": "Can’t reach the server. Check your connection settings.",
+  "App 版本过旧，服务器已不再支持，请更新到最新版": "This app version is no longer supported by the server. Update to the latest version.",
   "App 版本过旧，服务端已不再支持，请更新到最新版": "This app version is no longer supported by the server. Update to the latest version.",
+  "服务器版本较旧，部分功能可能无法使用，请更新服务器": "The server is out of date, so some features may not work. Update the server.",
   "服务端版本较旧，部分功能可能无法使用，请更新服务端": "The server is out of date, so some features may not work. Update the server.",
   "请先在设置中填写 {name} 的 API Key": "Add your {name} API key in Settings first",
   "请先在模型中心添加 {name} 服务": "Add a {name} provider in Model Hub first",

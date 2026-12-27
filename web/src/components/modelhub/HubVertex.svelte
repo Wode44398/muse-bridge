@@ -6,8 +6,11 @@
   import SToggle from '../settings/SToggle.svelte';
   import AgentStack from './AgentStack.svelte';
   import VertexCredentials from './VertexCredentials.svelte';
+  import HubHead from './HubHead.svelte';
+  import HubAsk from './HubAsk.svelte';
+  import { hubConfirm } from './confirm.svelte.js';
   import BuiltinModels from './BuiltinModels.svelte';
-  import { hub, hubPost, hubAsk, loadHub } from '../../lib/modelHub.svelte.js';
+  import { hub, hubPost, hubAsk, loadHub, hubUi } from '../../lib/modelHub.svelte.js';
   import { cp, loadProviders, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { t } from '../../lib/i18n.js';
@@ -120,9 +123,9 @@
   }
 </script>
 
-<div class="body">
+<div class="body" data-lk-scroll><HubHead />
   <!-- 凭据卡：没配好时它自己就是上传框 + 项目 ID；配好了收成「来源 + 更换凭据」一行。存完重拉总览，configured 跟着变 -->
-  <div class="vxwrap"><VertexCredentials onchange={() => loadHub(true)} /></div>
+  <div class="vxwrap"><VertexCredentials onchange={() => loadHub(true)} confirm={hubUi.look ? (q, o) => hubConfirm(q, { ...o, at: 'vertex-key' }) : null}>{#snippet below()}<HubAsk at="vertex-key" />{/snippet}</VertexCredentials></div>
   {#if !configured}<p class="hint">{t('填写项目 ID 并保存凭据后，以下模型才可在 Claude 和 dimensio 中使用。')}</p>{/if}
 
   <!-- 开关行与服务浮层的连接面板（HsConn .sw）同款：宽屏标签贴着自己的开关（点标签也能拨），窄屏一行、开关靠右 -->

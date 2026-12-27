@@ -4,7 +4,7 @@ import express from "express";
 import { sessionWorkspace, workspaceRoot } from "../session.ts";
 import { commandList } from "../commands.ts";
 import { syncConnectors, mcpStatus } from "../mcp.ts";
-import { disabledProviders, tenantInfo, accessLock, tenantMode } from "../tenant.ts";
+import { OWN_KEYS_CLOSED, disabledProviders, tenantInfo, accessLock, ownKeysClosed, tenantMode } from "../tenant.ts";
 import { prefValue, allPrefs, setPrefs } from "../prefs.ts";
 import { projectsRoot } from "../projects.ts";
 import { hasKey, getConfig, forgetProvider, setProviderKey, setConfig, type ConfigPatch } from "../config.ts";
@@ -97,9 +97,11 @@ export function registerSettingsRoutes(app: express.Express): void {
   // 老表单（{name, baseUrl, apiKey, model?}，旧版 apk）照收：服务端自己拉型号、猜能力。
   // 租户实例一律不开放（服务端替用户去连任意地址 = SSRF）。
   // 成员实例（租户）以前一律 403；2026-10-28 起成员也能加自己的服务（只能连公网，见 endpoint-guard.ts），管理员共享过来的
-  // 只能用不能改（custom-providers.ts 抛 403）。留着这个口子：以后要按服务器关掉成员自建，在这里拦。
-  function customProvidersAllowed(_res: express.Response): boolean {
-    return true;
+  // 只能用不能改（custom-providers.ts 抛 403）。服主停用了成员自己的 Key（tenant.ts ownKeysClosed）：只剩看和删。
+  function customProvidersAllowed(res: express.Response): boolean {
+    if (!ownKeysClosed()) return true;
+    res.status(403).json({ error: OWN_KEYS_CLOSED });
+    return false;
   }
   const customErr = (res: express.Response, e: unknown) => {
     const err = e as Error & { needsModel?: boolean; status?: number };
@@ -163,7 +165,6 @@ export function registerSettingsRoutes(app: express.Express): void {
 
   // 编辑器用：一个服务的完整记录（型号能力、协议、鉴权；key 只给尾 4 位）
   app.get("/api/custom-providers/:id", (req, res) => {
-    if (!customProvidersAllowed(res)) return;
     if (isSharedProvider(req.params.id)) return void res.status(403).json({ error: "此服务由管理员共享，仅管理员可修改" });
     const p = isCustomProviderId(req.params.id) ? getCustomProvider(req.params.id) : undefined;
     if (!p) return void res.status(404).json({ error: "此自定义模型服务不存在，可能已被删除" });
@@ -183,7 +184,6 @@ export function registerSettingsRoutes(app: express.Express): void {
   });
 
   app.post("/api/custom-providers/:id/delete", async (req, res) => {
-    if (!customProvidersAllowed(res)) return;
     const id = req.params.id;
     if (!isCustomProviderId(id)) return void res.status(404).json({ error: "not found" });
     try {

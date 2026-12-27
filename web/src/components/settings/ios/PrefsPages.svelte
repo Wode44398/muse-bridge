@@ -9,12 +9,14 @@
   import { LANGS, lang, setLang, t, tc } from '../../../lib/i18n.js';
   import { TONES, VIBES, browserPerm, canPickPhoneTone, kindValue, nativeNotices, np, pickPhoneTone, pickTone, previewVibe, requestBrowserPerm, setKind, setNoticePref, testNotice, toneLabel } from '../../../lib/notices.svelte.js';
   import { pluginOn, prefs, ui } from '../../../lib/state.svelte.js';
+  import { perf, perfSent, perfSpan, perfSupported, refreshPerf, setPerf } from '../../../lib/perf/watch.svelte.js';
 
   let { pid } = $props();
   const S = useSettings();
   const { gen, nav, phone } = S;
   // 外观页带不带壁纸那一截：单页模式没有主页、壁纸插件关着时不带（明暗小样卡也就不透壁纸）
   const wpOn = $derived(!S.single && pluginOn('wallpapers'));
+  $effect(() => { if (pid === 'general') refreshPerf(); });
 </script>
 {#snippet chev()}<Sym name="chevron.right" weight={600} size={13} class="chev" />{/snippet}
 {#snippet check()}<Sym name="checkmark" weight={600} size={15} class="ck" />{/snippet}
@@ -51,6 +53,17 @@
         <span class="r-main"><span class="r-tx">{t('后台运行')}</span>{#if !phone.batteryOk}<span class="r-d warn">{t('未开启')}</span>{/if}{@render statusTail(phone.batteryOk)}</span>
       </button>
     </div>
+  {/if}
+  {#if perfSupported() && (pluginOn('perf-watch') || perf.on)}
+    <div class="ig">
+      <div class="r">
+        <span class="r-main"><span class="r-tx">{t('性能监控')}</span><Toggle checked={perf.on} onchange={() => setPerf(!perf.on)} label={t('性能监控')} /></span>
+      </div>
+      {#if perf.on}
+        <div class="r"><span class="r-main"><span class="r-tx">{t('已记录')}</span><span class="r-d num">{perfSpan()}</span></span></div>
+      {/if}
+    </div>
+    {@render gfoot(t('记录耗电、帧率与卡顿，并上传至服务器用于分析原因。不记录对话内容。') + (perf.on && perfSent() ? ' ' + perfSent() + (perf.err ? '。' : '') : ''))}
   {/if}
 {/snippet}
 

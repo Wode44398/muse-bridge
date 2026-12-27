@@ -22,6 +22,9 @@ const POOL_KEEP = new Set([
 const POOL_KEEP_PREFIX = ['lc_', 'xdg_'];
 const SECRETS = ['OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN'];
 
+/** 此刻起的子进程会继承到的代理出口（直连为 ''）。 */
+export function egressNow() { return process.env.HTTPS_PROXY || process.env.https_proxy || ''; }
+
 function keepForPool(key) {
   const k = key.toLowerCase();
   return POOL_KEEP.has(k) || POOL_KEEP_PREFIX.some((p) => k.startsWith(p));

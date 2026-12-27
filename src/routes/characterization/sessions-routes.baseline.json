@@ -609,6 +609,7 @@
      "values": {
       "autoContinueOnLimit": true,
       "autoResumeOnRestart": true,
+      "autoResumeOnNetwork": true,
       "permissionMode": "auto",
       "outputStyle": "default",
       "newChatLanding": "auto",

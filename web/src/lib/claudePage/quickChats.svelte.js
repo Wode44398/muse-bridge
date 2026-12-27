@@ -2,7 +2,9 @@
 
 import { api } from '../api.js';
 import { uiAlert } from '../dialogs.js';
-import { me, session } from '../state.svelte.js';
+import { untrack } from 'svelte';
+import { me, session, ui } from '../state.svelte.js';
+import { watching } from '../notices.svelte.js';
 import { titleFor } from '../library.svelte.js';
 import { applyProjectOrder } from '../claudeSplit.js';
 import { t, tr } from '../i18n.js';
@@ -136,6 +138,19 @@ export function createQuickChats(pc) {
     const pid = session.projectId;
     if (!cur || session.id || !pid || pid === cur.id || pid === chosenQuick) return;
     if (quickIds.has(pid) || pid === landedQuick) session.projectId = cur.id;
+  });
+
+  // —— 已读：打开着、人真在看的那条临时对话跑完了就算看过，连同它名下的子会话（结果已经汇报进它里面）——
+  const unreadHere = $derived(session.id ? pc.sessions.filter((s) => s.unread && (s.id === session.id || s.parentId === session.id)) : []);
+  function readHere() {
+    if (unreadHere.length && watching(session.id, 'done', 'claude')) pc.markRead(unreadHere);
+  }
+  $effect(() => { void unreadHere; void ui.screen; void ui.settingsOpen; untrack(readHere); });
+  // 窗口切走时跑完的：回到前台那一刻才算看过
+  $effect(() => {
+    window.addEventListener('focus', readHere);
+    document.addEventListener('visibilitychange', readHere);
+    return () => { window.removeEventListener('focus', readHere); document.removeEventListener('visibilitychange', readHere); };
   });
 
   // —— 临时对话回收站：到期的临时对话整只挪在这里（对话记录不动），再放 trashDays 天才永久删除；能恢复 ——

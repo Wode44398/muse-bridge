@@ -339,6 +339,7 @@ test('Omni 续改沿用服务端交互；旧片和已过期的交互带原片，
   assert.equal(r.assets[0].bytes.toString(), 'new');
   assert.equal(r.assets[0].meta.omniInteractionId, 'next');
   assert.equal(calls[0].body.previous_interaction_id, 'prev');
+  assert.equal(calls[0].body.generation_config?.video_config, undefined, '沿用交互时上游不许再带任务类型');
   assert.equal(calls[0].body.input, req.prompt);
   assert.equal(calls[0].body.store, true);
   assert.deepEqual(calls[0].body.response_format, { type: 'video', resolution: '1080p' });

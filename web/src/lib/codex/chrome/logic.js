@@ -2,7 +2,7 @@
 // 文案由组件按这里给的记号自己拼（t('{n} 小时', { n }) 之类），这样英文界面也走字典。
 
 /** 线程按项目分组。项目认不出来的（项目被删了、别的号建的）按它自带的 projectName 归成一组，再没有就归「其它」。
- *  返回 [{ key, id, name, branch, path, known, sessions }]：已知项目按 projects 的顺序在前，认不出的按名字排在后。
+ *  返回 [{ key, id, name, branch, path, known, sessions }]：无项目的对话（projectless）在最前，再是已知项目按 projects 的顺序，认不出的按名字排在后。
  *  项目里没有线程也照样列出来（可以在里面开新线程）。 */
 export function groupSessions(projects = [], sessions = []) {
   const byId = new Map();
@@ -26,7 +26,7 @@ export function groupSessions(projects = [], sessions = []) {
   for (const g of out) g.sessions.sort(byTime);
   const rest = [...loose.values()].sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name));
   for (const g of rest) g.sessions.sort(byTime);
-  if (chats.length) out.push({ key: 'chats', id: '', name: '', path: '', known: false, projectless: true, sessions: chats.sort(byTime) });
+  if (chats.length) out.unshift({ key: 'chats', id: '', name: '', path: '', known: false, projectless: true, sessions: chats.sort(byTime) });
   return [...out, ...rest];
 }
 
@@ -75,6 +75,22 @@ export function sidePage(items, shown = FIRST_PAGE, selected = '', gid = '') {
     if (current) visible.push(current);
   }
   return { items: visible, rest: items.length - visible.length, canCollapse: false };
+}
+
+const CHATS_PAGE = 5;
+/** 「对话」分组排在项目上面，首屏放得比项目少，免得把项目挤出屏幕。 */
+export const nextChatsLimit = (shown = CHATS_PAGE) => shown + 20;
+
+/**
+ * 「对话」分组列哪几条：展开时列最近 shown 条，折叠时一条不列；keep 为真的（在跑、待处理、未查看、当前打开的）
+ * 两种情况下都留着，排在它原来的位置。rest = 没列出来的条数。
+ */
+export function chatsPage(items, { open = true, shown = CHATS_PAGE, keep = () => false } = {}) {
+  let visible = items.filter((it, i) => (open && i < shown) || keep(it));
+  // 只差一条时直接列出，按钮占的也是一行
+  if (open && items.length - visible.length === 1) visible = items;
+  const rest = items.length - visible.length;
+  return { items: visible, rest, canCollapse: open && !rest && items.length > CHATS_PAGE + 1 };
 }
 
 /** 侧栏搜索：标题或项目名里有关键字就算命中（不分大小写）。q 空 = 全命中。 */

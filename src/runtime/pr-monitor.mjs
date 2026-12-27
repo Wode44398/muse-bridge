@@ -27,7 +27,7 @@
 //   · 后台扫描只在正式实例跑（server.mjs 调 initPrMonitor 才开计时器）：调试台、桌面壳内嵌实例与正式服共用数据根，
 //     两边都扫会对同一个会话各叫醒一次。台账写前对一下磁盘，别的进程写过就以磁盘为准、只盖这次改的会话。
 //
-// 只给主机本人（prCapable：admin、非沙箱、有 shell、非快照）——gh 令牌是这台电脑登录的 GitHub 账号。
+// 只给主机本人（prCapable：admin、非沙箱、有 shell）——gh 令牌是这台电脑登录的 GitHub 账号。
 //
 // 别的 agent 的会话（2026-11-02，dimensio）：与 Claude 的会话共用这份台账、这一个后台扫描（不在 harness 里另造一份轮询 GitHub 的）。
 // 会话键 '<agent>:<会话 id>'（如 dimensio:<uuid>）；工作目录与那个 agent 的偏好（自动修复默认、署名）由它的实例每次调用时带来
@@ -43,6 +43,7 @@ import { findExternalHolder } from './external-holder.mjs';
 import { replayChat, listQueue } from './claude-queue.mjs';
 import { REPLAY_HEADERS, REPLAY_AS_HEADER, replayHeadersOf } from './identity.mjs';
 import { getLimitResume } from './limit-resume.mjs';
+import { netWaiting } from './net-resume.mjs';
 import { chatPrefsFor } from './chat-prefs.mjs';
 import { claudeSetting } from './claude-settings.mjs';
 import { setArchived, localArchiveFlag } from './session-archive.mjs';
@@ -78,7 +79,7 @@ const MAX_PRS = 10;
 const MAX_SEEN = 500;
 const TERMINAL = new Set(['merged', 'closed']);
 
-/** 能不能用 PR 功能：主机本人（gh 令牌是这台电脑的 GitHub 账号，沙箱用户 / 快照访客一律不给）。 */
+/** 能不能用 PR 功能：主机本人（gh 令牌是这台电脑的 GitHub 账号，沙箱用户 / 插件沙箱一律不给）。 */
 export const prCapable = (ctx) => !!ctx && !ctx.snap && ctx.kind === 'admin' && !ctx.sandbox && !!ctx.shell;
 
 const err = (status, message, extra = {}) => Object.assign(new Error(message), { status, ...extra });
@@ -966,6 +967,13 @@ function watched(ctx, sid, s) {
     return autoFixFor(ctx, sid, s, b) || !!s.merge[prKeyOf(b)] || (archive && archiveRelevant(b));
   });
 }
+/** 有没有在替用户守着 PR：开着自动修复，或等检查通过后代合并。只剩「关闭后归档」的不算，晚一点做没有影响。 */
+export function hasPrDuty() {
+  if (!background) return false;
+  return [...ctxs.values()].some((ctx) => Object.entries(load(ctx).sessions).some(([sid, s]) => !archivedNow(ctx, sid)
+    ? liveBindings(s).some((b) => !TERMINAL.has(b.state) && (autoFixFor(ctx, sid, s, b) || !!s.merge[prKeyOf(b)]))
+    : liveBindings(s).some((b) => !TERMINAL.has(b.state) && !!s.merge[prKeyOf(b)])));
+}
 const archiveKey = (s) => liveBindings(s).filter(archiveRelevant).map(prKeyOf).sort().join(',');
 
 async function sweep() {
@@ -1055,7 +1063,7 @@ async function maybeBridgeMerge(ctx, sid, s, b, v) {
   return true;
 }
 
-// 会话眼下「有人在用」：在跑 / 在等回答 / 有排队消息 / 等着限额续跑（自动唤醒与自动归档都要躲开）
+// 会话眼下「有人在用」：在跑 / 在等回答 / 有排队消息 / 等着限额 / 断网续跑（自动唤醒与自动归档都要躲开）
 function sessionBusy(ctx, sid) {
   if (agentOfSid(sid)) return '';   // 别的 agent 的会话在不在跑由它自己判（deliver 回 busy）
   if (liveTurn(ctx, sid)) return 'busy';
@@ -1063,6 +1071,7 @@ function sessionBusy(ctx, sid) {
   if (listQueue(ctx.key, sid).length) return 'queued';
   const lr = getLimitResume(ctx.key, sid);
   if (lr && (lr.armed || lr.firing)) return 'limit';
+  if (netWaiting(ctx.key, sid)) return 'network';
   return '';
 }
 

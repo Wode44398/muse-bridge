@@ -1,0 +1,3 @@
+{
+  "web/src/components/ext/Customize.svelte": {"from":"558f7c716d1c","batch":["B13"],"taken":{"shared/skills":{"blob":"cd4ea3c36ad6f7323d2a6c6b3eb39cf713723677","what":"整个面板共用，新外壳用 skin=look"}}}
+}

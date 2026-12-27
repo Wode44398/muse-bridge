@@ -102,6 +102,10 @@ export default {
   '暂无运行中的 agent 对话': 'No agent chats running',
   '订阅连接数': 'Stream subscribers',
   '中止': 'Stop',
+  '中止运行中的对话并发送？': 'Stop the running chat and send?',
+  '该会话有一轮正在运行。发送后该轮将中止，未完成的内容不会继续生成。': 'A turn is still running in this chat. Sending stops that turn, and its unfinished output won’t continue.',
+  '中止并发送': 'Stop and send',
+  '该会话正在运行，完成后将显示新内容': 'This chat is still running. New content appears when it finishes.',
   '已中止 {key}': 'Stopped {key}',
   '中止失败': 'Couldn’t stop',
   '中止失败：{reason}': 'Couldn’t stop: {reason}',
@@ -141,7 +145,6 @@ export default {
   '无法连接服务器，点击重试': 'Can’t reach the server',
   '请求过多，请稍后重试': 'Too many requests. Try again later.',
   '二维码生成失败，点击重试': 'Couldn’t create QR code',
-  '在手机上打开 The Bridge，点击账户卡片中的「扫码登录网页版」。': 'Open The Bridge on your phone and tap “Sign in to the web app with QR code” on the account card.',
   '在手机上打开 The Bridge，然后在账户卡片或账户菜单中点击「扫码登录网页版」。': 'Open The Bridge on your phone, then tap “Sign in to the web app with QR code” on the account card or in the account menu.',
   '账号密码登录': 'Sign in with password',
   '使用账号密码登录': 'Sign in with password',
@@ -161,10 +164,9 @@ export default {
   '我的 · {label}': 'Your usage · {label}',
   '上两行为共享订阅用量，「我的」只算 Claude': 'The first two rows show shared subscription usage. “Your usage” counts Claude only.',
   '额度为共享订阅用量': 'Limits reflect the shared subscription’s usage.',
-  '扫一扫': 'Scan',
   '扫一扫 · 登录网页版': 'Scan to sign in on the web',
-  // 12-04 账户卡重排（login/AccountMenu）
-  '另有 {n} 台': '{n} more',
+  // 主页账户菜单（login/AccountCard）。图标底下的短标签
+  '图标::扫码登录': 'Scan',
   '账户：{name}，{role}': 'Account: {name}, {role}',
 
   // —— 用户自助额度（lib/me.js）——
@@ -211,5 +213,5 @@ export default {
   '正在连接…': 'Connecting…',
   '请输入电脑上 Bridge 的地址': 'Enter your computer’s Bridge URL',
   '连接异常（HTTP {status}），请检查地址': 'Unexpected response (HTTP {status}). Check the address.',
-  '无法连接该地址，请确认电脑上的服务端正在运行且地址正确': 'Can’t reach this address. Make sure the server is running on your computer and the address is correct.',
+  '无法连接该地址，请确认电脑上的服务器正在运行且地址正确': 'Can’t reach this address. Make sure the server is running on your computer and the address is correct.',
 };

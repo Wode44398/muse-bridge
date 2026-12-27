@@ -18,6 +18,8 @@ function freshRegistry(t) {
 test('行为设置：只留认识的键与合法值，空值回到跟随 Codex', () => {
   const b = cleanBehavior({ webSearch: 'live', reasoningSummary: 'bogus', verbosity: null, askUser: 'yes', networkAccess: true, extra: 1 });
   assert.deepEqual(b, { webSearch: 'live', verbosity: '', askUser: false, networkAccess: true });
+  assert.equal(behaviorSettings().askWait, true, '提问后等待回答默认打开');
+  assert.deepEqual(cleanBehavior({ askWait: false }), { askWait: false });
   assert.equal(cleanBehavior({ instructions: 'a\r\nb' }).instructions, 'a\nb');
   assert.equal(cleanBehavior({ instructions: 'x'.repeat(INSTRUCTIONS_MAX + 50) }).instructions.length, INSTRUCTIONS_MAX);
   assert.deepEqual(cleanBehavior(null), {});

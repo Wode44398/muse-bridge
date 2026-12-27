@@ -17,7 +17,7 @@
     has = false,           // 输入框里有字或有附件
     upload = null,         // 附件上传：null 没在传 / 0–1 进度 / -1 在传但不知道进度
     verifying = false,     // 会话状态还没经服务端确认：暂不放行发送
-    canSteer = true,       // 干活时能不能插话 / 排队（快照访客不能）
+    canSteer = true,       // 干活时能不能插话 / 排队
     touch = false,
     scope = '',            // 换了会话就传不同的值：那一下直接到位，不演过渡
     onsend,                // (mode: 'send' | 'queue')

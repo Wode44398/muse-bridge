@@ -100,7 +100,7 @@
   }
   async function probe(d, what) {
     // S1-5：托管着本机服务端的那台会等所有对话跑完再装、装完自动回来；它用临时地址时客户端直接拒绝（地址一变远程就连不回来）
-    if (what === 'update' && !(await saConfirm(t('远程更新「{name}」？', { name: d.name }), t('客户端将下载 v{version} 并静默安装，完成后自动重新上线，控制通道将断开约 1–2 分钟。如果该电脑托管服务端，将在所有对话完成后再安装；使用临时地址时不支持远程更新。', { version: release?.version }), { yes: t('开始更新') }))) return;
+    if (what === 'update' && !(await saConfirm(t('远程更新「{name}」？', { name: d.name }), t('客户端将下载 v{version} 并静默安装，完成后自动重新上线，控制通道将断开约 1–2 分钟。如果该电脑托管服务器，将在所有对话完成后再安装；使用临时地址时不支持远程更新。', { version: release?.version }), { yes: t('开始更新') }))) return;
     patchDetail(d.id, { busy: what });
     try {
       const r = await api.post('/api/devices/probe', { id: d.id, what });
@@ -109,7 +109,7 @@
       if (what === 'update') {
         const u = r.result || {};
         saToast(u.status === 'latest' ? t('已是最新（v{v}）', { v: u.current })
-          : u.status === 'downloading' ? (u.idle ? t('已发送更新：v{from} 升级至 v{to}。下载后将等待所有对话完成再安装，服务端随后自动恢复。', { from: u.current, to: u.latest }) : t('已发送更新：v{from} 升级至 v{to}。下载完成后客户端将自动重启。', { from: u.current, to: u.latest }))
+          : u.status === 'downloading' ? (u.idle ? t('已发送更新：v{from} 升级至 v{to}。下载后将等待所有对话完成再安装，服务器随后自动恢复。', { from: u.current, to: u.latest }) : t('已发送更新：v{from} 升级至 v{to}。下载完成后客户端将自动重启。', { from: u.current, to: u.latest }))
           : tr(u.reason || u.status || ''), u.status === 'refused');
       }
     } catch (e) { saToast(err(e), true); }

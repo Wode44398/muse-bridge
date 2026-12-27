@@ -5,8 +5,11 @@
 
 import { listAccounts } from '../pool/accounts.mjs';
 import { reachable } from '../pool/router.mjs';
-import { modelsFor } from '../models/catalog.mjs';
+import { cachedModels, modelsFor } from '../models/catalog.mjs';
 import { hubCatalog } from '../hub/provider.mjs';
+import { boxed } from '@bridge/core/runtime/member-box.mjs';
+import { seatChoices } from '../member/view.mjs';
+import { seatOf } from '../member/seats.mjs';
 import { codexCtxOf, replyJson } from './common.mjs';
 
 export function registerCodexModelRoutes(router, { identify }) {
@@ -14,9 +17,11 @@ export function registerCodexModelRoutes(router, { identify }) {
   router.on('GET', '/api/codex/models', async (req, res, url) => {
     const ctx = codexCtx(req, res); if (!ctx) return;
     const force = ctx.kind === 'admin' && url.searchParams.get('force') === '1';
-    const ids = reachable(ctx, listAccounts()).map((a) => a.id);
+    const box = boxed(ctx), ids = (box ? seatChoices(ctx) : reachable(ctx, listAccounts())).map((a) => a.id);
     const accounts = {};
-    await Promise.all(ids.map(async (id) => { try { accounts[id] = await modelsFor(id, { force }); } catch { accounts[id] = null; } }));
+    // 进沙箱的成员看他自己那个进程拉到的；还没起过的，服主的号先给主机这边已经有的
+    const read = async (id) => (box ? await modelsFor(seatOf(ctx, id)?.key) || cachedModels(id) : modelsFor(id, { force }));
+    await Promise.all(ids.map(async (id) => { try { accounts[id] = await read(id); } catch { accounts[id] = null; } }));
     const seen = new Map();
     for (const id of ids) for (const m of (accounts[id] || [])) {
       const cur = seen.get(m.model);

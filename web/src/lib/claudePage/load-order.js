@@ -51,7 +51,6 @@ import '../settingsNav.svelte.js';
 import '../../desktop/chrome/wco.svelte.js';
 import '../fileDrag.js';
 import '../chatQuote.js';
-import '../csnap.js';
 import '../i18n.js';
 import '../../components/claude/ArchivedBand.svelte';
 import '../sessionArchive.svelte.js';

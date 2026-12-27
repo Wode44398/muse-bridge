@@ -88,17 +88,22 @@ export const {
   setErr: setAgySettingsErr,
 } = ctl;
 
+/** 读到的、写完服务器回的设置记进来（新设置外壳自己发请求）。分页里新对话的默认值跟着换 @param {any} res /api/agy/settings 的回包；看不懂的不动手上这份 */
+export function adoptAgySettings(res) {
+  if (res?.defaults) Object.assign(agyPrefs.defaults, res.defaults);
+  if (res?.settings) {
+    Object.assign(agyPrefs.settings, res.settings);
+    syncChatDefaultsHook?.(agyPrefs.settings);
+  }
+  if (typeof res?.hiddenCount === 'number') agyPrefs.hiddenCount = res.hiddenCount;
+  if (typeof res?.phonePluginOn === 'boolean') agyPrefs.phonePluginOn = res.phonePluginOn;
+}
+
 let bootLoadPromise = null;
 export function ensureAgySettingsLoaded() {
   if (agyPrefs.loaded) return Promise.resolve();
   bootLoadPromise ||= agyApi.getSettings().then((res) => {
-    if (res?.defaults) Object.assign(agyPrefs.defaults, res.defaults);
-    if (res?.settings) {
-      Object.assign(agyPrefs.settings, res.settings);
-      syncChatDefaultsHook?.(agyPrefs.settings);
-    }
-    if (typeof res?.hiddenCount === 'number') agyPrefs.hiddenCount = res.hiddenCount;
-    if (typeof res?.phonePluginOn === 'boolean') agyPrefs.phonePluginOn = res.phonePluginOn;
+    adoptAgySettings(res);
     agyPrefs.loaded = true;
   }).catch(() => {}).finally(() => {
     bootLoadPromise = null;

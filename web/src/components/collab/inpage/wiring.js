@@ -5,10 +5,10 @@
 // dimensio 那一页拿到的是同一份：它和主前端是同一个文档、同一个运行时，宿主（components/HarnessPage.svelte）把共用组件交进去时
 // 不用另给 source。
 import { pagesOn, pageView, pageNow, usePages, groupOf, sharedWith, statsOf, chipOf, toggleGroup, onPageFx, awayRow, homeOfGroup, awayMember } from '../../../lib/collab/pages.svelte.js';
+import { groupCtl } from '../../../lib/collab/groupActs.svelte.js';
 import { useCalls, callsOf } from '../../../lib/collab/calls.svelte.js';
 import { openAgentSession, opening } from '../../../lib/collab/open.js';
 import { pushBackLayer } from '../../../lib/nav.js';
-import { IS_CSNAP } from '../../../lib/csnap.js';
 
 /**
  *   on                  协作功能对当前身份开着（数据层的 pagesOn()）。块、文件夹标识、芯片与它的卡先看它；往来卡不看（只认信封）
@@ -23,9 +23,9 @@ import { IS_CSNAP } from '../../../lib/csnap.js';
  *   awayRow(agent, sessionId)     侧栏普通行要不要带「属于别处的工作组」的标记：{ G, home, segs, done, total } | null（AwayTag 用）
  *   homeOfGroup(G)                工作组所在的协作空间 { key, path, name } | null
  *   awayMember(G, 行的键)          组里这一行住在组的协作空间外面时它住的工作空间 { key, path, name }，否则 null（GroupBlock 用）
+ *   ctlOf(G)                      这个组此刻该出哪个整组操作：{ act: 'pause' | 'resume', busy, run } | null（头行的「继续」、芯片的卡用）
  *   onFx(fn) → off      页内的动效事件，fn({ type: 'report', from, to })
  *   useCalls(agent, sessionId) → off / callsOf(agent, sessionId)   一条会话的调用台账（派出卡画已经不在跑的那几行）
- *   canOpen             这个身份能不能从卡上跳去别的会话（聊天快照的访客只看不跳）
  *   open({ agent, sessionId })     进那一家的分页、落在那条会话上（lib/collab/open.js：已经在那一页不转场，在别的分页是纵深淡换）
  *   opening             正在打开的那一条 { agent, sessionId } | null（点了别家的行、那一家的数据层分块还在取的那一小段；响应式）
  *   backLayer(fn) → off 把「关掉这一层」登记给系统返回（芯片的卡开着时，手机上按返回先关它）
@@ -43,10 +43,10 @@ export const pageSource = {
   awayRow,
   homeOfGroup,
   awayMember,
+  ctlOf: (G) => groupCtl(pageView(), G),
   onFx: onPageFx,
   useCalls,
   callsOf,
-  canOpen: !IS_CSNAP,
   open: openAgentSession,
   get opening() { return opening(); },
   backLayer: pushBackLayer,

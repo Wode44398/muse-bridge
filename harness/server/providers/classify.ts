@@ -44,7 +44,7 @@ const SUMMARY: Record<ErrorClass, string> = {
   request_too_large: "请求体过大（通常由图片或过长的工具结果导致），请压缩后重试",
   image_too_large: "图片超过模型的单张大小上限，将压缩后自动重发",
   timeout: "上游或网关超时，稍后将自动重试",
-  server: "模型服务端异常，稍后将自动重试",
+  server: "模型服务异常，稍后将自动重试",
   bad_request: "请求被拒绝（参数或模型名称错误），重试无效",
   endpoint: "接口地址或协议错误，请在「模型服务」中点击「检测连接」",
   not_chat: "此型号不是对话模型（例如语音识别、语音合成或向量模型），请更换型号",

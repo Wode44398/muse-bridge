@@ -11,6 +11,7 @@
 import { writeSseHeaders } from '../runtime/sse.mjs';
 import { liveUserAtts } from '../runtime/client-atts.mjs';
 import { getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe } from '../runtime/gen.mjs';
+import { cancelNetResume } from '../runtime/net-resume.mjs';
 import { interruptedRun, clearInterrupted, INTERRUPT_NOTE, RESUMING_NOTE } from '../runtime/inflight.mjs';
 import { busAttach } from '../runtime/bus.mjs';
 import { chatPrefsFor, wirePrefs } from '../runtime/chat-prefs.mjs';   // attach 帧带上会话的选择器记忆（重挂直播的设备对齐芯片）
@@ -19,7 +20,8 @@ import { sessionQuestions } from '../runtime/questions.mjs';
 import { recentPushes } from '../runtime/push-notices.mjs';
 import { recentNotices } from '../runtime/notices.mjs';
 import { statusState, getContext, pruneStaleLimits } from '../runtime/status.mjs';
-import { sessionLimitsView } from '../runtime/claude-upstream.mjs';   // 用量弹层：会话实际在用的号（智能分派下各会话各绑各的号）
+import { sessionLimitsView } from '../runtime/claude-upstream.mjs';
+import { memberLimitsView } from '../runtime/member-accounts.mjs';   // 用量弹层：会话实际在用的号（智能分派下各会话各绑各的号）
 import { activeAccountId } from '../runtime/claude-account.mjs';
 import { refreshAccounts } from '../runtime/account-usage.mjs';
 import { getContextUsage, getEffort, getCommands } from '../runtime/ctx-usage.mjs';
@@ -144,8 +146,8 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
         // 也刻意不补 done（done 会把 status 从 error 翻回 done，红旗就没了）。
         // 排上了重启后自动继续（restart-resume.mjs）就换个说法：别让人以为还得自己说「继续」
         genWrite(res, it.resuming
-          ? { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务已恢复，即将自动继续', message: RESUMING_NOTE }
-          : { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务进程在执行过程中退出', message: INTERRUPT_NOTE });
+          ? { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务器已恢复，即将自动继续', message: RESUMING_NOTE }
+          : { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务器在执行过程中退出', message: INTERRUPT_NOTE });
         res.end();
         clearInterrupted(ctx.key, want);   // 已经交代过了：持久那份在 transcript 里，不必每次重连都再播
         return;
@@ -162,7 +164,7 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     // turn = 这一轮（gen）的标识（开跑时刻，只当不透明 id 用）：前端据此认出「挂上来的已经是另一轮」——
     // 上一轮的气泡还没定局时（服务重启后自动继续、排队消息紧跟着开跑），不能把新一轮重放进旧气泡里。
     // prefs：这个会话眼下记着的模型 / 档位。一直在跑的会话不会重新 loadSession，切回来的设备只走这里——不带的话芯片停在
-    // 这台设备自己上次记的选择上（12-09：别的设备已切到 Opus，手机还显示 Fable）。快照访客没有选择器记忆。
+    // 这台设备自己上次记的选择上（12-09：别的设备已切到 Opus，手机还显示 Fable）。插件沙箱没有选择器记忆。
     const prefs = !ctx.snap && gen.sessionId ? wirePrefs(chatPrefsFor(ctx, gen.sessionId)) : null;
     genWrite(res, { type: 'attach', turn: gen.startedAt || 0, userText: gen.userText, ...(userAtts.length ? { userAtts } : {}), sessionId: gen.sessionId, done: gen.done, elapsedMs: Math.max(0, Date.now() - (gen.startedAt || Date.now())), ...(prefs ? { prefs } : {}) });
     for (const ev of gen.events) genWrite(res, ev);
@@ -177,8 +179,7 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
   // POST 而非 GET，同 /api/attach：Cloudflare 会缓冲 GET SSE，且带副作用的 GET 有 CSRF 面。
   router.on('POST', '/api/stream', (req, res) => {
     const ctx = requireCtx(identify, req, res); if (!ctx) return;
-    // 快照桶（/c/ 分享出去的阉割版分页）不参与多端同步：它本就是一次性隔离视图，
-    // 给它挂 watcher 只是白占句柄。204 = 前端安静回落轮询。
+    // 插件沙箱不参与多端同步，给它挂 watcher 只是白占句柄。
     if (ctx.snap) { res.writeHead(204); res.end(); return; }
     writeSseHeaders(res);
     // 先出一个字节：前端的半开连接看门狗按「多久没收到任何数据」判死，需要个起点。
@@ -234,6 +235,8 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     // 这一轮转入挂起——回 held:true，前端据此重新挂上直播看挂起态；否则照旧整个停掉。
     const g = want ? findGenBySession(ctx.key, want) : getCurrentGen(ctx.key);
     let released = false, held = false;
+    // 在等网络恢复的续跑一并取消（net-resume.mjs）：这时往往没有在跑的轮
+    if (want || (g && g.sessionId)) cancelNetResume(ctx.key, (g && g.sessionId) || want);
     if (g && !g.done) {
       if (release && typeof g.releaseHold === 'function') { try { released = g.releaseHold() === true; } catch {} }
       else if (!release && typeof g.interruptTurn === 'function') { try { held = g.interruptTurn() === true; } catch {} }
@@ -256,8 +259,10 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     // 会话的号不是激活号：顺手刷的是它（overlay 用量来源有就探，5 分钟缓存），激活号照旧刷（设置页账户卡看它）。
     // ?model= 输入框里现在选的模型：智能分派下按「这个会话 + 这个模型家族」认号，新对话（没有 session）也预估一次会分到哪个号。
     const model = url && url.searchParams ? (url.searchParams.get('model') || '').slice(0, 120) : '';
-    const view = sid || model ? sessionLimitsView(sid, { withLabel: ctx.kind === 'admin', model }) : null;
-    const sAcct = view ? view.account : '';
+    // 进沙箱的成员：按他选的那一边报（自己的号带名字，服主的不带；runtime/member-accounts.mjs）
+    const mine = memberLimitsView(ctx, sid, model);
+    const view = mine || (sid || model ? sessionLimitsView(sid, { withLabel: ctx.kind === 'admin', model }) : null);
+    const sAcct = view && !mine ? view.account : '';
     const more = sAcct && sAcct !== activeAccountId() ? refreshAccounts([sAcct], 5 * 60_000) : null;
     try { await Promise.race([Promise.all([maybeRefreshLimits(), more]), new Promise((r) => setTimeout(r, 4000))]); } catch {}
     pruneStaleLimits();
@@ -265,10 +270,10 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     // contextUsage / effort：这个会话最近一轮的上下文分布（getContextUsage 精确档）与实际生效
     // 档位（Stop hook）——刷新页面 / 换设备打开旧会话时环形面板与 effort 芯片据此恢复。
     res.end(JSON.stringify({
-      limits: statusState.limits || {}, context: getContext(ctx.key, sid), updatedAt: statusState.updatedAt || 0, net: outboundProxyStatus(),
+      limits: (mine || statusState).limits || {}, context: getContext(ctx.key, sid), updatedAt: (mine || statusState).updatedAt || 0, net: outboundProxyStatus(),
       contextUsage: getContextUsage(ctx.key, sid), effort: getEffort(ctx.key, sid),
-      plan: statusState.plan || null,   // 套餐显示名（Pro / Max / Ultra，见 status.mjs resolvePlan）
-      noFiveHour: statusState.noFiveHour,   // 激活号没有 5 小时限额（部分 Ultra）：前端显示「无限制」而不是空条
+      plan: (mine || statusState).plan || null,   // 套餐显示名（Pro / Max / Ultra，见 status.mjs resolvePlan）
+      noFiveHour: (mine || statusState).noFiveHour,   // 激活号没有 5 小时限额（部分 Ultra）：前端显示「无限制」而不是空条
       // 上面 limits / plan / noFiveHour 是激活号的（设置页账户卡用）；用量弹层看这一份——这个会话实际在用的号
       session: view,
     }));

@@ -21,6 +21,7 @@ process.env.BRIDGE_DATA_ROOT = dir;
 // 「开关关掉不注入代理地址」那条就会拿到继承来的地址而失败（10-21，R7）
 delete process.env.ANTHROPIC_BASE_URL;
 delete process.env.ANTHROPIC_AUTH_TOKEN;
+delete process.env._CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL;   // bridge 起的会话终端里就带着它
 
 // 假上游：behave[token](body) → { status, headers, chunks }。
 const seen = [];   // { path, token, model }

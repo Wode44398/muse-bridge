@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { deriveView } from './viewCore.js';
 import {
   pathKey, inDir, spaceOfFolder, joinsSpace, sharedAgents, mergeGroups, pageViewOf, groupLive, groupsOfSpace, canBlock, groupOfSession, groupShown,
-  blockPlan, pagePlan, arrangeRows, statsOfSpace, splitArchived, chipState, outRow, groupHome, memberAway, awayOf,
+  blockPlan, pagePlan, arrangeRows, statsOfSpace, splitArchived, chipState, outRow, groupHome, memberAway, awayOf, groupAct, sessionGroupOps, stillGroups,
 } from './pagesCore.js';
 import { KEY, T0, sid, ref, ws, collabWs, run, recent, member, group, step, AGENTS } from '../../../scripts/collab-qa/make.mjs';
 
@@ -568,4 +568,32 @@ test('seedOf / seedSpaces / withSeedSpaces / seedExtra / shelvedOf / inAnyGroup'
   const view = deriveView({ workspaces: [BB], groups: [G], now: T0 });
   assert.deepEqual([inAnyGroup(null, seed, 'claude', sid('p1')), inAnyGroup(null, seed, 'claude', sid('z1')), inAnyGroup(null, seed, 'claude', sid('n1')),
     inAnyGroup(view, null, 'agy', sid('a1')), inAnyGroup(view, null, 'agy', sid('zz')), inAnyGroup(view, seed, 'claude', '')], [true, true, false, true, false, false]);
+});
+
+test('整组操作：有会话在跑、在等才出暂停；暂停着的出继续；项目对话的组与没有动静的组不出', () => {
+  const mk = (id, n, o = {}, live = 'idle') => ({ ...group(id, KEY.bb, { agent: 'claude', id: 'p' + n }, [member('codex', 'm' + n, { live, reported: live === 'idle' })]), ...o });
+  const { view } = pv({ active: [mk('grp_1', 1, {}, 'working'), mk('grp_2', 2), mk('grp_3', 3, { paused: true, pausedAt: T0 }), mk('grp_4', 4, { kind: 'project', paused: true })] });
+  assert.deepEqual(['grp_1', 'grp_2', 'grp_3', 'grp_4', 'nope'].map((g) => groupAct(view, view.groups[g])), ['pause', '', 'resume', '', '']);
+  assert.equal(chipState(view, { agent: 'codex', sessionId: sid('m3') }).paused, true);
+  assert.equal('paused' in chipState(view, { agent: 'codex', sessionId: sid('m1') }), false);
+});
+
+test('入组 / 退组：同一空间里没归档、有规划者的组才列；在组里的、有父会话的、dimensio 会话不能加入；加入进来的才能退', () => {
+  const g = (id, n, o = {}, agent = 'claude', ms = []) => ({ ...group(id, KEY.bb, { agent, id: 'p' + n }, ms), ...o });
+  const joined = member('codex', 'j1', { via: 'joined', reported: true });
+  const list = [g('grp_old', 1, { lastAt: min(90) }, 'claude', [joined, member('codex', 'j2', { reported: true })]), g('grp_new', 2, { lastAt: min(5) }), g('grp_proj', 3, { kind: 'project' }),
+    g('grp_dim', 4, {}, 'dimensio'), g('grp_auto', 5, { archived: 'auto' }), { ...group('grp_far', KEY.mr, { agent: 'claude', id: 'p6' }), space: KEY.mr }];
+  const live = g('grp_live', 7, { lastAt: min(50) });
+  const { view } = pv({ active: [live], idle: { rev: 1, list } });
+  const ops = (o) => { const r = sessionGroupOps(view, { agent: 'claude', sessionId: sid('x1'), space: BB, ...o }); return [r.join.map((G) => G.id), r.leave, r.group && r.group.id]; };
+  assert.deepEqual(ops(), [['grp_live', 'grp_new', 'grp_old'], false, null]);
+  for (const o of [{ space: null }, { placed: true }, { parent: true }, { agent: 'dimensio' }, { sessionId: '' }]) assert.deepEqual(ops(o)[0], [], JSON.stringify(o));
+  assert.deepEqual(ops({ agent: 'codex', sessionId: sid('j1') }), [[], true, 'grp_old']);
+  assert.deepEqual(ops({ agent: 'codex', sessionId: sid('j2') }), [[], false, 'grp_old'], '规划者派出去的不能退');
+});
+
+test('冷启动缓存的组表：等网络恢复也算「此刻」的状态，抹掉；暂停照存', () => {
+  const g = { ...group('g', KEY.bb, { agent: 'claude', id: 'p1' }, [{ ...member('codex', 'm1'), offline: true }]), paused: true, pausedAt: T0 };
+  const [s] = stillGroups([g]);
+  assert.deepEqual(['offline' in s.members[0], s.members[0].live, s.paused], [false, 'idle', true]);
 });

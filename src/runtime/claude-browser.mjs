@@ -1,7 +1,7 @@
 // Claude 分页的浏览器实例池：一个对话一个 CdpSession（2026-11-08 起；以前是一个工作空间一个）。
 // agent 的 MCP browser 工具与右侧栏浏览器面板共用同一实例——agent 浏览时面板实时同屏。
 // 键 =（属主, 规范化工作空间路径, 会话 id）：同一工作空间里几个对话同时开发，各自的标签、前台标签、视口互不干扰。
-// 没带会话 id 的老调用方（Codex 的浏览器通道、快照、还没发出第一条消息的新对话）仍按（属主, 工作空间）共用一份。
+// 没带会话 id 的老调用方（Codex 的浏览器通道、还没发出第一条消息的新对话）仍按（属主, 工作空间）共用一份。
 // 底层进程是共用的：桌面壳 / 同一个人的共享无头宿主里，每个会话只拥有自己建的标签，所以网站登录态大家共享、
 // 不多占浏览器进程。要连 cookie / 存储也分开（两个对话用不同账号测同一个站），给这个会话开【隔离存储】：
 // 换到共享无头宿主里的一个独立浏览上下文（Target.createBrowserContext，类似无痕窗口，关掉即清空）。
@@ -9,10 +9,10 @@
 // （Codex 的浏览器通道）仍只按路径，键与以前逐字一致；其他身份带属主前缀——将来两个人进了同一个
 // 共享目录，也拿不到对方的那一份（开源路线 C6）。
 // 登录态隔离：桌面壳在线时，主机身份的浏览器开在壳里（持久分区 persist:agent-browser，主机自己的网站登录态）；
-// 其他属主（成员、快照访客、管理员代聊时被代的人）一律起无头浏览器，碰不到壳里的 cookie。
+// 其他属主（成员、管理员代聊时被代的人）一律起无头浏览器，碰不到壳里的 cookie。
 // 无头时的配置档（2026-10-26 起）：主机身份与成员账号用【自己的持久配置档】——同一个人所有工作空间共用一个
 // 无头宿主进程（headless-host.mjs），登录一次、跨会话跨重启都在（对齐 Claude 桌面端内置浏览器）；配置档放在
-// 主机 = 数据根/browser-profile、成员 = 他自己目录/.bridge/browser-profile（删号随目录一起删）。快照访客、
+// 主机 = 数据根/browser-profile、成员 = 他自己目录/.bridge/browser-profile（删号随目录一起删）。
 // 分享链接这类临时身份仍是一次性的临时 profile。BRIDGE_BROWSER_PERSIST=0 全部退回临时 profile。
 // 懒启动、并发去重、LRU 上限、无人观看且无工具活动 15 分钟后回收；账号删除 / 停用时 closeBrowsersOf 按属主收。
 
@@ -23,13 +23,33 @@ import { poolKey, refOwner, refSession, parseOwnerKey, HOST_OWNER } from './prin
 import { busPublish } from './bus.mjs';
 import { DATA_ROOT } from './paths.mjs';
 import { userRoot } from '../config/index.mjs';
-import { killAllHostsSync, hostsUnderClosed } from './headless-host.mjs';
+import { killAllHostsSync, hostsUnderClosed, setBoxedLaunch } from './headless-host.mjs';
+import { boxed, inboundPort, memberSpawn, readyBox, releaseInbound } from './member-box.mjs';
+import { realpathSync } from 'node:fs';
 
+// 成员的浏览器在他自己的沙箱里起：file:// 只看得到他自己的文件，localhost 是他自己的开发服务，调试口别人连不到。
+// 调试端口用他的网络里预留的那几个（里外同号），服务端从外面连得进去。
+setBoxedLaunch(async ({ dir, browserPath, args }) => {
+  const id = boxed(dir);
+  if (!id) return null;
+  const net = await readyBox(id);
+  const port = inboundPort(net, 'browser');
+  if (!port) throw new Error('没有空闲的浏览器调试端口');
+  let program = browserPath;
+  try { program = realpathSync(browserPath); } catch {}
+  const child = memberSpawn(id, program, [...args.filter((a) => !a.startsWith('--remote-debugging-port')), `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, 'about:blank'],
+    { stdio: 'ignore' }, { net: true, programs: [path.dirname(program)] });
+  child.once('exit', () => releaseInbound(net, 'browser'));
+  return { child, port };
+});
+
+const boxedOwner = (owner) => { const p = parseOwnerKey(owner); return p?.kind === 'user' && !!boxed(p.id); };
 // 这个属主的持久配置档目录；'' = 用临时 profile。
 export function profileDirFor(owner) {
-  if (process.env.BRIDGE_BROWSER_PERSIST === '0') return '';
-  if (!owner || owner === HOST_OWNER) return path.join(DATA_ROOT, 'browser-profile');
   const p = parseOwnerKey(owner);
+  // 进沙箱的成员恒用自己目录里的配置档：临时 profile 在系统临时目录里，那是沙箱外面
+  if (process.env.BRIDGE_BROWSER_PERSIST === '0' && !(p?.kind === 'user' && boxed(p.id))) return '';
+  if (!owner || owner === HOST_OWNER) return path.join(DATA_ROOT, 'browser-profile');
   if (p?.kind === 'user' && p.id && !/[\\/]/.test(p.id) && !p.id.startsWith('.')) return path.join(userRoot(p.id), '.bridge', 'browser-profile');
   return '';
 }
@@ -72,7 +92,6 @@ export function describeViewport(r) {
 export async function viewerReport(b) {
   const list = [...(b?.viewers?.values?.() || [])];
   const native = list.filter((v) => v.kind === 'native').length;
-  const guests = list.filter((v) => v.kind === 'guest').length;
   const streams = {};
   for (const v of list) if (v.kind === 'stream') streams[v.where || '网页端'] = (streams[v.where || '网页端'] || 0) + 1;
   const shell = b?.desktopBroker ? await b.shellViewState().catch(() => null) : null;
@@ -84,7 +103,6 @@ export async function viewerReport(b) {
     unseen.push(shell ? '桌面客户端开着浏览器卡片，但这个页面此刻不在屏幕上（切到了别的分页、窗口最小化，或面板显示的是别的标签）' : '桌面客户端开着浏览器面板（这版桌面客户端报不出它在不在屏幕上）');
   }
   const maybe = Object.entries(streams).map(([where, n]) => `${where}开着浏览器面板${n > 1 ? ` ${n} 处` : ''}`);
-  if (guests) seen.push(`快照访客 ${guests} 人在看直播`);
   let visible;
   let text;
   if (seen.length) {
@@ -209,7 +227,7 @@ export async function getBrowser(ws) {
     const sess = new CdpSession();
     // 隔离存储：不进桌面壳（壳里是主机的持久分区），在共享无头宿主里开独立浏览上下文；没有持久配置档的身份本来就是独立进程
     const isolate = browserIsolated(ws);
-    await sess.launch('about:blank', { desktop: s.owner === HOST_OWNER && !isolate, profileDir: profileDirFor(s.owner), isolate });
+    await sess.launch('about:blank', { desktop: s.owner === HOST_OWNER && !isolate, profileDir: profileDirFor(s.owner), isolate, sharedOnly: boxedOwner(s.owner) });
     // 启动途中这个槽被 closeBrowsersOf 收了（账号删除 / 停用）：刚起来的进程不能留成没人管的孤儿
     if (s.closed) { sess.close(); throw Object.assign(new Error('浏览器已关闭'), { status: 410 }); }
     // 换了新实例后，旧实例晚到的「标签清空」不该把灯熄掉

@@ -80,7 +80,7 @@ export function createPanelView(P) {
   function viewerActs() {
     const a = {};
     // 发送给 AI：先关查看器，再弹本页那张选目标的菜单（同长按菜单里的「发送给 AI」）
-    if (!P.readonly && !P.guest && !P.wsPick && (!P.desktopExtra || P.pcLocal)) a.sendAi = (it) => {
+    if (!P.readonly && !P.wsPick && (!P.desktopExtra || P.pcLocal)) a.sendAi = (it) => {
       const f = srcOf(it);
       if (!f) return;
       closePreview();

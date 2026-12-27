@@ -109,7 +109,7 @@ export function registerCodexPoolRoutes(router, { identify }) {
     const id = String(body.id || '');
     if (!accounts.getAccount(id)) { replyJson(res, 404, { error: '账号不存在' }); return; }
     const server = hostOf(id);
-    if (server && (server.turns.size || server.serverRequests.size)) { replyJson(res, 409, { error: '该账号仍有任务在运行' }); return; }
+    if (server && (server.turns.size || server.holds?.size || server.serverRequests.size)) { replyJson(res, 409, { error: '该账号仍有任务在运行' }); return; }
     try {
       if (server) { await server.stop({ graceful: true }); server.resetBackoff(); }
       clearCooldown(id);

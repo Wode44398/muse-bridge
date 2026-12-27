@@ -188,7 +188,7 @@ test('errorKind：服务端的拒绝归成界面上的几类', () => {
   assert.equal(errorKind(E(400, 'limits.maxLive 要是 1–12 的整数')), 'range');
   assert.equal(errorKind(E(400, 'codex 的特长最多 120 字')), 'long');
   assert.equal(errorKind(E(400, '协作空间数量已达上限')), 'full');
-  assert.equal(errorKind(E(403, '快照访客不能使用协作')), 'denied');
+  assert.equal(errorKind(E(403, '此身份无法使用协作')), 'denied');
   assert.equal(errorKind(E(500, '协作空间没能保存：EPERM')), 'server');
   assert.equal(errorKind(E(400, '别的')), 'other');
   assert.equal(errorKind(new Error('Failed to fetch')), 'offline');

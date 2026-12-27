@@ -35,6 +35,19 @@ export function shippedIn(env, commit) {
   return c && env.isAncestor(commit, c) ? { code: top, commit: c } : null;
 }
 
+/**
+ * 设置页搬迁期间：已经搬到新外壳的旧文件又被改了，新页没有跟着改。提交钩子拦得下的多半已经拦下，这里补的是合并、拣选进来的。
+ * 只写进回执，不拦：别人漏的不该挡住这一条发版。核对本身出错也一样
+ */
+export async function settingsDrift(repo, commit) {
+  try {
+    const { driftAt } = await import('../../web/scripts/settings-parity.mjs');
+    const byFile = new Map();
+    for (const x of driftAt(repo, commit)) byFile.set(x.file, { by: x.by, pages: [...(byFile.get(x.file)?.pages || []), x.page] });
+    return [...byFile].map(([file, { by, pages }]) => `旧设置文件 ${file} 在 ${by} 里改过，新设置页 ${pages.join('、')} 还没有跟着改（记录见 web/src/settings/parity/）`);
+  } catch (e) { return [`没能核对旧设置文件：${String(e?.message || e).split('\n')[0]}`]; }
+}
+
 export async function request({ cfg, env, store, lock, spawnExecutor, opts }) {
   const title = readText(opts.title, opts['title-file'], '标题');
   const notes = readText(opts.notes, opts['notes-file'], '说明');
@@ -53,6 +66,7 @@ export async function request({ cfg, env, store, lock, spawnExecutor, opts }) {
     const s = shippedIn(env, commit);
     if (s) throw new Error(`提交 ${short(commit)} 已经在 ${s.code} 号里（主目录已有这一包），不用再登记；确实要再出一版就加 --force`);
   }
+  warn.push(...await settingsDrift(cfg.repo, commit));
 
   const t = {
     id: store.newId('r'), createdAt: new Date().toISOString(), state: 'queued', commit,

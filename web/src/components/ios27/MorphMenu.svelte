@@ -58,7 +58,7 @@
   import { LIQUID, MorphGlass, sdfOf, cssShadow, smin, fuseSdf } from '../../lib/liquid/glass.js';
   import { warmAct, warmHold, onScreen } from '../../lib/liquid/warm.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
-  import { pushBackLayer } from '../../lib/nav.js';
+  import { pushBackLayer } from '../../lib/nav/layers.js';
 
   // flat：只要这套展开 / 收起的动作、不要玻璃材质（电脑端的纸面菜单）——不建折射滤镜，玻璃层只是个跟着形状走的空壳，
   //       底色、描边、投影由调用方经 class 给（:global(.xx .mm-glass) / .mm-shadow）。

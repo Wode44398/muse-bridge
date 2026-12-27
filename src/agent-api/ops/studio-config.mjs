@@ -8,7 +8,9 @@ import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import { internalRequest, routeError } from '../internal.mjs';
 import { deliver } from './media.mjs';
 import { agentMediaDeny } from '../../runtime/vertex-settings.mjs';
-import { hubPrefs, catalogAddModel, assignHubModels } from '../../runtime/model-hub/registry.mjs';
+import { hostHub, hubPrefs } from '../../runtime/model-hub/registry.mjs';
+import { memberHub } from '../../runtime/model-hub/members.mjs';
+import { assertOwnKeys, ownHubGate } from '../../runtime/own-keys.mjs';
 import { studioPoll } from './studio.mjs';
 
 defineGroup('studio_config', 'Media Studio 模型配置',
@@ -94,8 +96,10 @@ defineOp({
         // 托管服务的模型清单归模型中心：先加进它的目录、去向给 Media Studio，同步过去以后再写配置
         const mid = key.slice(key.indexOf('/') + 1);
         try {
-          catalogAddModel(config.provider.hubRef, { id: mid, kind: args.kind === 'speech' ? 'voice' : args.kind, ...(args.label ? { label: args.label } : {}) });
-          const r = assignHubModels(config.provider.hubRef, [{ id: mid, agents: ['studio'] }]);
+          const hub = ctx.kind === 'user' ? memberHub(ctx.key) : hostHub;   // 成员的托管服务在他自己那份模型中心里
+          assertOwnKeys(hub.owner, ownHubGate);
+          hub.catalogAddModel(config.provider.hubRef, { id: mid, kind: args.kind === 'speech' ? 'voice' : args.kind, ...(args.label ? { label: args.label } : {}) });
+          const r = hub.assignHubModels(config.provider.hubRef, [{ id: mid, agents: ['studio'] }]);
           if (r.warnings?.length) throw new Error(r.warnings.join('；'));
         } catch (e) { throw new OpError('failed', '在模型中心添加这个模型没成：' + (e?.message || e)); }
         added = true;

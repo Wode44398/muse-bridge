@@ -1,7 +1,7 @@
 // node --test web/src/components/collab/shape.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { homeSpaces, treeItems, FOLD_AT, lineOf, rowForm, groupHead, canAdd, calmOf, groupRank, stackGroups, homeStacks, frontLineOf, teamOf, planLines } from './shape.js';
+import { homeSpaces, treeItems, FOLD_AT, lineOf, rowForm, groupHead, canAdd, calmOf, groupRank, stackGroups, homeStacks, frontLineOf, teamOf, planLines, metaKindOf } from './shape.js';
 
 const space = (id, o = {}) => ({ id, name: id, path: '', collab: true, temp: false, open: true, groups: [], loose: [], stats: null, live: false, ...o });
 const ids = (list) => list.map((sp) => sp.id);
@@ -210,4 +210,16 @@ test('看板里的计划在详情卡上的摘要：前几行，去掉标题号 /
   assert.deepEqual(planLines(''), { lines: [], more: 0 });
   assert.deepEqual(planLines(null), { lines: [], more: 0 });
   assert.deepEqual(planLines('  \n- \n**x**'), { lines: [{ text: '-', check: null }, { text: 'x', check: null }], more: 0 });
+});
+
+test('组员的答复、暂停、断网：第二行与右侧一栏', () => {
+  const ask = { st: 'seen', todo: 'ask', answer: '选 A 还是 B？' };
+  assert.deepEqual([rowForm(ask), lineOf(ask).tag, lineOf(ask).text, metaKindOf(ask)], ['full', 'ask', '选 A 还是 B？', 'back']);
+  assert.equal(lineOf({ st: 'run', todo: 'ask', answer: 'x', step: { k: 'shell', t: 'npm test' } }).k, 'shell', '正在跑：第二行写它在做什么');
+  assert.equal(lineOf({ st: 'bg', todo: 'ask', answer: 'x', step: { k: 'wait', t: '后台长时间无进展', bgPhase: 'stalled' } }).text, '后台长时间无进展', '停滞提示不被盖掉');
+  assert.deepEqual([rowForm({ st: 'seen', todo: 'deliver' }), metaKindOf({ st: 'seen', todo: 'deliver' })], ['compact', 'back']);
+  assert.deepEqual([metaKindOf({ st: 'bg', todo: 'deliver', t0: 1 }), metaKindOf({ st: 'seen' })], ['time', 'check']);
+  assert.deepEqual([rowForm({ st: 'paused' }), metaKindOf({ st: 'paused', t0: 1 })], ['compact', 'pause']);
+  const P = { st: 'paused', t0: 1, step: { k: 'pause', t: '已暂停', w: 'paused' } };
+  assert.deepEqual([rowForm(P, true), lineOf(P).k, metaKindOf(P, { lead: true, progress: '1/3', page: true })], ['full', 'pause', 'prog']);
 });

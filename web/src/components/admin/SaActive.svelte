@@ -1,7 +1,7 @@
 <script>
   // 活跃进程：可中止的生成列表 + Antigravity 常驻守护控制 + 运行中的定时任务。
   import { api } from '../../lib/api.js';
-  import { sa, loadActive, loadOverview, fmtUptime, saToast } from '../../lib/serverAdmin.svelte.js';
+  import { sa, loadActive, loadOverview, fmtUptime, saToast, saConfirm } from '../../lib/serverAdmin.svelte.js';
   import SaGensList from './SaGensList.svelte';
   import { t, tr } from '../../lib/i18n.js';
 
@@ -10,6 +10,7 @@
 
   async function forceKillAgy() {
     if (killingAgy) return;
+    if (!(await saConfirm(t('强制终止 Antigravity 常驻进程？'), t('所有成员运行中的 Antigravity 对话与子 agent 将立即中断，未完成的内容不会继续生成。下次使用 Antigravity 时进程将自动启动。'), { yes: t('强制终止'), danger: true }))) return;
     killingAgy = true;
     try {
       const r = await api.post('/api/admin/agy/kill', {});

@@ -59,6 +59,25 @@ onAccountEvent((id, method, params) => {
   if (wasCooling) readLimits(id, { force: true }).catch(() => {});
 });
 
+// 上游用一组响应头报额度：默认那一份叫 x-codex-*，另有按型号单算的叫 x-<名字>-*。写成和推送一样的形状并进来
+const num = (v) => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) ? n : null; };
+/**
+ * 门上替成员发出去的请求，上游回应里带的额度（member/door.mjs）。服主那边的进程这时未必在跑，靠它知道这个号还剩多少。
+ * 成员沙箱里的程序自己推的读数不收：那边说什么都可以。
+ * @param {Headers} headers
+ */
+export function noteHeaders(id, headers) {
+  const limits = {};
+  for (const name of headers.keys()) {
+    const m = /^x-([a-z0-9-]+?)-primary-used-percent$/.exec(name);
+    if (!m) continue;
+    const win = (w) => { const used = num(headers.get(`x-${m[1]}-${w}-used-percent`)); return used == null ? null : { usedPercent: used, windowDurationMins: num(headers.get(`x-${m[1]}-${w}-window-minutes`)), resetsAt: num(headers.get(`x-${m[1]}-${w}-reset-at`)) }; };
+    const limitId = m[1].replace(/-/g, '_');
+    limits[limitId] = { limitId, limitName: headers.get(`x-${m[1]}-limit-name`) || null, primary: win('primary'), secondary: win('secondary'), rateLimitReachedType: null };
+  }
+  if (Object.keys(limits).length) store(id, { rateLimits: limits.codex || null, rateLimitsByLimitId: limits });
+}
+
 /** 一轮在这个号上正常跑完：解开冷却，并补一次完整读取（撞线时读到的 ordinaryUsageAllowed:false 不会被推送盖掉）。 */
 export function noteHealthy(id) {
   if (!cooldown.get(id)) return;
@@ -117,13 +136,20 @@ export function cooling(id, now = Date.now()) {
 
 export function clearCooldown(id) { if (cooldown.delete(id)) changed(id); }
 
+/** 手上有什么就给什么，不去读：过了缓存时间的标 stale，没读过的写明进程没在跑。 */
+export function heldLimits(id) {
+  const hit = cache.get(id);
+  if (!hit) return { available: false, buckets: [], updatedAt: null, reason: 'not-running', cooling: cooling(id) };
+  return { ...hit.view, ...(Date.now() - hit.at < TTL_MS ? {} : { stale: true }), cooling: cooling(id) };
+}
+
 /** 额度视图（给界面）。force：忽略缓存；进程停着就不读，回缓存（stale）。 */
 export async function readLimits(id, { force = false } = {}) {
   const hit = cache.get(id);
   if (hit && !force && Date.now() - hit.at < TTL_MS) return { ...hit.view, cooling: cooling(id) };
   const server = listAppServers().find((s) => s.id === id);
   if (!server || (!server.proc && !server.starting)) {
-    return hit ? { ...hit.view, stale: true, cooling: cooling(id) } : { available: false, buckets: [], updatedAt: null, reason: 'not-running', cooling: cooling(id) };
+    return heldLimits(id);
   }
   if (!pending.has(id)) {
     pending.set(id, server.request('account/rateLimits/read', { excludeResetCreditDetails: true }, 15_000)
@@ -133,6 +159,13 @@ export async function readLimits(id, { force = false } = {}) {
   }
   const view = await pending.get(id);
   return { ...view, cooling: cooling(id) };
+}
+
+/** 没有读数，或读数里有窗口已经过了重置时间（那个百分比不再作数）。 */
+export function limitsOutdated(id, now = Date.now()) {
+  const view = cache.get(id)?.view;
+  if (!view?.available) return true;
+  return view.buckets.some((b) => b.windows.some((w) => w.resetsAt && w.resetsAt * 1000 <= now));
 }
 
 /** 选号打分用：这个号还剩多少（各窗口剩余百分比的最小值，未知 = null）与最近的重置时间。 */
@@ -158,6 +191,9 @@ export function resetCredits(id) {
 
 /** 缓存里的额度视图（不读、不起进程）；没有返回 null。 */
 export function cachedLimits(id) { const v = cache.get(id)?.view; return v ? { ...v, cooling: cooling(id) } : null; }
+
+/** 号没了：读数与冷却一起忘掉。 */
+export function forgetLimits(id) { cache.delete(id); pending.delete(id); cooldown.delete(id); }
 
 export function _resetLimitsForTest() { cache.clear(); pending.clear(); cooldown.clear(); }
 export function _storeForTest(id, raw, opts) { return store(id, raw, opts); }

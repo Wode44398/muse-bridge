@@ -1,0 +1,87 @@
+/* 媒体服务的面板与文件夹选择器从新设置外壳里打开时的样子。共用的一半在 modelhub/look.css（.hbl），这里只补它们自己的；.msl 只有新外壳里才带。 */
+.hbl.hbl.hbl.hbl.msl.phone { background: transparent; }
+.hbl.hbl.hbl.hbl.msl .dlg { border-radius: var(--lk-r-pop); background: var(--lk-raise); box-shadow: var(--lk-lifted); }
+.hbl.hbl.hbl.hbl.msl.phone .dlg { border-radius: 0; background: var(--lk-sky); box-shadow: none; }
+.hbl.hbl.hbl.hbl.msl .av { width: 28px; height: 28px; border-radius: 0; background: none; box-shadow: none; color: var(--lk-ink); filter: none; opacity: 1; }
+.hbl.hbl.hbl.hbl.msl .av.logo svg, .hbl.hbl.hbl.hbl.msl .av svg { width: 24px; height: 24px; }
+.hbl.hbl.hbl.hbl.msl .ptile { flex-direction: row; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border: 0; background: var(--lk-fill); }
+.hbl.hbl.hbl.hbl.msl .ptile .av { margin: 0; }
+.hbl.hbl.hbl.hbl.msl .ptile:hover { background: var(--lk-press); }
+.hbl.hbl.hbl.hbl.msl .ptile .pn { font-weight: 400; }
+/* 分组卡退成一道道细线 */
+.hbl.hbl.hbl.hbl.msl :is(.ig, .models, .log, .cands, .list) { border: 0; border-radius: 0; background: none; box-shadow: none; border-top: 1px solid var(--lk-line); }
+.hbl.hbl.hbl.hbl.msl .ig > .row { padding-left: 0; padding-right: 0; min-height: 56px; }
+.hbl.hbl.hbl.hbl.msl .ig > .row + .row::before { left: 0; background: var(--lk-line); }
+.hbl.hbl.hbl.hbl.msl .ig > .row:hover { background: none; }
+.hbl.hbl.hbl.hbl.msl :is(.mhead, .cand, .cands-top, .lrow, .li) { padding-left: 0; padding-right: 0; }
+.hbl.hbl.hbl.hbl.msl .mbody { padding-left: 0; padding-right: 0; }
+.hbl.hbl.hbl.hbl.msl .mgrp { min-height: 36px; padding: 10px 0 0; background: none; }
+.hbl.hbl.hbl.hbl.msl .mhead { min-height: 48px; padding-top: 8px; padding-bottom: 8px; font: 400 14px/20px var(--lk-sans); }
+.hbl.hbl.hbl.hbl.msl .mhd { margin-left: 0; margin-right: 0; }
+.hbl.hbl.hbl.hbl.msl .mrow { border-top: 1px solid var(--lk-line); }
+.hbl.hbl.hbl.hbl.msl .models > :is(.mrow, .mgrp):first-child, .hbl.hbl.hbl.hbl.msl .mgrp + .mrow { border-top: 0; }
+.hbl.hbl.hbl.hbl.msl .mrow + .mrow::before { display: none; }
+.hbl.hbl.hbl.hbl.msl .mrow.open { background: none; }
+.hbl.hbl.hbl.hbl.msl :is(.ml, .lt) { font-size: 14px; font-weight: 400; }
+.hbl.hbl.hbl.hbl.msl .models .mrow .mhead .tg { width: 36px; height: 22px; padding: 3px; }
+.hbl.hbl.hbl.hbl.msl .models .mrow .mhead .tg .knob { width: 16px; height: 16px; }
+.hbl.hbl.hbl.hbl.msl .models .mrow .mhead .tg.on .knob { transform: translateX(14px); }
+.hbl.hbl.hbl.hbl.msl .kf { height: 28px; border: 0; background: var(--lk-fill); color: var(--lk-ink2); }
+.hbl.hbl.hbl.hbl.msl .kf.on { background: var(--lk-ink); color: var(--lk-on); }
+.hbl.hbl.hbl.hbl.msl :is(.badge, .st, .nw) { height: auto; padding: 0; background: none; box-shadow: none; font: 400 12px/18px var(--lk-sans); color: var(--lk-ink3); }
+.hbl.hbl.hbl.hbl.msl .badge.warn, .hbl.hbl.hbl.hbl.msl .mgrp.warn { color: var(--lk-warn); }
+.hbl.hbl.hbl.hbl.msl :is(.st.ok) { color: var(--lk-ok); }
+.hbl.hbl.hbl.hbl.msl :is(.st.bad, .lerr, .sv.bad, .fh.err, .btn.danger, .foot .msg.err) { color: var(--lk-red); }
+/* 输入自己有一道下线，紧跟着的一组不再画上线 */
+.hbl.hbl.hbl.hbl.msl .fld + .list { border-top: 0; }
+/* 编辑器：节名、分区、页脚。顶栏、分区、页脚的字都从同一条左缘起 */
+.hbl.hbl.hbl.hbl.msl:not(.phone):not(.fp) .top { padding: 0 20px 0 28px; }
+.hbl.hbl.hbl.hbl.msl:not(.phone) .ed .side { padding: 14px 16px; }
+.hbl.hbl.hbl.hbl.msl:not(.phone) .ed .nav { padding: 0 12px; }
+.hbl.hbl.hbl.hbl.msl:not(.phone) .dlg:has(.pgrid) { height: auto; max-height: 100%; }
+.hbl.hbl.hbl.hbl.msl:not(.phone):has(.pgrid) .scroll { padding: 10px 28px 28px; }
+.hbl.hbl.hbl.hbl.msl .ed .h3row h4 { margin: 0; }
+.hbl.hbl.hbl.hbl.msl .ed .addrow { align-items: center; }
+.hbl.hbl.hbl.hbl.msl .ed h3 { min-height: 40px; margin: 0 0 6px; font: 600 17px/24px var(--lk-serif); letter-spacing: 0; }
+.hbl.hbl.hbl.hbl.msl .ed h4 { min-height: 40px; margin: 14px 0 0; display: flex; align-items: center; font: 600 15px/22px var(--lk-serif); letter-spacing: 0; color: var(--lk-ink); }
+.hbl.hbl.hbl.hbl.msl .ed .foot { border-top: 0; background: none; }
+.hbl.hbl.hbl.hbl.msl .ed .foot .btn.danger { padding-left: 0; }
+.hbl.hbl.hbl.hbl.msl:not(.phone) .ed .foot { padding: 12px 28px 20px; }
+.hbl.hbl.hbl.hbl.msl :is(.drop, .result) { padding: 0; border: 0; border-radius: 0; background: none; }
+.hbl.hbl.hbl.hbl.msl .drop.drag { background: var(--lk-fill); }
+.hbl.hbl.hbl.hbl.msl .pk { padding: 0; background: none; color: var(--lk-ink3); font-size: 12px; }
+.hbl.hbl.hbl.hbl.msl :is(.json, .ksel) { border: 0; border-radius: 10px; background: var(--lk-fill); }
+.hbl.hbl.hbl.hbl.msl .json:focus { box-shadow: inset 0 0 0 1.5px var(--lk-ink); }
+.hbl.hbl.hbl.hbl.msl .json.err { box-shadow: inset 0 0 0 1.5px var(--lk-red); }
+.hbl.hbl.hbl.hbl.msl .fl { font-size: 13px; }
+.hbl.hbl.hbl.hbl.msl .fl code { background: none; padding: 0; }
+.hbl.hbl.hbl.hbl.msl .rhead .dot { background: var(--lk-ok); }
+.hbl.hbl.hbl.hbl.msl .result.bad .dot { background: var(--lk-red); }
+.hbl.hbl.hbl.hbl.msl select.sel { padding-left: 0; }
+.hbl.hbl.hbl.hbl.msl .ed .vxwrap { margin-top: 20px; }
+.hbl.hbl.hbl.hbl.msl .testbar { gap: 16px; }
+.hbl.hbl.hbl.hbl.msl .ed .h3row .btn.ghost { margin-right: -14px; }
+.hbl.hbl.hbl.hbl.msl .addrow { gap: 16px; }
+.hbl.hbl.hbl.hbl.msl .btn.sm { height: 30px; padding: 0 14px; font-size: 13px; }
+.hbl.hbl.hbl.hbl.msl.phone .btn.sm { height: 36px; font-size: 14px; }
+.hbl.hbl.hbl.hbl.msl.phone .ed .nav { height: 36px; padding: 0 14px; border-radius: 18px; background: var(--lk-fill); box-shadow: none; font-size: 14px; }
+.hbl.hbl.hbl.hbl.msl.phone .ed .nav.on { background: var(--lk-ink); color: var(--lk-on); font-weight: 500; }
+.hbl.hbl.hbl.hbl.msl.phone .ed .nav.on .cnt { color: inherit; opacity: .7; }
+.hbl.hbl.hbl.hbl.msl.phone .ed :is(.side, .body, .foot) { padding-left: 20px; padding-right: 20px; }
+.hbl.hbl.hbl.hbl.msl.phone .ed :is(.ml, .lt) { font-size: 16px; }
+.hbl.hbl.hbl.hbl.msl.phone :is(.in, .in input, .numf input, .json) { font-size: 16px; }
+.hbl.hbl.hbl.hbl.msl.phone .scroll { padding-left: 20px; padding-right: 20px; }
+
+/* 文件夹选择器：面包屑、一行行的文件夹、底下说明存到哪 */
+.hbl.hbl.hbl.hbl.msl.fp .dlg { width: min(400px, 100%); height: min(560px, 100%); }
+.hbl.hbl.hbl.hbl.msl.fp.phone .dlg { width: 100%; height: 100%; }
+.hbl.hbl.hbl.hbl.msl.fp .ttl { font: 600 17px/24px var(--lk-serif); letter-spacing: 0; }
+.hbl.hbl.hbl.hbl.msl.fp .ig { border-top: 0; }
+.hbl.hbl.hbl.hbl.msl.fp .ig > .row { min-height: 48px; font-size: 14px; border-top: 1px solid var(--lk-line); }
+.hbl.hbl.hbl.hbl.msl.fp.phone .ig > .row { font-size: 16px; }
+.hbl.hbl.hbl.hbl.msl.fp .ig > .row + .row::before { display: none; }
+.hbl.hbl.hbl.hbl.msl.fp .foot { border-top: 0; }
+.hbl.hbl.hbl.hbl.msl.fp .btn.ghost { background: none; }
+.hbl.hbl.hbl.hbl.msl.fp .cb.on { font-weight: 500; }
+.hbl.hbl.hbl.hbl.msl.fp .in { flex: 1; border: 0; border-radius: 0; background: none; box-shadow: 0 1px 0 var(--lk-line); }
+.hbl.hbl.hbl.hbl.msl.fp :is(.msg.err, .mkerr) { color: var(--lk-red); }

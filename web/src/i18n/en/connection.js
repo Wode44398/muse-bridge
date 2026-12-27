@@ -20,6 +20,16 @@ export default {
   '离线 · 无法连接服务器：网络中断或服务器临时地址已变更。如地址已变更，请在服务器上查看新地址。可浏览本地缓存。': 'Offline · Can’t reach the server: the network is down or the server’s temporary URL changed. If the URL changed, check the new one on the server. You can browse cached content.',
   '离线 · 自 {time} 起无法连接服务器：服务器可能正在重启、已关机或发生故障，也可能是网络中断。可浏览本地缓存，恢复后将自动重新连接。': 'Offline · The server has been unreachable since {time}. It may be restarting, shut down, or having a problem, or the network may be down. You can browse cached content. Reconnects automatically once restored.',
 
+  // 平台托管的个人实例（lib/fleetWake.svelte.js；后几条由平台在实例地址上代答）
+  '实例正在启动，完成后将自动连接。可浏览本地缓存。': 'Your instance is starting. Connects automatically when ready. You can browse cached content.',
+  '实例正在维护，完成后将自动连接。可浏览本地缓存。': 'Your instance is under maintenance. Connects automatically when it’s done. You can browse cached content.',
+  '实例已停止运行。可浏览本地缓存。': 'Your instance is stopped. You can browse cached content.',
+  '实例暂不可用，请联系平台管理员。可浏览本地缓存。': 'Your instance isn’t available. Contact the platform administrator. You can browse cached content.',
+  '启动实例': 'Start instance',
+  '打开成员门户': 'Open member portal',
+  '此设备尚未登录实例，请从成员门户进入。': 'This device isn’t signed in to the instance. Enter from the member portal.',
+  '可用容量不足，请稍后重试或联系管理员。': 'No capacity available right now. Try again later or contact the administrator.',
+
   // ——— 设置 · 关于 / 连接与更新 ———
   '签名不同，需卸载后重新安装': 'Signature differs. Uninstall and reinstall.',
   '包名不同，无法覆盖安装': 'Package name differs. Can’t install over the current app.',
@@ -39,7 +49,7 @@ export default {
   '手机 App': 'Mobile app',
   '用手机相机扫码，下载和这台服务器同一版本的安卓 App；装好后打开 App 连这台服务器。': 'Scan with your phone’s camera to download the Android app that matches this server’s version. After installing, open the app and connect to this server.',
   '改用局域网地址': 'Use the LAN address',
-  '改用公网地址': 'Use the public URL',
+  '改用公网地址': 'Use the public address',
 
   // ——— 服务端控制台 · 公网访问 / 服务控制 ———
   '临时地址（试用，重启会换）': 'Temporary URL',
@@ -48,7 +58,7 @@ export default {
   '正在切换到新地址，约需 20 秒…': 'Switching to a new URL. This takes about 20 seconds…',
   '已切换到新地址': 'Switched to the new URL',
   '已重启隧道': 'Tunnel restarted',
-  '无需注册即可获得 https://….trycloudflare.com 地址，仅适合试用：服务端或隧道每次重启都会更换地址，已连接的手机 App 将自动更新，网页与分享链接需手动修改；Cloudflare 不保证其可用性。长期使用请改用自有域名。': 'Get an https://….trycloudflare.com URL right away without signing up. For trial use only: the URL changes each time the server or tunnel restarts. Connected mobile apps update automatically; web pages and shared links must be updated manually. Cloudflare doesn’t guarantee its availability. For long-term use, switch to your own domain.',
+  '无需注册即可获得 https://….trycloudflare.com 地址，仅适合试用：服务器或隧道每次重启都会更换地址，已连接的手机 App 将自动更新，网页与分享链接需手动修改；Cloudflare 不保证其可用性。长期使用请改用自有域名。': 'Get an https://….trycloudflare.com URL right away without signing up. For trial use only: the URL changes each time the server or tunnel restarts. Connected mobile apps update automatically; web pages and shared links must be updated manually. Cloudflare doesn’t guarantee its availability. For long-term use, switch to your own domain.',
   '手机 App 安装包 · 发布页缓存': 'Mobile app APK · Cached from the release page',
   '手机 App 安装包 · 公开发布页': 'Mobile app APK · Public release page',
   '手机 App 安装包 · 此服务器无可用版本': 'Mobile app APK · None available on this server',

@@ -6,7 +6,11 @@
   // 管理员（hub.ok）：一张服务卡（模型中心服务 → Vertex → Claude 专用 → dimensio 自建 → Studio 非托管 → 插件），
   //   顶上按种类筛选 + 添加服务；下面「Claude 订阅账号」「dimensio 内置厂商」两组。
   //   连着老服务端（hubLegacy()：有总览、没有 v2 的接口）时只读 + 启停：顶上一行状态，添加服务与点开模型中心服务改成弹同一句。
-  // 成员（hub.ok 为假、cp.ok）：他自己的 Claude 服务 + 管理员共享的只读行 + 跳 dimensio 的一行。
+  // 成员（hub.member）：同一张服务卡，列的是他自己那一份，加上他还没交给模型中心的 Claude / Studio 服务；下面是管理员共享的只读行。
+  //   没有这一份（没启用成员沙箱，或连着老服务端：hub.ok 为假、cp.ok）：他自己的 Claude 服务 + 管理员共享的只读行 + 跳 dimensio 的一行。
+  //   停用的那些列着、能删，别的都不给，顶上写明原因：服主停用了自带 Key，或只是缺沙箱（那时他自己的 Claude 服务照常，还能加）。
+  //   shell='look'：新设置外壳。分区标签、添加服务、订阅账号、高级都是清单里的行，这里只画筛选和几组服务，一行一行用 kit 里的控件；
+  //   给不给开 dimensio 看上次的快照：读它的接口会把没在运行的它拉起来。
   // 点行不在这里展开：都经 openHubSheet 交给挂在 App 根上的 HubOverlays（dimensio 自建服务例外：直接跳 dimensio 自己的编辑器）。
   import { onMount, tick, untrack } from 'svelte';
   import BrandLogo from './BrandLogo.svelte';
@@ -19,23 +23,29 @@
   import Sym from '../ios27/Sym.svelte';
   import HsSeg from './HsSeg.svelte';
   import HubSearch from './search/HubSearch.svelte';
-  import { hub, loadHub, hubPost, openHubSheet, hubLegacy, kindTally, adoptReach, KINDS, coolingCount, setHubPrefs } from '../../lib/modelHub.svelte.js';
+  import { hub, loadHub, hubPost, dropStudioService, openHubSheet, hubLegacy, hubOpen, hubFull, kindTally, adoptReach, KINDS, coolingCount, setHubPrefs } from '../../lib/modelHub.svelte.js';
   import { loadHubSearch } from '../../lib/modelHubSearch.svelte.js';
   import { loadBalance, balanceBrief } from '../../lib/modelHubBalance.svelte.js';
-  import { cp, loadProviders, updateProvider, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
+  import { cp, loadProviders, updateProvider, deleteProvider, canUseCustomApi } from '../../lib/claudeProviders.svelte.js';
   import { ds, loadDimensio, dimReady, keyVendors, canSetKey, openInDimensio, customSummary } from '../../lib/dimensioSettings.svelte.js';
   import { adoptDimensioService } from '../../lib/modelHubAdopt.js';
+  import { bareText, closedNote } from '../../lib/ownKeys.js';
   import { ags, loadPool, loadUsage, visibleClaudeAccounts } from '../../lib/agentSettings.svelte.js';
   import { openSettings } from '../../lib/settingsNav.svelte.js';
   import { pluginPanels, watchPluginPanels, openPluginStandalone, inAndroidApp, panelTitle } from '../../lib/pluginPanels.svelte.js';
   import { me } from '../../lib/state.svelte.js';
   import { api } from '../../lib/api.js';
   import { uiConfirm, uiAlert } from '../../lib/dialogs.js';
+  import { showToast } from '../../lib/toast.svelte.js';
   import { DUR, EASE, reduced, stagger, animate, bezier } from '../../lib/motion.js';
   import { providerOf, providerInfo, vendorInfo } from '../../../../src/model-knowledge/brands.mjs';
   import { t, tc, tr } from '../../lib/i18n.js';
 
-  let { shell = 'desk' } = $props();
+  // 其余几样只有 shell='look' 给：onplugin(id) 往里走到插件的面板；held 断线或只有旧数据；ops 开关走设置唯一的写入口（settings/panels/ops.js）
+  let { shell = 'desk', kit: K = null, phone = false, confirm = null, onplugin = null, held = false, ops = null } = $props();
+  const look = untrack(() => shell) === 'look';
+  /** 没做成的说一句：新外壳用提示条，旧外壳照旧用对话框 */
+  const tell = (msg, o) => { if (look) showToast([msg, o?.detail].filter(Boolean).join(' '), 'err'); else return uiAlert(msg, { type: 'error', ...o }); };
   const desk = $derived(shell !== 'ios');
 
   let settled = $state(false);      // 进来时那一轮拉取（总览 + Claude 服务）都有了结果，不论成败
@@ -57,28 +67,33 @@
 
   onMount(() => {
     Promise.allSettled([loadHub(), canUseCustomApi() ? loadProviders(true) : null]).then(() => { settled = true; });
-    if (me.kind === 'admin') loadPool().then(() => { if (ags.poolOk) loadUsage(); });
-    loadDimensio({ quiet: true });
+    if (me.kind === 'admin' && !look) loadPool().then(() => { if (ags.poolOk) loadUsage(); });
+    if (!look) loadDimensio({ quiet: true });
     const iv = setInterval(() => { now = Date.now(); }, 30000);
     return () => clearInterval(iv);
   });
 
   // 身份与数据状态：
-  //   admin  有总览；member 没有总览但能用自定义 API（含老服务端上的管理员）；
-  //   wait   管理员的总览还没回来 / 出错（cp 可能早被 Claude 设置页拉过——别先闪一下成员视图）；none 两边都拿不到
+  //   admin  主机的总览；mine 成员自己那一份；member 没有总览但能用自定义 API（含老服务端上的管理员）；
+  //   wait   总览还没回来 / 管理员的出错了（cp 可能早被 Claude 设置页拉过——别先闪一下另一种视图）；none 两边都拿不到
   const mode = $derived(
-    hub.ok ? 'admin'
+    hub.ok ? (hub.member ? 'mine' : 'admin')
     : me.kind === 'admin' && (!settled || hub.err) ? 'wait'
-    : cp.ok ? 'member'
+    : cp.ok && (hub.known || settled) ? 'member'
     : settled ? 'none' : 'wait');
+  const central = $derived(mode === 'admin' || mode === 'mine');   // 有模型中心这一份（主机的，或成员自己的）
   const loadErr = $derived(hub.err || cp.err);
+  // 成员：自己的 Key 被服务器停用了（两处都停），或模型中心这一份缺沙箱（只停这一份）
+  const keysShut = $derived(cp.own?.ok === false), shut = $derived(mode === 'mine' && !hubOpen());
+  const notice = $derived((mode === 'mine' || mode === 'member') && keysShut ? closedNote(cp.own)
+    : shut || (mode === 'member' && hub.own?.ok === false) ? t('此处仅可添加供 Claude 使用的服务。多个 agent 共用的服务暂不可用：{why}。', { why: bareText(hub.own.text) }) : '');
 
   // 余额：能查的、启用着的服务各查一次（服务端 60 秒内走缓存，重开总览不会一直打上游）
-  const balIds = $derived(hub.ok ? hub.services.filter((s) => s.balance && s.enabled).map((s) => s.id).join(',') : '');
+  const balIds = $derived(hubOpen() ? hub.services.filter((s) => s.balance && s.enabled).map((s) => s.id).join(',') : '');
   $effect(() => { if (balIds) untrack(() => { for (const id of balIds.split(',')) loadBalance(id); }); });
 
   $effect(() => {
-    if (mode !== 'admin' && mode !== 'member') return;
+    if (!central && mode !== 'member') return;
     untrack(() => { if (!armed) requestAnimationFrame(() => requestAnimationFrame(() => { armed = true; })); });
   });
 
@@ -125,7 +140,7 @@
 
   // —— 行 ——
   // 统一的行描述：{ key, from, id, name, logo, host?, meta[], counts, sub?, agents[], tags[{text,tone}], toggle?{on,label,fn}, open?, aria, adopt?, off,
-  //                  go?{label,fn}（行尾的文字钮）, match?(k)（筛选时算不算这一类；缺省按 counts） }
+  //                  go?{label,fn}（行尾的文字钮）, del?（停用时的删除钮）, whole?（点整行 = 改为共用）, match?(k)（筛选时算不算这一类；缺省按 counts） }
   // ① 模型中心服务：按创建时间排（老数据没有 createdAt 的按服务端给的顺序垫后）
   const svcRows = $derived(hub.services.map((s, i) => ({ s, i }))
     .sort((a, b) => (ts(a.s.createdAt) - ts(b.s.createdAt)) || (a.i - b.i))
@@ -154,8 +169,8 @@
         meta: bb ? [bb.text] : [],
         // 老服务端的服务不带 counts，模型也不带 kind：kindTally 把它们按文本数
         counts: s.counts || kindTally(models), agents: s.agents || [], tags,
-        toggle: { on: !!s.enabled, label: t('启用 {name}', { name }), fn: (v) => hubPost('update', { id: s.id, patch: { enabled: v } }) },
-        open: () => openService({ id: s.id }), aria: t('编辑 {name}', { name }), adopt: null, off: !s.enabled,
+        toggle: shut ? null : { on: !!s.enabled, label: t('启用 {name}', { name }), fn: (v) => hubPost('update', { id: s.id, patch: { enabled: v } }) },
+        open: shut ? null : () => openService({ id: s.id }), aria: t('编辑 {name}', { name }), adopt: null, off: shut || !s.enabled, ...(shut ? { del: true } : {}),
       };
     }));
 
@@ -179,6 +194,12 @@
   });
 
   // ③ Claude 专用服务：总览里是摘要，开关走 claudeProviders（它改完会重拉 cp），再重拉总览让这一行跟上
+  /** 成员自己的一个 Claude 服务，两种视图共用：开关、点开编辑；停用了自带 Key 时只剩删除 */
+  const ownClaude = ({ key, id, name, enabled }) => ({
+    key, from: 'claude', id, name, agents: ['claude'], adopt: null, off: keysShut || !enabled, aria: t('编辑 {name}', { name }),
+    ...(keysShut ? { toggle: null, open: null, del: true }
+      : { toggle: { on: !!enabled, label: t('启用 {name}', { name }), fn: (v) => updateProvider(id, { enabled: v }).then(() => (hub.member ? loadHub(true) : null)) }, open: () => openHubSheet({ type: 'claude', id }) }),
+  });
   const claudeRows = $derived(hub.claude.map((p) => {
     const full = fullClaude(p.id);
     const tags = [];
@@ -186,12 +207,19 @@
     else if (!p.hasKey && full?.authStyle !== 'none') tags.push(tag(t('缺少 Key'), 'warn'));
     if (!p.shown) tags.push(tag(t('已隐藏')));
     if (p.shared && cp.canShare) tags.push(tag(t('已与成员共享'), 'on'));
-    // 服务端启动时会把它们自动并进模型中心；还列在这里的是那次没并成的：点它就交给模型中心（不再有 Claude 自己的编辑器）
+    // 成员的不自动并：没有沙箱的那天，只有 Claude 这一份还能用。照旧在 Claude 的编辑器里改，想共用时自己点
+    if (hub.member) {
+      return {
+        ...ownClaude({ key: 'claude:' + p.id, id: p.id, name: p.name, enabled: p.enabled }), adopt: shut || keysShut ? null : 'claude',
+        logo: logoByUrl(p.host) || logoByKey(p.preset), host: p.host, counts: p.kinds || { text: p.models || 0 }, tags,
+      };
+    }
+    // 主机的在服务端启动时自动并进模型中心；还列在这里的是那次没并成的：点它就交给模型中心（不再有 Claude 自己的编辑器）
     tags.push(tag(t('未接入模型中心'), 'warn'));
     const r = {
       key: 'claude:' + p.id, from: 'claude', id: p.id, name: p.name,
       logo: logoByUrl(p.host) || logoByKey(p.preset), host: p.host, counts: p.kinds || { text: p.models || 0 }, agents: ['claude'], tags,
-      toggle: null, aria: t('将 {name} 交由模型中心管理', { name: p.name }), adopt: 'claude', off: !p.enabled,
+      toggle: null, aria: t('将 {name} 交由模型中心管理', { name: p.name }), adopt: 'claude', whole: true, off: !p.enabled,
     };
     r.open = () => adopt(r);
     return r;
@@ -205,7 +233,7 @@
       logo: logoByUrl(p.host), host: p.host, counts: p.kinds || { text: p.models || 0 }, agents: ['dimensio'],
       tags: p.shared ? [tag(t('已与成员共享'), 'on')] : [], toggle: null,
       aria: t('将 {name} 交由模型中心管理', { name: p.name }),
-      adopt: 'dimensio', off: false,
+      adopt: 'dimensio', whole: true, off: false,
     };
     r.open = () => adopt(r);
     return r;
@@ -224,21 +252,16 @@
     else if (!s.hasKey && s.dialect !== 'vertex' && s.dialect !== 'local') tags.push(tag(t('缺少 Key'), 'warn'));
     if (s.enabled && !s.models) tags.push(tag(t('未添加模型')));
     if (s.shared) tags.push(tag(t('已与成员共享'), 'on'));
-    if (isBuiltin(s)) {
-      return {
-        key: 'studio:' + s.id, from: 'studio', id: s.id, name: s.name,
-        logo: logoByUrl(s.host) || logoByKey(s.preset) || logoByKey(s.dialect), host: s.host, counts, agents: ['studio'], tags, toggle: null,
-        open: () => openHubSheet({ type: 'studio', initial: { view: 'edit', id: s.id } }), aria: t('编辑 {name}', { name: s.name }), adopt: null, off: !s.enabled,
-      };
-    }
-    tags.push(tag(t('未接入模型中心'), 'warn'));
     const r = {
       key: 'studio:' + s.id, from: 'studio', id: s.id, name: s.name,
       logo: logoByUrl(s.host) || logoByKey(s.preset) || logoByKey(s.dialect), host: s.host, counts, agents: ['studio'], tags, toggle: null,
-      aria: t('将 {name} 交由模型中心管理', { name: s.name }), adopt: 'studio', off: !s.enabled,
+      open: () => openHubSheet({ type: 'studio', initial: { view: 'edit', id: s.id } }), aria: t('编辑 {name}', { name: s.name }), adopt: null, off: !s.enabled,
     };
-    r.open = () => adopt(r);
-    return r;
+    // 成员的同他的 Claude 服务：点开在 Media Studio 的编辑器里改，想共用时自己点；停用了自带 Key 就只剩删除。Vertex 不是「地址 + Key」，不能交过来
+    if (hub.member) return { ...r, adopt: shut || keysShut || isBuiltin(s) ? null : 'studio', ...(keysShut ? { open: null, off: true, del: true } : {}) };
+    if (isBuiltin(s)) return r;
+    tags.push(tag(t('未接入模型中心'), 'warn'));
+    return Object.assign(r, { aria: t('将 {name} 交由模型中心管理', { name: s.name }), adopt: 'studio', whole: true, open: () => adopt(r) });
   }));
   // Studio 的本机图像模型：不用地址和 Key，单独一行，点开是模型中心同款的面板
   const localRows = $derived((hub.builtins || []).filter((b) => b.dialect === 'local').map((b) => {
@@ -266,7 +289,8 @@
   // 网页 / 桌面推入设置里的插件页（plg-<id>，两套设置外壳都认）；手机 App 交给原生另起的干净 WebView（同设置根页的 openPlg）
   watchPluginPanels();
   function openPluginPanel(pp) {
-    if (inAndroidApp()) { openPluginStandalone(pp.id, { title: panelTitle(pp) }).catch((e) => uiAlert(tr(e?.body?.error || e?.message || String(e)), { type: 'error' })); return; }
+    if (inAndroidApp()) { openPluginStandalone(pp.id, { title: panelTitle(pp) }).catch((e) => tell(tr(e?.body?.error || e?.message || String(e)))); return; }
+    if (look) { onplugin?.(pp.id); return; }
     openSettings('plg-' + pp.id);
   }
   const pluginRows = $derived(hub.plugins.map((p) => {
@@ -282,7 +306,7 @@
   // 只剩一行「未配置」的 Vertex 也算空：那一行不是用户接的服务
   const adminEmpty = $derived(!adminRows.some((r) => r.from !== 'vertex' || hub.vertex?.configured));
   // 筛选只在有服务卡时生效（全删光后筛选条收起，别让下面两组被一个看不见的筛选藏掉）
-  const fk = $derived(mode === 'admin' && !adminEmpty ? kind : 'all');
+  const fk = $derived(central && !adminEmpty ? kind : 'all');
   const shown = $derived(fk === 'all' ? adminRows : adminRows.filter((r) => (r.match ? r.match(fk) : (r.counts?.[fk] || 0) > 0)));
   // 订阅号与内置厂商都是文本模型：筛别的种类时这两组一并收起
   const textish = $derived(fk === 'all' || fk === 'text');
@@ -314,13 +338,11 @@
     else if (!p.hasKey && p.authStyle !== 'none') tags.push(tag(t('缺少 Key'), 'warn'));
     if (p.showInPicker === false) tags.push(tag(t('已隐藏')));
     return {
-      key: 'own:' + p.id, from: 'claude', id: p.id, name: p.name,
-      logo: logoByUrl(p.baseUrl) || logoByKey(p.preset), host: hostOf(p.baseUrl), counts: { text: chatCount(p) }, agents: ['claude'], tags,
-      toggle: { on: !!p.enabled, label: t('启用 {name}', { name: p.name }), fn: (v) => updateProvider(p.id, { enabled: v }) },
-      open: () => openHubSheet({ type: 'claude', id: p.id }), aria: t('编辑 {name}', { name: p.name }), adopt: null, off: !p.enabled,
+      ...ownClaude({ key: 'own:' + p.id, id: p.id, name: p.name, enabled: p.enabled }),
+      logo: logoByUrl(p.baseUrl) || logoByKey(p.preset), host: hostOf(p.baseUrl), counts: { text: chatCount(p) }, tags,
     };
   }) : []);
-  const sharedRows = $derived(mode === 'member' ? cp.shared.map((p) => ({
+  const sharedRows = $derived(mode === 'member' || (mode === 'mine' && textish) ? cp.shared.map((p) => ({
     key: 'shared:' + p.id, id: p.id, name: p.name, logo: logoByKey(p.preset), meta: [p.note], counts: { text: (p.models || []).length },
     agents: ['claude'], tags: [tag(t('管理员共享'))], toggle: null, open: null, aria: '', adopt: null, off: !p.enabled,
   })) : []);
@@ -328,7 +350,10 @@
     key: 'dimlink', name: t('dimensio 模型服务'), logo: '', sub: customSummary(), agents: ['dimensio'], tags: [], toggle: null,
     open: () => openInDimensio('vendors'), aria: t('打开 dimensio 模型服务'), adopt: null, off: false,
   } : null);
-  const atMax = $derived(mode === 'member' && cp.member && cp.maxProviders > 0 && cp.providers.length >= cp.maxProviders);
+  const maxN = $derived(toHub ? hub.max : cp.maxProviders);
+  const toHub = $derived(central && !shut);   // 「添加」建在模型中心里；不然建他自己的 Claude 服务
+  const atMax = $derived(toHub ? hubFull() : cp.member && cp.maxProviders > 0 && cp.providers.length >= cp.maxProviders);
+  const canAdd = $derived(toHub || !keysShut);
 
   // 「AI 接入」一组：模型中心的开关（老服务端没有 prefs 就不出）。只和媒体有关，筛文本时收起
   // 线稿：一对花括号（配置）夹一颗四角星（AI），同品牌标的方块底
@@ -342,7 +367,7 @@
   }] : []);
 
   // 错峰的总数（总时长封顶，行再多也不拖）
-  const totalN = $derived(mode === 'admin' ? shown.length + acctRows.length + vendorRows.length + prefRows.length : ownRows.length + sharedRows.length + (dimLink ? 1 : 0));
+  const totalN = $derived(central ? shown.length + acctRows.length + vendorRows.length + prefRows.length + sharedRows.length : ownRows.length + sharedRows.length + (dimLink ? 1 : 0));
 
   // —— 操作 ——
   // 连着老服务端：它没有识别、目录、按模型分去向这些接口，服务浮层开了也是一屏报错——顶上常驻这一句，点到要进浮层的地方也弹这一句
@@ -350,15 +375,28 @@
   const oldServerText = () => t('服务器版本较旧，请更新后再添加服务或修改模型');
   // 模型中心服务的浮层（添加 / 详情）：sheet 是 { add: true } 或 { id }
   function openService(sheet) {
-    if (hubLegacy()) { uiAlert(oldServerText()); return; }
+    if (hubLegacy()) { if (look) tell(oldServerText()); else uiAlert(oldServerText()); return; }
     openHubSheet({ type: 'service', ...sheet });
   }
   function add() {
     if (atMax) return;
-    if (mode === 'admin') openService({ add: true });
+    if (toHub) openService({ add: true });
     else openHubSheet({ type: 'claude', presets: true });
   }
 
+  /** 停用期间唯一还能做的：把存在服务器上的服务与 Key 删掉 */
+  async function drop(r) {
+    if (busy[r.key]) return;
+    const q = t('删除「{name}」？', { name: r.name }), detail = t('已保存的 API Key 将一并删除。此操作无法撤销。');
+    if (!(await (confirm ? confirm({ title: q, desc: detail, yes: t('删除'), danger: true }) : uiConfirm(q, { detail, okLabel: t('删除'), danger: true })))) return;
+    busy[r.key] = true;
+    try {
+      if (r.from === 'service') await hubPost('delete', { id: r.id });
+      else if (r.from === 'studio') await dropStudioService(r.id);
+      else { await deleteProvider(r.id); if (hub.ok) await loadHub(true); }
+    } catch (e) { tell(e?.message || t('删除失败')); }
+    finally { delete busy[r.key]; }
+  }
   async function flip(r, v) {
     if (!r.toggle || r.key in pend) return;
     pend[r.key] = v;
@@ -369,6 +407,8 @@
     catch (e) { uiAlert(e?.message || t('更新失败'), { type: 'error' }); }
     finally { delete pend[r.key]; }
   }
+  /** 新外壳：这一行的开关在适配层里是哪一项（settings/adapters/models） */
+  const opKey = (r) => ({ service: 'service', vertex: 'vertex', claude: 'mine' })[r.from];
   // 桌面开关是自己翻面的（DSwitch 点了先改自己再回调）：提交中在捕获阶段截住点击，免得它翻过去又被弹回
   const guardSw = (r) => (e) => { if (r.key in pend) { e.stopPropagation(); e.preventDefault(); } };
   // DSwitch 没有 aria-label 参数：给里面那颗 role=switch 补上，读屏才知道是哪一行的开关
@@ -390,7 +430,7 @@
       ? { message: t('将「{name}」改为 Claude 与 dimensio 共用？', { name }), okLabel: t('改为共用') }
       : { message: t('将「{name}」交由模型中心管理？', { name }), okLabel: t('交由模型中心管理') };
     const detail = reach === 'studio'
-      ? t('地址、Key 与现有媒体模型保持不变，之后可将其文本模型添加到 Claude 和 dimensio。')
+      ? (hub.member && !hub.dimensio ? t('地址、Key 与现有媒体模型保持不变，之后可将其文本模型添加到 Claude。') : t('地址、Key 与现有媒体模型保持不变，之后可将其文本模型添加到 Claude 和 dimensio。'))
       : r.adopt === 'claude'
         ? (reach === 'both'
           ? t('将按原地址、型号与 Key 创建一个共用服务，dimensio 中也可选用。原服务将从 Claude 的模型菜单中隐藏，正在使用它的会话不受影响。')
@@ -407,12 +447,12 @@
     try {
       if (r.adopt === 'dimensio') {
         // dimensio 的老服务：和 dimensio「模型服务」面板卡片上的铅笔同一条路（lib/modelHubAdopt.js，自带确认与报错）
-        const moved = await adoptDimensioService({ id: r.id, name: r.name, proto: r.proto });
+        const moved = await adoptDimensioService({ id: r.id, name: r.name, proto: r.proto, ...(confirm ? { confirm: (q, o) => confirm({ title: q, desc: o.detail, yes: o.okLabel }), alert: tell } : {}) });
         if (moved?.service?.id) openHubSheet({ type: 'service', id: moved.service.id });
         return;
       }
       const { message, detail, okLabel } = adoptAsk(r);
-      if (!(await uiConfirm(message, { detail, okLabel }))) return;
+      if (!(await (confirm ? confirm({ title: message, desc: detail, yes: okLabel }) : uiConfirm(message, { detail, okLabel })))) return;
       const res = await hubPost('adopt', { from: r.adopt, id: r.id });
       if (r.adopt === 'claude') loadProviders(true);
       if (r.adopt === 'dimensio') {
@@ -429,7 +469,7 @@
       // 搬好了直接打开它的详情（每个模型给了谁当场看得见）；连着老服务端时 openHubSheet 不开服务浮层，留在首页
       if (res?.service?.id) openHubSheet({ type: 'service', id: res.service.id });
     } catch (e) {
-      uiAlert(e?.message || t('更新失败'), { type: 'error' });
+      tell(e?.message || t('更新失败'));
     } finally {
       delete busy[r.key];
     }
@@ -561,7 +601,7 @@
 
 {#snippet addBtn()}
   <button type="button" class="hh-add" disabled={atMax} aria-label={t('添加服务')}
-    title={atMax ? t('最多 {n} 个服务', { n: cp.maxProviders }) : undefined} onclick={add}>
+    title={atMax ? t('最多 {n} 个服务', { n: maxN }) : undefined} onclick={add}>
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
     <span class="hh-addt">{t('添加服务')}</span>
   </button>
@@ -578,7 +618,7 @@
         <rect x="40" y="46" width="74" height="30" rx="8" stroke-dasharray="3 3.5" />
         <path d="M77 54.5v13M70.5 61h13" />
       </svg>
-      {@render addBtn()}
+      {#if canAdd}{@render addBtn()}{/if}
     </div>
   </div>
 {/snippet}
@@ -610,6 +650,9 @@
     {#if r.go}
       <button type="button" class="hh-go" disabled={retrying} onclick={r.go.fn}>{r.go.label}</button>
     {/if}
+    {#if r.del}
+      <button type="button" class="hh-go" disabled={!!busy[r.key]} aria-label={t('删除 {name}', { name: r.name })} onclick={() => drop(r)}>{t('删除')}</button>
+    {/if}
     {#if r.adopt}
       <button type="button" class="hh-adopt" disabled={!!busy[r.key]} onclick={() => adopt(r)}>{t('改为共用')}</button>
     {/if}
@@ -626,8 +669,68 @@
   </span>
 {/snippet}
 
+<!-- 新外壳的一行：状态写在值的位置，手机上让到第二行 -->
+{#snippet lookRow(r)}
+  {@const warn = r.tags.some((g) => g.tone === 'warn') || r.subWarn}
+  {@const said = r.key.startsWith('shared:') ? '' : r.tags.map((g) => g.text).join(' · ')}
+  {@const rest = r.sub != null ? r.sub : [phone && countsText(r.counts, fk) ? '' : r.host, metaText(r), countsText(r.counts, fk)].filter(Boolean).join(' · ')}
+  {@const op = r.toggle ? ops.at(opKey(r), r.id) : null}
+  <!-- 手机上能编辑、又能改为共用的行放不下开关：开关在点开的编辑器里。整行点下去就是改为共用的（whole）不另出那颗按钮 -->
+  {@const tight = phone && !!r.adopt && !r.whole}
+  <K.Row label={r.name} sub={phone ? [said, rest].filter(Boolean).join(' · ') : rest} value={phone ? '' : said} tone={warn ? 'warn' : ''} off={r.off} stale={op ? op.stale : held}
+    state={op?.state || ''} error={op?.error || ''} onretry={op?.onretry} onrecheck={op?.onrecheck}
+    icon={r.logo ? '' : r.from === 'plugin' ? 'extensions' : r.from === 'builtin' ? 'localpc' : 'server'} lead={r.logo ? lookLogo : null} name={r.aria || r.name} chev={r.open ? 'go' : ''} onclick={r.open || null}>
+    {#snippet trail()}
+      {#if r.agents?.length && !tight}<span class="hh-lkag" class:off={r.off}><AgentStack agents={r.agents} size={phone ? 16 : 15} mono /></span>{/if}
+      {#if r.go}<K.Act disabled={retrying} onclick={r.go.fn}>{r.go.label}</K.Act>{/if}
+      {#if r.del}<K.Act busy={!!busy[r.key]} busyText={t('正在删除…')} aria-label={busy[r.key] ? undefined : t('删除 {name}', { name: r.name })} onclick={() => drop(r)}>{t('删除')}</K.Act>{/if}
+      {#if r.adopt && (!phone || tight)}<K.Act busy={!!busy[r.key]} busyText={t('处理中…')} onclick={() => adopt(r)}>{t('改为共用')}</K.Act>{/if}
+      {#if r.toggle && !tight}<K.Switch on={op.on} state={op.state} disabled={op.disabled} label={r.toggle.label} onchange={(v) => ops.set(opKey(r), r.id, v)} />{/if}
+    {/snippet}
+  </K.Row>
+  {#snippet lookLogo()}<BrandLogo plain logo={r.logo} name={r.name} size={20} />{/snippet}
+{/snippet}
+
+<!-- 成员的两种视图下面都有的：个数到顶了、管理员共享的 -->
+{#snippet lookRest()}
+  {#if atMax}<p class="lk-hint hh-lkmax">{t('最多 {n} 个服务', { n: maxN })}</p>{/if}
+  {#if sharedRows.length}<K.Section title={t('管理员共享的服务')}>{#each sharedRows as r (r.key)}{@render lookRow(r)}{/each}</K.Section>{/if}
+{/snippet}
+{#snippet oldShared()}
+  {#if sharedRows.length}
+    <section class="hh-grp" transition:fx>
+      <h3 class="hh-glabel">{t('管理员共享的服务')}</h3>
+      <div class="hh-card">
+        {#each sharedRows as r, i (r.key)}
+          <div class="hh-row ro" class:off={r.off} use:enter={(central ? shown.length : ownRows.length) + i} transition:fx>{@render inner(r)}</div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
+{#if look}
+<div class="hh hhl">
+  {#if mode === 'admin' && legacy}<p class="lk-hint">{oldServerText()}</p>{/if}
+  {#if notice}<p class="lk-hint">{notice}</p>{/if}
+  {#if central}
+    {#if adminEmpty}<K.Empty text={t('暂无模型服务')} />
+    {:else}
+      <div class="hh-lkbar"><K.Seg options={FILTERS.map((k) => ({ value: k, label: fname(k) }))} value={kind} label={t('按类型筛选')} onchange={(k) => { kind = k; }} /></div>
+      {#each shown as r (r.key)}{@render lookRow(r)}{:else}<K.Empty text={t('暂无此类服务')} />{/each}
+    {/if}
+    {#if textish && vendorRows.length}<K.Section title={t('dimensio 内置厂商')}>{#each vendorRows as r (r.key)}{@render lookRow(r)}{/each}</K.Section>{/if}
+    {@render lookRest()}
+  {:else if mode === 'member'}
+    {#each ownRows as r (r.key)}{@render lookRow(r)}{:else}<K.Empty text={t('暂无模型服务')} />{/each}
+    {@render lookRest()}
+    {#if dimLink}<K.Section title="dimensio">{@render lookRow(dimLink)}</K.Section>{/if}
+  {:else if !loadErr}{#each { length: 4 } as _, i (i)}<K.Row loading />{/each}
+  {/if}
+</div>
+{:else}
 <div class="hh" class:desk class:ios={!desk}>
-  {#if mode === 'admin' || mode === 'member'}
+  {#if central || mode === 'member'}
     {#if loadErr}
       <div class="hh-note" role="status">
         <span class="hh-note-tx">{loadErr}</span>
@@ -635,8 +738,12 @@
       </div>
     {/if}
 
-    {#if mode === 'admin'}
-      {#if !legacy}
+    {#if notice}
+      <div class="hh-note hh-note-plain" role="status"><span class="hh-note-tx">{notice}</span></div>
+    {/if}
+
+    {#if central}
+      {#if mode === 'admin' && !legacy}
         <div class="hh-tabs">
           {#if desk}
             <div class="hh-tabs-desk">
@@ -647,7 +754,7 @@
           {/if}
         </div>
       {/if}
-      {#if !legacy && hubTab === 'search'}
+      {#if mode === 'admin' && !legacy && hubTab === 'search'}
         <HubSearch {shell} />
       {:else}
       {#if legacy}
@@ -667,7 +774,7 @@
               </button>
             {/each}
           </div>
-          {@render addBtn()}
+          {#if canAdd}{@render addBtn()}{/if}
         </div>
         <div class="hh-grp">
           <div class="hh-card">
@@ -715,6 +822,7 @@
           </div>
         </section>
       {/if}
+      {@render oldShared()}
       {/if}
 
     {:else}
@@ -723,7 +831,7 @@
       {:else}
         <div class="hh-top">
           <h3 class="hh-glabel hh-tl">{t('我的服务')}</h3>
-          {@render addBtn()}
+          {#if canAdd}{@render addBtn()}{/if}
         </div>
         <div class="hh-grp">
           <div class="hh-card">
@@ -734,16 +842,7 @@
         </div>
       {/if}
 
-      {#if sharedRows.length}
-        <section class="hh-grp" transition:fx>
-          <h3 class="hh-glabel">{t('管理员共享的服务')}</h3>
-          <div class="hh-card">
-            {#each sharedRows as r, i (r.key)}
-              <div class="hh-row ro" class:off={r.off} use:enter={ownRows.length + i} transition:fx>{@render inner(r)}</div>
-            {/each}
-          </div>
-        </section>
-      {/if}
+      {@render oldShared()}
 
       {#if dimLink}
         <section class="hh-grp" transition:fx>
@@ -768,8 +867,23 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
+  /* 新外壳：行、按钮、分段都是控件，这里只剩筛选条的位置和行尾那一叠图标 */
+  :global(.look .lk-flow > .tabs + .lk-sec:has(.hhl)) { margin-top: 14px; }
+  .hhl { --st-surface: var(--lk-sky); --text: var(--lk-ink); font: inherit; color: inherit; container: none; }
+  .hh-lkbar { padding: 2px 0 10px; overflow-x: auto; scrollbar-width: none; }
+  .hh-lkbar::-webkit-scrollbar { display: none; }
+  .hh-lkag { display: flex; }
+  /* 没有品牌标的用中性的首字；叠着的图标不带底座 */
+  .hhl :global(.bl .av) { background: var(--lk-fill); color: var(--lk-ink2); }
+  .hhl :global(.ag) { background: none; box-shadow: none; }
+  .hhl :global(.ag + .ag) { margin-left: 0; }
+  .hh-lkag.off { opacity: .45; }
+  .hhl :global(.lk-sec) { margin-top: 28px; }
+  .hh-lkmax { padding-top: 10px; }
+
   /* 墨与象牙（契约 §8）：BrandLogo / AgentStack 等子组件读这组；外壳令牌缺席时 --hh-* 也拿它兜底。
      这里刻意不定义 --i-*：iOS 壳的 Toggle 读外壳那份（含 ink 墨色开关的轨道与钮），在这里重定义会把它盖掉 */
   .hh {

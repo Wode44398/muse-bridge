@@ -1,17 +1,19 @@
 // 会话协作内核·收件箱与唤醒（从 runtime/session-family.mjs 拆出，纯搬动）：
 // 进收件箱（push）、在跑插入（insertRunning）、唤醒判定与补判节奏（scheduleWake / wake）、在跑的会话间轮计数（liveFamilyTurns）、交给别家驱动送。
 import { findGenBySession } from '../gen.mjs';
+import { inLane } from '../identity.mjs';
+import { crossLane, ranByAdmin } from '../principal.mjs';
 import { busPublish } from '../bus.mjs';
 import { labelOf } from '../../collab/drivers.mjs';
-import { CALL_RE } from '../../collab/calls.mjs';
-import { composeInbox } from './envelopes.mjs';
+import { CALL_RE, callById, updateCall } from '../../collab/calls.mjs';
+import { composeInbox, isStage } from './envelopes.mjs';
 import { isProjectSession, isPaused } from '../project-mode.mjs';
 import { WAKE_DELAY_MS, BATCH_MAX, K, inbox, streak, wakeTimers, wakeTimer, waking, inFlight, setStreak, ensureFamilyLoaded, persistSoon, started, launching, startedForeign } from './state.mjs';
-import { childrenOf, agentOf, driverFor, ownInboxOf, isEachReport } from './links.mjs';
+import { childrenOf, agentOf, anySpace, dirOf, driverFor, inSpace, ownInboxOf, isEachReport } from './links.mjs';
 import { stateOf } from './status.mjs';
 import { startTurn } from './launch.mjs';
 import { limitsFor, maxStreakFor } from './limits.mjs';
-import { withAddenda, groupAttached, reportingOf, groupWakeSettled } from './group-hooks.mjs';
+import { withAddenda, groupAttached, reportingOf, groupWakeSettled, groupPaused } from './group-hooks.mjs';
 
 // ⑤ 在跑插入（collabExtra）：这个会话此刻正在跑，就把它攒着的东西插进当前这一轮（全是安静条目的不插），引言用「有子会话收工了」那句。
 // Claude：g.steer；外部：只在驱动声明会插话（caps.steer === true）时交给 wake（deliver(ifBusy:'steer')，不等子会话都停下）——
@@ -23,18 +25,22 @@ export function insertRunning(ctx, sid) {
   try {
     const k = K(ctx.key, sid);
     const all = currentInbox(ctx, k);
-    // 要排在这一轮之后的（queue，审查 S1）不插：留在收件箱，等对方这一轮收尾再送
-    const items = all ? all.filter((i) => !i.queue) : [];
+    const a = agentOf(ctx, sid), g = a === 'claude' ? findGenBySession(ctx.key, sid) : null;
+    // 要排在这一轮之后的（queue，审查 S1）不插：留在收件箱，等对方这一轮收尾再送。管理员代发的也不插进他本人的这一轮（principal.mjs crossLane）
+    const later = (i) => i.queue || (i.lent && !!g && !g.lent);
+    const items = all ? all.filter((i) => !later(i)) : [];
     if (!items.length || waking.has(k) || items.every((i) => i.quiet)) return false;
-    const a = agentOf(ctx, sid);
     if (a === 'claude') {
-      const g = findGenBySession(ctx.key, sid);
       if (!g || g.done || typeof g.steer !== 'function') return false;
+      // 说完话、只在等后台的：插进去等于让它自动再开一段，走唤醒那条路（要数连续自动续、要等一起汇报的都停下）
+      if (g.idleHold?.()) return false;
+      if (groupPaused(ctx, 'claude', sid) === 'member') return false;   // 工作组暂停着，用户自己在这里聊：别的会话的话先不插进来
       if (isProjectSession(ctx, sid) && isPaused(ctx, sid)) return false;
-      const u = g.steer({ message: withAddenda(ctx, 'claude', sid, composeInbox(items, 'claude', ctx, { partial: true }), { reporting: reportingOf(items) }), attachments: [] });
+      const u = g.steer({ message: withAddenda(ctx, 'claude', sid, composeInbox(items, 'claude', ctx, { partial: true, lean: leanFor(ctx, 'claude', sid) }), { reporting: reportingOf(items) }), attachments: [] });
       groupAttached(ctx, 'claude', sid, !!u);   // 第 4 期：看板摘要块插进去了才算附过
       if (!u) return false;
-      const held = all.filter((i) => i.queue);
+      noteUnread(g, u, items);
+      const held = all.filter(later);
       if (held.length) inbox.set(k, held); else inbox.delete(k);
       persistSoon(ctx.key);
       for (const it of items) if (it.kind === 'message') (g.familyTouched ||= new Set()).add(it.from);
@@ -46,6 +52,24 @@ export function insertRunning(ctx, sid) {
     return true;
   } catch { return false; }
 }
+// 收信的会话在协作空间里：它的开场说明已经讲过信封规则，信封用精简版
+const leanFor = (ctx, agent, sid) => { try { return anySpace(ctx) && inSpace(ctx, agent, dirOf(ctx, agent, sid)); } catch { return false; } };
+
+// 插进去、对方还没读到的条目（gen.familyUnread：插话 uuid → 条目）。CLI 报 started 时销（agents/claude/frames.mjs）；
+// 这一轮被停下或出错时还没读到的，收尾时还回收件箱（turn.mjs returnUnread），不然就跟着进程一起没了。
+export function noteUnread(g, uuid, items) { (g.familyUnread ||= new Map()).set(uuid, items); }
+
+/** 停下这个会话时把收件箱里的都扣住：不再凭它们唤醒，等之后有新消息或用户发话时一起送。返回扣住的条数（不含安静通报）。 */
+export function haltInbox(ctx, sid) {
+  const k = K(ctx.key, sid);
+  const list = inbox.get(k);
+  if (!list || !list.length) return 0;
+  inbox.set(k, list.map((i) => (i.halted && !i.released ? i : { ...i, halted: true, released: false })));
+  for (const id of msgCalls(list)) { try { updateCall(ctx, id, { state: 'held' }); } catch {} }
+  persistSoon(ctx.key);
+  return list.filter((i) => !i.quiet).length;
+}
+
 // 收件箱里直接消息带的调用号（开轮 / 插话时挂到对方这一轮上，它收尾时据此结案、发回执）
 export const msgCalls = (items) => [...new Set(items.filter((i) => i.kind === 'message' && i.call && CALL_RE.test(i.call)).map((i) => i.call))];
 
@@ -54,7 +78,7 @@ export function currentInbox(ctx, k) {
   const all = inbox.get(k);
   if (!all?.some(i => i.waitId)) return all;
   const items = all.filter(i => {
-    if (!i.waitId) return true;
+    if (!i.waitId || i.status === 'background') return true;   // 阶段答复是正文，组员接着往下干了也照送；提醒过了时就不送
     const g = findGenBySession(ctx.key, i.from);
     return g && !g.done && !g.userTouched && g.bgWait?.id === i.waitId;
   });
@@ -66,19 +90,31 @@ export function currentInbox(ctx, k) {
 }
 
 /** 项目恢复时把攒着的汇报送进去（routes/project-mode.mjs）。 */
-export function wakeSoon(ctx, sid) { try { ensureFamilyLoaded(ctx); } catch {} if (inbox.get(K(ctx.key, sid))?.length) scheduleWake(ctx, sid); }
+/** 连续自动续的计数清零（用户明确让它接着做时）。 */
+export function clearStreak(ctx, sid) { if (streak.delete(K(ctx.key, sid))) persistSoon(ctx.key); }
+// 用户在那边发话、项目或工作组恢复时调：停下时扣住的也一并放行。
+// release:false = 只看一眼有没有能送的，单独停下的会话仍然扣着。
+export function wakeSoon(ctx, sid, { release = true } = {}) {
+  try { ensureFamilyLoaded(ctx); } catch {}
+  const k = K(ctx.key, sid), list = inbox.get(k);
+  if (!list?.length) return;
+  // 只放行，heldByStop 的标记留着：让它知道这些是停下之前到的
+  if (release && list.some((i) => i.halted && !i.released)) { inbox.set(k, list.map((i) => (i.halted ? { ...i, released: true } : i))); persistSoon(ctx.key); }
+  scheduleWake(ctx, sid);
+}
 
 // ctx = 身份 ctx（12-05 起不再只传 key：family 总线事件要带上这个会话是哪家的）
 export function push(ctx, sid, item) {
   const key = ctx.key;
   const k = K(key, sid);
+  if (item && ranByAdmin(ctx)) item = { ...item, lent: true };   // 管理员代发的那一轮里来的：送到时仍按代发算（wakeInner）
   let list = inbox.get(k) || [];
   // 「用户插手」的安静通报（notice，只在协作空间 / 跨 agent 才有）：同一个子会话只留最新一条
   if (item && item.notice) list = list.filter((x) => !(x.notice && x.from === item.from));
   // 续跑接上来的汇报（同一个子会话）、后续回执（同一次调用）：各只留最新一条（审查 K6）
-  if (item && item.followUp) list = list.filter((x) => !(x.followUp && x.kind === item.kind && x.from === item.from && (item.kind !== 'receipt' || x.call === item.call)));
-  // 较新的阶段或最终回报覆盖排队中的旧阶段，不挤掉其他组员的正式汇报。
-  if (item?.kind === 'note') list = list.filter(x => !(x.waitId && x.from === item.from));
+  if (item && item.followUp) list = list.filter((x) => !(x.followUp && x.kind === item.kind && x.from === item.from && (item.kind !== 'receipt' || (x.calls || [x.call]).every((c) => (item.calls || [item.call]).includes(c)))));
+  // 同一个组员又有新的答复：过了时的停滞提醒、只报进展的旧阶段不用再送。旧的正式答复留着——可能是另一件事，信封里会折成开头几句
+  if (item?.kind === 'note') list = list.filter(x => !(x.from === item.from && (x.status === 'stalled' || (x.status === 'background' && ((x.quiet && item.status !== 'stalled') || sameBody(x, item))))));
   list.push(item);
   while (list.length > 30) {
     // 封顶：先丢最老的通报，没有通报才丢最老的一条（原来的规矩）
@@ -101,6 +137,8 @@ function togetherChildWorking(ctx, sid) {
 function childrenWorking(ctx, sid) {
   return childrenOf(ctx, sid).filter((c) => stateOf(ctx, c.id) !== 'idle').length;
 }
+// 没来得及送的阶段答复，正文和刚到的这一份是同一段（后台一结束就收轮、没有新内容）
+const sameBody = (stage, item) => { const head = String(item.text || '').trim().slice(0, 200); return head.length > 0 && String(stage.text || '').includes(head); };
 export const bump = (m, k, d) => { const n = (m.get(k) || 0) + d; if (n > 0) m.set(k, n); else m.delete(k); };
 export function noteForeignStarted(ctx, agent, sid) {
   if (!agent || agent === 'claude') return;   // Claude 的轮在 started 里数（startTurn）
@@ -216,7 +254,15 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
   if (!all || !all.length || waking.has(k)) return { ok: false, reason: 'empty' };
   const agent = agentOf(ctx, sid);
   const foreign = agent !== 'claude';
-  if (!foreign && stateOf(ctx, sid) === 'working') return { ok: false, reason: 'busy' };
+  // 说完话、只在等后台任务的 Claude 会话按空闲对待：下面的规矩（等一起汇报的都停下、连续上限）照走，最后插进它挂着的这一轮，不另起
+  const g = foreign ? null : findGenBySession(ctx.key, sid);
+  const hold = !!(g && !g.done && typeof g.idleHold === 'function' && g.idleHold());
+  if (!foreign && !hold && stateOf(ctx, sid) === 'working') return { ok: false, reason: 'busy' };
+  const stuck = (i) => i.halted && !i.released;
+  if (!all.some((i) => !i.quiet && !stuck(i)) && all.some(stuck)) return { ok: false, reason: 'halted' };
+  // 工作组暂停着：发给组员的都先扣着，发给规划者的只放行直接消息；恢复时再送（collab/groups/control.mjs）
+  const pz = groupPaused(ctx, agentOf(ctx, sid), sid);
+  if (pz === 'member' || (pz === 'planner' && !all.some((i) => i.kind === 'message'))) return { ok: false, reason: 'paused' };
   let d = null, running = false;
   if (foreign) {
     d = driverFor(agent);
@@ -226,6 +272,11 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
   let items = foreign && running ? all.filter((i) => !i.queue) : all;
   let held = foreign && running ? all.filter((i) => i.queue) : [];
   if (!items.length) return { ok: false, reason: 'queued' };
+  // 一批只有一个身份：管理员代发的和他本人的分开送。先送本人的，一条开不起来的代发不该挡着他自己的
+  const lent = !items.some((i) => !i.lent && !i.quiet) && items.some((i) => i.lent), as = inLane(ctx, lent);
+  held = [...held, ...items.filter((i) => !!i.lent !== lent)];
+  items = items.filter((i) => !!i.lent === lent);
+  if (lent && foreign && !(as.agents || []).includes(agent)) return { ok: false, reason: `管理员代发的任务不能使用该成员的 ${labelOf(agent)}` };
   const steerIn = foreign && running && d.caps?.steer === true;
   // 暂停的项目对话：讨论串的汇报、消息都攒着，用户恢复时再送（resumeProject → wakeSoon）
   if (isProjectSession(ctx, sid) && isPaused(ctx, sid)) return { ok: false, reason: 'paused' };
@@ -235,7 +286,7 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
   let waiting = 0;
   if (!hasMsg && !inRun) {
     if (togetherChildWorking(ctx, sid)) {
-      const now = items.filter((i) => i.quiet || i.waitId || isEachReport(ctx, i.from));
+      const now = items.filter((i) => i.quiet || isStage(i) || isEachReport(ctx, i.from));
       if (!now.some((i) => !i.quiet)) return { ok: false, reason: 'children working' };
       held = [...held, ...items.filter((i) => !now.includes(i))];
       items = now;
@@ -260,20 +311,24 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
   }
   // 整包太长：按整条取舍（至少一条），剩下的留在收件箱，这一轮收尾时再送（审查 K3）
   const { take: sendNow, rest } = takeBatch(items);
-  const keep = [...rest, ...held];
+  // 这一次已经把会话重新叫起来了：放不下留到下一次的，不再算「停下前扣住的」
+  const keep = [...rest, ...held].map((i) => (i.halted ? { ...i, released: true } : i));
   waking.add(k);
   if (keep.length) inbox.set(k, keep); else inbox.delete(k);
   // 送的途中这几条仍算在盘上的收件箱里（inFlight），送出结果出来再落盘：途中服务挂了，重启后它们还在
   inFlight.set(k, sendNow);
   try {
     // origin.from 只取消息 / 汇报的发送方：只有回执的唤醒轮不算「父会话派的」（不然子会话收工又给父会话汇报一次）
-    const from = [...new Set(sendNow.filter((i) => i.kind !== 'receipt' && !i.waitId).map((i) => i.from))];
+    const from = [...new Set(sendNow.filter((i) => i.kind !== 'receipt' && !isStage(i)).map((i) => i.from))];
     const calls = msgCalls(sendNow);
     const family = { origin: { kind: 'inbox', from }, ...(calls.length ? { calls } : {}) };
-    const r = foreign
-      ? await deliverToDriver(ctx, d, agent, sid, withAddenda(ctx, agent, sid, composeInbox(sendNow, agent, ctx, { partial: inRun, waiting }), { reporting: reportingOf(sendNow) }), { ifBusy: 'steer', from, family })
-      : await startTurn(ctx, sid, { message: withAddenda(ctx, 'claude', sid, composeInbox(sendNow, 'claude', ctx, { waiting }), { reporting: reportingOf(sendNow) }), family, maxLive: limitsFor(ctx, sid, 'claude').maxLive, whole: true });
+    const r = hold ? steerHeld(as, g, sid, sendNow, calls, waiting)
+      : foreign
+      ? await deliverToDriver(as, d, agent, sid, withAddenda(ctx, agent, sid, composeInbox(sendNow, agent, ctx, { partial: inRun, waiting, lean: leanFor(ctx, agent, sid) }), { reporting: reportingOf(sendNow) }), { ifBusy: 'steer', from, family })
+      : await startTurn(as, sid, { message: withAddenda(ctx, 'claude', sid, composeInbox(sendNow, 'claude', ctx, { waiting, lean: leanFor(ctx, 'claude', sid) }), { reporting: reportingOf(sendNow) }), family, maxLive: limitsFor(ctx, sid, 'claude').maxLive, whole: true });
     groupAttached(ctx, agent, sid, !!(r && r.ok));   // 第 4 期：看板摘要块真的送出去了才算附过
+    if (r.ok) for (const id of calls) { if (callById(ctx, id)?.state === 'held') updateCall(ctx, id, { state: 'running' }); }
+    if (hold && r.ok) setStreak(k, (streak.get(k) || 0) + 1);
     if (foreign && r.ok && r.how === 'woke') {
       setStreak(k, (streak.get(k) || 0) + 1);
       noteForeignStarted(ctx, agent, sid);
@@ -285,6 +340,17 @@ async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBu
     }
     return r;
   } finally { waking.delete(k); inFlight.delete(k); persistSoon(ctx.key); }
+}
+
+// 送进正挂着等后台任务的 Claude 会话：CLI 收到会当场开一段作答，后台任务照跑
+function steerHeld(ctx, g, sid, items, calls, waiting) {
+  if (crossLane(ctx, g)) return { ok: false, reason: 'busy' };
+  const u = g.steer({ message: withAddenda(ctx, 'claude', sid, composeInbox(items, 'claude', ctx, { waiting, lean: leanFor(ctx, 'claude', sid) }), { reporting: reportingOf(items) }), attachments: [] });
+  if (!u) return { ok: false, reason: 'busy' };
+  noteUnread(g, u, items);
+  for (const it of items) if (it.kind === 'message') (g.familyTouched ||= new Set()).add(it.from);
+  for (const id of calls) (g.familyCalls ||= new Set()).add(id);
+  return { ok: true, how: 'woke' };
 }
 
 // 整包按整条取舍：从头取，大致总长（正文 + 每条信封的余量）超过 BATCH_MAX 就停（至少取一条）；没超就全取（和原来一样）

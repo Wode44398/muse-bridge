@@ -2,6 +2,7 @@
 //
 //   http://127.0.0.1:<随机端口>/<随机键>/<服务 id>/<协议>/…
 //
+// 随机键每人一把，认的是「谁在用」：主机的键找主机的服务，成员的键只找得到他自己那份模型中心里的（registry.mjs createHub）。
 // Claude 的本机代理和 dimensio 都把它当成一个普通的 OpenAI / Anthropic / Gemini 兼容端点来打，真正的上游、Key 与换 Key 都在这里：
 //   · API 池（pool.mjs）：一个服务挂多条线路（各有 Key，可各有地址），按顺序 / 轮流取；撞 401 / 402 / 403 / 429 当场换下一条重发，
 //     坏线路冷却，agent 那头看不出换过。
@@ -14,16 +15,23 @@
 // 第四种协议段 responses 给 Codex：不按服务类型找处理器直接打，而是交给 responses.mjs——上游自己有 Responses 接口的原样透传
 //（还是走这个服务的处理器），没有的翻译成 Chat Completions / Anthropic Messages 再翻回来。
 import http from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { HOST_OWNER } from '../principal.mjs';
 import { handleResponses } from './responses.mjs';
 
 const MAX_BODY = 96 * 1024 * 1024;   // 内联图片 / 长上下文
 const PROTOS = new Set(['openai', 'anthropic', 'gemini', 'responses']);
 
-let server = null, starting = null, base = '', secret = '';
-let resolveService = () => null;     // (id) → 服务记录（registry 注入）
+let server = null, starting = null, base = '';
+const keys = new Map(), owners = new Map();   // owner → 键；键 → owner
+function keyFor(owner) {
+  let k = keys.get(owner);
+  if (!k) { k = randomBytes(18).toString('hex'); keys.set(owner, k); owners.set(k, owner); }
+  return k;
+}
+let resolveService = () => null;     // (id, owner) → 服务记录（registry 注入）。记录自带 handler 的用它的，没带的按 kind 找登记过的
 const handlers = new Map();          // kind → handle
 
 export function setServiceResolver(fn) { resolveService = fn; }
@@ -51,19 +59,23 @@ function readBody(req) {
   });
 }
 
-const sameKey = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-
 async function handle(req, res) {
-  const u = new URL(req.url, 'http://x');
-  const seg = u.pathname.split('/');   // ['', 键, 服务, 协议, …]
-  if (seg.length < 4 || !sameKey(seg[1] || '', secret)) return fail(res, 404, 'not found');
-  const service = resolveService(decodeURIComponent(seg[2]));
+  const m = /^\/([0-9a-f]{36})(\/.*)$/s.exec(req.url || ''), owner = m && owners.get(m[1]);
+  if (!owner) return fail(res, 404, 'not found');
+  return serveGateway(req, res, owner, m[2]);
+}
+/** 已经认出是谁（路径键，或成员沙箱的门）之后的那一段。target = `/<服务 id>/<协议>/…` 带查询串。 */
+export async function serveGateway(req, res, owner, target) {
+  const u = new URL(target, 'http://x');
+  const seg = u.pathname.split('/');   // ['', 服务, 协议, …]
+  if (seg.length < 3) return fail(res, 404, 'not found');
+  const service = resolveService(decodeURIComponent(seg[1]), owner);
   if (!service) return fail(res, 404, '这个模型服务已经不在了（在「模型中心」里被删除或停用）');
-  const proto = seg[3];
+  const proto = seg[2];
   if (!PROTOS.has(proto)) return fail(res, 404, 'not found');
-  const h = handlers.get(service.kind);
+  const h = service.handler || handlers.get(service.kind);
   if (!h) return fail(res, 500, `模型网关不认识的服务类型：${service.kind}`);
-  const rest = '/' + seg.slice(4).join('/');
+  const rest = '/' + seg.slice(3).join('/');
   const body = req.method === 'GET' || req.method === 'HEAD' ? null : await readBody(req);
   const ac = new AbortController();
   res.on('close', () => { if (!res.writableEnded) ac.abort(); });
@@ -90,7 +102,6 @@ async function handle(req, res) {
 }
 
 async function start() {
-  secret = randomBytes(18).toString('hex');
   const srv = http.createServer((req, res) => {
     handle(req, res).catch((e) => { console.error('[model-hub] gateway request failed:', e?.message || e); fail(res, e?.status || 502, '模型网关出错：' + String(e?.message || e).slice(0, 200)); });
   });
@@ -99,15 +110,17 @@ async function start() {
   await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(0, '127.0.0.1', resolve); });
   srv.unref();
   server = srv;
-  base = `http://127.0.0.1:${srv.address().port}/${secret}`;
+  base = `http://127.0.0.1:${srv.address().port}`;
   console.log(`[model-hub] gateway listening on 127.0.0.1:${srv.address().port}`);
 }
 
-/** 起好网关再返回根地址（http://127.0.0.1:端口/键）。重复调没事。 */
+/** 起好网关再返回主机的根地址（http://127.0.0.1:端口/键）。重复调没事。 */
 export async function ensureGateway() {
   if (!server) { starting ||= start().finally(() => { starting = null; }); await starting; }
-  return base;
+  return `${base}/${keyFor(HOST_OWNER)}`;
 }
-/** 服务在网关上的地址（协议段之前）。网关还没起来回 ''。 */
-export const gatewayUrl = (sid, proto) => (base ? `${base}/${encodeURIComponent(sid)}/${proto}` : '');
+/** 服务在网关上的地址（协议段之前），owner = 谁的服务。网关还没起来回 ''。 */
+export const gatewayUrl = (sid, proto, owner = HOST_OWNER) => (base ? `${base}/${keyFor(owner)}/${encodeURIComponent(sid)}/${proto}` : '');
+/** 成员没了：他那把键作废。 */
+export function dropGatewayKey(owner) { owners.delete(keys.get(owner)); keys.delete(owner); }
 export async function _stopGatewayForTests() { if (server) await new Promise((r) => server.close(r)); server = null; base = ''; }

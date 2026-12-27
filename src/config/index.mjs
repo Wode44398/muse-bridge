@@ -10,6 +10,8 @@ import os from 'node:os';
 import { DATA_ROOT, PROGRAM_ROOT } from '../runtime/paths.mjs';
 import { CLAUDE_MODEL_DEFAULT } from './capabilities.mjs';
 import { resolveDeployProfile, DEFAULTS_VERSION } from './deploy-profile.mjs';
+import { fleetManaged, fleetTokenHash } from './fleet.mjs';
+import { parseLineConfig, activeAltOrigins } from './line-config.mjs';
 import { resolveSystemDir, systemDirProblem, systemDirMemberName, seedSystemDir } from './system-dir.mjs';
 
 // Mutable data can move out of the program tree in the packaged desktop client.
@@ -28,6 +30,7 @@ mkdirSync(MEDIA, { recursive: true });
 // 原主机的 E:\ 路径写在它自己的 config.json 里，不再是代码默认值。
 const DEFAULT_VAULT = path.join(ROOT, 'workspace');
 const DEFAULT_USERS_ROOT = path.join(ROOT, 'users');
+const managedHash = fleetTokenHash();
 
 // 这次启动是不是刚生成的 config.json（server.mjs 据此在无界面形态的终端里打印首次接入说明）。
 export let CONFIG_CREATED = false;
@@ -36,7 +39,7 @@ function loadConfigFile() {
   if (!existsSync(CONFIG_PATH)) {
     const cfg = {
       port: 8787,
-      token: randomBytes(24).toString('base64url'),
+      ...(managedHash ? {} : { token: randomBytes(24).toString('base64url') }),
       vaultPath: DEFAULT_VAULT,
       usersRoot: DEFAULT_USERS_ROOT,
       model: '',
@@ -48,6 +51,7 @@ function loadConfigFile() {
     };
     writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2), { mode: 0o600 });
     CONFIG_CREATED = true;
+    if (managedHash) return cfg;
     // 完整令牌不打进日志（S6：stdout 常被重定向落盘）；告诉人去哪取。
     const cli = String(process.env.BRIDGE_CLI || '').trim() || 'node src/cli.mjs';
     console.log('首次启动：已生成 ' + CONFIG_PATH + '（含访问令牌）。');
@@ -74,18 +78,17 @@ export const DEPLOY = resolveDeployProfile({ env: process.env, platform: process
 //               「本机直连」可用；管理员令牌本来就能让 Claude 在服务器上执行任意命令，远程管理没有多给权限。
 //               会把自己关在门外的动作（停服务 / 停隧道 / 动开机自启、关掉正经由它连进来的公网隧道）
 //               远程一律拒绝，只能在那台机器上做，见 routes/admin.mjs。
-const FEATURE_DEFAULTS = {
-  multiUser: DEPLOY.multiUserDefault,
-  remoteAdmin: true,
-};
 const featureOverrides = (config.features && typeof config.features === 'object') ? config.features : {};
-export const FEATURES = Object.freeze(Object.fromEntries(Object.entries(FEATURE_DEFAULTS).map(([k, v]) => [k, typeof featureOverrides[k] === 'boolean' ? featureOverrides[k] : v])));
+export const FEATURES = Object.freeze({
+  multiUser: DEPLOY.audience === 'shared',
+  remoteAdmin: typeof featureOverrides.remoteAdmin === 'boolean' ? featureOverrides.remoteAdmin : true,
+});
 
 export const PORT = Number(process.env.PORT || config.port || 8787);
-export const TOKEN = process.env.BRIDGE_TOKEN || config.token || '';
+export const TOKEN = managedHash ? '' : process.env.BRIDGE_TOKEN || config.token || '';
 // 服务端形态可以只存主令牌的 SHA-256（config.tokenHash，`npm run gen-token -- --hash` 生成）：
 // config.json 被读到也拿不到能登录的东西。有明文 token 时以明文为准。
-export const TOKEN_HASH = TOKEN ? '' : (/^[0-9a-f]{64}$/i.test(String(config.tokenHash || '')) ? String(config.tokenHash).toLowerCase() : '');
+export const TOKEN_HASH = TOKEN ? '' : managedHash || (/^[0-9a-f]{64}$/i.test(String(config.tokenHash || '')) ? String(config.tokenHash).toLowerCase() : '');
 export const VAULT = process.env.VAULT_PATH || config.vaultPath || DEFAULT_VAULT;
 // 默认工作空间不存在就建出来（Claude 的 cwd 必须存在）；用户自己指的路径不替他建，缺了照常报错。
 if (VAULT === DEFAULT_VAULT) mkdirSync(VAULT, { recursive: true });
@@ -234,7 +237,9 @@ export const userRoot = (name) => path.join(NATIVE_ROOT, name);
 // 公网预览子域根域：pv-<token>.<该域> 经隧道 wildcard ingress 打回 bridge，由
 // routes/preview-host.mjs 按 Host 反代到本机 dev server（token 即能力凭证）。
 // 空 = 功能关闭（Preview 工具就不给公网 URL）。
-export const PV_PUBLIC_DOMAIN = (process.env.PV_PUBLIC_DOMAIN || config.pvPublicDomain || '').toLowerCase();
+// 托管卷可能来自另一台服务器，链接、扫码和备用线路都以本次部署的域名为准。
+const ingressConfig = fleetManaged() ? {} : config;
+export const PV_PUBLIC_DOMAIN = (process.env.PV_PUBLIC_DOMAIN || ingressConfig.pvPublicDomain || '').toLowerCase();
 
 // 稳定公网 origin，用于生成可分享的下载链接（/s/<token>）。cloudflared-bridge.yml
 // 的 named ingress `bridge.<域>` 固定指向本机 8787，跟 quick tunnel 不同、重启不变。
@@ -244,7 +249,7 @@ export const PV_PUBLIC_DOMAIN = (process.env.PV_PUBLIC_DOMAIN || config.pvPublic
 // ——快速隧道的 trycloudflare 地址每起一次都会变——经 setRuntimePublicOrigin 换进来，各处 import 的
 // PUBLIC_ORIGIN 读到的就是新值（读的地方都在请求处理时现读，没有在模块加载时抄走）；传 null 恢复配置值。
 const CONFIGURED_PUBLIC_ORIGIN = (process.env.BRIDGE_PUBLIC_ORIGIN
-  || config.publicOrigin
+  || ingressConfig.publicOrigin
   || (PV_PUBLIC_DOMAIN ? 'https://bridge.' + PV_PUBLIC_DOMAIN : '')).replace(/\/+$/, '');
 export let PUBLIC_ORIGIN = CONFIGURED_PUBLIC_ORIGIN;
 export function setRuntimePublicOrigin(url) {
@@ -252,27 +257,20 @@ export function setRuntimePublicOrigin(url) {
 }
 export const configuredPublicOrigin = () => CONFIGURED_PUBLIC_ORIGIN;
 
-// 分享出去的链接（/w/ 分享空间、/s/ 直链、/c/ 对话快照）用哪个公网地址：env BRIDGE_SHARE_ORIGIN / config.shareOrigin，
-// 没配就跟 PUBLIC_ORIGIN。和主地址分开，是为了让访客走另一条线路（比如香港线 hk.<域>）而不改动设备连接用的主地址。
-// 用函数现读：PUBLIC_ORIGIN 会被「公网访问」运行态覆盖。
-const CONFIGURED_SHARE_ORIGIN = String(process.env.BRIDGE_SHARE_ORIGIN || config.shareOrigin || '').trim().replace(/\/+$/, '');
-export const shareOrigin = () => CONFIGURED_SHARE_ORIGIN || PUBLIC_ORIGIN || '';
-
-// 备用公网线路：同一台服务器的另外几个固定公网地址（比如主地址走 Cloudflare 隧道，再架一条经自己 VPS 反代进来的线路）。
-// 环境变量 BRIDGE_PUBLIC_ALT_ORIGINS（逗号分隔）/ config.json 的 publicAltOrigins（数组或逗号分隔）。
-// 只是告诉已登录的设备「这些地址后面也是我」（/api/app/server-info 地址簿的 alt）：设备换过去之前照样要 hello 验签
-// （签名绑着 Host，反代要原样传 Host），主地址连不上或明显更慢时自己换线路。分享链接等对外地址仍只用 PUBLIC_ORIGIN。
-export function parseAltOrigins(raw, primary = '') {
-  const list = Array.isArray(raw) ? raw : String(raw || '').split(',');
-  const out = [];
-  for (const item of list) {
-    let o = '';
-    try { const u = new URL(String(item || '').trim()); if (u.protocol === 'https:' || u.protocol === 'http:') o = u.origin; } catch {}
-    if (o && o !== primary && !out.includes(o)) out.push(o);
-  }
-  return out.slice(0, 4);
-}
-export const PUBLIC_ALT_ORIGINS = parseAltOrigins(process.env.BRIDGE_PUBLIC_ALT_ORIGINS || config.publicAltOrigins, CONFIGURED_PUBLIC_ORIGIN);
+// 公网线路：主地址之外的备用地址，以及分享链接用哪个地址。config.json 里的形状与环境变量优先级见 line-config.mjs；
+// 运行中由 runtime/public-lines.mjs 改（写完 config.json 经 setRuntimeLineConfig 换进来），所以一律用函数现读。
+//   publicAltOrigins()  同一台服务器的另外几个固定公网地址（自己的 VPS 反向代理进来的线路等）。只是告诉已登录的设备
+//                       「这些地址后面也是我」（地址簿的 alt）：设备换过去之前照样要 hello 验签（签名绑着 Host，反代要原样传 Host）。
+//   shareOrigin()       分享出去的链接（/w/ 分享空间、/s/ 直链）用哪个地址，没配就跟 PUBLIC_ORIGIN。和主地址分开，
+//                       是为了让访客走另一条线路而不改动设备连接用的主地址。
+let lineCfg = parseLineConfig(ingressConfig, process.env);
+export const lineConfig = () => lineCfg;
+export function setRuntimeLineConfig(next) { lineCfg = next; }
+export const publicAltOrigins = () => activeAltOrigins(lineCfg, PUBLIC_ORIGIN);
+export const shareOrigin = () => lineCfg.share || PUBLIC_ORIGIN || '';
+// 这台服务器登记过的全部公网地址（主地址、备用线路含停用的、分享地址）：经它们进来的请求不算本机直连（runtime/local-direct.mjs），
+// 反馈外发前也按它抹掉正文里的域名（runtime/feedback-upstream.mjs）
+export const knownPublicOrigins = () => [PUBLIC_ORIGIN, CONFIGURED_PUBLIC_ORIGIN, lineCfg.share, ...lineCfg.known].filter(Boolean);
 
 
 // Local desktop app sets BRIDGE_NO_AUTH=1: this server instance is bound to

@@ -6,7 +6,7 @@
   //   · 拖出的独立窗口：会话拖到 app 外面松手，新窗口里就是本页（像把浏览器标签页拖出去，
   //     只是侧栏那一条原地不动）。
   //
-  // 与 SnapPage 同一套路：不复用 ClaudePage（那 1000 行大半是侧栏），对话本体
+  // 不复用 ClaudePage（那 1000 行大半是侧栏），对话本体
   // （Thread / Composer / 附件卡 / 问答卡 / 工作台）都是独立组件，直接拿来。
   // 分屏格和宿主页之间只走同源 postMessage（信封见 lib/solo.js）：点进这一格 → 告诉宿主「焦点在我」；
   // 换了会话 → 告诉宿主（侧栏据此高亮）；宿主侧栏点会话 / 拖进这一格 → 让这一格去开。
@@ -190,6 +190,7 @@
   });
   let atBottom = $state(true);
   let lastCount = 0;
+  let lastMsg = null;
   let lastArrRef = chat.messages;
   function toBottom() { if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; }
   function onScroll() { if (scrollEl) atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 120; }
@@ -201,7 +202,8 @@
     if (m && m.role === 'assistant') { _ = m.thinking.length + m.segments.length; const last = m.segments[m.segments.length - 1]; if (last && last.kind === 'text') _ = last.md.length; }
     const swapped = arr !== lastArrRef; lastArrRef = arr;
     if (swapped) atBottom = true;
-    const newMsg = n > lastCount || swapped; lastCount = n;
+    // 最后一条没换，条数却多了 = 直播时补上了前面缺的历史，不是来了新消息：别把正往上翻的人拽回底部
+    const newMsg = (n > lastCount && m !== lastMsg) || swapped; lastCount = n; lastMsg = m;
     if (scrollEl && (newMsg || atBottom)) requestAnimationFrame(() => { toBottom(); if (newMsg) requestAnimationFrame(toBottom); });
   });
 

@@ -6,7 +6,7 @@
 // 选择（pend）在比服务端那份新时先留着。
 //
 // 纯存储模块——不 import 任何 state（state.svelte.js 反过来要 import 它取启动默认，
-// 别造环）。快照页（IS_CSNAP）由调用方负责不写不读。
+// 别造环）。
 import { normTier } from './speedTier.js';
 
 const KEY = 'bridge-claude-prefs';

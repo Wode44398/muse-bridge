@@ -44,22 +44,14 @@ test('viewerReport: desktop shell says whether the tab is actually on screen', a
   assert.match(r.text, /报不出它在不在屏幕上/);
 });
 
-test('viewerReport: snapshot guests count as watching', async () => {
-  const s = new CdpSession();
-  s.addViewer({ kind: 'guest' });
-  const r = await viewerReport(s);
-  assert.equal(r.visible, true);
-  assert.match(r.text, /快照访客 1 人在看直播/);
-});
-
 // 持久配置档：主机身份与成员账号各有一份，临时身份没有。
-test('profileDirFor: host and members persist, snapshot / share / odd ids stay ephemeral', () => {
+test('profileDirFor: host and members persist, sandbox / share / odd ids stay ephemeral', () => {
   const saved = process.env.BRIDGE_BROWSER_PERSIST;
   try {
     delete process.env.BRIDGE_BROWSER_PERSIST;
     assert.equal(profileDirFor('admin'), path.join(DATA_ROOT, 'browser-profile'));
     assert.equal(profileDirFor('u:alice'), path.join(userRoot('alice'), '.bridge', 'browser-profile'), '成员的在他自己目录里，删号随目录走');
-    assert.equal(profileDirFor('c:tok'), '', '快照访客一次性');
+    assert.equal(profileDirFor('c:tok'), '', '插件沙箱一次性');
     assert.equal(profileDirFor('s:tok'), '', '分享链接一次性');
     assert.equal(profileDirFor('u:../evil'), '', '路径穿越的 id 不给');
     process.env.BRIDGE_BROWSER_PERSIST = '0';

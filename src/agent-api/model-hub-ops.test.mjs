@@ -1,4 +1,4 @@
-// hub.* 操作（ops/model-hub.mjs）：经进程内请求走真的 /api/model-hub/* 路由；只给主机、同机 agent 实例不能改；
+// hub.* 操作（ops/model-hub.mjs）：经进程内请求走真的 /api/model-hub/* 路由，谁动哪一份由路由按身份定；
 // 线路按 id 合并（没提到的照旧、Key 不丢），返回里不带 Key。上游一律 mock 全局 fetch。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ writeFileSync(path.join(tmp, 'config.json'), JSON.stringify({ port: 18996, token
 const { INTERNAL_IDENTITY, contextFor } = await import('../runtime/identity.mjs');
 const { createRouter } = await import('../runtime/router.mjs');
 const { setInternalRouter } = await import('./internal.mjs');
-const { callOp, getOp, OpError } = await import('./registry.mjs');
+const { callOp, OpError } = await import('./registry.mjs');
 await import('./ops/index.mjs');
 const { registerModelHubRoutes } = await import('../routes/model-hub.mjs');
 const H = await import('../runtime/model-hub/registry.mjs');
@@ -36,8 +36,12 @@ const code = async (p) => { try { await p; return 'ok'; } catch (e) { assert.ok(
 
 const svc = H.createHubService({ name: '家里Win11', kind: 'openai', baseUrl: 'http://100.64.0.9:8090/v1', lines: [{ label: '主 Key', key: 'sk-old-aaaa1111' }], models: [{ id: 'basalt-x' }] });
 
-test('hub.* 只给主机；12-13 起同机 agent 实例（主机身份）也能用', async () => {
-  for (const n of ['hub.services', 'hub.service_update', 'hub.service_test']) assert.ok(getOp(n).need.includes('server.manage'), n);
+test('管理员动的是服务器那一份；成员只有自己那一份，看不到服务器的；12-13 起同机 agent 实例（主机身份）也能用', async () => {
+  const { createUser, getUser, accountId } = await import('../users.mjs'), { userIdentity } = await import('../runtime/identity.mjs');
+  await createUser('amy', 'pw-amy-12345', 'user');
+  const id = userIdentity(accountId(getUser('amy'))), as = (op, args) => callOp(contextFor(id), op, args, { via: 'mcp', identity: id });
+  assert.deepEqual((await as('hub.services', {})).services, []);
+  assert.equal(await code(as('hub.service_update', { id: svc.id, name: '改掉' })), 'not_found');
   const inst = contextFor(adminId); inst.agentCaller = 'dimensio';
   assert.notEqual(await code(run('hub.services', {}, inst)), 'forbidden');
 });

@@ -15,6 +15,7 @@ import './media.mjs';
 import './studio.mjs';
 import './studio-config.mjs';
 import './devices.mjs';
+import './perf.mjs';
 import './ui.mjs';
 import './modules.mjs';
 import './server.mjs';
@@ -23,10 +24,10 @@ import './plugins.mjs';
 import './feedback.mjs';
 import './api.mjs';
 
-setGroupOrder(['core', 'projects', 'sessions', 'chat', 'collab', 'settings', 'hub', 'dispatch', 'files', 'routines', 'media', 'studio', 'studio_config', 'devices', 'ui', 'modules', 'server', 'plugins', 'keys', 'feedback', 'api']);
+setGroupOrder(['core', 'projects', 'sessions', 'chat', 'collab', 'settings', 'hub', 'dispatch', 'files', 'routines', 'media', 'studio', 'studio_config', 'devices', 'perf', 'ui', 'modules', 'server', 'plugins', 'keys', 'feedback', 'api']);
 
 // 属于可关的内置功能（插件）的整组操作：功能关着时一律报「这台服务器关着」，不用逐条写 need。
-const GROUP_PLUGIN = { routines: 'routines', devices: 'devices' };
+const GROUP_PLUGIN = { routines: 'routines', devices: 'devices', perf: 'perf-watch' };
 for (const op of allOps()) {
   const pid = GROUP_PLUGIN[op.group];
   if (pid && !op.need.includes('plugin:' + pid)) op.need = [...op.need, 'plugin:' + pid];

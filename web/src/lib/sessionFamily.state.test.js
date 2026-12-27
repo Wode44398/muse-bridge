@@ -27,7 +27,6 @@ const STUBS = {
       async get(u) { calls.push(u); if (reply.status) { const e = new Error('HTTP ' + reply.status); e.status = reply.status; throw e; } return u.startsWith('/api/collab/family') ? { links: reply.links, inbox: {} } : { items: [] }; },
       async post() { return {}; }, async answer() { return {}; }, async stop() { return {}; } };`,
   'bus.js': `export const fns = []; export const busOn = (fn) => { fns.push(fn); return () => {}; };`,
-  'csnap.js': `export const IS_CSNAP = false;`,
   'state.svelte.js': `export const session = { id: 'P' }; export const ui = { screen: 'claude' }; export const screenOn = () => true;`,
   'permissions.svelte.js': `export const isProjectView = () => false;`,
   'i18n.js': `export const t = (s) => s;`,

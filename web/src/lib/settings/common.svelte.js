@@ -2,7 +2,7 @@
 // 关了设置就随之销毁，跟原来写在外壳里一样。外壳按原来的先后顺序调用，副作用（请求、effect）的次序不变。
 import { t, tc, tr, lang } from '../i18n.js';
 import { me, agentOn, ui } from '../state.svelte.js';
-import { api, getToken } from '../api.js';
+import { api } from '../api.js';
 import { ags, agentById, addAccount, updateAccount } from '../agentSettings.svelte.js';
 import { cs } from '../claudeSettings.svelte.js';
 import { setVal } from '../claudeSettingsView.js';
@@ -16,16 +16,18 @@ import { DISTRO, feedbackDest } from '../distro.js';
 import { setServerBase, lineState, onLinesChange, raceLines } from '../server.js';
 import { fmtLineMs } from '../lines.js';
 import { normalizeServerAddress } from '../connectPair.js';
+import { askBridge } from '../serverHello.js';
 import { startPairLogin } from '../pair.js';
-import { changeMyPassword } from '../me.js';
+import { changeMyPassword, fetchMyUsage } from '../me.js';
+import { canOwnAccount } from '../quotaLimit.js';
 import { recall, remember } from '../lastKnown.js';
 import { copyText as copyToClipboard } from '../clipboard.js';
 
 // 两个入口探针的结果放在模块里、并记进快照（lib/lastKnown）：设置每开一次控制器都是新建的，
 // 结果要是跟着实例走，每次打开根页都从「没有」起步，探针一回来「服务器」那一组才插进来、把下面整列推开。
 // 现在先按上次的结果画，探针回来只在真变了时才增减（增减那一下由 RootPages 的 grow 过渡接住）。
-const probes = $state({ ext: recall('probe.ext') === true, srvAdmin: recall('probe.srvAdmin') === true });
-const keepProbes = () => { remember('probe.ext', probes.ext); remember('probe.srvAdmin', probes.srvAdmin); };
+const probes = $state({ ext: recall('probe.ext') === true, srvAdmin: recall('probe.srvAdmin') === true, ownAgy: recall('probe.ownAgy') === true });
+const keepProbes = () => { remember('probe.ext', probes.ext); remember('probe.srvAdmin', probes.srvAdmin); remember('probe.ownAgy', probes.ownAgy); };
 
 // —— 服务端控制台入口：服务端就在这台电脑上（本机直连放行），或服务端开着远程管理（features.remoteAdmin）时的管理员 ——
 // 后端探针（/api/admin/ping，本地管理员门；旧后端 404 → 入口不出现，绝不给一个点了报错的入口）
@@ -89,12 +91,16 @@ export function createAgentList({ devClaude = false } = {}) {
   const studioDev = import.meta.env.DEV && (() => { try { return localStorage.getItem('bridge-studio-fixture') === '1'; } catch { return false; } })();
   // 显示条件：管理员看 /api/agents 里有没有 studio（关着也列出来，好在这里打开）；成员看自己的 agent 名单。
   const studioOn = $derived(studioDev || (me.kind === 'admin' && !!agentById('studio')) || (Array.isArray(me.agents) && me.agents.includes('studio')));
+  const mayAgy = $derived(me.kind === 'user' && Array.isArray(me.agents) && me.agents.includes('agy'));
+  if (mayAgy) fetchMyUsage().then((r) => { probes.ownAgy = canOwnAccount(r, 'agy'); keepProbes(); }).catch(() => {});
   const agentRows = $derived.by(() => {
     const rows = (ags.agents?.agents?.length ? ags.agents.agents : agentOn('claude') || devClaude ? [{ id: 'claude', label: 'Claude Code', local: true }] : [])
       .filter((a) => (a.local || a.id === 'claude' || a.switch !== false) && a.id !== 'gemini');
     if (!ags.agents?.agents?.length && me.kind === 'user' && Array.isArray(me.agents) && me.agents.includes('dimensio')) rows.push({ id: 'dimensio', label: 'dimensio', local: true });
     // 被授权用 Codex 的成员（完全信任档）：分区里只有他自己的默认档与已归档的对话
     if (!ags.agents?.agents?.length && me.kind === 'user' && Array.isArray(me.agents) && me.agents.includes('codex')) rows.push({ id: 'codex', label: 'Codex', local: true });
+    // Antigravity 那一页对成员只有「自己的账号」一行：服务器允许时才列
+    if (!ags.agents?.agents?.length && mayAgy && probes.ownAgy) rows.push({ id: 'agy', label: 'Antigravity', local: true });
     if (studioOn && !rows.some((a) => a.id === 'studio')) rows.splice(rows[0]?.id === 'claude' ? 1 : 0, 0, { id: 'studio', label: 'Media Studio', local: true });
     return rows;
   });
@@ -263,7 +269,7 @@ export function createPasswordChange() {
   return { get form() { return form; }, set form(v) { form = v; }, get done() { return done; }, set done(v) { done = v; }, save };
 }
 
-// —— 服务器地址：换地址先探一下 /api/auth，通了（含 401）就整页重载到新地址 ——
+// —— 服务器地址：先不带登录信息确认那个地址上是 Bridge 服务器，再写下来、整页重载。填错时原来的连接和登录都不动 ——
 export function createServerAddress(initial = '') {
   let addrInput = $state(initial), addrBusy = $state(false), addrErr = $state('');
   async function connectAddr() {
@@ -272,12 +278,9 @@ export function createServerAddress(initial = '') {
     if (!a) { addrErr = t('请输入地址'); return; }
     a = normalizeServerAddress(a) || a.replace(/\/+$/, '');   // 局域网 / 本机地址补 http，其余补 https（S1-2）
     addrBusy = true; addrErr = '';
-    setServerBase(a);
-    try {
-      const r = await fetch(a + '/api/auth', { headers: getToken() ? { Authorization: 'Bearer ' + getToken() } : {} });
-      if (r.ok || r.status === 401) { location.reload(); return; }
-      addrErr = t('连接异常（HTTP {status}），请检查地址', { status: r.status });
-    } catch { addrErr = t('无法连接该地址，请确认电脑上的服务端正在运行且地址正确'); }
+    const got = await askBridge(a);
+    if (got === 'ok') { setServerBase(a); location.reload(); return; }
+    addrErr = got === 'other' ? t('该地址不是 Bridge 服务器') : t('无法连接该地址，请确认电脑上的服务器正在运行且地址正确');
     addrBusy = false;
   }
   return {

@@ -151,7 +151,8 @@
   }
   $effect(() => {
     studio.assets.length; studio.assetsLoading; wide;
-    untrack(() => requestAnimationFrame(() => { if (body && tab === 'works' && body.scrollHeight <= body.clientHeight + 40) onScroll(); }));
+    // 上一次没拉到就停下，等人点重试：接着拉的话，接口一坏就一秒重发几十次
+    untrack(() => requestAnimationFrame(() => { if (!studio.assetsErr && body && tab === 'works' && body.scrollHeight <= body.clientHeight + 40) onScroll(); }));
   });
 
   // —— 两头的版面：收起是一列 44 方格；展开是三列方格 + 日期小标题（宽 = 侧列 300，抽屉里按实宽）——

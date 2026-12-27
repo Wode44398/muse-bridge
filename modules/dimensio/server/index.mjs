@@ -4,7 +4,8 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { harnessDir } from './harness-dir.mjs';
-import { registerHarnessRoutes, adminCustomProvidersDir, adminEnvFile, collabInstances } from './routes/harness.mjs';
+import { parseOwnerKey } from '@bridge/core/runtime/principal.mjs';
+import { registerHarnessRoutes, adminCustomProvidersDir, adminEnvFile, collabInstances, tenantProvidersDir } from './routes/harness.mjs';
 import { dimensioCollabDriver } from './collab.mjs';
 import { dimensioUsageSource } from './usage.mjs';
 import { dimensioHarness } from './harness.mjs';
@@ -20,7 +21,7 @@ export { harnessDir };
 // 公网预览子域（core routes/preview-host.mjs）查注册表、控制台「服务控制」排空与计数用。
 export { harnessEndpoints, drainHarnesses } from './routes/harness.mjs';
 // 「空闲时重启」要数上 dimensio 实例里在跑的轮（核心 registry.mjs moduleBusyRuns → runtime/service-control.mjs）。
-export { busyRuns } from './routes/harness.mjs';
+export { busyRuns, pendingWork } from './routes/harness.mjs';
 // 拉取请求自动修复：核心的 PR 后台扫描（src/runtime/pr-monitor.mjs）叫醒 dimensio 会话用。
 export { deliverPrEvent } from './routes/harness.mjs';
 // 会话协作（Claude ⇄ dimensio）：核心 runtime/session-family.mjs 经 getModule('dimensio').familyCall 往 dimensio 会话开会话、发消息。
@@ -39,6 +40,14 @@ export const usage = { dimensio: dimensioUsageSource };
 export const harness = { dimensio: dimensioHarness };
 // harness 回报的会话状态（/agent/events 的 session.state，核心 src/plugins/agent-mcp.mjs 经 getModule('dimensio') 转来）
 export { noteHarnessState } from './runtime/collab-live.mjs';
+
+/** 这个成员存没存自己的 Key 或模型服务（核心 runtime/own-keys-holders.mjs）。只给自带厂商填了 Key 的，只有密文那一份文件。 */
+export function holdsKeys(owner) {
+  const id = parseOwnerKey(owner)?.id;
+  if (!id) return false;
+  if (existsSync(path.join(tenantProvidersDir(id), 'connector-secrets.json'))) return true;
+  try { return (JSON.parse(readFileSync(path.join(tenantProvidersDir(id), 'providers.json'), 'utf8'))?.providers || []).length > 0; } catch { return false; }
+}
 
 export function runnable() { return existsSync(path.join(harnessDir(), 'server', 'index.ts')); }
 

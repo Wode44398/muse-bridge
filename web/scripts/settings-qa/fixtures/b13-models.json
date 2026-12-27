@@ -1,0 +1,1281 @@
+{
+ "pages": [
+  "shared/models"
+ ],
+ "replies": {
+  "GET /api/model-hub": {
+   "shape": {
+    "ok": "boolean",
+    "v": "number",
+    "claudeGemini": "boolean",
+    "dimensioNative": "boolean",
+    "prefs": {
+     "agentMediaConfig": "boolean"
+    },
+    "codexHub": "boolean",
+    "agyHub": "boolean",
+    "vertex": {
+     "enabled": "boolean",
+     "agents": [
+      "string"
+     ],
+     "members": "boolean",
+     "models": [
+      "string"
+     ],
+     "location": "string",
+     "configured": "boolean",
+     "known": [
+      {
+       "id": "string",
+       "label": "string"
+      }
+     ],
+     "status": {},
+     "detect": "null",
+     "published": "boolean"
+    },
+    "services": [
+     {
+      "id": "string",
+      "name": "string",
+      "kind": "string",
+      "baseUrl": "string",
+      "host": "string",
+      "compat": {},
+      "compatAuto": {
+       "promptCaching": "boolean",
+       "stripBetas": "boolean",
+       "slimBody": "boolean",
+       "stripThinkingHistory": "boolean",
+       "replayReasoning": "boolean",
+       "maxTokensField": "string",
+       "agents": {
+        "dimensio": {
+         "promptCaching": "boolean"
+        }
+       }
+      },
+      "retries": "null",
+      "responsesApi": "null",
+      "responsesAuto": "string",
+      "brand": {
+       "any": [
+        "null",
+        {
+         "id": "string",
+         "name": "string",
+         "logo": "string"
+        }
+       ]
+      },
+      "authStyle": "string",
+      "headers": [],
+      "enabled": "boolean",
+      "members": "boolean",
+      "strategy": "string",
+      "useProxy": "boolean",
+      "timeoutSec": "number",
+      "lines": [
+       {
+        "id": "string",
+        "label": "string",
+        "baseUrl": "string",
+        "enabled": "boolean",
+        "hasKey": "boolean",
+        "keyTail": "string",
+        "state": {
+         "requests": "number",
+         "ok": "number",
+         "fail": "number",
+         "lastStatus": "number",
+         "lastError": "string",
+         "lastAt": "number",
+         "coolUntil": "number",
+         "coolWhy": "string"
+        }
+       }
+      ],
+      "models": [
+       {
+        "id": "string",
+        "label?": "string",
+        "kind": "string",
+        "agents": [
+         "string"
+        ],
+        "vendor": "string",
+        "cacheAuto": {
+         "minutes": "null",
+         "source": "string",
+         "note": "string"
+        },
+        "auto": {
+         "contextWindow": "number",
+         "maxOutput": "number",
+         "vision": "boolean",
+         "thinking": "string",
+         "efforts": [],
+         "effortField": "string",
+         "effortDefault": "string",
+         "alwaysThinks": "boolean"
+        },
+        "eff": {
+         "contextWindow": "number",
+         "maxOutput": "number",
+         "vision": "boolean",
+         "alwaysThinks": "boolean",
+         "thinking": "string",
+         "efforts": [],
+         "effortField": "string",
+         "effortDefault": "string"
+        },
+        "custom": "boolean"
+       }
+      ],
+      "counts": {
+       "text": "number",
+       "image": "number",
+       "video": "number",
+       "voice": "number",
+       "music": "number"
+      },
+      "agents": [
+       "string"
+      ],
+      "defaultModel": "string",
+      "createdAt": "number",
+      "detectedAt": "number",
+      "catalogSize": "number",
+      "media": {
+       "dialect": "string",
+       "kinds": [
+        "string"
+       ],
+       "providerId": "null"
+      },
+      "native": "string",
+      "balance": "boolean",
+      "dimNative": "boolean",
+      "published": "boolean"
+     }
+    ],
+    "claude": [],
+    "dimensio": "null",
+    "studio": [
+     {
+      "id": "string",
+      "name": "string",
+      "dialect": "string",
+      "preset": "string",
+      "host": "string",
+      "enabled": "boolean",
+      "shared": "boolean",
+      "hasKey": "boolean",
+      "managed": "boolean",
+      "hubRef": "string",
+      "kinds": {
+       "image": "number",
+       "video": "number",
+       "voice": "number",
+       "music": "number"
+      },
+      "models": "number",
+      "adoptable": "boolean",
+      "builtin": "string"
+     }
+    ],
+    "builtins": [
+     {
+      "id": "string",
+      "name": "string",
+      "dialect": "string",
+      "enabled": "boolean",
+      "shared": "boolean",
+      "models": [
+       {
+        "id": "string",
+        "label": "string",
+        "kind": "string",
+        "enabled": "boolean"
+       }
+      ]
+     }
+    ],
+    "plugins": []
+   },
+   "body": {
+    "ok": true,
+    "v": 2,
+    "claudeGemini": true,
+    "dimensioNative": false,
+    "prefs": {
+     "agentMediaConfig": true
+    },
+    "codexHub": true,
+    "agyHub": true,
+    "vertex": {
+     "enabled": true,
+     "agents": [
+      "claude"
+     ],
+     "members": false,
+     "models": [
+      "gemini-a",
+      "gemini-b"
+     ],
+     "location": "",
+     "configured": true,
+     "known": [
+      {
+       "id": "gemini-a",
+       "label": "Gemini A"
+      },
+      {
+       "id": "gemini-b",
+       "label": "Gemini B"
+      },
+      {
+       "id": "gemini-c",
+       "label": "Gemini C"
+      }
+     ],
+     "status": {},
+     "detect": null,
+     "published": true
+    },
+    "services": [
+     {
+      "id": "h-1",
+      "name": "示例中转",
+      "kind": "openai",
+      "baseUrl": "https://api.example.com/v1",
+      "host": "api.example.com",
+      "compat": {},
+      "compatAuto": {
+       "promptCaching": false,
+       "stripBetas": true,
+       "slimBody": true,
+       "stripThinkingHistory": false,
+       "replayReasoning": false,
+       "maxTokensField": "max_tokens",
+       "agents": {
+        "dimensio": {
+         "promptCaching": true
+        }
+       }
+      },
+      "retries": null,
+      "responsesApi": null,
+      "responsesAuto": "translate",
+      "brand": {
+       "id": "openai",
+       "name": "示例中转",
+       "logo": "openai"
+      },
+      "authStyle": "bearer",
+      "headers": [],
+      "enabled": true,
+      "members": false,
+      "strategy": "failover",
+      "useProxy": false,
+      "timeoutSec": 600,
+      "lines": [
+       {
+        "id": "h-1-l1",
+        "label": "Key 1",
+        "baseUrl": "",
+        "enabled": true,
+        "hasKey": true,
+        "keyTail": "…a1b2",
+        "state": {
+         "requests": 0,
+         "ok": 0,
+         "fail": 0,
+         "lastStatus": 0,
+         "lastError": "",
+         "lastAt": 0,
+         "coolUntil": 0,
+         "coolWhy": ""
+        }
+       }
+      ],
+      "models": [
+       {
+        "id": "demo-large",
+        "label": "Demo Large",
+        "kind": "text",
+        "agents": [
+         "claude",
+         "dimensio"
+        ],
+        "vendor": "",
+        "cacheAuto": {
+         "minutes": null,
+         "source": "default",
+         "note": ""
+        },
+        "auto": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": "",
+         "alwaysThinks": false
+        },
+        "eff": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "alwaysThinks": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": ""
+        },
+        "custom": false
+       },
+       {
+        "id": "demo-mini",
+        "label": "Demo Mini",
+        "kind": "text",
+        "agents": [
+         "claude"
+        ],
+        "vendor": "",
+        "cacheAuto": {
+         "minutes": null,
+         "source": "default",
+         "note": ""
+        },
+        "auto": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": "",
+         "alwaysThinks": false
+        },
+        "eff": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "alwaysThinks": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": ""
+        },
+        "custom": false
+       },
+       {
+        "id": "demo-image",
+        "label": "Demo Image",
+        "kind": "image",
+        "agents": [
+         "studio"
+        ],
+        "vendor": "",
+        "cacheAuto": {
+         "minutes": null,
+         "source": "default",
+         "note": ""
+        },
+        "auto": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": "",
+         "alwaysThinks": false
+        },
+        "eff": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "alwaysThinks": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": ""
+        },
+        "custom": false
+       }
+      ],
+      "counts": {
+       "text": 2,
+       "image": 1,
+       "video": 0,
+       "voice": 0,
+       "music": 0
+      },
+      "agents": [
+       "claude",
+       "dimensio",
+       "studio"
+      ],
+      "defaultModel": "demo-large",
+      "createdAt": 1797739200000,
+      "detectedAt": 1797739200000,
+      "catalogSize": 12,
+      "media": {
+       "dialect": "openai",
+       "kinds": [
+        "image",
+        "video",
+        "voice",
+        "music"
+       ],
+       "providerId": null
+      },
+      "native": "",
+      "balance": false,
+      "dimNative": false,
+      "published": true
+     },
+     {
+      "id": "h-2",
+      "name": "研究用服务",
+      "kind": "openai",
+      "baseUrl": "https://llm.example.org/v1",
+      "host": "llm.example.org",
+      "compat": {},
+      "compatAuto": {
+       "promptCaching": false,
+       "stripBetas": true,
+       "slimBody": true,
+       "stripThinkingHistory": false,
+       "replayReasoning": false,
+       "maxTokensField": "max_tokens",
+       "agents": {
+        "dimensio": {
+         "promptCaching": true
+        }
+       }
+      },
+      "retries": null,
+      "responsesApi": null,
+      "responsesAuto": "translate",
+      "brand": {
+       "id": "deepseek",
+       "name": "研究用服务",
+       "logo": "deepseek"
+      },
+      "authStyle": "bearer",
+      "headers": [],
+      "enabled": true,
+      "members": false,
+      "strategy": "failover",
+      "useProxy": false,
+      "timeoutSec": 600,
+      "lines": [
+       {
+        "id": "h-2-l1",
+        "label": "Key 1",
+        "baseUrl": "",
+        "enabled": true,
+        "hasKey": false,
+        "keyTail": "",
+        "state": {
+         "requests": 0,
+         "ok": 0,
+         "fail": 0,
+         "lastStatus": 0,
+         "lastError": "",
+         "lastAt": 0,
+         "coolUntil": 0,
+         "coolWhy": ""
+        }
+       }
+      ],
+      "models": [
+       {
+        "id": "study-1",
+        "label": "Study 1",
+        "kind": "text",
+        "agents": [
+         "claude"
+        ],
+        "vendor": "",
+        "cacheAuto": {
+         "minutes": null,
+         "source": "default",
+         "note": ""
+        },
+        "auto": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": "",
+         "alwaysThinks": false
+        },
+        "eff": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "alwaysThinks": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": ""
+        },
+        "custom": false
+       }
+      ],
+      "counts": {
+       "text": 1,
+       "image": 0,
+       "video": 0,
+       "voice": 0,
+       "music": 0
+      },
+      "agents": [
+       "claude"
+      ],
+      "defaultModel": "",
+      "createdAt": 1797739200000,
+      "detectedAt": 1797739200000,
+      "catalogSize": 12,
+      "media": {
+       "dialect": "openai",
+       "kinds": [
+        "image",
+        "video",
+        "voice",
+        "music"
+       ],
+       "providerId": null
+      },
+      "native": "",
+      "balance": false,
+      "dimNative": false,
+      "published": true
+     },
+     {
+      "id": "h-3",
+      "name": "备用线路",
+      "kind": "openai",
+      "baseUrl": "https://backup.example.net/v1",
+      "host": "backup.example.net",
+      "compat": {},
+      "compatAuto": {
+       "promptCaching": false,
+       "stripBetas": true,
+       "slimBody": true,
+       "stripThinkingHistory": false,
+       "replayReasoning": false,
+       "maxTokensField": "max_tokens",
+       "agents": {
+        "dimensio": {
+         "promptCaching": true
+        }
+       }
+      },
+      "retries": null,
+      "responsesApi": null,
+      "responsesAuto": "translate",
+      "brand": null,
+      "authStyle": "bearer",
+      "headers": [],
+      "enabled": false,
+      "members": false,
+      "strategy": "failover",
+      "useProxy": false,
+      "timeoutSec": 600,
+      "lines": [
+       {
+        "id": "h-3-l1",
+        "label": "Key 1",
+        "baseUrl": "",
+        "enabled": true,
+        "hasKey": true,
+        "keyTail": "…a1b2",
+        "state": {
+         "requests": 0,
+         "ok": 0,
+         "fail": 0,
+         "lastStatus": 0,
+         "lastError": "",
+         "lastAt": 0,
+         "coolUntil": 0,
+         "coolWhy": ""
+        }
+       }
+      ],
+      "models": [
+       {
+        "id": "spare",
+        "label": "Spare",
+        "kind": "text",
+        "agents": [],
+        "vendor": "",
+        "cacheAuto": {
+         "minutes": null,
+         "source": "default",
+         "note": ""
+        },
+        "auto": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": "",
+         "alwaysThinks": false
+        },
+        "eff": {
+         "contextWindow": 200000,
+         "maxOutput": 32000,
+         "vision": false,
+         "alwaysThinks": false,
+         "thinking": "none",
+         "efforts": [],
+         "effortField": "",
+         "effortDefault": ""
+        },
+        "custom": false
+       }
+      ],
+      "counts": {
+       "text": 1,
+       "image": 0,
+       "video": 0,
+       "voice": 0,
+       "music": 0
+      },
+      "agents": [],
+      "defaultModel": "",
+      "createdAt": 1797739200000,
+      "detectedAt": 1797739200000,
+      "catalogSize": 12,
+      "media": {
+       "dialect": "openai",
+       "kinds": [
+        "image",
+        "video",
+        "voice",
+        "music"
+       ],
+       "providerId": null
+      },
+      "native": "",
+      "balance": false,
+      "dimNative": false,
+      "published": true
+     }
+    ],
+    "claude": [],
+    "dimensio": null,
+    "studio": [
+     {
+      "id": "st-1",
+      "name": "本机图像模型",
+      "dialect": "local",
+      "preset": "local",
+      "host": "",
+      "enabled": true,
+      "shared": false,
+      "hasKey": true,
+      "managed": false,
+      "hubRef": "",
+      "kinds": {
+       "image": 1,
+       "video": 0,
+       "voice": 0,
+       "music": 0
+      },
+      "models": 1,
+      "adoptable": false,
+      "builtin": "local"
+     }
+    ],
+    "builtins": [
+     {
+      "id": "st-1",
+      "name": "本机图像模型",
+      "dialect": "local",
+      "enabled": true,
+      "shared": false,
+      "models": [
+       {
+        "id": "local-image",
+        "label": "本机图像",
+        "kind": "image",
+        "enabled": true
+       }
+      ]
+     }
+    ],
+    "plugins": []
+   },
+   "amended": "实例里的服务都认不出牌子；brand 的字段见 src/runtime/model-hub/registry.mjs 的 serviceView"
+  },
+  "GET /api/model-hub/search": {
+   "shape": {
+    "ok": "boolean",
+    "v": "number",
+    "rev": "number",
+    "persisted": "boolean",
+    "sources": [
+     {
+      "id": "string",
+      "name": "string",
+      "kind": "string",
+      "category": "string",
+      "logo": "string",
+      "enabled": "boolean",
+      "credMode": "string",
+      "hubRef": "string",
+      "hubLinked": "null",
+      "baseUrl": "string",
+      "authStyle": "string",
+      "lang": "string",
+      "mode": "string",
+      "modes": [
+       "string"
+      ],
+      "useProxy": "boolean",
+      "customModel": "string",
+      "needsKey": "boolean",
+      "keys": [],
+      "hasKey": "boolean",
+      "tpKeyWarn": "boolean",
+      "health": "string",
+      "healthNote": "string",
+      "stats": {
+       "ok": "number",
+       "fail": "number",
+       "lastMs": "number",
+       "lastStatus": "number",
+       "lastError": "string",
+       "lastAt": "number",
+       "coolUntil": "number",
+       "coolWhy": "string"
+      },
+      "createdAt": "number"
+     }
+    ],
+    "hubCandidates": [],
+    "presets": [
+     {
+      "kind": "string",
+      "category": "string",
+      "name": "string",
+      "logo": "string",
+      "baseUrl": "string",
+      "defaultLang": "string",
+      "defaultProxy": "boolean",
+      "authStyle": "string",
+      "needsKey": "boolean",
+      "modes": [
+       "string"
+      ],
+      "defaultMode": "string",
+      "keyPlaceholder": "string",
+      "note": "string"
+     }
+    ],
+    "hubPresets": [
+     {
+      "kind": "string",
+      "category": "string",
+      "name": "string",
+      "logo": "string",
+      "baseUrl": "string",
+      "defaultLang": "string",
+      "defaultProxy": "boolean",
+      "authStyle": "string",
+      "needsKey": "boolean",
+      "modes": [
+       "string"
+      ],
+      "defaultMode": "string",
+      "keyPlaceholder": "string",
+      "note": "string"
+     }
+    ],
+    "agents": {
+     "claude": {
+      "scope": "string",
+      "mode": "string",
+      "preferUpstream": "boolean",
+      "route": "string"
+     },
+     "codex": {
+      "scope": "string",
+      "mode": "string",
+      "preferUpstream": "boolean",
+      "route": "string"
+     },
+     "agy": {
+      "scope": "string",
+      "mode": "string",
+      "preferUpstream": "boolean",
+      "route": "string"
+     },
+     "dimensio": {
+      "enabled": "boolean",
+      "mode": "string",
+      "route": "string"
+     }
+    },
+    "budget": {
+     "maxResults": "number",
+     "maxChars": "number",
+     "timeoutSec": "number",
+     "cacheMin": "number",
+     "fetchMode": "string",
+     "shareMembers": "boolean"
+    }
+   },
+   "body": {
+    "ok": true,
+    "v": 1,
+    "rev": 3,
+    "persisted": true,
+    "sources": [
+     {
+      "id": "s-1",
+      "name": "Tavily",
+      "kind": "tavily",
+      "category": "dedicated",
+      "logo": "tavily",
+      "enabled": true,
+      "credMode": "own",
+      "hubRef": "",
+      "hubLinked": null,
+      "baseUrl": "https://search.example.com",
+      "authStyle": "bearer",
+      "lang": "en",
+      "mode": "basic",
+      "modes": [
+       "basic",
+       "advanced"
+      ],
+      "useProxy": false,
+      "customModel": "",
+      "needsKey": true,
+      "keys": [],
+      "hasKey": true,
+      "tpKeyWarn": false,
+      "health": "ready",
+      "healthNote": "",
+      "stats": {
+       "ok": 8,
+       "fail": 0,
+       "lastMs": 420,
+       "lastStatus": 200,
+       "lastError": "",
+       "lastAt": 1797739200000,
+       "coolUntil": 0,
+       "coolWhy": ""
+      },
+      "createdAt": 1797739200000
+     },
+     {
+      "id": "s-2",
+      "name": "博查",
+      "kind": "bocha",
+      "category": "dedicated",
+      "logo": "bocha",
+      "enabled": true,
+      "credMode": "own",
+      "hubRef": "",
+      "hubLinked": null,
+      "baseUrl": "https://search.example.com",
+      "authStyle": "bearer",
+      "lang": "zh",
+      "mode": "basic",
+      "modes": [
+       "basic",
+       "advanced"
+      ],
+      "useProxy": false,
+      "customModel": "",
+      "needsKey": true,
+      "keys": [],
+      "hasKey": true,
+      "tpKeyWarn": false,
+      "health": "ready",
+      "healthNote": "",
+      "stats": {
+       "ok": 8,
+       "fail": 0,
+       "lastMs": 420,
+       "lastStatus": 200,
+       "lastError": "",
+       "lastAt": 1797739200000,
+       "coolUntil": 0,
+       "coolWhy": ""
+      },
+      "createdAt": 1797739200000
+     },
+     {
+      "id": "s-3",
+      "name": "Exa",
+      "kind": "exa",
+      "category": "dedicated",
+      "logo": "exa",
+      "enabled": true,
+      "credMode": "own",
+      "hubRef": "",
+      "hubLinked": null,
+      "baseUrl": "https://search.example.com",
+      "authStyle": "bearer",
+      "lang": "all",
+      "mode": "basic",
+      "modes": [
+       "basic",
+       "advanced"
+      ],
+      "useProxy": false,
+      "customModel": "",
+      "needsKey": true,
+      "keys": [],
+      "hasKey": false,
+      "tpKeyWarn": false,
+      "health": "no_key",
+      "healthNote": "尚未填写 API Key",
+      "stats": {
+       "ok": 8,
+       "fail": 0,
+       "lastMs": 420,
+       "lastStatus": 200,
+       "lastError": "",
+       "lastAt": 1797739200000,
+       "coolUntil": 0,
+       "coolWhy": ""
+      },
+      "createdAt": 1797739200000
+     },
+     {
+      "id": "s-4",
+      "name": "DuckDuckGo",
+      "kind": "ddg",
+      "category": "dedicated",
+      "logo": "ddg",
+      "enabled": false,
+      "credMode": "none",
+      "hubRef": "",
+      "hubLinked": null,
+      "baseUrl": "https://search.example.com",
+      "authStyle": "bearer",
+      "lang": "all",
+      "mode": "basic",
+      "modes": [
+       "basic",
+       "advanced"
+      ],
+      "useProxy": false,
+      "customModel": "",
+      "needsKey": false,
+      "keys": [],
+      "hasKey": true,
+      "tpKeyWarn": false,
+      "health": "ready",
+      "healthNote": "",
+      "stats": {
+       "ok": 8,
+       "fail": 0,
+       "lastMs": 420,
+       "lastStatus": 200,
+       "lastError": "",
+       "lastAt": 1797739200000,
+       "coolUntil": 0,
+       "coolWhy": ""
+      },
+      "createdAt": 1797739200000
+     }
+    ],
+    "hubCandidates": [],
+    "presets": [
+     {
+      "kind": "tavily",
+      "category": "dedicated",
+      "name": "Tavily",
+      "logo": "tavily",
+      "baseUrl": "https://search.example.com",
+      "defaultLang": "all",
+      "defaultProxy": false,
+      "authStyle": "bearer",
+      "needsKey": true,
+      "modes": [
+       "basic"
+      ],
+      "defaultMode": "basic",
+      "keyPlaceholder": "",
+      "note": "面向 AI 的搜索"
+     },
+     {
+      "kind": "exa",
+      "category": "dedicated",
+      "name": "Exa",
+      "logo": "exa",
+      "baseUrl": "https://search.example.com",
+      "defaultLang": "all",
+      "defaultProxy": false,
+      "authStyle": "bearer",
+      "needsKey": true,
+      "modes": [
+       "basic"
+      ],
+      "defaultMode": "basic",
+      "keyPlaceholder": "",
+      "note": "语义检索"
+     }
+    ],
+    "hubPresets": [],
+    "agents": {
+     "claude": {
+      "scope": "non_native",
+      "mode": "proxy",
+      "preferUpstream": true,
+      "route": "global"
+     },
+     "codex": {
+      "scope": "all",
+      "mode": "dynamic",
+      "preferUpstream": true,
+      "route": "global"
+     },
+     "agy": {
+      "scope": "off",
+      "mode": "hybrid",
+      "preferUpstream": true,
+      "route": "global"
+     },
+     "dimensio": {
+      "enabled": true,
+      "mode": "native_first",
+      "route": "global"
+     }
+    },
+    "budget": {
+     "maxResults": 6,
+     "maxChars": 600,
+     "timeoutSec": 25,
+     "cacheMin": 15,
+     "fetchMode": "snippet",
+     "shareMembers": false
+    }
+   }
+  },
+  "GET /api/claude/providers": {
+   "shape": {
+    "ok": "boolean",
+    "providers": [],
+    "models": [
+     {
+      "id": "string",
+      "name": "string",
+      "provider": "string",
+      "providerName": "string",
+      "preset": "string",
+      "baseUrl": "string",
+      "plugin": "string",
+      "thinking": "string",
+      "vision": "boolean",
+      "contextWindow": "number",
+      "ctxSource": "string",
+      "efforts": [],
+      "effortDefault": "string",
+      "alwaysThinks": "boolean",
+      "isDefault": "boolean",
+      "hidden": "boolean",
+      "fast": "boolean",
+      "speeds": [],
+      "noAuto": "boolean"
+     }
+    ],
+    "presets": [
+     {
+      "id": "string",
+      "name": "string",
+      "note?": "string",
+      "protocol": "string",
+      "baseUrl": "string",
+      "authStyle": "string",
+      "compat?": {
+       "promptCaching?": "boolean",
+       "slimBody?": "boolean",
+       "stripBetas?": "boolean",
+       "maxTokensField?": "string",
+       "useProxy?": "boolean"
+      }
+     }
+    ],
+    "member": "boolean",
+    "proxyForced": "boolean",
+    "canShare": "boolean"
+   },
+   "body": {
+    "ok": true,
+    "providers": [],
+    "models": [
+     {
+      "id": "demo-large",
+      "name": "Demo Large",
+      "provider": "h-1",
+      "providerName": "示例中转",
+      "preset": "",
+      "baseUrl": "https://api.example.com/v1",
+      "plugin": "示例",
+      "thinking": "示例",
+      "vision": false,
+      "contextWindow": 1,
+      "ctxSource": "示例",
+      "efforts": [],
+      "effortDefault": "示例",
+      "alwaysThinks": false,
+      "isDefault": false,
+      "hidden": false,
+      "fast": false,
+      "speeds": [],
+      "noAuto": false
+     }
+    ],
+    "presets": [],
+    "member": false,
+    "proxyForced": false,
+    "canShare": true
+   }
+  },
+  "GET /api/model-hub/catalog": {
+   "unrecorded": "要先有真服务；对着 src/routes/model-hub.mjs 的 /catalog 与 catalogView 核对",
+   "body": {
+    "ok": true,
+    "models": [
+     {
+      "id": "demo-large",
+      "label": "Demo Large",
+      "kind": "text",
+      "manual": false
+     },
+     {
+      "id": "demo-mini",
+      "label": "Demo Mini",
+      "kind": "text",
+      "manual": false
+     },
+     {
+      "id": "demo-pro",
+      "label": "Demo Pro",
+      "kind": "text",
+      "manual": false
+     },
+     {
+      "id": "demo-image",
+      "label": "Demo Image",
+      "kind": "image",
+      "manual": false
+     }
+    ],
+    "at": 1797739200000
+   }
+  },
+  "GET /api/vertex/credentials": {
+   "unrecorded": "会读到这台电脑上的云凭据，不录；对着 src/routes/vertex-credentials.mjs 的 status() 核对",
+   "body": {
+    "ok": true,
+    "source": "upload",
+    "creds": {
+     "kind": "service_account",
+     "account": "service@demo-project.example",
+     "project": "demo-project"
+    },
+    "envFile": "",
+    "project": "demo-project",
+    "location": "",
+    "mediaLocation": "",
+    "apiKey": {
+     "set": false
+    },
+    "locked": {},
+    "relay": false
+   }
+  }
+ },
+ "writes": {
+  "models.agentMediaConfig": {
+   "request": "POST /api/model-hub/prefs",
+   "body": {
+    "agentMediaConfig": "$next"
+   },
+   "reply": {
+    "ok": true
+   }
+  },
+  "models.maxResults": {
+   "request": "POST /api/model-hub/search/budget",
+   "body": {
+    "maxResults": "$next"
+   },
+   "reply": {
+    "ok": true
+   }
+  },
+  "models.maxChars": {
+   "request": "POST /api/model-hub/search/budget",
+   "body": {
+    "maxChars": "$next"
+   },
+   "reply": {
+    "ok": true
+   }
+  },
+  "models.timeoutSec": {
+   "request": "POST /api/model-hub/search/budget",
+   "body": {
+    "timeoutSec": "$next"
+   },
+   "reply": {
+    "ok": true
+   }
+  },
+  "models.cacheMin": {
+   "request": "POST /api/model-hub/search/budget",
+   "body": {
+    "cacheMin": "$next"
+   },
+   "reply": {
+    "ok": true
+   }
+  },
+  "models.fetchMode": {
+   "request": "POST /api/model-hub/search/budget",
+   "body": {
+    "fetchMode": "$next"
+   },
+   "reply": {
+    "ok": true
+   }
+  },
+  "models.shareMembers": {
+   "request": "POST /api/model-hub/search/budget",
+   "body": {
+    "shareMembers": "$next"
+   },
+   "reply": {
+    "ok": true
+   }
+  }
+ },
+ "linked": {
+  "models.maxResults": [
+   "models.tokens"
+  ],
+  "models.maxChars": [
+   "models.tokens"
+  ]
+ }
+}

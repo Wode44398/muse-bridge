@@ -1,0 +1,18 @@
+{
+ "pages": [
+  "device/server"
+ ],
+ "store": {
+  "bridge-servers-dev": "1",
+  "bridge-servers": {
+   "v": 1,
+   "active": "a",
+   "list": [
+    { "id": "a", "ns": "", "name": "书房", "named": true, "color": "#d97757", "base": "" },
+    { "id": "b", "ns": "b", "name": "办公室", "named": true, "color": "#5b8def", "base": "https://office.example.com" }
+   ]
+  }
+ },
+ "replies": {},
+ "writes": {}
+}

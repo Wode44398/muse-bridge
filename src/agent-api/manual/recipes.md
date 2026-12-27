@@ -51,7 +51,7 @@
 
 ## 「工作空间里有没有某个文件 / 这个文件讲什么」
 
-`files.search { q: "文件名的一部分" }`（只按名字找，递归）→ `files.read { path }`（文本类返回内容；二进制给下载地址）。浏览：`files.list { path }`。整理：`files.mkdir`、`files.move { path, toFolder }`、`files.rename`、`files.copy`；删除 `files.delete`（⚠；只有服务端在 Windows 上、且是主机身份时进回收站，其余一律永久删除，看返回的 recoverable）。
+`files.search { q: "文件名的一部分" }`（只按名字找，递归）→ `files.read { path }`（文本类返回内容；二进制给下载地址）。浏览：`files.list { path }`。整理：`files.mkdir`、`files.move { path, toFolder }`、`files.rename`、`files.copy`；删除 `files.delete`（⚠；只有服务器在 Windows 上、且是主机身份时进回收站，其余一律永久删除，看返回的 recoverable）。
 
 ## 「在我电脑上跑个命令 / 看看我电脑屏幕」
 
@@ -59,11 +59,11 @@
 
 ## 「服务刚才重启了，我让它做的事呢」
 
-`overview` 的 `claude.interrupted` 列出被服务中途退出打断、还没人打开看过的会话（`autoResume: true` = 服务端约 15 秒后会自动让 Claude 接着做）；某个会话用 `chat.wait`，返回 `status: interrupted`。没排上自动继续的（设置关着、中断超过 12 小时、已连续自动继续 3 次），要接着做就 `chat.send { sessionId, message: "继续" }`。
+`overview` 的 `claude.interrupted` 列出被服务中途退出打断、还没人打开看过的会话（`autoResume: true` = 服务器约 15 秒后会自动让 Claude 接着做）；某个会话用 `chat.wait`，返回 `status: interrupted`。没排上自动继续的（设置关着、中断超过 12 小时、已连续自动继续 3 次），要接着做就 `chat.send { sessionId, message: "继续" }`。
 
 ## 「把某个 Claude 设置打开 / 关掉」
 
-`settings.claude` 看全部存在服务端的项（当前值、可选值、界面上的名字与分组），`settings.claude_set { values: { 键: 值 } }` 改，null 恢复默认。例：关掉「自动恢复中断的对话」= `{ values: { autoResumeOnRestart: false } }`。只存在各台设备上的项（通知三项、思考动画、使用 worktree）接口改不了，带用户去 设置 › Claude（`ui.open { page: "settings" }`）。
+`settings.claude` 看全部存在服务器的项（当前值、可选值、界面上的名字与分组），`settings.claude_set { values: { 键: 值 } }` 改，null 恢复默认。例：关掉「自动恢复中断的对话」= `{ values: { autoResumeOnRestart: false } }`。只存在各台设备上的项（通知三项、思考动画、使用 worktree）接口改不了，带用户去 设置 › Claude（`ui.open { page: "settings" }`）。
 
 ## 「我还剩多少额度」
 

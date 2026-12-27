@@ -79,11 +79,12 @@ export function buildRequest({ model, prompt, task, source, image, lastFrame, re
   const body = { model, input, response_format, background: true, store: true };
   const generation_config = {};
   if (task === 'edit') {
+    // 接着上一轮改时不能再指定任务类型（400：previous_interaction_id is not allowed when video task is set），只有回传原片才带
     if (source?.previousInteractionId) body.previous_interaction_id = source.previousInteractionId;
     else if (source?.data?.length && source.mime?.startsWith('video/')) {
       body.input = [{ type: 'text', text: String(prompt || '') }, { type: 'video', data: source.data.toString('base64'), mime_type: source.mime }];
+      generation_config.video_config = { task: 'edit' };
     } else throw new Error('未找到可编辑的源视频');
-    generation_config.video_config = { task: 'edit' };
   }
   if (typeof seed === 'number') generation_config.seed = seed;
   if (TASK_WIRE[task] && images.length) generation_config.video_config = { task: TASK_WIRE[task] };

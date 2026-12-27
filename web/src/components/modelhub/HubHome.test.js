@@ -59,19 +59,24 @@ comp(MH + 'search/HubSearch.svelte', '<script>let { shell = "desk" } = $props();
 put('web/src/lib/modelHubSearch.svelte.js', 'export const hubSearch = {}; export const loadHubSearch = async () => {};');
 // —— 桩：别的状态层（数据由测试经 globalThis 现配）——
 put('web/src/lib/claudeProviders.svelte.js', `export const cp = globalThis.__cp;
-export const loadProviders = async () => {}; export const updateProvider = async () => {};
+export const loadProviders = async () => {}; export const updateProvider = async () => {}; export const deleteProvider = async () => {};
 export const canUseCustomApi = () => true; export const cpSummaryText = () => '';`);
 put('web/src/lib/dimensioSettings.svelte.js', `export const ds = { rev: 0 }; export const loadDimensio = async () => {};
 export const dimReady = () => globalThis.__dim.ready; export const keyVendors = () => globalThis.__dim.vendors;
 export const canSetKey = () => true; export const openInDimensio = () => {}; export const customSummary = () => '';`);
+put('web/src/lib/bus.js', 'export const busOn = () => () => {};');
+put('web/src/lib/ownKeys.js', readFileSync(join(WEB, 'src', 'lib', 'ownKeys.js'), 'utf8'));
 put('web/src/lib/modelHubAdopt.js', 'export const adoptDimensioService = async () => null;');
 put('web/src/lib/agentSettings.svelte.js', 'export const ags = { poolOk: false, accounts: [], usage: {}, localAuthed: null }; export const loadPool = async () => {}; export const loadUsage = async () => {}; export const visibleClaudeAccounts = (a = ags.accounts) => a;');
 put('web/src/lib/settingsNav.svelte.js', 'export const openSettings = () => {}; export const openSettingsFromChat = () => true;');
 put('web/src/lib/pluginPanels.svelte.js', 'export const pluginPanels = { list: [] }; export const watchPluginPanels = () => {}; export const openPluginStandalone = async () => {}; export const inAndroidApp = () => false; export const panelTitle = (p) => p?.title || "";');
 put('web/src/lib/state.svelte.js', 'export const me = { get kind() { return globalThis.__me; } };');
+put('web/src/lib/whoChange.svelte.js', 'export const onWhoChange = () => {};');
 put('web/src/lib/lastKnown.js', 'export const recall = () => undefined; export const remember = () => {}; export const forget = () => {};');
+put('web/src/lib/latestRead.js', readFileSync(join(WEB, 'src', 'lib', 'latestRead.js'), 'utf8'));
 put('web/src/lib/api.js', 'export const api = { get: async () => ({}), post: async () => ({}) };');
 put('web/src/lib/dialogs.js', 'export const uiConfirm = async () => false; export const uiAlert = async () => {};');
+put('web/src/lib/toast.svelte.js', 'export const showToast = () => {};');
 // t() 照填占位；tr() 加个记号，看得出运行时文案确实走了 tr
 put('web/src/lib/i18n.js', `export const t = (s, p) => s.replace(/\\{(\\w+)\\}/g, (m, k) => (p && k in p ? p[k] : m));
 export const tc = (ctx, s, p) => t(s, p);
@@ -85,7 +90,7 @@ const H = await import(pathToFileURL(join(dir, 'web', 'src', 'lib', 'modelHub.sv
 const B = await import(pathToFileURL(join(dir, 'web', 'src', 'lib', 'modelHubBalance.svelte.js')).href);
 const Home = (await import(pathToFileURL(join(dir, MH + 'HubHome.svelte.js')).href)).default;
 
-const EMPTY = { ok: true, v2: true, loading: false, err: '', studioErr: '', vertex: null, services: [], claude: [], dimensio: [], studio: [], plugins: [], builtins: null };
+const EMPTY = { ok: true, known: true, member: false, own: null, max: 0, v2: true, loading: false, err: '', studioErr: '', vertex: null, services: [], claude: [], dimensio: [], studio: [], plugins: [], builtins: null };
 const setHub = (o) => Object.assign(H.hub, EMPTY, o);
 // 去掉 svelte 的注释锚点与作用域类名，断言好写
 const html = (shell = 'desk') => render(Home, { props: { shell } }).body
@@ -238,6 +243,69 @@ test('成员（没有总览、有自己的 Claude 服务）：不出「服务器
     globalThis.__me = 'admin';
     Object.assign(globalThis.__cp, { ok: false, providers: [] });
   }
+});
+
+// —— 成员自己那一份 ——
+const asMember = (cp, fn) => {
+  globalThis.__me = 'user';
+  Object.assign(globalThis.__cp, { ok: true, member: true, canShare: false, own: null, providers: [], shared: [], ...cp });
+  try { return fn(); }
+  finally { globalThis.__me = 'admin'; Object.assign(globalThis.__cp, { ok: false, member: false, canShare: true, own: null, providers: [], shared: [] }); }
+};
+const OPEN = { ok: true, why: '', text: '' };
+const CLAUDE = { id: 'p-1', name: '我的 Claude', host: 'c.example.com', enabled: true, shown: true, hasKey: true, models: 2, kinds: { text: 2 } };
+
+test('成员有自己那一份：服务、没交过去的 Claude 与 Studio 服务同一张卡；没有搜索资源那一栏；管理员共享的在下面', () => asMember({
+  providers: [{ id: 'p-1', name: '我的 Claude', enabled: true, models: [] }], shared: [{ id: 'p-9', name: '共享的', models: [{ id: 'x' }], enabled: true }],
+}, () => {
+  setHub({ member: true, own: OPEN, max: 20, dimensio: null, services: [{ ...SVC, agents: ['claude'] }], claude: [CLAUDE],
+    studio: [{ id: 's-1', name: '我的 fal', host: 'fal.run', enabled: true, hasKey: true, kinds: { image: 2 }, models: 2 }] });
+  const h = html('ios');
+  assert.deepEqual(names(h), ['OpenRouter', '我的 Claude', '我的 fal', '共享的']);
+  assert.ok(!h.includes('搜索资源'));
+  assert.ok(h.includes('class="hh-add"'));
+  // 没交过去不是毛病：成员的不自动并（没有沙箱的那天只有这一份还能用），不标警示；照旧能开关、能编辑，也能改为共用
+  const c = rowOf(h, '我的 Claude');
+  assert.ok(!c.includes('未接入模型中心') && c.includes('data-label="启用 我的 Claude"') && c.includes('class="hh-adopt"') && c.includes('aria-label="编辑 我的 Claude"'));
+  assert.ok(!rowOf(h, '共享的').includes('hh-hit'));
+  // Media Studio 的同样：点开在它的编辑器里改；Vertex 不是「地址 + Key」，点得开、不能改为共用
+  const f = rowOf(h, '我的 fal');
+  assert.ok(f.includes('aria-label="编辑 我的 fal"') && f.includes('class="hh-adopt"') && !f.includes('未接入模型中心'));
+  setHub({ member: true, own: OPEN, max: 20, services: [], studio: [{ id: 's-2', name: '我的 Vertex', dialect: 'vertex', enabled: true, kinds: { image: 1 }, models: 1 }] });
+  const v = rowOf(html('ios'), '我的 Vertex');
+  assert.ok(v.includes('aria-label="编辑 我的 Vertex"') && !v.includes('hh-adopt"'));
+}));
+
+test('服主停用了自带 Key：两处的服务都列着，只剩删除；顶上写明原因与「重新启用后恢复」；没有添加', () => {
+  const own = { ok: false, why: 'disabled', text: '管理员已停用成员自己的 API Key' };
+  asMember({ own, providers: [{ id: 'p-1', name: '我的 Claude', enabled: true, models: [] }] }, () => {
+    setHub({ member: true, own, services: [SVC], claude: [CLAUDE], studio: [{ id: 's-1', name: '我的 fal', enabled: true, hasKey: true, kinds: { image: 1 }, models: 1 }] });
+    const h = html('ios');
+    assert.ok(h.includes('tr:管理员已停用成员自己的 API Key。已添加的服务暂停使用，重新启用后恢复。'));
+    assert.ok(!h.includes('hh-add"') && !h.includes('class="tgl"') && !h.includes('hh-adopt"') && !h.includes('hh-hit'));
+    for (const n of ['OpenRouter', '我的 Claude', '我的 fal']) assert.ok(rowOf(h, n).includes(`aria-label="删除 ${n}">删除<`), n);
+    // 没存过模型中心的服务：退回原来那种视图，同样只剩删除
+    setHub({ ok: false, member: true, own });
+    const b = html('ios');
+    assert.ok(b.includes('重新启用后恢复') && !b.includes('hh-add"'));
+    assert.ok(rowOf(b, '我的 Claude').includes('aria-label="删除 我的 Claude">删除<'));
+  });
+});
+
+test('只缺沙箱：模型中心那份停着，Claude 自己的服务照常；没存过时写明共用的服务为什么没有', () => {
+  const own = { ok: false, why: 'off', text: '需由管理员先启用成员沙箱' };
+  asMember({ own: OPEN, providers: [{ id: 'p-1', name: '我的 Claude', enabled: true, models: [] }] }, () => {
+    setHub({ member: true, own, services: [SVC], claude: [CLAUDE] });
+    const h = html('ios');
+    const said = '此处仅可添加供 Claude 使用的服务。多个 agent 共用的服务暂不可用：tr:需由管理员先启用成员沙箱。';
+    assert.ok(h.includes(said) && !h.includes('重新启用后恢复') && h.includes('class="hh-add"'), '他自己的 Claude 服务照常能加');
+    assert.ok(rowOf(h, 'OpenRouter').includes('aria-label="删除 OpenRouter">删除<'));
+    const c = rowOf(h, '我的 Claude');
+    assert.ok(c.includes('data-label="启用 我的 Claude"') && c.includes('hh-hit') && !c.includes('hh-adopt"') && !c.includes('删除'));
+    setHub({ ok: false, member: true, own });
+    const b = html('ios');
+    assert.ok(b.includes(said) && b.includes('class="hh-add"') && rowOf(b, '我的 Claude').includes('data-label="启用 我的 Claude"'));
+  });
 });
 
 test('ChatGPT 订阅：副行写账号邮箱、不报缺 Key；多个账号写「邮箱 等 N 个账号」；要重新登录的给提醒', () => {

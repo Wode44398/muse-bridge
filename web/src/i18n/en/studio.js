@@ -11,7 +11,7 @@ export default {
   'Media Studio 设置': 'Media Studio settings',
   '打开 Media Studio 设置': 'Open Media Studio settings',
   '样例数据': 'Sample data',
-  '服务端尚未提供 Media Studio 接口，当前显示本地样例数据': 'This server has no Media Studio API yet. Showing local sample data.',
+  '服务器尚未提供 Media Studio 接口，当前显示本地样例数据': 'This server has no Media Studio API yet. Showing local sample data.',
   '切到{page}': 'Switch to {page}',
   '切换到{page}': 'Switch to {page}',
   '模型目录加载失败': 'Couldn’t load models',

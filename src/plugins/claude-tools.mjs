@@ -21,7 +21,7 @@ export const CLAUDE_SLOT = 'claude.tools';
 export const TOOL_AGENTS = Object.freeze(['claude', 'dimensio', 'agy', 'codex']);
 
 // 内置 MCP 的键名（claude.mjs 与扩展中心连接器在用），插件 id 撞上就加前缀。
-const RESERVED = new Set(['snapshot', 'media', 'phone', 'phoneControl', 'browser', 'terminal', 'workspace', 'bridge', 'sessions',
+const RESERVED = new Set(['media', 'phone', 'phoneControl', 'browser', 'terminal', 'workspace', 'bridge', 'sessions',
   'pr', 'visualize', 'device', 'edge', 'claude-in-chrome', 'antigravity']);
 // 接管内置功能的插件（清单 replaces，四期）：工具服务用被接管那项的键名（mcp__browser__* 照旧），老会话、提示词不用改
 const BUILTIN_KEYS = { browser: 'browser', terminal: 'terminal', 'workspace-tools': 'workspace', 'session-tools': 'sessions', pr: 'pr',
@@ -98,7 +98,7 @@ export function toResult(v) {
 }
 
 // 这一轮给不给：who 'host' = 服务器主机本人非沙箱会话；'members' = 再加登录成员；
-// 'all' = 再加插件沙箱（ctx.sandbox 跑的轮，四期起）；快照访客、分享页一律不给。
+// 'all' = 再加插件沙箱（ctx.sandbox 跑的轮，四期起）；分享页一律不给。
 const isPluginSandbox = (c) => c.kind === 'snap' && String(c.snap?.token || '').startsWith('plugin-');
 export function audienceOk(who, turn) {
   const c = turn.ctx || {};

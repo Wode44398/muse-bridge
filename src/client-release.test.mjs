@@ -123,7 +123,7 @@ test('S4：经软链 / 目录联接的程序根直接跑 set-auth 也会写号�
   delete env.ANTHROPIC_BASE_URL;
   const r = spawnSync(process.execPath, [path.join(link, 'set-auth.mjs'), '-'], { input: 'tok-via-link\n', env, encoding: 'utf8', timeout: 30_000 });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /已写入 Claude 号池/);
+  assert.match(r.stdout, /已写入 Claude 账号池/);
   assert.ok(existsSync(path.join(data, 'config.json')));
   const cfg = JSON.parse(readFileSync(path.join(data, 'config.json'), 'utf8'));
   assert.equal(cfg.claudeAccounts.find((a) => a.id === cfg.claudeActiveAccount)?.token, 'tok-via-link');

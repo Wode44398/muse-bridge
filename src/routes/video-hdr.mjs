@@ -5,7 +5,7 @@
 // 走 CPU 的 zscale + tonemap（hable）：GPU 的 libplacebo（BT.2390 + 色域映射）出来的颜色几乎一样，
 // 但每起一个 ffmpeg 要多 1–2 秒初始化 Vulkan，流畅档每次跳出缓冲区都要重开流，等不起。
 // 先缩到目标尺寸再映射（映射在 float RGB 里做，4K 原尺寸做太慢）：本机 4K60 HLG → 1080p 约 1.6 倍实时，抽一帧 0.6 秒，与不映射一样。
-import { spawn } from 'node:child_process';
+import { toolSpawn } from '../runtime/member-box.mjs';
 import { FF_INPUT_GUARD } from './file-media.mjs';
 
 const KIND_BY_TRC = { smpte2084: 'pq', 'arib-std-b67': 'hlg' };
@@ -36,7 +36,7 @@ export function videoHdr(file, stat) {
     let out = '';
     let child;
     try {
-      child = spawn('ffprobe', [
+      child = toolSpawn(file, 'ffprobe', [
         '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0',
         ...FF_INPUT_GUARD, file,
       ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });

@@ -3,7 +3,7 @@
 // 原实现用 `dst.startsWith(src + path.sep)` 判定，win32 下大小写敏感——`Foo` 与
 // `foo/inner` 明明是同一棵树却被判成两处，守卫放行后 cpSync 把目录往自己里面无限
 // 递归拷（实测 1 个文件 3 分钟长到 3049 个），同步调用还会把整台单线程服务钉死。
-// 文件路由对普通 user 和公开快照访客都开放，所以这条是「一个请求冻服务 + 撑爆磁盘」。
+// 文件路由对普通 user 也开放，所以这条是「一个请求冻服务 + 撑爆磁盘」。
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

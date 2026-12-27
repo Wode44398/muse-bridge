@@ -13,7 +13,7 @@ import path from 'node:path';
 import { scrypt, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { SYSTEM_DIR, SYSTEM_DIR_MEMBER_NAME, userRoot } from './config/index.mjs';
-import { USER_DEFAULT_AGENTS, normAgentList } from './config/agents.mjs';
+import { AGENT_IDS, USER_DEFAULT_AGENTS, newAccountAgents, normAgentList } from './config/agents.mjs';
 import { dayKey, normOverride } from './runtime/policy.mjs';
 import { readStore, writeStore, storeReadOk, StoreUnreadableError } from './runtime/system-store.mjs';
 
@@ -184,13 +184,23 @@ async function verifyPw(pw, rec) {
 // ---- per-user grants（管理员在控制台「用户」页按人设置）----
 // agents  : 这个人能用哪些 agent（统一 id，见 config/agents.mjs）。没写 = 老账号 → USER_DEFAULT_AGENTS。
 //           最终还要与「全局开关 + 该 agent 是否支持多用户」取交集（identity.mjs）。
-// snapshot: 能不能铸公开聊天快照（/c/ 链接，用主机额度跑 Claude）。老账号没写 = 保留（QQ 机器人
-//           就是靠它开 /chat 快照）；新注册的默认没有。
+// agentsOff : 管理员对这个人明确关掉过的。这台服务器默认就给成员用的几家（开着成员沙箱时的 Codex、Antigravity，identity.mjs 登记）
+//           不写进 agents，靠它才分得清「没开过」和「关掉了」。
 // service : 服务账号（QQ 机器人这类程序在用的账号）。主机形态关掉多用户后，只有服务账号还能登录。
+let defaultsOf = () => [];
+/** 登记「这台服务器此刻默认就给这个人用哪几家」（identity.mjs；它要用到这个文件，不能反过来引它）。 */
+export function setGrantDefaults(fn) { defaultsOf = fn; }
+const listed = (rec) => (Array.isArray(rec?.agents) ? normAgentList(rec.agents) : [...USER_DEFAULT_AGENTS]);   // 老名单里的 gemini 读出来就是 studio（normAgentList）
+// 没有 agentsOff 的老记录：名单里人人都有的那两家还在，看不出管理员收过什么；少了的说明收过，没列出来的一律按关掉算
+function offOf(rec) {
+  if (Array.isArray(rec?.agentsOff)) return normAgentList(rec.agentsOff);
+  const has = listed(rec);
+  return USER_DEFAULT_AGENTS.every((id) => has.includes(id)) ? [] : AGENT_IDS.filter((id) => !has.includes(id));
+}
 export function userGrants(rec) {
+  const off = offOf(rec);
   return {
-    agents: Array.isArray(rec?.agents) ? normAgentList(rec.agents) : [...USER_DEFAULT_AGENTS],   // 老名单里的 gemini 读出来就是 studio（normAgentList）
-    snapshot: rec?.snapshot !== false,
+    agents: normAgentList([...listed(rec), ...defaultsOf(rec).filter((id) => !off.includes(id))]),
     service: rec?.service === true,
   };
 }
@@ -210,7 +220,8 @@ export function getUserById(id) { const u = readHotJson(USERS); const k = idInde
 export const accountIdOf = (ref) => accountId(getUser(ref));
 
 // opts.trustAck：建完全信任账号时管理员已确认过（时间戳）；没有就标「待确认」。
-export async function createUser(name, pw, tier, { trustAck = 0 } = {}) {
+// opts.service：建的是服务账号（默认名单和成员不同）。opts.platform：单测用，验另一种系统上的默认名单。
+export async function createUser(name, pw, tier, { trustAck = 0, service = false, platform = process.platform } = {}) {
   const n = normName(name);
   if (!validName(n)) return { error: '用户名须为 2–32 位字母、数字、下划线或连字符' };
   if (String(pw || '').length < 8) return { error: '密码至少 8 位' };
@@ -221,8 +232,8 @@ export async function createUser(name, pw, tier, { trustAck = 0 } = {}) {
   const id = newAccountId(n, u);
   if (!id) return { error: '分配账号 ID 失败，请重试' };
   const t = normTier(tier);
-  // 新账号把默认名单与快照权限写成显式值：以后改默认不会悄悄改到已有的人头上。
-  u[n] = { id, name: n, salt, hash, created: Date.now(), disabled: false, tier: t, agents: [...USER_DEFAULT_AGENTS], snapshot: false, ...(t === TIER_FULL && trustAck ? { trustAck: Number(trustAck) || Date.now() } : {}) };
+  // 新账号把默认名单写成显式值：以后改默认不会悄悄改到已有的人头上。
+  u[n] = { id, name: n, salt, hash, created: Date.now(), disabled: false, tier: t, agents: newAccountAgents(platform, service), ...(service ? { service: true } : {}), ...(t === TIER_FULL && trustAck ? { trustAck: Number(trustAck) || Date.now() } : {}) };
   writeJson(USERS, u);
   try { mkdirSync(path.join(userRoot(id), '.bridge'), { recursive: true }); } catch {}
   return { ok: true, name: n, id, tier: t };
@@ -271,14 +282,12 @@ export function renameUser(ref, newName) {
 export function setAgents(ref, list) {
   const u = readJson(USERS, {}); const k = locate(u, ref);
   if (!k) return { error: '用户不存在' };
-  u[k].agents = normAgentList(list); writeJson(USERS, u);
-  return { ok: true, agents: u[k].agents };
-}
-export function setSnapshotGrant(ref, on) {
-  const u = readJson(USERS, {}); const k = locate(u, ref);
-  if (!k) return { error: '用户不存在' };
-  u[k].snapshot = !!on; writeJson(USERS, u);
-  return { ok: true, snapshot: u[k].snapshot };
+  const rec = u[k], next = normAgentList(list), had = userGrants(rec).agents, own = listed(rec), given = defaultsOf(rec);
+  // 这一次从有变没有的，记成明确关掉；此刻默认就给的不写进名单（关掉又勾回来的也是），沙箱关了就跟着没有
+  rec.agentsOff = normAgentList([...offOf(rec), ...had]).filter((id) => !next.includes(id));
+  rec.agents = next.filter((id) => own.includes(id) || !given.includes(id));
+  writeJson(USERS, u);
+  return { ok: true, agents: userGrants(rec).agents };
 }
 export function setService(ref, on) {
   const u = readJson(USERS, {}); const k = locate(u, ref);
@@ -310,6 +319,7 @@ export async function setPassword(ref, pw) {
   const u = readJson(USERS, {}); const k = locate(u, ref);
   if (!k) return { error: '用户不存在' };
   u[k].salt = salt; u[k].hash = hash; writeJson(USERS, u);
+  dropSetupCodes(accountId(u[k]));   // 有了新密码，之前发出去还没用的设置码就不能再改它
   return { ok: true };
 }
 // 只改账号行；停用连带的设备挂起、在跑的轮中止见 runtime/account-lifecycle.mjs setAccountDisabled。
@@ -354,11 +364,41 @@ const inviteDead = (rec, now = Date.now()) => !rec || rec.used || (rec.expiresAt
 export function consumeInvite(code, byUser) {
   const inv = readJson(INVITES, {});
   const rec = Object.hasOwn(inv, String(code || '')) ? inv[String(code || '')] : null;
-  if (inviteDead(rec)) return null;
+  if (inviteDead(rec) || rec.setupFor) return null;   // 设密码用的码不能拿去注册新账号
   rec.used = true; rec.usedBy = byUser; rec.usedAt = Date.now();
   writeJson(INVITES, inv);
   return normTier(rec.tier);
 }
+// 从别的服务器迁来的账号没有密码（scripts/server/migrate/member/import.mjs）：发一张只认这一个账号的码（setupFor = 账号 id），
+// 本人在注册页填自己的用户名、新密码和它，设的是已有账号的密码，不建新账号。只能用一次，到期作废。
+// 返回 null = 不是这种码，照常走注册。
+export async function redeemSetup(code, name, pw) {
+  const c = String(code || ''), find = () => { const inv = readJson(INVITES, {}); return { inv, rec: own(inv, c) }; };
+  const first = find().rec;
+  if (!first?.setupFor) return null;
+  const bad = { error: '设置码无效、已过期或已被使用，或与用户名不符' };
+  const user = getUserById(first.setupFor);
+  if (inviteDead(first) || !user || user.disabled || user.name !== normName(name)) return bad;
+  if (String(pw || '').length < 8) return { error: '密码至少 8 位' };
+  const { salt, hash } = await hashPw(pw);
+  // 算密码期间可能已经被用掉、作废，或账号改了名：重新读一遍再落
+  const { inv, rec } = find(), u = readJson(USERS, {}), k = locate(u, first.setupFor);
+  if (inviteDead(rec) || !k || u[k].disabled || u[k].name !== normName(name)) return bad;
+  requireReadable(USERS, INVITES);
+  rec.used = true; rec.usedBy = u[k].name; rec.usedById = accountId(u[k]); rec.usedAt = Date.now();
+  writeJson(INVITES, inv);
+  u[k].salt = salt; u[k].hash = hash; writeJson(USERS, u);
+  dropSetupCodes(accountId(u[k]));
+  deleteUserSessions(accountId(u[k]));   // 换了密码，这之前的登录一律不算
+  return { ok: true, id: accountId(u[k]), name: u[k].name };
+}
+function dropSetupCodes(id) {
+  const inv = readJson(INVITES, {}); let n = 0;
+  for (const [code, r] of Object.entries(inv)) if (r?.setupFor === id && !r.used) { delete inv[code]; n++; }
+  if (n) writeJson(INVITES, inv);
+}
+/** 有没有发出去还没用的设置码：关着注册时，登录页也要留着填它的入口。 */
+export const setupPending = () => Object.values(readHotJson(INVITES)).some((r) => r?.setupFor && !inviteDead(r));
 // 注册成功后补记新账号的 id（删号时据此清掉它用过的邀请记录）；返回这张码的确认时间（完全信任码才有）。
 export function noteInviteAccount(code, id) {
   const inv = readJson(INVITES, {});
@@ -391,7 +431,7 @@ export function dropInvitesOf(id) {
   const inv = readJson(INVITES, {});
   let n = 0;
   for (const [code, r] of Object.entries(inv)) {
-    if (r && r.used && (r.usedById ? r.usedById === id : r.usedBy === id)) { delete inv[code]; n++; }
+    if (r && (r.setupFor ? r.setupFor === id : r.used && (r.usedById ? r.usedById === id : r.usedBy === id))) { delete inv[code]; n++; }
   }
   if (n) writeJson(INVITES, inv);
   return n;
@@ -399,7 +439,7 @@ export function dropInvitesOf(id) {
 export function listInvites() {
   const now = Date.now();
   return Object.entries(readJson(INVITES, {})).map(([code, r]) => ({
-    code, used: !!r.used, usedBy: r.usedBy || null, created: r.created, tier: normTier(r.tier),
+    code, used: !!r.used, usedBy: r.usedBy || null, setupFor: r.setupFor || null, created: r.created, tier: normTier(r.tier),
     expiresAt: r.expiresAt || null, expired: !r.used && !!r.expiresAt && now > r.expiresAt,
     // 升级前发的完全信任（Pro）码：没有有效期、也没经过「等同管理员」的确认，用它注册立刻就有命令行——控制台醒目标出来、能一键作废
     legacyFull: !r.used && !r.expiresAt && !r.ackAt && normTier(r.tier) === TIER_FULL,
@@ -697,11 +737,14 @@ export function noteUsageEvent(user, kind, times = 1) {
   pruneDays(r.days);
   u[n] = r; writeJson(USAGE, u);
 }
-export function addUsage(user, { tokens = 0, costUsd = 0 } = {}) {
+export function addUsage(user, spend) { note(user, spend, 1); }
+/** 只加花费与 token，不算一轮：进沙箱的成员用服主的号时按代签的每个请求记（member-accounts/meter.mjs）。 */
+export function addSpend(user, spend) { note(user, spend, 0); }
+function note(user, { tokens = 0, costUsd = 0 } = {}, calls) {
   const n = usageKey(user); if (!n) return;
   const u = readJson(USAGE, {});
   const r = own(u, n) || { tokens: 0, calls: 0, costUsd: 0 };
-  r.tokens += tokens || 0; r.calls += 1; r.costUsd += costUsd || 0; r.lastAt = Date.now();
+  r.tokens += tokens || 0; r.calls += calls; r.costUsd += costUsd || 0; r.lastAt = Date.now();
   const d = dayBucket(r, dayKey());
   d.costUsd = Math.round((d.costUsd + (costUsd || 0)) * 10000) / 10000;
   d.tokens += tokens || 0;

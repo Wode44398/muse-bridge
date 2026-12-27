@@ -5,7 +5,7 @@
   import { ic } from '../icons.js';
   import { kindText, capsText, githubUser } from './community.js';
 
-  let { x, backLabel = '', busy = false, tile, onBack = () => {}, onInstall = () => {}, onOpenInstalled = () => {} } = $props();
+  let { x, backLabel = '', busy = false, tile, onBack = () => {}, onInstall = () => {}, onOpenInstalled = () => {}, kit = null } = $props();   // kit：新设置外壳，名字与返回归页头
 
   const name = $derived(isEn() && x.nameEn ? x.nameEn : tr(x.name));
   const desc = $derived(isEn() && x.descriptionEn ? x.descriptionEn : tr(x.description || ''));
@@ -15,14 +15,14 @@
 </script>
 
 <div class="pp-detail">
-  <div class="cz-crumb"><button class="cz-back" onclick={onBack}>{@html ic('back', 2)}<span>{backLabel || t('功能扩展')}</span></button></div>
+  {#if !kit}<div class="cz-crumb"><button class="cz-back" onclick={onBack}>{@html ic('back', 2)}<span>{backLabel || t('功能扩展')}</span></button></div>
   <div class="cz-dh">
     {@render tile(x, true)}
     <div class="cz-dh-tx">
       <h2>{name}</h2>
       <p>{t('社区')}{x.publisher ? ' · @' + x.publisher : ''}{L ? ' · v' + L.version : ''}</p>
     </div>
-  </div>
+  </div>{/if}
   {#if x.description}<p class="cz-lead">{desc}</p>{/if}
 
   {#if x.revoked}<div class="cz-diag err">{t('当前安装的 v{v} 已被社区市场下架：{reason}', { v: x.current, reason: tr(x.revoked.reason || t('未注明原因')) })}</div>{/if}

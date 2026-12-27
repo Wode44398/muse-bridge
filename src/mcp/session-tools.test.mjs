@@ -881,7 +881,7 @@ test('list_sessions 多两段（有往来的会话、协作空间里这个工作
   // 发给自己开的子会话：四家同一份文案，说清之后收到的是它的汇报（不许诺对方会回消息）
   await call(srv, 'start_session', { initiation: 'user_asked', title: '子会话', name: 'kid', prompt: 'p', background: BG });
   const plainSend = text(await call(srv, 'send_message', { to: 'kid', message: '补一句' }));
-  assert.match(plainSend, /^对方正在收尾，消息排在它的收件箱里，这一轮一结束就送到。（调用号 call_[0-9a-f]{8}，to 也可以写它）它这一轮结束时你会收到它的汇报，不用轮询。$/);
+  assert.match(plainSend, /^还没送到：对方这一轮正在收尾（通常几秒），消息排在它的收件箱里，收完就送。（调用号 call_[0-9a-f]{8}，to 也可以写它）它这一轮结束时你会收到它的汇报，不用轮询。$/);
   let ls = text(await call(srv, 'list_sessions', {}));
   assert.doesNotMatch(ls, /有过往来的会话|这个工作空间里在跑的/);
   // 和一个 Antigravity 会话有过往来（跨 agent 的调用台账）

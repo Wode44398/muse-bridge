@@ -1,0 +1,23 @@
+{
+ "pages": ["shell"],
+ "replies": {
+  "GET /api/admin/service": {
+   "shape": {"supervisor": {"any": ["null", "string"]}, "platform": "string", "pid": "number", "node": "string", "uptimeSec": "number", "rss": "number", "heapUsed": "number", "loadavg": ["number"], "cpus": "number", "memTotal": "number", "memFree": "number", "disk": {"total": "number", "free": "number"}, "liveTurns": "number", "liveKeys": "number", "extLiveTurns": "number", "harnessInstances": "number", "restart": {"pending": "boolean", "since": "number", "going": "boolean", "reason": "string", "version": "string", "deadline": "number", "live": "number"}, "update": {"running": "boolean", "startedAt": "number", "finishedAt": "number", "exitCode": "null", "result": "string", "head": "string", "blocked": "string"}, "apk": {"local": "null", "mirror": {"configured": "boolean", "latest": "null", "usable": "boolean", "error": "string", "checkedAt": "number", "serverCode": "number"}, "release": {"feed": "string", "ok": "boolean", "error": "string", "checkedAt": "number", "latest": {"code": "number", "name": "string", "notes": "string", "sha256": "string", "size": "number", "url": "string"}, "usable": "boolean", "code": "number", "prefetch": "boolean", "prefetchError": "string"}, "serverCode": "number"}, "serverUpdate": {"packaged": "boolean"}, "deploy": {"profile": "string", "label": "string", "source": "string", "headless": "boolean", "listenHost": "string"}},
+   "body": {"supervisor": "windows", "platform": "win32", "pid": 4242, "node": "示例", "uptimeSec": 1, "rss": 1, "heapUsed": 1, "loadavg": [1], "cpus": 1, "memTotal": 1, "memFree": 1, "disk": {"total": 1, "free": 1}, "liveTurns": 2, "liveKeys": 2, "extLiveTurns": 0, "harnessInstances": 0, "restart": {"pending": false, "since": 0, "going": false, "reason": "", "version": "", "deadline": 0, "live": 0}, "update": {"running": false, "startedAt": 1, "finishedAt": 1, "exitCode": null, "result": "示例", "head": "示例", "blocked": "示例"}, "apk": {"local": null, "mirror": {"configured": false, "latest": null, "usable": false, "error": "示例", "checkedAt": 1, "serverCode": 1}, "release": {"feed": "示例", "ok": false, "error": "示例", "checkedAt": 1, "latest": {"code": 1, "name": "示例", "notes": "示例", "sha256": "示例", "size": 1, "url": "示例"}, "usable": false, "code": 1, "prefetch": false, "prefetchError": "示例"}, "serverCode": 1}, "serverUpdate": {"packaged": false}, "deploy": {"profile": "示例", "label": "示例", "source": "示例", "headless": false, "listenHost": "示例"}},
+   "amended": "实例没有守护进程，supervisor 录到的是 null；有守护进程时是字符串，见 src/runtime/service-control.mjs 的 supervisor()"
+  },
+  "GET /api/admin/ping": {
+   "shape": {"ok": "boolean", "scriptAvailable": "boolean", "noAuth": "boolean", "multiUser": "boolean", "remote": "boolean", "supervisor": "null", "deploy": {"profile": "string", "label": "string", "source": "string", "headless": "boolean", "listenHost": "string"}},
+   "body": {"ok": true, "scriptAvailable": false, "noAuth": false, "multiUser": false, "remote": false, "supervisor": null, "deploy": {"profile": "示例", "label": "示例", "source": "示例", "headless": false, "listenHost": "示例"}}
+  },
+  "GET /api/admin/vault": {
+   "shape": {"active": "string", "saved": "string", "envLocked": "boolean", "pending": "boolean", "exists": "boolean", "membersRoot": "string"},
+   "body": {"active": "D:/示例/工作", "saved": "D:/示例/新工作", "envLocked": false, "pending": true, "exists": true, "membersRoot": ""}
+  },
+  "GET /api/admin/public-access": {
+   "shape": {"mode": "string", "status": "string", "url": "string", "lastProbe": {"at": "number", "ok": "boolean", "ms": "number", "error": "string"}, "cloudflared": {"available": "boolean", "version": "string", "path": "string", "downloading": "boolean", "progress": "number", "pinned": "string"}, "log": [], "hint": "string", "warning": "string", "hasToken": "boolean", "configuredUrl": "string", "managedBy": {"kind": "string", "label": "string", "locked": "boolean"}, "available": "boolean", "since": "number", "restarts": "number", "port": "number"},
+   "body": {"mode": "quick", "status": "running", "url": "https://example.trycloudflare.com", "lastProbe": {"at": 1, "ok": false, "ms": 1, "error": "示例"}, "cloudflared": {"available": false, "version": "示例", "path": "示例", "downloading": false, "progress": 1, "pinned": "示例"}, "log": [], "hint": "示例", "warning": "示例", "hasToken": false, "configuredUrl": "示例", "managedBy": {"kind": "示例", "label": "示例", "locked": false}, "available": false, "since": 1, "restarts": 1, "port": 1}
+  }
+ },
+ "writes": {}
+}

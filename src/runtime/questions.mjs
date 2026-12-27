@@ -219,7 +219,7 @@ export async function handleAnswer(req, res, { identify }) {
   // so a logged-in user could never answer their own Claude's question and it hung
   // until timeout.
   const id = identify(req);
-  // 公开只读分享（share）不能答题；聊天快照访客（snap）要能答自己快照里的提问，照旧放行。
+  // 公开只读分享（share）不能答题。
   if (!id || id.kind === 'none' || id.kind === 'share') {
     res.writeHead(401, { 'Content-Type': 'text/plain' });
     res.end('unauthorized');

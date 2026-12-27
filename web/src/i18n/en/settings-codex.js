@@ -6,7 +6,7 @@ export default {
   '从 Codex 桌面端导入': 'Import from Codex Desktop',
   '每分钟同步已导入的对话和新增的工作空间、对话。未选择的已有对话不会自动导入。': 'Sync imported chats, new workspaces and new chats every minute. Existing chats you skipped stay excluded.',
   '搜索工作空间或对话': 'Search workspaces or chats',
-  '重新扫描': 'Rescan',
+  '重新扫描': 'Scan again',
   '全选搜索结果': 'Select all results',
   '导入所选项（{n}）': 'Import selected ({n})',
   '导入工作空间': 'Import workspace',

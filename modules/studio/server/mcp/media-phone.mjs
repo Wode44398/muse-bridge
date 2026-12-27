@@ -18,7 +18,7 @@ import { contextFor } from '@bridge/core/runtime/identity.mjs';
 import path from 'node:path';
 import { copyFileSync, mkdirSync, statSync } from 'node:fs';
 import { startJob, cancelJob } from '../jobs.mjs';
-import { studioOwner } from '../providers.mjs';
+import { lookupOwner, studioOwner } from '../providers.mjs';
 import { explicitDefault } from '../catalog.mjs';
 import { mediaModelsText } from './media-models.mjs';
 
@@ -92,7 +92,7 @@ function baseResultText(kind, info) {
 export function makeAdapter({ ctx, genKey, getGen }) {
   return {
     newId: () => vertexMedia.newId(),
-    // 走 Studio 任务执行器：作品 id 预先定好（gen_media_start 已经报出去了），额度在任务里判（这里 quota:false，guarded 已判过）
+    // 走 Studio 任务执行器：作品 id 预先定好（gen_media_start 已经报出去了）。额度在任务里判：到那时才知道花的是谁的，用他自己 Key 的不计
     generate: async (kind, body, { id, onProgress, signal }) => {
       const { continueFrom, ...b } = body;
       if (b.inputs) b.inputs = b.inputs.map((x) => studioInput(ctx, x));
@@ -104,10 +104,14 @@ export function makeAdapter({ ctx, genKey, getGen }) {
         b.parent = continueFrom;
       }
       if (signal?.aborted) throw new Error('已取消');
-      const { job: j0, done, warnings } = startJob(ctx, b, {
-        source: 'claude', presetIds: [id], quota: false, autoSave: false,
-        onEvent: (ev) => { if (ev.state === 'running') onProgress(ev.elapsed || 0); },
-      });
+      let started;
+      try {
+        started = startJob(ctx, b, {
+          source: 'claude', presetIds: [id], autoSave: false,
+          onEvent: (ev) => { if (ev.state === 'running') onProgress(ev.elapsed || 0); },
+        });
+      } catch (e) { throw e?.title ? new Error(e.title + '：' + e.message) : e; }
+      const { job: j0, done, warnings } = started;
       // Claude 这一轮被中断：取消 Studio 任务（已提交到上游、取消不了的，任务里记「已放弃」）
       const onAbort = () => { try { cancelJob(studioOwner(ctx) || 'admin', j0.id); } catch {} };
       signal?.addEventListener('abort', onAbort, { once: true });
@@ -123,7 +127,7 @@ export function makeAdapter({ ctx, genKey, getGen }) {
         ...(job.result.length > 1 ? { more: job.result.slice(1).map((x) => ({ id: x.id, file: fileOf(x.id) })) } : {}),
       };
     },
-    models: (args) => mediaModelsText(studioOwner(ctx) || 'admin', args, { kinds: ['image', 'video', 'speech', 'music'].filter((k) => !agentMediaDeny('claude', k)) }),
+    models: (args) => mediaModelsText(lookupOwner(ctx) || 'admin', args, { kinds: ['image', 'video', 'speech', 'music'].filter((k) => !agentMediaDeny('claude', k)) }),
     emit: (ev) => {
       const gen = (getGen && getGen()) || getCurrentGen(genKey);
       if (!gen) return;
@@ -144,21 +148,9 @@ export function makeAdapter({ ctx, genKey, getGen }) {
   };
 }
 
-// 成员的媒体额度（核心 runtime/quota.mjs admitUsage）：每次调用先过闸，放行即记一次；拦下就把原因当工具结果回给 Claude。
-// 管理员不限。花的是成员自己 Key 的也照旧计一次（同升级前：成员经 Claude 生成媒体一律计额度）。
-import { admitUsage } from '@bridge/core/runtime/quota.mjs';
-const MEDIA_KIND = { generate_video: 'video' };
 // 工具 → 设置里的媒体种类（设置 › Media Studio「agent 能生成什么」）
 const TOOL_KIND = { generate_image: 'image', generate_video: 'video', generate_speech: 'speech', generate_music: 'music' };
-// 一次要出几件（params 里的张数 / 条数，键名同 jobs.mjs 的 COUNT_KEY）：额度按件计，没给就是 1
-const COUNT_KEY = /^(n|count|num_images|numImages|num_outputs|number_of_images|numberOfImages|batch_size|sample_count|sampleCount|num_videos)$/;
-export function unitsOfArgs(args) {
-  const p = args && args.params && typeof args.params === 'object' ? args.params : {};
-  let n = 1;
-  for (const [k, v] of Object.entries(p)) if (COUNT_KEY.test(k) && Number.isFinite(Number(v))) n = Math.max(n, Math.floor(Number(v)));
-  return Math.min(Math.max(n, 1), 16);
-}
-function guarded(t, ctx) {
+function guarded(t) {
   // 查模型只读、不花钱：不判种类、不计额度
   if (!TOOL_KIND[t.name]) return t.handler;
   return async (args, extra) => {
@@ -169,10 +161,6 @@ function guarded(t, ctx) {
       // 分辨率上限：工具字段和 params 里的都夹
       if (args.resolution) args = { ...args, resolution: capVideoResolution(args.resolution) };
       if (args.params && typeof args.params === 'object' && typeof args.params.resolution === 'string') args = { ...args, params: { ...args.params, resolution: capVideoResolution(args.params.resolution) } };
-    }
-    if (ctx && ctx.kind === 'user') {
-      const block = admitUsage(ctx, MEDIA_KIND[t.name] || 'media', unitsOfArgs(args));
-      if (block) return { isError: true, content: [{ type: 'text', text: block.title + '：' + block.message }] };
     }
     return t.handler(args, extra);
   };
@@ -192,6 +180,6 @@ export function makeMediaMcp({ ctx = null, genKey, getGen } = {}) {
       adapter: makeAdapter({ ctx: c, genKey: genKey || c.key || 'admin', getGen }),
       defaults: toolDefaults(owner),
     }).filter((t) => !agentMediaDeny('claude', TOOL_KIND[t.name]))   // 管理员关掉的种类不给
-      .map((t) => tool(t.name, t.description, t.schema, guarded(t, ctx && ctx.kind === 'user' ? ctx : null))),
+      .map((t) => tool(t.name, t.description, t.schema, guarded(t))),
   });
 }

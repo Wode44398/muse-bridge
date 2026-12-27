@@ -47,6 +47,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { whichSync } from './which.mjs';
+import { fleetManaged } from '../config/fleet.mjs';
 
 // ── cloudflared 固定版本（官方 GitHub Release 2026.9.3，2026-09-24 发布）────────────────────────────
 // 大小与 SHA-256 取自该 Release 的资产摘要，并与发布说明里的「SHA256 Checksums」逐条核对过。
@@ -124,7 +125,7 @@ export function describeProbeError(e) {
   if (!e) return '';
   if (typeof e === 'number') {
     if (e === 530 || e === 1033) return 'HTTP ' + e + '：Cloudflare 未找到在线的隧道';
-    if (e === 502 || e === 504) return 'HTTP ' + e + '：入口无法连接本机服务';
+    if (e === 502 || e === 504) return 'HTTP ' + e + '：入口无法连接服务器';
     return 'HTTP ' + e;
   }
   const code = e?.cause?.code || e?.code || e?.name || '';
@@ -224,6 +225,7 @@ const DEFAULT_TIMING = {
  * @param {boolean} [o.noAuth]        NO_AUTH 调试实例：一律不许挂公网
  * @param {(url: string|null) => void} [o.setOrigin]  运行态对外地址（null = 恢复配置里的）
  * @param {(ev: object) => void} [o.publish]          状态变化推给管理员（总线）
+ * @param {(url: string) => Promise<string>} [o.sourceWarning]  自有域名模式：检查反向代理配置，不合格回一句警告（只提示，不停用）
  */
 export function createPublicAccess(o) {
   const platform = o.platform || process.platform;
@@ -254,6 +256,7 @@ export function createPublicAccess(o) {
 
   // 维护者的个人隧道托管（只看程序根，测试实例 / worktree 一样认）：在位就锁住，不另起隧道。
   function detectExternal() {
+    if (fleetManaged()) return { kind: 'service', locked: true, label: '实例平台' };
     if (o.external !== undefined) return o.external;
     const pr = o.programRoot;
     if (pr && platform === 'win32' && existsSync(path.join(pr, 'admin.ps1'))
@@ -269,7 +272,7 @@ export function createPublicAccess(o) {
 
   let cfg = { mode: 'off', token: '', url: '' };
   const st = {
-    status: 'stopped', url: '', lastProbe: null, since: 0, restarts: 0, error: '', errorKind: '',
+    status: 'stopped', url: '', lastProbe: null, warning: '', since: 0, restarts: 0, error: '', errorKind: '',
     cf: { available: false, version: '', path: '', downloading: false, progress: 0, error: '' },
     external: null,
   };
@@ -527,7 +530,7 @@ export function createPublicAccess(o) {
     const before = st.url;
     applyOrigin();
     if (st.url && st.url !== before) {
-      event(t.mode === 'quick' ? `临时地址：${st.url}` : `对外地址：${st.url}`);
+      event(t.mode === 'quick' ? `临时地址：${st.url}` : `公网地址：${st.url}`);
       pubFails = 0;
       refreshStatus(true);
     }
@@ -549,7 +552,8 @@ export function createPublicAccess(o) {
     if (m === 'off') return '';
     if (TUNNEL_MODES.has(m) && !st.cf.available) return st.cf.error || '缺少 cloudflared。';
     if (m === 'manual') {
-      if (!cfg.url) return fmt('请填写对外地址，并将反向代理或域名指向本机 {port} 端口。', { port });
+      if (!cfg.url) return fmt('请填写公网地址，并将反向代理或域名指向本机 {port} 端口。', { port });
+      if (st.warning) return st.warning;
       if (st.lastProbe && !st.lastProbe.ok) return fmt('无法访问 {url}。请检查反向代理是否转发到本机 {port} 端口，以及域名解析和证书是否正确。', { url: cfg.url, port });
       return '';
     }
@@ -564,7 +568,7 @@ export function createPublicAccess(o) {
       if (st.url && st.lastProbe && !st.lastProbe.ok) return fmt('此服务器无法经公网访问 {url}（{error}）。此服务器运行代理软件（fake-ip / TUN）或 DNS 尚未更新时常出现此情况，外部设备通常仍可访问，可使用手机移动网络验证。仅当 Cloudflare 报告未找到该隧道时，地址才会自动更换。', { url: st.url, error: st.lastProbe.error });
       return '';
     }
-    if (!st.url) return fmt('已连接 Cloudflare，但尚未获取对外地址。请在 Cloudflare 控制台为该隧道添加 Public Hostname（服务填写 http://localhost:{port}），或在此处填写对外地址。', { port });
+    if (!st.url) return fmt('已连接 Cloudflare，但尚未获取公网地址。请在 Cloudflare 控制台为该隧道添加 Public Hostname（服务填写 http://localhost:{port}），或在此处填写公网地址。', { port });
     if (st.lastProbe && !st.lastProbe.ok && st.status !== 'starting') return fmt('隧道已连接 Cloudflare，但无法经公网访问 {url}。请检查 Cloudflare 控制台中该隧道的 Public Hostname 是否指向 http://localhost:{port}。', { url: st.url, port });
     return '';
   }
@@ -583,7 +587,7 @@ export function createPublicAccess(o) {
       else s = inGrace || cur.lastReady == null ? 'starting' : 'error';
     }
     st.status = s;
-    const sig = [m, s, st.url, st.cf.downloading, st.errorKind].join('|');
+    const sig = [m, s, st.url, st.cf.downloading, st.errorKind, st.warning].join('|');
     if (force || sig !== lastPublished) {
       lastPublished = sig;
       try { publish({ type: 'public-access', mode: m, status: s, url: st.url }); } catch {}
@@ -694,7 +698,7 @@ export function createPublicAccess(o) {
       switching = false;
       pending = null;
     }
-    if (disposed) { if (next) next.stop(); syncPid(); return { error: '服务端正在退出' }; }
+    if (disposed) { if (next) next.stop(); syncPid(); return { error: '服务器正在退出' }; }
     if (!ok) {
       const kind = next ? next.errKind : '';
       if (next) next.stop();
@@ -746,7 +750,12 @@ export function createPublicAccess(o) {
     if (m === 'off' || o.noAuth || extLocked()) return;
     const now = Date.now();
     if (m === 'manual') {
-      if (cfg.url) st.lastProbe = keepProbe(await probePublic(cfg.url));
+      const url = cfg.url;
+      if (url) {
+        const [probe, warn] = await Promise.all([probePublic(url), o.sourceWarning ? Promise.resolve(o.sourceWarning(url)).catch(() => '') : '']);
+        if (cfg.mode !== 'manual' || cfg.url !== url) return;   // 等的时候改了设置：这次的结果说的是旧地址
+        st.lastProbe = keepProbe(probe); st.warning = warn;
+      }
       refreshStatus();
       return;
     }
@@ -798,7 +807,7 @@ export function createPublicAccess(o) {
     load();
     if (o.noAuth) { applyOrigin(); refreshStatus(); return; }
     if (extLocked() && cfg.mode !== 'off') {
-      event('隧道由' + st.external.label + '托管，' + (TUNNEL_MODES.has(cfg.mode) ? '不启动内置隧道' : '不用这里存的对外地址'));
+      event('隧道由' + st.external.label + '托管，' + (TUNNEL_MODES.has(cfg.mode) ? '不启动内置隧道' : '不用这里存的公网地址'));
       applyOrigin(); refreshStatus();
       return;
     }
@@ -826,6 +835,7 @@ export function createPublicAccess(o) {
       cloudflared: { available: st.cf.available, version: st.cf.version, path: st.cf.path, downloading: st.cf.downloading, progress: st.cf.progress, pinned: CF_VERSION },
       log: ring.slice(-80),
       hint: computeHint(),
+      warning: cfg.mode === 'manual' && !extLocked() ? st.warning : '',
       // 以下是契约之外的补充：界面用
       hasToken: !!cfg.token,
       configuredUrl: cfg.url,
@@ -849,7 +859,7 @@ export function createPublicAccess(o) {
     try { curHost = new URL(st.url).host.toLowerCase(); } catch {}
     const via = String(host || '').toLowerCase();
     if (!curHost || (via !== curHost && via.replace(/:443$/, '') !== curHost)) return '';
-    if (server) return m === 'quick' ? '当前通过该临时地址连接。服务端重启（包括更新后的自动重启）后，快速隧道将更换地址，当前页面将断开且无法获取新地址。请在服务器本机上操作，或先改用自有域名（Cloudflare 隧道）。' : '';
+    if (server) return m === 'quick' ? '当前通过该临时地址连接。服务器重启（包括更新后的自动重启）后，快速隧道将更换地址，当前页面将断开且无法获取新地址。请在服务器本机上操作，或先改用自有域名（Cloudflare 隧道）。' : '';
     const next = restart ? m : String(body?.mode || '');
     const lock = '当前通过该隧道连接，此更改将导致你无法访问。请在服务器本机上操作，或先通过其他地址（局域网或自有域名）连接后再更改。';
     if (next === 'off' || next === 'manual') return lock;
@@ -858,7 +868,7 @@ export function createPublicAccess(o) {
       // → token 走先接后拆，但新隧道一连上 Cloudflare 旧的快速隧道就拆了：对方得事先知道新地址才回得来。
       // 这次没填、也没存过对外地址（Cloudflare 那边的 Public Hostname 还不知道配没配），拆完手里就没有能用的公网地址了
       const willUrl = body?.url != null ? (normalizeOrigin(body.url) || '') : cfg.url;
-      if (!willUrl) return '当前通过该临时地址连接。切换到 Cloudflare 隧道后临时地址将停用，且尚无法获取新的对外地址。请先在 Cloudflare 控制台为该隧道添加 Public Hostname，并将该地址填入「对外地址」后保存；或在服务器本机上操作。';
+      if (!willUrl) return '当前通过该临时地址连接。切换到 Cloudflare 隧道后临时地址将停用，且尚无法获取新的公网地址。请先在 Cloudflare 控制台为该隧道添加 Public Hostname，并将该地址填入「公网地址」后保存；或在服务器本机上操作。';
     }
     return '';   // → token：先接后拆，连不上不会拆旧的；对外地址是你自己配的域名，事先就知道
   }
@@ -871,7 +881,7 @@ export function createPublicAccess(o) {
       const ext = st.external;
       if (ext && ext.locked && TUNNEL_MODES.has(mode)) return { error: fmt('此服务器的隧道由{label}托管，无法在此启动隧道', { label: ext.label }) };
       // 手填的对外地址也不行：它会持久覆盖运行态的 PUBLIC_ORIGIN（设备拿到的地址、分享 / 快照链接、扫码登录全跟着变）
-      if (ext && ext.locked && mode !== 'off') return { error: fmt('此服务器的对外地址由{label}托管，无法在此修改', { label: ext.label }) };
+      if (ext && ext.locked && mode !== 'off') return { error: fmt('此服务器的公网地址由{label}托管，无法在此修改', { label: ext.label }) };
       let token = cfg.token;
       if (body.token != null && String(body.token).trim()) {
         token = extractTunnelToken(body.token);
@@ -880,17 +890,17 @@ export function createPublicAccess(o) {
       let url = cfg.url;
       if (body.url != null) {
         const n = normalizeOrigin(body.url);
-        if (n === null) return { error: '对外地址无效，格式应为 https://bridge.example.com' };
+        if (n === null) return { error: '公网地址无效，格式应为 https://bridge.example.com' };
         url = n;
       }
       if (mode === 'token' && !token) return { error: '使用命名隧道需先粘贴隧道令牌' };
-      if (mode === 'manual' && !url) return { error: '请填写对外地址，例如：https://bridge.example.com' };
+      if (mode === 'manual' && !url) return { error: '请填写公网地址，例如：https://bridge.example.com' };
       const prev = { ...cfg };
       const tunnelChanged = mode !== prev.mode || (mode === 'token' && token !== prev.token);
       // 令牌与手填地址跨模式保留：关掉 / 换成快速隧道不丢，下次切回命名隧道不用重贴
       cfg = { mode, token, url };
       try { save(); } catch (e) { cfg = prev; return { error: '写不进 public-access.json：' + (e?.message || e) }; }
-      st.errorKind = ''; st.lastProbe = mode === prev.mode && mode !== 'manual' ? st.lastProbe : null;
+      st.errorKind = ''; st.warning = ''; st.lastProbe = mode === prev.mode && mode !== 'manual' ? st.lastProbe : null;
       event(`公网访问：${prev.mode} → ${mode}`);
       if (!TUNNEL_MODES.has(mode)) {
         stopCur();

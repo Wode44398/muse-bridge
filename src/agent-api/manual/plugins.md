@@ -4,7 +4,7 @@ bridge 的功能都是插件：内置功能（定时任务、分享链接、设�
 
 ## 看状态、开关、改配置
 
-- `plugins.list`：每个插件的 status（active 在跑 / disabled 关着 / blocked 缺依赖 / error 出错）、enabled、restart（改了要重启服务端）、pendingRestart、schema 与 config。
+- `plugins.list`：每个插件的 status（active 在跑 / disabled 关着 / blocked 缺依赖 / error 出错）、enabled、restart（改了要重启服务器）、pendingRestart、schema 与 config。
 - `plugins.toggle {id, enabled}`：热插件当场生效（接口、Claude 工具、后台任务一并挂上 / 摘下）；restart 插件落盘后等重启。关掉用户正在用的功能前先问。
 - `plugins.config {id, config}`：先 `plugins.list` 取当前 config，改完整体传回（没传的项回到默认值）；secret 项传打码串「••••••••」= 沿用旧值；错一项整体拒，错误里写着哪一项。
 - 关着的内置功能，它的接口、Claude 工具、agent 操作都不在；对应手册章节在目录里会注明「这台服务器关着这项功能」。
@@ -30,11 +30,11 @@ bridge 的功能都是插件：内置功能（定时任务、分享链接、设�
 2. **改代码**：照本章下面的参考改 `bridge-plugin.json`（名字、配置 schema、`ui`）和 `index.mjs`（`apply(ctx, config)`），用你的文件工具直接写。
 3. **重新加载**：`plugins.reload {id}`，不用重启服务；返回的 `plugin.status` 不是 active 时看 `plugin.error` 修（语法错、apply 抛错都写在那）。
 4. **试**：插件的接口用 curl / 内置浏览器调。**本机 bridge 的地址看 `whoami` 返回的 server 里的 `local`**（服务端自己监听的地址，如 `http://127.0.0.1:8787`；
-   同一处的 `origin` 是对外地址，没配公网地址时为空）——别去扫本机端口猜，一台机器上常同时开着好几个 bridge，猜错就测到别的实例上了。
+   同一处的 `origin` 是公网地址，没配时为空）——别去扫本机端口猜，一台机器上常同时开着好几个 bridge，猜错就测到别的实例上了。
    有面板就让用户去设置里「插件」组点开看；`plugins.status {id}` 看状态块、子进程、回调地址、定时任务；
    `plugins.status {id, logs: "plugin"}` 看插件自己的日志（ctx.log / warn / error，也在详情页「日志」里）。详情页的「清单体检」提示（拼错的字段、用了内部接口……）要修掉。
    插件给 Claude 的工具**要下一条消息才出现**（工具集在这一轮开始时就定了），告诉用户「发下一条消息就能用」。
-5. **交付**：告诉用户插件在哪、怎么开关、设置里要填什么；要给别人用就把目录打成 zip（设置 › 功能扩展 › 添加 › 上传 ZIP），或放到 GitHub 用「GitHub 地址」装。
+5. **交付**：告诉用户插件在哪、怎么开关、设置里要填什么；要给别人用就把目录打成 zip（设置 › 扩展 › 功能扩展 › 添加 › 上传 ZIP），或放到 GitHub 用「GitHub 地址」装。
 
 六个示例的完整代码就在程序目录 `src/plugins/examples/` 下（`hello-world` 最小；`hello-app` 是没有服务端代码的纯页面插件，主页一个图标、点开一个全屏分页；`hello-view` 是声明式应用，不写页面、bridge 按积木画；`power-tools` 用到「改到核心」那一节的事件、钩子、审批策略、卡片工具与界面扩展；`qq-onebot` 用到以账号跑 Claude、收外部推送、托管外部程序、分组表单、状态块、控制面板；`workspace-demo` 用到「往界面里加东西 › 文件夹」的外观、菜单项、确认框与撤销），不知道某个能力怎么写时先读对应示例。
 聊天平台机器人（QQ、微信、飞书、Telegram……）的完整写法参考官方插件「QQ 机器人」（qqchatbot）：每个聊天一个沙箱、群聊记录、单轮工具发文件、看门狗、每日上限、热更新设置。
@@ -45,6 +45,7 @@ bridge 的功能都是插件：内置功能（定时任务、分享链接、设�
 
 - 现在是**插件接口 v3**（`ctx.api === 3`）。新插件在清单写 `"engines": { "pluginApi": 3 }`；没写的按 v2 对待（区别只有一处：v2 的 `ctx.files.put` 同步返回路径，v3 返回 Promise）。
 - **只做加法**：以后加能力不升版本号，用 `ctx.has('能力名')` 探测（如 `ctx.has('chat.sandbox')`）。真要破坏性改动才升 v4，并且 v3 的写法至少再支持一个大版本。
+- **例外**：公开聊天快照（`/c/` 链接）功能已从 bridge 移除，只为它存在的 `ctx.share.chat` / `chats` / `chatLog` / `forgetChat` 随之去掉，没有替代。`ctx.has('share.chat')` 为 false，还在调用的插件会得到「不是函数」的错误，请先探测或删掉这段；`ctx.share` 的 `space` / `file` / `revoke` / `files` 不变。
 - `@bridge/core/*` 是**内部接口**：能 import（应急用），但不承诺兼容，bridge 升级可能改掉；插件用了会在详情页「清单体检」里标出来，官方插件市场不收。能用 ctx 做的就别碰它，缺什么能力告诉 bridge 维护者加进 ctx。
 - 新接口一律返回 Promise、参数与返回值都能 JSON 化（回调函数除外）——给以后把插件挪进独立进程留路。
 
@@ -52,7 +53,7 @@ bridge 的功能都是插件：内置功能（定时任务、分享链接、设�
 
 ```
 chat  chat.sandbox  chat.tools  chat.format  chat.history  chat.usage  chat.budget  chat.fast
-files  files.rw  share.space  share.file  share.chat  process  process.health  webhook  schedule  notify  log.view
+files  files.rw  share.space  share.file  process  process.health  webhook  schedule  notify  log.view
 config.hot  config.self  status  action  configOptions  store  panel  panel.config  process.args  sandbox.readDirs  claude.tool  claude.prompt  claude.mcp  agentOp  manual
 models.provide
 events  claude.hook  claude.permission  claude.input  claude.options  tools.agents  tools.agy  tools.codex  net  oauth  models.middleware  tool.card
@@ -92,7 +93,7 @@ weather/
 | `requires` | 依赖的插件 id 列表：依赖没开时本插件记成「缺依赖」，依赖开了自动跟上；关掉依赖会先停掉本插件 |
 | `restart` | `true` = 运行中不热插拔（开关、改配置、换版本都等重启服务）。只有包着不能撤销的东西时才用 |
 | `defaultEnabled` | 缺省 `true`；`false` 装上后先不启用 |
-| `category` | 分类；写 `"app"` 的插件在设置 › 功能扩展里归进「应用」一组 |
+| `category` | 分类；写 `"app"` 的插件在设置 › 扩展 › 功能扩展里归进「应用」一组 |
 | `ui` | 插件页面：`{ "panel": { "page": "web/index.html", "title": "控制台", "icon": "chat" }, "settings": "web/settings.html", "who": "host" }`（见「插件页面」）；旧写法 `web.page` 等同 `ui.panel.page`。主页图标与全屏分页写在 `apps` 里（见「应用：主页图标与全屏分页」） |
 | `engines` | 兼容要求：`{ "bridge": ">=7.02", "pluginApi": 3 }`。不满足就拒装、拒加载并说明原因。写法：`>= > <= < =`、`^`（同主版本）、`~`（同主次版本）、空格 = 且、`\|\|` = 或 |
 | `permissions` | 这个插件会用到的能力（展示用，不强制）：`chat`（以授权账号跑 Claude）、`sandbox`（在插件自己的沙箱里跑 Claude）、`claude.tools`、`files`、`share`、`process`、`webhook`、`network`、`notify`、`schedule`、`routes`、`models`（给 Claude / dimensio 提供模型服务、改模型请求）、`events`、`claude.control`（钩子 / 审批策略 / 消息改写 / 每轮参数）、`ui`（卡片、菜单项、命令、工作台标签和主页应用；清单 ui 里写了 apps 的插件要声明它）、`auth`；另有两个**强制的**页面权限 page.chat（页面里以使用者身份和 Claude 对话）、page.files（读写使用者选中的文件），没声明调不了，见「页面宿主能力」。详情页按人话列给用户看 |
@@ -176,7 +177,7 @@ bridge 内部模块（`@bridge/core/…` = 程序的 `src/`）技术上能 impor
 |---|---|
 | `ctx.id` / `ctx.config` / `ctx.meta` | 插件 id、生效配置（只读，热更新后换新值）、清单信息（`meta.version`、`meta.pluginApi`、`meta.previousVersion`） |
 | `ctx.api` / `ctx.has(name)` | 插件接口版本（3）/ 这台 bridge 有没有某项能力（见「接口版本与兼容承诺」） |
-| `ctx.log()` / `ctx.warn()` / `ctx.error()` | 日志：进服务端控制台，也进插件自己的日志（详情页「日志」、`plugins.status {logs:'plugin'}`；内存留最近 500 条，第三方插件另落盘 `<数据目录>/logs/plugin.log`） |
+| `ctx.log()` / `ctx.warn()` / `ctx.error()` | 日志：进服务器的控制台输出，也进插件自己的日志（详情页「日志」、`plugins.status {logs:'plugin'}`；内存留最近 500 条，第三方插件另落盘 `<数据目录>/logs/plugin.log`） |
 | `ctx.onConfig(fn)` / `await ctx.setConfig(patch)` | 配置热更新 / 插件改自己的配置（见「配置怎么生效」） |
 | `ctx.dataDir` | 插件自己的数据目录 `<数据根>/plugin-data/<id>/`（已建好）。卸载插件不删它 |
 | `ctx.setTimeout` / `ctx.setInterval` | 停用时自动清掉 |
@@ -225,7 +226,7 @@ instructionFiles 的顺序同 Claude Code 拼进上下文的顺序：用户级�
 ensureProject 和侧栏「新建项目」走同一份代码（路径授权、上限照旧），建了在线的 Claude 侧栏当场重拉；只做加法，不改名、不删。能力名 claude.ensureProject。
 给 agy 的提示（`agents` 含 'agy'）：`turn.cwd` / `turn.sessionId` 是要挂载的那个会话；有插件工具与否都会带上。系统提示只在**挂载会话时**给 agy，
 已挂着的会话拿不到新提示；提示里「不看 cwd 的那部分」变了，agy 常驻进程会在空闲时重启、会话重新挂载时拿到新的；随 cwd 变的部分只对新挂载的会话生效（否则在不同目录的会话间切换会反复重启）。
-快照访客和插件沙箱永远拿不到这些常驻工具。工具集在 Claude 进程起来时定下，插件开关 / 重载后下一条消息自动换新。
+插件沙箱拿不到这些常驻工具。工具集在 Claude 进程起来时定下，插件开关 / 重载后下一条消息自动换新。
 只想给**插件自己发起的那一轮**加工具（机器人「发图到群里」之类），用 `ctx.chat.run({ tools })`，见下。
 
 ### 给 agent 接口与手册
@@ -246,7 +247,7 @@ const { messages } = await ctx.ops.call('sessions.read', { sessionId, limit: 5 }
 
 - 和 agent 经 HTTP / bridge_call 调的是同一张操作表：参数照操作的 params 校验、按 `who` 这个身份判权限（要哪个 agent 对他开着、要不要主机），返回操作的原样数据（副本）。
 - 只认 `access: 'read'` 的操作；会改东西的（`chat.send`、`routines.create`……）一律拒——替人跑 Claude 用 `ctx.chat`，要用户看得见、批得了的写操作交给 agent 去调。
-- 出错抛 `{ code, message, hint }`（code 同 agent 接口：bad_args / forbidden / not_found / failed …）；快照、分享访客这类非登录身份拒。能力名 ops.call。
+- 出错抛 `{ code, message, hint }`（code 同 agent 接口：bad_args / forbidden / not_found / failed …）；分享访客这类非登录身份拒。能力名 ops.call。
 
 ### 插件之间
 
@@ -310,7 +311,7 @@ ctx.models.agents();                  // [{ id: 'claude', label, available }, { 
 
 前面的能力都是「往旁边加」；这一节的能让插件改 bridge 自己的行为：订阅事件、拦截与改写 Claude 的每一步、替换内置功能、往界面里加东西。
 都是加法（`ctx.api` 仍是 3），用 `ctx.has()` 探测；插件给的回调一律隔离——抛错或超时只记插件日志、当它没表态，不会打断一轮对话。
-沙箱身份与快照访客的硬边界（路径围栏、没有命令行）永远在插件之前生效，插件放不开它们。
+沙箱身份的硬边界（路径围栏、没有命令行）永远在插件之前生效，插件放不开它们。
 
 ### 订阅 bridge 事件（ctx.events）
 
@@ -543,7 +544,7 @@ ctx.ui.refreshDecor('collab');            // 外观的数据变了：在线页�
 ### 工作区卡片进哪些分页（ctx.ui.workbench 的 hosts）
 
 - `hosts`：`'claude'`（缺省，同四期）/ `'codex'`（ChatGPT 分页）/ `'agy'`（Antigravity）/ `'dimensio'`，可写数组，`'all'` = 全部。
-  卡片挂在工作区第二列末尾、收进工具开关的「更多」；快照访客没有。
+  卡片挂在工作区第二列末尾、收进工具开关的「更多」。
 - `bridge.context()` 按所在分页给：`{ sessionId, cwd, agent }`，agent 是 `claude` / `codex` / `antigravity` / `dimensio`；切会话、换工作目录时 `bridge.on('context')` 再推一次。
 - 手机 App 里点开是独立的干净页面（各分页同一条路）。
 - 图标名（`icon`）只认内置的一组线条图标，包括 `plugin` `phone` `android` `terminal` `globe` `robot` `chart` 等（同应用的内置图标）。
@@ -644,8 +645,6 @@ turn.stop();
 | `await ctx.share.space(as, paths)` | 把工作区里的文件 / 文件夹做成公开只读在线工作空间，返回 `{ url, path, token, expiresAt }`（要开着「分享链接」） |
 | `await ctx.share.file(as, relPath, { ttl, password, maxDownloads, inline })` | 把工作区里的一个文件发成公网直链 `/s/<token>`，链接直接回文件字节（带 Content-Type / Content-Length / Content-Disposition，支持 Range），给只认网址的外部服务用。`ttl` 是秒，缺省 3600、最短 60、最长 30 天，不是数字时报错；`maxDownloads` 1~100，服务端计数、取完即失效（从第 0 字节起的请求算一次，30 分钟内同一取件方的续段不另算）；`password` 设了以后程序用 HTTP Basic 取件（口令 = 密码）；`inline` true = 浏览器里打开、false = 一律附件。返回 `{ url, path, token, expiresAt, size, mime, maxDownloads?, locked }`。路径守卫：不能出工作区、不能经链接逃出；身份的 `.bridge` 里只能发 `quickchat/`、`workspaces/`、`uploads/`、`media/` 下的文件，比 `space` 严；要开着「分享链接」 |
 | `await ctx.share.revoke(token)` / `ctx.share.files()` | 作废这个插件发过的一条直链（之后立即 404；返回 true = 撤掉了，false = 早已过期；不是本插件发的会报错）/ 本插件发过、还没到期的直链 `[{ token, name, createdAt, expiresAt }]` |
-| `await ctx.share.chat({ note })` | 铸一个公开的**快照对话页** `/c/<token>`：拿到链接的人在网页上和 Claude 单独聊（隔离工作区、闲置自动销毁，用服务器主机的额度）。返回 `{ url, path, token }`（`url` 要配了公网地址才有；要开着「快照对话」） |
-| `await ctx.share.chats()` / `await ctx.share.chatLog(token)` / `ctx.share.forgetChat(token)` | 这个插件铸过的快照（`live` 是否还开着）/ 某个快照的对话转录（快照销毁后读归档）/ 从登记簿删掉 |
 
 ## 外部程序、回调、定时、通知（ctx.process / webhook / schedule / notify）
 
@@ -1302,7 +1301,7 @@ ctx.ui.app({ id: 'board', title: '看板', page: 'web/board.html', pin: 'sidebar
 - **palette**：模板命令在面板里选中后开新对话、填好模板、不代发；带 handler 的命令回的 insert 同样交给新对话。
 - **pin**：只认 `'sidebar'`，别的值写一条 warn 后忽略。页面型在侧栏里像工作台标签一样嵌入，`bridge.context()` 带当前会话；声明式照样按积木画；
   手机 App 里页面型走原生独立页。
-- **市场分类**：清单写 `"category": "app"` 的插件在设置 › 功能扩展里归进「应用」一组；官方市场索引条目的 `category: 'app'` 与 `icon`（只认 https 地址）
+- **市场分类**：清单写 `"category": "app"` 的插件在设置 › 扩展 › 功能扩展里归进「应用」一组；官方市场索引条目的 `category: 'app'` 与 `icon`（只认 https 地址）
   让它出现在市场的「应用」分类里（分类筛选：全部 / 应用 / 其它）。
 
 ## 英文界面（locales/en.json）
@@ -1406,10 +1405,11 @@ ctx.ui.app({ id: 'board', title: '看板', page: 'web/board.html', pin: 'sidebar
 | auto-archive | 自动归档 | 归档不活跃的会话 |
 | pr | 拉取请求 | PR 卡、CI、自动修复、Claude 的 pr 工具 |
 | keep-awake | 保持唤醒 | Claude 干活时电脑不睡（重启生效） |
-| share / chat-snapshot | 分享链接 / 快照对话 | /s/、/w/、/c/ 链接（关掉后已发的链接一并失效） |
+| share | 分享链接 | /s/、/w/ 链接（关掉后已发的链接一并失效） |
 | wallpapers | 自定义壁纸 | 上传壁纸 |
 | devices | 设备 | 电脑当设备给 Claude 操作（重启生效） |
 | phone-control / phone-files | 手机操控 / 手机文件 | Claude 操作安卓手机 / 读写手机文件 |
+| perf-watch | 性能监控 | 接收安卓 app 记录的耗电、帧率与卡顿，供 perf.report 分析 |
 | browser / terminal | 内置浏览器 / 共享终端 | Claude 页右侧面板与对应工具 |
 | workspace-tools / session-tools / visualize / edge | 工作区协同 / 会话协作 / 内嵌图表 / 主机的 Edge | Claude 的对应工具 |
 

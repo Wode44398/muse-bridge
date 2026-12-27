@@ -64,12 +64,12 @@ test('/api/codex/artifact：支持相对路径按项目根解析，并守住越�
   const outsideFile = path.join(outside, 'secret.txt');
   writeFileSync(outsideFile, 'nope');
 
-  await t.test('无项目的相对路径按各自目录解析，不允许读取另一条对话的产物', async () => {
+  await t.test('无项目的相对路径按各自目录解析，不允许翻到另一条对话的目录', async () => {
     const chat = '01a2879a-1f9e-7390-9a0e-f4e7b40c424f';
     codexHist.ensureConversation(chat, ctx.codexHist, { projectId:'projectless', workspacePath:outside });
     const url = base + '/api/codex/artifact?id=' + chat + '&path=';
     assert.equal(await (await fetch(url + 'secret.txt')).text(), 'nope');
-    assert.equal((await fetch(url + encodeURIComponent(target))).status, 403);
+    assert.equal((await fetch(url + encodeURIComponent(path.relative(outside, target)))).status, 403);
   });
 
   // 1) 相对路径 + Range → 206
@@ -83,7 +83,6 @@ test('/api/codex/artifact：支持相对路径按项目根解析，并守住越�
   const broken = await fetch(artifact + encodeURIComponent(rel) + '&thumb=1');
   assert.equal(broken.status, 404);
   assert.notEqual(await broken.text(), '0123456789abcdef');
-  assert.equal((await fetch(artifact + encodeURIComponent(outsideFile) + '&thumb=1')).status, 403);
 
   await t.test('视频封面支持极短片、上传目录和同名覆盖后的缓存校验', async t => {
     if (spawnSync('ffmpeg', ['-version']).error) return t.skip('未安装 ffmpeg');
@@ -115,6 +114,19 @@ test('/api/codex/artifact：支持相对路径按项目根解析，并守住越�
   const rAbs = await fetch(`${base}/api/codex/artifact?id=${sid}&path=${encodeURIComponent(target)}`);
   assert.equal(rAbs.status, 200);
   assert.equal(await rAbs.text(), '0123456789abcdef');
+
+  // 管理员线程看过的项目外图片（绝对路径）→ 200；不带会话的请求照旧只给上传目录。成员的越界由 moved-images.test.mjs 守着
+  const shot = path.join(outside, 'Motion.png');
+  writeFileSync(shot, 'png');
+  assert.equal(await (await fetch(artifact + encodeURIComponent(shot))).text(), 'png');
+  assert.equal((await fetch(`${base}/api/codex/artifact?path=${encodeURIComponent(shot)}`)).status, 403);
+
+  // 项目外的网页只挂它所在的目录，页面里写多少层 ../ 都抬不上去
+  const page = path.join(outside, 'deep', 'page.html');
+  mkdirSync(path.dirname(page), { recursive: true });
+  writeFileSync(page, '<img src="../../../../x.png">');
+  const { url: mounted } = await (await fetch(artifact + encodeURIComponent(page) + '&site=1')).json();
+  assert.match(mounted, /^\/api\/hv\/[^/]+\/page\.html$/);
 
   // 3) 相对路径越界 → 403
   const trav = path.relative(work, outsideFile);

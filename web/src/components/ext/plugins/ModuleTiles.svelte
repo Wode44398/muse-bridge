@@ -13,7 +13,8 @@
   import { ic } from '../icons.js';
   import { MODULE_DESC, fmtSize, jobOn, pct, jobText, whyText, showWhy } from './modules.svelte.js';
 
-  let { mods } = $props();
+  // kit：新设置外壳的控件。标题与「上传离线包」是清单里的节，不在这里画
+  let { mods, kit: K = null, ops = null } = $props();   // kit、ops：新设置外壳的控件、开关走的写入口（settings/panels/ops.js）
   const dark = $derived(ui.theme !== 'light');
   const POP = { start: 0.6, duration: 260, easing: backOut };
   let fileInput;
@@ -27,7 +28,7 @@
     if (m.error) return { tag: t('失败'), tone: 'crit', text: tr(m.error) };
     if (m.installed) {
       if (m.remote?.action === 'update') return { tag: t('可更新'), tone: 'upd', text: t('可更新到 {v}', { v: m.remote.version }) };
-      return { text: [m.builtin ? t('内置') : m.version && m.version !== 'dev' ? m.version : t('已安装'), MODULE_DESC[m.id] || ''].filter(Boolean).join(' · ') };
+      return { text: [m.builtin ? t('内置') : m.version && m.version !== 'dev' ? m.version : t('已安装'), K ? '' : MODULE_DESC[m.id] || ''].filter(Boolean).join(' · ') };
     }
     if (m.remote?.checking) return { text: t('正在查询 GitHub…') };
     if (showWhy(m)) return { text: whyText(m.remote) };
@@ -42,6 +43,7 @@
   }
 </script>
 
+{#if !K}
 <input bind:this={fileInput} type="file" accept=".zip" hidden onchange={(e) => { mods.upload(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
 
 <div class="ph" data-fk="ph:mods">
@@ -51,16 +53,19 @@
     {@html ic('upload')}<span>{mods.upPct >= 0 ? (mods.upPct < 100 ? t('上传中 {p}%', { p: mods.upPct }) : t('安装中…')) : t('上传离线包')}</span>
   </button>
 </div>
+{/if}
 
-<div class="mt-grid">
+<div class="mt-grid" class:mtl={!!K}>
   {#each mods.list as m (m.id)}
     {@const f = line(m)}
     {@const s = slot(m)}
+    {@const op = K ? ops.at('module', m.id) : null}
     <div class="mt" class:off={(m.installed && !m.enabled) || (!m.installed && !m.pending && !jobOn(m.job))} data-fk={'mod:' + m.id}>
       <span class="mt-mark">{#if agentMark(m.id, dark)}<img src={agentMark(m.id, dark)} alt="" draggable="false" />{/if}</span>
       <span class="mt-tx">
         <b>{m.label}</b>
-        <small>{#if f.tag}<i class="pp-tg {f.tone}">{f.tag}</i>{/if}{f.text}</small>
+        {#snippet foot()}<small>{#if f.tag}<i class="pp-tg {f.tone}">{f.tag}</i>{/if}{f.text}</small>{/snippet}
+        {#if K}<K.Said state={op.state} error={op.error} onretry={op.onretry} onrecheck={op.onrecheck} children={foot} />{:else}{@render foot()}{/if}
       </span>
       <!-- 槽里一次只有一个：新的从中心长出来（只动 transform / opacity），旧的当场摘掉，卡片不跳 -->
       <span class="mt-slot">
@@ -78,7 +83,7 @@
           <span class="mt-sw" in:scale={POP}>
             {#if !m.builtin}<button class="cz-btn sm" onclick={() => mods.uninstall(m)}>{t('卸载')}</button>{/if}
             {#if m.loaded}
-              <button class="cz-sw" class:on={m.enabled} role="switch" aria-checked={m.enabled} disabled={!!mods.busy[m.id]} aria-label={t('启用 {name}', { name: m.label })} onclick={() => mods.toggle(m)}><span></span></button>
+              {#if K}<K.Switch on={op.on} state={op.state} disabled={op.disabled || !!mods.busy[m.id]} label={t('启用 {name}', { name: m.label })} onchange={(v) => ops.set('module', m.id, v)} />{:else}<button class="cz-sw" class:on={m.enabled} role="switch" aria-checked={m.enabled} disabled={!!mods.busy[m.id]} aria-label={t('启用 {name}', { name: m.label })} onclick={() => mods.toggle(m)}><span></span></button>{/if}
             {/if}
           </span>
         {/if}

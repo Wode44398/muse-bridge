@@ -1,6 +1,6 @@
 <script>
   // 协作通览的预览页（只给施工时对照样稿用，不进正式构建）：一块和正式版主页同样摆法的舞台——静态底图、右上账户胶囊、
-  // 底部 Dock（没有 WebGPU 时的磨砂退路）——上面挂正式版的 CollabHome。数据是真的协作 store，经调试口喂回放台的夹具（stage.js）。
+  // 底部 Dock（替身，玻璃是真的）——上面挂正式版的 CollabHome。数据是真的协作 store，经调试口喂回放台的夹具（stage.js）。
   // 地址参数：scene=none|idle|offline|busy|needs|vacant|seen-head|empty-group|act-names|many|five|cols|gallery  theme=dark|light  wide=0|1（缺省按视口宽 ≥ 700）
   //           bare=1 不画控制条（截图用）  cards=1 加一排插件卡片的替身  lang=en 英文
   //           glass=0 不画玻璃（块退回磨砂，同没有 WebGPU 时）  live=1 底图换成一张每帧在动的画布（同流光这类动态壁纸的接法）
@@ -16,8 +16,8 @@
   import { ui } from '../../../src/lib/state.svelte.js';
   import { KEY } from '../../collab-qa/make.mjs';
   import { dbg, SCENES, load, act, play, stopPlay } from './stage.js';
-  import { NATIVE_BG } from '../../../src/components/collab/glass/engine.svelte.js';
-  import { NH_COLLAB, nhActive, nhRun, nhSend, nhHomeShown } from '../../../src/lib/nativeHome.svelte.js';
+  import { NATIVE_BG, glass } from '../../../src/components/collab/glass/engine.svelte.js';
+  import { NH_AVAIL, nhActive, nhRun, nhSend, nhHomeShown } from '../../../src/lib/nativeHome.svelte.js';
 
   const q = new URLSearchParams(location.search);
   const scene0 = SCENES[q.get('scene')] ? q.get('scene') : 'busy';
@@ -37,7 +37,7 @@
   let wpImg = $state(), liveCv = $state();
   const subs = new Set();
   const wpUrl = $derived(new URL(dark ? './backdrop-dark.jpg' : './backdrop-light.jpg', location.href).href);
-  const native = q.get('native') === '1' && NH_COLLAB;
+  const native = q.get('native') === '1' && NH_AVAIL;
   const bg = $derived(native ? NATIVE_BG : !glassOn ? null : live
     ? { kind: 'live', subscribe(fn) { subs.add(fn); return () => subs.delete(fn); } }
     : { kind: 'image', url: wpUrl, box: () => wpImg?.getBoundingClientRect() });
@@ -97,7 +97,7 @@
     p.done.then(() => { if (playing) { playing = false; beat = ''; ui.screen = 'home'; } });
   }
 
-  // 原生壁纸：接管、逐帧、场景（没有 Dock / 胶囊的原生玻璃：预览页的 Dock 是磨砂替身）
+  // 原生壁纸：接管、逐帧、场景
   $effect(() => {
     if (!native) return;
     nhActive(true); nhHomeShown(true);
@@ -123,10 +123,10 @@
   {#if live}<canvas class="wpi" bind:this={liveCv}></canvas>
   {:else}<img class="wpi" bind:this={wpImg} src={wpUrl} alt="" draggable="false" onerror={(e) => (e.currentTarget.style.display = 'none')} />{/if}
   <div class="veil"></div>
-  <div class="pill frost"><span>Admin</span></div>
+  <div class="pill" class:frost={!glassOn && !native}><i class="pg" use:glass={{ radius: 20, tone: 'clear', ink: 'block', shadow: true, z: 30, touch: 'parent', give: 0, flow: 0 }}></i><span>Admin</span></div>
 
   <div class="dock-wrap">
-    <div class="mdock frost" role="toolbar" aria-label="分页">
+    <div class="mdock" class:frost={!glassOn && !native} role="toolbar" aria-label="分页" use:glass={{ radius: 30, tone: 'clear', ink: 'block', shadow: true, z: 5, touch: true, flow: 0 }}>
       {#each DOCK as [key, label] (key)}
         {@const fit = builtinIconFit(key)}
         <button type="button" class="ditem" data-entry={key} aria-label={label} onclick={() => dockTap(key)}>
@@ -143,7 +143,7 @@
     </section>
   {/if}
 
-  <CollabHome {dark} {wide} bottom={wide ? '106px' : 'calc(max(10px, var(--sab, 0px)) + 90px)'} {source} {bg} veil={{ from: 0.52, a: 0.38 }} />
+  <CollabHome {dark} {wide} bottom={wide ? '114px' : 'calc(max(10px, var(--sab, 0px)) + 98px)'} {source} {bg} veil={{ from: 0.52, a: 0.38 }} />
 </div>
 
 {#if !bare}
@@ -184,7 +184,9 @@
   /* Dock：几何同 components/Home.svelte */
   .dock-wrap { position: fixed; left: 0; right: 0; bottom: calc(max(10px, var(--sab, 0px)) + 8px); z-index: 6; display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
   .wide .dock-wrap { bottom: 22px; }
-  .mdock { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 6px; height: 70px; padding: 0 12px; border-radius: 30px; box-sizing: border-box; }
+  .pg { position: absolute; inset: 0; border-radius: inherit; isolation: isolate; pointer-events: none; }
+  .pill span { position: relative; }
+  .mdock { isolation: isolate; pointer-events: auto; position: relative; display: flex; align-items: center; gap: 6px; height: 70px; padding: 0 12px; border-radius: 30px; box-sizing: border-box; }
   .wide .mdock { gap: 10px; padding: 0 16px; }
   .ditem { position: relative; flex: none; width: 54px; height: 54px; display: grid; place-items: center; border: 0; padding: 0; background: none; cursor: pointer; }
   .dw { position: relative; display: grid; place-items: center; width: 100%; height: 100%; }

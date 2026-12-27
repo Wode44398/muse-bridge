@@ -39,8 +39,8 @@ const notOpen = () => { showToast(t('此分页未向你开放'), 'err'); return 
 
 async function gotoScreen(screen) {
   const { goto } = await import('./pageMorph.js');
-  // 盖在页面上的层先收掉：设置 / 定时任务 / 登录卡挡着，换了页用户也看不见
-  ui.settingsOpen = false; ui.routinesOpen = false; ui.loginOpen = false;
+  // 盖在页面上的层先收掉：设置 / 服务器管理 / 定时任务 / 登录卡挡着，换了页用户也看不见
+  ui.settingsOpen = false; ui.serverAdminOpen = false; ui.routinesOpen = false; ui.loginOpen = false;
   await goto(screen === 'home' ? rootScreen() : screen);
 }
 

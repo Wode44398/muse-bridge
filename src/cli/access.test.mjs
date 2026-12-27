@@ -176,7 +176,7 @@ test('码里的局域网地址把关：服务端只听本机时标「手机连�
   }
   assert.equal((await checkLanReachable({ ...TICKET(1), via: 'public' }, { fetchImpl: deadFetch })).reachable, true);
   const text = formatTicket(dead, { qr: { ansi: false }, cli: 'sudo bridgectl' });
-  assert.match(text, /服务端仅监听本机（127\.0\.0\.1）/);
+  assert.match(text, /服务器仅监听本机（127\.0\.0\.1）/);
   assert.match(text, /--lan 重新运行/);
 
   // runPairing 里接上了：服务端回 reachable:true、via:'lan'，本机探不通 → --json 里 reachable:false

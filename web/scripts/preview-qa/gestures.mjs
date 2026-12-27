@@ -42,7 +42,8 @@ export async function emulate(pg, cfg, over = {}) {
 /** 新文档最早期注入：主题、安全区（同 apk 原生注入，根元素 inline style 的 --sat / --sab） */
 export function preludeSource(cfg) {
   return `(() => {
-    try { localStorage.setItem('bridge-theme', ${JSON.stringify(cfg.theme || 'light')}); } catch {}
+    // 只在最外层放：壁纸页也是同源的 iframe，在那里再写一次会触发外层的 storage 事件，把刚换的明暗又拨回来
+    if (window === window.top) try { localStorage.setItem('bridge-theme', ${JSON.stringify(cfg.theme || 'light')}); } catch {}
     let done = false;
     const apply = () => { const de = document.documentElement; if (!de || done) return; done = true;
       de.style.setProperty('--sat', '${cfg.sat || 0}px'); de.style.setProperty('--sab', '${cfg.sab || 0}px'); };
@@ -92,7 +93,7 @@ export async function center(pg, sel, { text = null, within = null, timeout = 80
     // within 可能匹配到 keep-alive 隐藏分页里的同名根（约束 8）：只在可见的根里找
     const roots = () => ${within ? `[...document.querySelectorAll(${JSON.stringify(within)})].filter(vis)` : '[document]'};
     const pick = () => { const els = roots().flatMap((root) => [...root.querySelectorAll(${JSON.stringify(sel)})]).filter(vis);
-      const tx = ${JSON.stringify(text)}; return tx == null ? els[0] : els.find((e) => (e.textContent || '').replace(/\\s+/g, ' ').includes(tx) || (e.getAttribute('aria-label') || '').includes(tx) || (e.getAttribute('title') || '').includes(tx)); };
+      const tx = ${JSON.stringify(text)}; /* 字完全一样的先认：下拉里别的选项的悬停说明里也可能提到它 */ return tx == null ? els[0] : els.find((e) => (e.textContent || '').trim() === tx) || els.find((e) => (e.textContent || '').replace(/\\s+/g, ' ').includes(tx) || (e.getAttribute('aria-label') || '').includes(tx) || (e.getAttribute('title') || '').includes(tx)); };
     const t0 = Date.now(); let el = null;
     while (!(el = pick())) { if (Date.now() - t0 > ${timeout}) return { err: '找不到 ' + ${JSON.stringify(sel + (text ? ' 「' + text + '」' : ''))} }; await new Promise((r) => setTimeout(r, 60)); }
     el.scrollIntoView({ block: ${JSON.stringify(block)}, inline: 'nearest' });

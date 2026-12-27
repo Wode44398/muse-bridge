@@ -6,6 +6,11 @@
 // 不写明「说过就别重复」的话，模型会把同一份结果再讲一遍（真 agy 实测）。
 export const AGY_WAKE_PROMPT = '（bridge 自动续接，不是用户发的话：后台子代理的回报刚送达。如果你还没把它的结果告诉用户，现在根据回报继续、把结果告诉用户；如果刚才已经说过了，就不要重复，也不用回应这条，直接结束这一轮。）';
 
+// 一轮做到一半账号用不了、换到成员自己的下一个账号接着做时发的（member/lane.mjs）：上一条用户消息已经在会话里了，不重发原文
+export const AGY_MOVED_PROMPT = '（bridge 自动续接，不是用户发的话：上一条用户消息还没有做完就中断了，现在已经恢复。请接着完成上一条用户消息，已经说过、做过的不要重复，也不用提到这次中断。）';
+
+/** 是 bridge 自己发的续接消息，不是用户说的话：历史里不显示。 */
 export function isWakePrompt(text) {
-  return String(text ?? '').trim() === AGY_WAKE_PROMPT;
+  const t = String(text ?? '').trim();
+  return t === AGY_WAKE_PROMPT || t === AGY_MOVED_PROMPT;
 }

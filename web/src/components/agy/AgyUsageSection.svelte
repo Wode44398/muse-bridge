@@ -74,10 +74,14 @@
             </div>
           {/each}
         {/each}
+      {:else if acct?.kind === 'apikey'}
+        <div class="us-sub">{t('按量计费，由 Google 结算')}</div>
       {:else if agy.quota?.error}
         <div class="us-sub">{t('暂时无法获取额度')}</div>
       {:else if Array.isArray(agy.quota?.buckets) && agy.quota.buckets.length > 0}
         <div class="us-sub">{t('当前账号暂无该模型额度')}</div>
+      {:else if agy.daemon?.blocked}
+        <div class="us-sub">{t('暂无可用账号')}</div>
       {:else}
         <div class="us-sub">{t('正在读取…')}</div>
       {/if}

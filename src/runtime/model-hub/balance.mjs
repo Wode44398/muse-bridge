@@ -114,7 +114,7 @@ async function readLine(service, line, key) {
   if (!key) return { ok: false, error: 'Key 为空' };
   const get = async (url) => {
     let r;
-    try { r = await directFetch(url, { headers: { authorization: 'Bearer ' + key, accept: 'application/json' }, useProxy: service.useProxy !== false, timeoutMs: REQ_MS }); }
+    try { r = await directFetch(url, { headers: { authorization: 'Bearer ' + key, accept: 'application/json' }, useProxy: service.useProxy !== false, publicOnly: service.publicOnly === true, timeoutMs: REQ_MS }); }
     catch (e) { throw upstreamErr(e?.name === 'TimeoutError' ? '超时' : isBadHeader(e) ? BAD_HEADER_MSG : '无法连接：' + netText(e, key, 120)); }
     const text = await r.text().catch(() => '');
     if (!r.ok) {
@@ -136,7 +136,7 @@ async function readLine(service, line, key) {
  */
 export async function readServiceBalance(entries, { force = false, now = Date.now } = {}) {
   const out = await Promise.all(entries.map(async ({ service, line, key }) => {
-    const ck = service.id + '/' + line.id;
+    const ck = (service.poolId || service.id) + '/' + line.id;
     // 换了 Key / 地址缓存就作废：拿 Key 尾巴和地址当指纹（不存整把 Key）
     const fp = (line.baseUrl || service.baseUrl) + '|' + String(key).slice(-6);
     const c = cache.get(ck);

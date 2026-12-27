@@ -13,8 +13,8 @@ import {
   defaultDaemonCwd, cleanupWorkerLogFiles,
 } from './binary.mjs';
 import { normalizeAgyPath } from '../paths.mjs';
-import { noteAgyProcessStart } from '../proc-epoch.mjs';
-import { purgePendingDeletions } from '../purge-files.mjs';
+import { noteAgyProcessGone, noteAgyProcessStart } from '../proc-epoch.mjs';
+import { isAgySessionId, purgePendingDeletions } from '../purge-files.mjs';
 import { bridgeToolAutoAllow, isCollabAskTool, isConsentTool, consentCallOf, isAlwaysAllowOption } from '../mcp/approval.mjs';
 import { noteConsentApproval } from '../mcp/consent-approvals.mjs';
 import {
@@ -61,6 +61,9 @@ const HISTORY_KEEP = 24;
 const DEFAULT_MAX_IDLE_MOUNTED_SESSIONS = 6;
 // agy 回的「没登录」：Authentication required / not logged in 一类
 const AUTH_ERROR_RE = /unauth|not logged in|login required|authentication/i;
+// 没登录时 agy 一律拒掉的请求：成功了就说明登录着
+const AUTH_PROOF_METHODS = new Set(['session/list', 'session/new', 'session/resume', 'session/load']);
+const AUTH_RECHECK_GAP_MS = 10_000;
 // session/load 的回放不全在响应之前：会话在常驻进程里热加载过一次后，再 load 时 agy 先回响应、
 // 剩下上百条历史（tool_call / agent_message 等）随后才推过来。session_info_update / available_commands_update
 // 只在冷进程首次 load 时落在结尾；热加载时它们夹在回放中间（实测第 377/487 条），不能当结束信号。
@@ -143,6 +146,10 @@ export class AcpClient {
     this.label = options.label || 'cli';
     // 本进程用的 agy 数据目录（启动前修被空 .db 遮住的旧格式会话）；测试里的假 agent 不设
     this.dataDir = options.dataDir || null;
+    // 换一种起法：async () => 子进程，占位目录、参数、环境都由它备好（成员在自己沙箱里跑的那些，见 ../member/launch.mjs）；
+    // 这种进程直连 Google，不经上游代理，也不借号池的登录。afterInit(client)：握手完、别的请求之前再做一步（用 API Key 的要先选登录方式）
+    this.launch = typeof options.launch === 'function' ? options.launch : null;
+    this.afterInit = typeof options.afterInit === 'function' ? options.afterInit : null;
     // 每次起进程之前先跑的一步（注册用户的进程用它装工具调用守卫）；抛错 = 这次不起进程
     this.beforeSpawn = typeof options.beforeSpawn === 'function' ? options.beforeSpawn : null;
     // 本机没登录时借号池槽位号的登录（_spawnAndInitialize）：true / false 强制开关，不给 = 真 agy 才借
@@ -178,7 +185,9 @@ export class AcpClient {
     this.pending = new Map();            // client request id -> { resolve, reject, timer, method }
     this.mountedSessions = new Map();    // sessionId -> live session snapshot in current process
     this.knownSessions = new Map();      // sessionId -> { cwd, mcpServers, systemPromptAppend, additionalDirectories, desiredConfig }
-    this.sessionLocks = new Map();       // sessionId -> Promise chain (per-session mutex)
+    this.sessionLocks = options.sessionLocks || new Map();       // sessionId -> Promise chain (per-session mutex)
+    // 同一个人有几个进程、共用一份会话数据时（../tenants.mjs）：要挂上一个会话之前先调，让它在别的进程里关掉；那几个进程共用上面这张锁表
+    this.beforeMount = typeof options.beforeMount === 'function' ? options.beforeMount : null;
     this.inflightLoads = new Map();      // sessionId -> Promise (coalesced concurrent session/load)
     this.turns = new Map();              // sessionId -> active turn handler
     this.loadCollectors = new Map();     // sessionId -> array of raw update msgs while session/load runs
@@ -682,7 +691,7 @@ export class AcpClient {
 
   // 真 agy、有数据目录的进程才借；测试里的假 agent（command）要显式 poolLogin:true
   _poolLoginEnabled() {
-    if (!this.dataDir) return false;
+    if (!this.dataDir || this.launch) return false;
     return this.poolLogin === true || (this.poolLogin !== false && !this.command);
   }
 
@@ -701,6 +710,23 @@ export class AcpClient {
     }
   }
 
+  // 记着「没登录」时再问一次 agy（状态接口用）：同时只问一次，隔 AUTH_RECHECK_GAP_MS 才再问；登录着、进程没起来都不问。
+  // 结论由 _handleLine 写进 authState，这里不抛错。force：用户点了「刷新」，不等间隔。
+  // 最多等 waitMs，请求本身留得更久：慢网络下这次没赶上，回来后下一次取状态就是新的
+  async recheckAuth({ force = false, waitMs = 1500 } = {}) {
+    if (this.authState !== 'logged_out' || !this.ready || !this.proc) return;
+    if (!this._authRecheck) {
+      if (!force && Date.now() - (this._authRecheckAt || 0) < AUTH_RECHECK_GAP_MS) return;
+      this._authRecheckAt = Date.now();
+      this._authRecheck = this._requestRaw('session/list', {}, 20_000)
+        .then(() => {}, () => {})
+        .finally(() => { this._authRecheck = null; });
+    }
+    let timer;
+    await Promise.race([this._authRecheck, new Promise((r) => { timer = setTimeout(r, waitMs); })]);
+    clearTimeout(timer);
+  }
+
   // 刚起、还没挂任何会话的进程：悄悄收掉，不算崩溃、不触发自动恢复（_handleProcessExit 见 this.proc 已换掉就不管）
   _discardFreshProcess() {
     const proc = this.proc;
@@ -717,7 +743,7 @@ export class AcpClient {
 
   async _spawnOnce(mySeq, fileStore = false) {
     // 守护进程放到独立空且只读的目录启动：既避免无工作区记录的历史会话混入真实项目，也确保误写 daemon-cwd 当场失败
-    prepareReadOnlyDaemonDir(this.daemonCwd);
+    if (!this.launch) prepareReadOnlyDaemonDir(this.daemonCwd);
     if (this.logFile) {
       try { mkdirSync(path.dirname(this.logFile), { recursive: true }); } catch {}
       if (!this.command) {
@@ -726,7 +752,8 @@ export class AcpClient {
     }
 
     if (this.dataDir && !this.command) {
-      try {
+      // 会话库在成员写得到的目录里时不在服务进程里打开（见 ../member/db.mjs）；那边也没有这种早期版本留下的旧格式
+      if (!this.launch) try {
         const fixed = repairShadowedConversations(this.dataDir);
         if (fixed.length) console.log(`[agy] 恢复 ${fixed.length} 个被空 .db 遮住的会话：${fixed.join(', ')}`);
       } catch {}
@@ -750,7 +777,7 @@ export class AcpClient {
     }
 
     let spawnEnv = this.env;
-    if (!this.command && process.env.AGY_NO_UPSTREAM !== '1') {
+    if (!this.command && !this.launch && process.env.AGY_NO_UPSTREAM !== '1') {
       const { ensureAgyUpstream } = await import('../pool/upstream.mjs');
       const upstreamUrl = await ensureAgyUpstream(this.upstreamScope);
       if (upstreamUrl) {
@@ -764,13 +791,14 @@ export class AcpClient {
 
     let proc;
     try {
-      proc = spawnAgyProcess(acpArgs, {
+      proc = this.launch ? await this.launch() : spawnAgyProcess(acpArgs, {
         cwd: this.daemonCwd || os.tmpdir(),
         env: spawnEnv,
         command: this.command,
         args: this.args,
       });
     } catch (err) {
+      if (this.launch) throw err;   // 沙箱里的：起不来的原因已经是给人看的话
       throw new Error('Antigravity ACP 启动失败：' + (err?.message || String(err)));
     }
 
@@ -800,6 +828,7 @@ export class AcpClient {
       this._handleProcessExit(proc, 'Antigravity ACP 进程错误：' + (err?.message || String(err)));
     });
     proc.once('close', (code, signal) => {
+      if (this.launch) noteAgyProcessGone(this.dataDir, proc);
       const tail = this.stderrTail.join('').trim().slice(-600);
       const detail = tail ? '：' + tail : '';
       const codeStr = code != null ? `（退出码 ${code}）` : (signal ? `（信号 ${signal}）` : '');
@@ -821,10 +850,14 @@ export class AcpClient {
       }
 
       this.initInfo = initResult;
+      if (this.afterInit) {
+        await this.afterInit(this);
+        if (mySeq !== this.bootSeq || this.proc !== proc) throw new Error('Antigravity ACP 启动已取消');
+      }
       this.ready = true;
       this.startedAt = Date.now();
       // 换了进程：之前转入后台的命令都随旧进程没了（见 proc-epoch.mjs）
-      noteAgyProcessStart(this.dataDir, this.startedAt);
+      noteAgyProcessStart(this.dataDir, this.startedAt, this.launch ? proc : null);
 
       // 只有连续稳定运行满窗口期才清零崩溃计数，避免启动即崩时因单条请求成功导致无限拉起
       clearTimeout(this.stableTimer);
@@ -1014,6 +1047,9 @@ export class AcpClient {
         }
         entry.reject(err);
       } else {
+        // 登录类报错可能只是令牌刷新、网络切换的一瞬间：不在这里改回来，「未登录」会一直挂到下次开会话
+        // 登出之前发的请求后到，不算数
+        if (this.authState === 'logged_out' && AUTH_PROOF_METHODS.has(entry.method) && msg.id >= (this._logoutBeforeId || 0)) this.authState = 'authed';
         entry.resolve(msg.result);
       }
       return;
@@ -1542,6 +1578,13 @@ export class AcpClient {
     }
   }
 
+  // 新会话的编号。成员在自己沙箱里跑的，说什么都不全信：它要拿来拼路径，不是那种编号就不认
+  _newSessionId(result) {
+    const id = String(result?.sessionId || '');
+    if (!id || (this.launch && !isAgySessionId(id))) throw new Error('Antigravity ACP 未返回 sessionId');
+    return id;
+  }
+
   async createSession({ cwd, mcpServers = [], systemPromptAppend = '', additionalDirectories = [], desiredConfig = {} } = {}) {
     const rawDir = cwd || os.homedir();
     const workDir = normalizeAgyPath(rawDir) || rawDir;
@@ -1567,8 +1610,7 @@ export class AcpClient {
       ...(meta ? { _meta: meta } : {}),
     }, 45_000);
 
-    const sessionId = String(result.sessionId || '');
-    if (!sessionId) throw new Error('Antigravity ACP 未返回 sessionId');
+    const sessionId = this._newSessionId(result);
 
     this.rememberSession(sessionId, {
       cwd: workDir,
@@ -1618,8 +1660,7 @@ export class AcpClient {
         mcpServers,
         ...(meta ? { _meta: meta } : {}),
       }, 45_000);
-      const sessionId = String(result.sessionId || '');
-      if (!sessionId) throw new Error('Antigravity ACP 未返回 sessionId');
+      const sessionId = this._newSessionId(result);
       this.rememberSession(sessionId, {
         cwd: workDir, forceCwd: true, mcpServers, systemPromptAppend, additionalDirectories,
       });
@@ -1777,6 +1818,7 @@ export class AcpClient {
       return this.mountedSessions.get(id);
     }
 
+    if (this.beforeMount) await this.beforeMount(this, id);
     const rawDir = known.cwd || opts.cwd || os.homedir();
     const workDir = normalizeAgyPath(rawDir) || rawDir;
     const meta = buildAntigravityMeta({
@@ -1895,7 +1937,7 @@ export class AcpClient {
         if (this.turns.has(id)) {
           throw Object.assign(new Error('该会话正在生成回复，请连接实时输出'), { status: 409 });
         }
-      }
+      } else if (this.beforeMount) await this.beforeMount(this, id);
 
       const collected = [];
       this.loadCollectors.set(id, collected);
@@ -2084,13 +2126,31 @@ export class AcpClient {
   async closeSession(sessionId) {
     const id = String(sessionId || '');
     if (!id) return;
+    return this._withSessionLock(id, () => this.closeUnlocked(id));
+  }
+
+  /** 同 closeSession，调用方已经拿着这个会话的锁。 */
+  async closeUnlocked(id) {
+    if (!this.mountedSessions.has(id)) return;
+    try {
+      await this.request('session/close', { sessionId: id }, 10_000);
+    } finally {
+      this.mountedSessions.delete(id);
+    }
+  }
+
+  /** 在一个挂着、空闲的会话里发官方支持的 /usage（不跑模型、不进会话记录），回它答的那段文字；会话正忙、没挂着回 ''。 */
+  async readUsage(sessionId, timeoutMs = 15_000) {
+    const id = String(sessionId || ''), free = () => this.ready && this.mountedSessions.has(id) && !this.turns.has(id);
+    if (!free()) return '';
     return this._withSessionLock(id, async () => {
-      if (!this.mountedSessions.has(id)) return;
+      if (!free()) return '';
+      const got = [];
+      this.loadCollectors.set(id, got);   // 有收集器在，这几条不会记进会话历史
       try {
-        await this.request('session/close', { sessionId: id }, 10_000);
-      } finally {
-        this.mountedSessions.delete(id);
-      }
+        await this._requestRaw('session/prompt', { sessionId: id, prompt: [{ type: 'text', text: '/usage' }] }, timeoutMs);
+      } finally { if (this.loadCollectors.get(id) === got) this.loadCollectors.delete(id); }
+      return got.map((m) => (m.params.update.sessionUpdate === 'agent_message_chunk' ? String(m.params.update.content?.text || '') : '')).join('');
     });
   }
 
@@ -2121,6 +2181,7 @@ export class AcpClient {
   async logout() {
     if (!this.ready || !this.proc) await this.ensureStarted();
     await this.request('logout', {}, 15_000);
+    this._logoutBeforeId = this.nextId;
     this.authState = 'logged_out';
     this.lastTier = null;
     return { ok: true };
@@ -2240,6 +2301,7 @@ export class AcpClient {
             errorMsg,
             usage: sumUsage(turn.usageParts) || promptResult?.usage || null,
             contextUsage: mountedNow?.usage || null,
+            historyBase: turn.historyBase ?? null,   // 会话历史里从第几条起是这一轮的
           });
         },
         abort: () => {
@@ -2325,7 +2387,7 @@ export class AcpClient {
       turn.historyBase = hist.length;
       for (const block of (Array.isArray(promptBlocks) ? promptBlocks : [])) {
         if (block?.type !== 'text' && block?.type !== 'image') continue;
-        hist.push({ params: { sessionId: activeId, update: { sessionUpdate: 'user_message_chunk', content: block } } });
+        hist.push({ params: { sessionId: activeId, update: { sessionUpdate: 'user_message_chunk', turn: `m${turn.historyBase}`, content: block } } });
       }
     }
 
@@ -2542,7 +2604,7 @@ export class AcpClient {
     if (!keepPendingIdleRestart) {
       this.pendingIdleRestart = false;
       this.pendingIdleRemount = false;
-      unlockDaemonDir(this.daemonCwd);
+      if (!this.launch) unlockDaemonDir(this.daemonCwd);
     }
     this.shuttingDown = true;
     this.bootSeq++;

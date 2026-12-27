@@ -47,10 +47,12 @@ const STUBS = {
   'lib/lastKnown.js': `export const kept = new Map(); export const recall = () => undefined;
     export const remember = (k, v) => { kept.set(k, JSON.parse(JSON.stringify(v))); }; export const forget = (k) => { kept.delete(k); };`,
   'lib/state.svelte.js': `export const me = { kind: 'admin' };`,
+  'lib/whoChange.svelte.js': 'export const onWhoChange = () => {};',
   'lib/i18n.js': `const fill = (s, v) => String(s).replace(/\\{(\\w+)\\}/g, (m, k) => (v && k in v ? v[k] : m));
     export const t = (s, v) => fill(s, v); export const tr = (s) => (s == null ? '' : String(s));
     export const isEn = () => false;`,
   'lib/providerLogos.js': readFileSync(join(webRoot, 'src', 'lib', 'providerLogos.js'), 'utf8'),
+  'lib/latestRead.js': readFileSync(join(webRoot, 'src', 'lib', 'latestRead.js'), 'utf8'),
   'modules/studio/settingsRegistry.js': readFileSync(join(here, 'settingsRegistry.js'), 'utf8').replaceAll('../../../../src/config/studio-settings.mjs', registryUrl),
   'modules/studio/icons.js': readFileSync(join(here, 'icons.js'), 'utf8'),   // 种类字形（设置页与 Studio 共用一套线稿）
 };

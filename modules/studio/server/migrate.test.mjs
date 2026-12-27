@@ -57,7 +57,7 @@ test('重复导入：就地更新、不重复建；用户关掉的模型与改�
 });
 
 test('收编进模型中心的导入服务：重新导入整项跳过，Key 与模型清单不变、不另建；地址改成中转站后照样认得', async () => {
-  const H = await import('./hub-bridge.mjs');
+  const B = await import('./hub-bridge.mjs'), H = { ...B, ...B.hub };
   H._setSchemaRefreshForTests(() => {});   // 不真去刷 schema
   const REF = 'h-000000aa';
   const or = P.listProviders('admin').find((p) => p.preset === 'openrouter' && p.importedFrom === 'vertex');

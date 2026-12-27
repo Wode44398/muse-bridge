@@ -5,11 +5,10 @@
   // 与 RefusalBand 同槽同形（输入框上方 aux band）；没有扣着的消息就什么都不渲染。只有主机管理员有这条通道。
   import { session } from '../../lib/state.svelte.js';
   import { collab, loadPeerHolds, resolvePeerHolds } from '../../lib/sessionFamily.svelte.js';
-  import { IS_CSNAP } from '../../lib/csnap.js';
   import { t, tr, isEn } from '../../lib/i18n.js';
   import { bandIn, bandOut } from '../../lib/transitions.js';
 
-  $effect(() => { if (session.id && !IS_CSNAP) loadPeerHolds(session.id); });
+  $effect(() => { if (session.id) loadPeerHolds(session.id); });
   const items = $derived(session.id ? collab.holds[session.id] || [] : []);
   const srcOf = (x) => (x.source === 'desktop' ? t('Claude Desktop 会话') : x.source === 'terminal' ? t('终端会话') : t('另一个 Claude 会话'));
   // 不是设置「暂存等我确认」扣下的、而是 CLI 按权限模式自己扣的（设置「跟随 Claude 默认」）：说一句为什么
@@ -33,7 +32,7 @@
   }
 </script>
 
-{#if items.length && !IS_CSNAP}
+{#if items.length}
   <div class="band" in:bandIn out:bandOut role="status" aria-live="polite">
     <div class="band-main">
       <span class="band-msg">{msg}</span>

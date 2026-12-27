@@ -8,12 +8,13 @@ import { cs } from '../../../lib/claudeSettings.svelte.js';
 import { pluginPanels, panelTitle } from '../../../lib/pluginPanels.svelte.js';
 import { label as csLabel, visible } from '../../../lib/claudeSettingsView.js';
 import { collabTouchIndex } from '../collab/store.svelte.js';
+import { perf, perfSupported } from '../../../lib/perf/watch.svelte.js';
 
 // 每条附带的同义词（中英混搜：「压缩」「compact」都能搜到）
 const KW = {
   permissionMode: '权限 permission bypass 计划 plan', replyLanguage: '语言 language', compactFrac: '上下文 压缩 compact auto',   // i18n-ignore 搜索用的同义词，不显示
   enableWorkflows: '工作流 workflow 并行', cacheExpiry: '提示缓存 prompt cache', debugMode: '调试 debug', allowBypass: '绕过 bypass 危险',   // i18n-ignore 搜索用的同义词，不显示
-  autoContinueOnLimit: '限额 额度 继续 limit', autoResumeOnRestart: '重启 续跑 restart', keepAwake: '唤醒 睡眠 sleep awake',   // i18n-ignore 搜索用的同义词，不显示
+  autoContinueOnLimit: '限额 额度 继续 limit', autoResumeOnRestart: '重启 续跑 restart', autoResumeOnNetwork: '断网 网络 续跑 network', keepAwake: '唤醒 睡眠 sleep awake',   // i18n-ignore 搜索用的同义词，不显示
   attribution: '署名 co-authored', autoFixPullRequests: 'PR CI 拉取请求',   // i18n-ignore 搜索用的同义词，不显示
 };
 
@@ -22,7 +23,9 @@ export function buildIndex(S) {
   const add = (l, stack, o = {}) => { if (l) out.push({ l, stack, path: o.path || [], k: o.k || '', kw: o.kw || '', titles: o.titles || null }); };
   const cl = (key, stack, path) => { if (visible(key)) add(csLabel(key), stack, { path, k: key, kw: KW[key] || '' }); };
 
-  add(me.kind === 'none' ? t('登录') : t('账户'), ['account'], { kw: t('登录 退出登录 修改密码 切换账号 扫一扫 我的文件夹') });
+  add(me.kind === 'none' ? t('登录') : t('账户'), ['account'], { kw: t('登录 退出登录 修改密码 切换账号 头像 名称 用量') });
+
+  if (S.dev.devRow) add(t('我的设备'), ['devices'], { kw: t('电脑 端口转发') });
 
   // —— 分页 ——
   for (const tile of S.ov.tiles) {
@@ -56,7 +59,7 @@ export function buildIndex(S) {
       for (const k of ['notifyPermission', 'notifyQuestion', 'notifyTaskComplete', 'notifyError']) cl(k, nt, np);
       const adv = [...root, 'cl-adv'], ap = [...P, t('高级')];
       add(t('高级'), adv, { path: P });
-      for (const k of ['allowBypass', 'allowAutoMode', 'allowMemberAutoMode', 'autoContinueOnLimit', 'autoResumeOnRestart', 'keepAwake', 'keepAwakeOnBattery', 'debugMode']) cl(k, adv, ap);
+      for (const k of ['allowBypass', 'allowAutoMode', 'allowMemberAutoMode', 'autoContinueOnLimit', 'autoResumeOnRestart', 'autoResumeOnNetwork', 'keepAwake', 'keepAwakeOnBattery', 'debugMode']) cl(k, adv, ap);
       if (cs.shell) add(t('使用 worktree'), adv, { path: ap, k: 'worktree', kw: 'worktree' });
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'codex' && tile.st.why !== 'install') {
@@ -77,7 +80,7 @@ export function buildIndex(S) {
       sub('cx:g:look', t('外观'), [[t('吉祥物'), 'pet'], [t('输出时触感反馈'), 'haptics'], [t('简略信息流'), 'brief', t('工具调用 分组 折叠 工作记录')],
         [t('输入建议'), 'promptSuggestions', t('提示词 预测 下一句 Tab 补全 填入')],
         [t('本轮 Token 消耗'), 'tokenUsage', t('用量')], [t('Token 平均输出速度'), 'tokenSpeed', 'tok/s']]);
-      if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('目标'), 'goals'], [t('进程空闲超时'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
+      if (me.kind === 'admin') sub('cx:g:adv', t('高级'), [[t('请求用户输入'), 'askuser'], [t('提问后等待回答'), 'askwait'], [t('目标'), 'goals'], [t('进程空闲超时'), 'idle'], [t('已归档的对话'), 'archived']], t('实验 进程'));
       if (me.kind === 'admin') add(t('运行组件'), root, { path: P, k: 'harness', kw: t('版本 更新 升级 检查更新 version update runtime') });
     } else if (tile.id === 'agy' && tile.st.why !== 'install') {
       const root = ['ag-agy'];
@@ -122,17 +125,17 @@ export function buildIndex(S) {
   add(t('语言'), ['general', 'language'], { path: [...dv, t('通用')], kw: 'language english 中文' });   // i18n-ignore 搜索用的同义词
   add(t('通知'), ['general', 'notify'], { path: [...dv, t('通用')], kw: t('提示音 振动 横幅') });
   add(t('加载原图'), ['general'], { path: [...dv, t('通用')], k: 'fullres' });
+  if (perfSupported() && (pluginOn('perf-watch') || perf.on)) add(t('性能监控'), ['general'], { path: [...dv, t('通用')], kw: t('耗电 卡顿 发热') });
   add(t('外观'), ['appearance'], { path: dv, kw: t('深色 明亮 浅色 主题 dark') });
   if (!S.single) add(t('主页'), ['home'], { path: dv, kw: t('入口 排序') });
   if (!S.single && pluginOn('wallpapers')) add(t('壁纸'), ['appearance'], { path: [...dv, t('外观')], kw: t('背景 空间 景深 上传 相册 流体 参数 月尘 颗粒 光束') });
   if (me.kind !== 'none') add(t('页面权限'), ['page-grants'], { path: dv });
   if (S.dev.phoneRow) add(t('手机操控'), ['phone'], { path: dv });
-  if (S.dev.devRow) add(t('设备'), ['devices'], { path: dv, kw: t('电脑 端口转发') });
 
   // —— 服务器 ——
   if (S.srv.shown) {
     const sv = [t('服务器')];
-    if (S.srvAdmin.ok) add(t('服务状态'), null, { path: sv, kw: t('控制台 进程 日志 重启'), k: 'console:overview' });
+    if (S.srvAdmin.ok) add(t('服务器管理'), null, { path: sv, kw: t('服务状态 运行与网络 服务端 控制台 进程 日志 重启'), k: 'console:' });
     if (S.srv.membersShown) add(t('成员与额度'), ['srv-members'], { path: sv, kw: t('用户 成员 邀请码 注册 额度') });
     if (ags.policyOk && ags.multiUser) {
       const mp = [...sv, t('成员与额度')];
@@ -141,10 +144,11 @@ export function buildIndex(S) {
     }
     if (S.srv.vault) add(t('默认文件夹'), ['srv-folder'], { path: sv, kw: t('工作空间 vault 目录 文件夹 路径') });
     if (S.ext.ok) add(t('扩展'), ['extensions'], { path: sv, kw: t('技能 插件 连接器 MCP 功能扩展') });
-    if (S.srvAdmin.ok) add(t('公网访问'), null, { path: sv, kw: t('隧道 tunnel 域名 公网'), k: 'console:control' });
+    if (S.srvAdmin.ok) add(t('公网访问'), null, { path: sv, kw: t('隧道 tunnel 域名 公网地址 对外地址 运行与网络 服务控制'), k: 'console:control:public' });
+    if (S.srvAdmin.ok) add(t('线路管理'), null, { path: sv, kw: t('线路 备用线路 公网 域名 反向代理 证书 测速 分享链接'), k: 'console:control:lines' });
   }
   if (pluginOn('feedback')) add(t('提交反馈'), null, { k: 'feedback' });
-  add(t('关于'), ['about'], { kw: t('版本 更新 服务器地址 下载') });
+  add(t('关于'), ['about'], { kw: t('版本 更新 服务器地址 线路 公网地址 添加设备 扫码切换服务器 扫码登录 扫码连接 二维码 运行时长 后端 下载') });
   add(t('更新日志'), ['about', 'changelog'], { path: [t('关于')], kw: t('版本 更新内容 改了什么 新功能 版本历史') });
   return out;
 }

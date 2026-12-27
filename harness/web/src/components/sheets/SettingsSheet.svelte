@@ -501,7 +501,7 @@
       <p class="meta" title="{app.info.shell} · {app.info.workspace}">{app.info.shell} · <bdi>{app.info.workspace}</bdi></p>
       {#if sha || proto}
         <p class="meta">
-          {#if sha}{t("服务端 {sha}", { sha })}{/if}{#if sha && proto}&nbsp;·&nbsp;{/if}{#if proto}{t("协议 {n}", { n: proto })}{/if}
+          {#if sha}{t("服务器 {sha}", { sha })}{/if}{#if sha && proto}&nbsp;·&nbsp;{/if}{#if proto}{t("协议 {n}", { n: proto })}{/if}
         </p>
       {/if}
     {/if}

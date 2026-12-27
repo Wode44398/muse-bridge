@@ -28,7 +28,7 @@ export function createPanelMenus(P) {
     if (P.pcAvail) {
       for (const loc of P.desktopLocations) dev.push({ label: tr(loc.name), icon: locIconOf(loc.id === 'primary' ? 'pc' : 'drive'), checked: P.pcLocal && !P.pcHome && loc.id === P.desktopLocationId, onclick: () => P.goPcLoc(loc.id) });
       dev.push({ label: P.desktopLocations.length ? t('管理位置…') : t('此电脑'), icon: locIconOf('pc'), checked: P.pcLocal && P.pcHome, onclick: () => P.pickWs('local', { home: true }) });
-    } else if (P.localAvail && !P.guest && !P.readonly && !P.wsPick) {
+    } else if (P.localAvail && !P.readonly && !P.wsPick) {
       const at = P.isLocal ? P.stack[1]?.path ?? '' : null;
       if (P.multiRoot) for (const r of P.roots) dev.push({ label: r.name, icon: r.mode === 'all' ? locIconOf('phone') : G.folder, checked: at === r.id, onclick: () => P.goLocal(r.id) });
       dev.push({ label: P.multiRoot && P.roots.length ? t('管理位置…') : t('此手机'), icon: locIconOf('phone'), checked: P.isLocal && (!P.multiRoot || !P.roots.length || at === ''), onclick: () => P.pickWs('local', { home: true }) });
@@ -106,8 +106,8 @@ export function createPanelMenus(P) {
     const it = list[0], multi = list.length > 1;
     const act = (k) => () => P.itemAct(k, list);
     const writable = !P.readonly;
-    const canAi = writable && !P.guest && !P.wsPick && (!P.desktopExtra || P.pcLocal) && !(P.isLocal && list.some((x) => x.isDir));
-    const canLink = writable && !P.guest && !P.wsPick && !P.isLocal && !P.desktopExtra && pluginOn('share');
+    const canAi = writable && !P.wsPick && (!P.desktopExtra || P.pcLocal) && !(P.isLocal && list.some((x) => x.isDir));
+    const canLink = writable && !P.wsPick && !P.isLocal && !P.desktopExtra && pluginOn('share');
     const canMove = (!P.isLocal || P.localOps.move) && writable, canCopy = (!P.isLocal || P.localOps.copy) && writable;
     const canDel = (!P.isLocal || P.localOps.del) && writable;
     const del = canDel ? [{ sep: true }, { label: P.trashing ? (multi ? t('移动 {n} 项到回收站', { n: list.length }) : t('移到回收站')) : (multi ? t('删除 {n} 项', { n: list.length }) : t('删除')), icon: G.trash, danger: true, onclick: act('delete') }] : [];
@@ -144,7 +144,7 @@ export function createPanelMenus(P) {
       L.push({ label: t('显示简介'), icon: G.info, onclick: act('info') });
       return { hero, cap: hero ? '' : it.name, quick, items: [...L, ...del] };
     }
-    const sysShare = writable && !P.guest && !P.desktopNative && P.canShare && !it.isDir;
+    const sysShare = writable && !P.desktopNative && P.canShare && !it.isDir;
     const canRename = (!P.isLocal || P.localOps.rename) && writable;
     const canDl = !it.isDir && !P.isLocal;
     // 快捷格最多四个，按用得多的排；放不下的落到列表里

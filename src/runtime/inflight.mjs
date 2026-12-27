@@ -18,7 +18,7 @@
 //
 // 2026-10-28 起台账还记着这一轮的请求（replay：身份头 + 请求体，与限额续跑同一个形状）、身份数据目录与
 // 「这是第几次自动续跑」，外加每分钟一次心跳（beat）：启动时 restart-resume.mjs 据此替用户把被中断的轮
-// 接着跑下去（设置「服务意外重启时 › 自动继续被中断的对话」）。身份头和 claude-limit-resume.json 同级，
+// 接着跑下去（设置「服务器意外重启时 › 自动继续被中断的对话」）。身份头和 claude-limit-resume.json 同级，
 // 文件已 gitignore，不出本机；interrupted-runs.json 只记显示用的字段，不带它。
 
 import { existsSync, readFileSync, writeFileSync, appendFileSync, openSync, readSync, fstatSync, closeSync, renameSync } from 'node:fs';
@@ -27,7 +27,7 @@ import crypto from 'node:crypto';
 import { sessionPaths } from './paths.mjs';
 
 const MARK = 'bridge_interrupted';
-const NOTE = '⚠️ 这一轮没跑完：bridge 服务进程在它执行到一半时退出了（崩溃或重启），本轮被中断。'
+const NOTE = '⚠️ 这一轮没跑完：服务器在它执行到一半时退出了（崩溃或重启），本轮被中断。'
   + '已经落盘的文件和已经写进记录的内容都还在——说一句「继续」就能从这里接着往下做。';
 // 尾部读多少字节够找到最后一条记录。单条记录再大（含大段 tool_result）也远不到这个量级。
 const TAIL_BYTES = 512 * 1024;
@@ -86,7 +86,7 @@ function slimReplay(rp) {
 }
 
 // rec: { key, sessionId, userText, startedAt, cwd, configDir, agent, dataDir, replay, resume, familyProbe }
-//   replay  这一轮的 /api/chat 请求（claude.mjs 的 limitReplay；快照访客 / 预热没有）
+//   replay  这一轮的 /api/chat 请求（claude.mjs 的 limitReplay；插件沙箱 / 预热没有）
 //   resume  这一轮本身是第几次「重启后自动续跑」（人发的 = 0）
 //   familyProbe  可省：() => { from, calls, user? } | null，这一轮是哪些会话派的 / 插过话的（落盘时现取，见 withFamily）
 export function beginInflight(rec) {
@@ -149,8 +149,8 @@ export function interruptedRunsOf(key) {
 }
 export const INTERRUPT_NOTE = NOTE;
 // 排上了重启后自动续跑（restart-resume.mjs）时 attach 回的那句：别让人以为还得自己说「继续」。
-export const RESUMING_NOTE = '⚠️ 这一轮没跑完：bridge 服务进程在它执行到一半时退出了（崩溃或重启）。'
-  + '服务已经恢复，马上会自动让 Claude 从中断的地方接着做。';
+export const RESUMING_NOTE = '⚠️ 这一轮没跑完：服务器在它执行到一半时退出了（崩溃或重启）。'
+  + '服务器已经恢复，马上会自动让 Claude 从中断的地方接着做。';
 
 // 前端已经看到并收敛过了就可以清掉——避免同一条中断在每次 attach 都再播一遍。
 export function clearInterrupted(key, sessionId) {

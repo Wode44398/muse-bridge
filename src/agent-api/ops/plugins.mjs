@@ -35,7 +35,7 @@ defineOp({
     '每项：id、name、description、category（network / agent-tools / automation / sharing / devices / integration / appearance / system / agent / third-party）、',
     'source（builtin 内置 | module agent 扩展 | installed 装的 | local 本机开发目录）、enabled（该不该开）、active（此刻在不在跑）、',
     'status（active / disabled / blocked 缺依赖 / error）、error、problems（存着的配置哪几项坏了、已退回默认值）、',
-    'locked（不能在这里关：核心或 agent 扩展，后者在 Agent 页开关）、restart（改了要重启服务端才生效）、pendingRestart、',
+    'locked（不能在这里关：核心或 agent 扩展，后者在 Agent 页开关）、restart（改了要重启服务器才生效）、pendingRestart、',
     'requires、schema（配置项：type / default / desc / enum…）、config（当前配置，secret 打码）。restartPending 为 true 表示有改动等重启。',
   ].join(''),
   need: ['server.manage'],
@@ -91,7 +91,7 @@ defineOp({
 
 defineOp({
   name: 'plugins.toggle', title: '打开 / 关闭一个插件',
-  desc: '热插件当场生效（路由、Claude 工具、后台任务一并挂上 / 摘下）；restart 为 true 的只落盘，重启服务端后生效。'
+  desc: '热插件当场生效（路由、Claude 工具、后台任务一并挂上 / 摘下）；restart 为 true 的只落盘，重启服务器后生效。'
     + '关掉一个插件会连带停掉依赖它的插件。关掉用户正在用的功能前先问用户。',
   access: 'write', need: ['server.manage'],
   params: {
@@ -184,7 +184,7 @@ defineOp({
 defineOp({
   name: 'plugins.market_install', title: '从插件市场（官方 / 社区）装 / 更新插件',
   desc: '下载、校验（签名 + sha256）并安装；已装的就是更新。builtin 条目 = 装内置功能的市场版（盖住内置实现，起不来会自动退回内置版）。'
-    + 'version 不填 = 这台 bridge 能装的最新版。更新只提示不自动装：用户没点名要装 / 更新时先跟用户确认。restart 插件装完要重启服务端才换上。'
+    + 'version 不填 = 这台 bridge 能装的最新版。更新只提示不自动装：用户没点名要装 / 更新时先跟用户确认。restart 插件装完要重启服务器才换上。'
     + '社区插件用 channel=community：没有人工审核；kind=server 的会在这台服务器上以 bridge 全部权限运行，必须先把作者、检测到的能力原样告诉用户、用户明确同意后才带 ack=true，否则报 needAck。',
   access: 'danger', need: ['server.manage'],
   params: {
@@ -221,7 +221,7 @@ defineOp({
 
 defineOp({
   name: 'plugins.restore_builtin', title: '内置功能恢复内置版',
-  desc: '把内置功能的市场版移进回收区、换回随程序发布的内置实现；同一个市场版本之后不再提示更新。restart 插件要重启服务端才换回。',
+  desc: '把内置功能的市场版移进回收区、换回随程序发布的内置实现；同一个市场版本之后不再提示更新。restart 插件要重启服务器才换回。',
   access: 'write', need: ['server.manage'],
   params: { id: { type: 'string', required: true, desc: '内置功能的插件 id' } },
   handler: (ctx, args) => wrap(async () => {

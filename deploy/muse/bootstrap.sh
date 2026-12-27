@@ -357,6 +357,9 @@ apply_bridge_declarations() {
   set_bridge_env BRIDGE_HEAP_SNAPSHOT 0
   # Chromium 在 VM 上没有沙箱、起不来：dimensio 不给浏览器工具
   set_bridge_env DIMENSIO_BROWSER off
+  # 成员沙箱（bridge 12 起，Linux）靠非特权命名空间，这台 VM 的内核禁了、又没法加 AppArmor 规则（NOTES.md），开了自检必不过，
+  # 而自检不过时成员的进程一律不启动。写成停用：界面上的开关变成不可更改，成员照旧按逻辑隔离用
+  set_bridge_env BRIDGE_MEMBER_BOX 0
   # Antigravity（agy）和 Codex 是可选的、默认不开：没选时不列（install.sh 同时写 BRIDGE_MODULES_SKIP 让服务端当它没装），
   # 免得扩展中心里出现一个打开了才发现没装的入口。选了（--agents …,agy,codex / set-agents …）才列
   set_bridge_env BRIDGE_MODULES_HIDE "$(modules_hide_for "$AGENTS")"

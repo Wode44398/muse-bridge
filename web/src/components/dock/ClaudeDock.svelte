@@ -2,9 +2,9 @@
   // Claude 分页的工作区：统一外壳（Workbench）+ Claude 自己的三样——
   //   顶带用官方桌面版同款的工具开关组（DockToolBar：工作区收着时它挂在这一格右上角，展开后坐进外壳的带里）；
   //   专属卡「任务」与插件的工作台标签；卡片可以拖出 app 成独立窗口（卡片窗口 = SoloPage 的 card 形态）。
-  // 聊天快照页（SnapPage）、独立对话窗（SoloPage）也挂这一份。
+  // 独立对话窗（SoloPage）也挂这一份。
   import { ui, session } from '../../lib/state.svelte.js';
-  import { claudeHost, claudeTools, dockSnapMode, browserMountedNow } from '../../lib/dock.svelte.js';
+  import { claudeHost, claudeTools, browserMountedNow } from '../../lib/dock.svelte.js';
   import { toolAllowed } from '../../lib/dock/tools.js';
   import { workbenchByKey } from '../../lib/pluginUi.svelte.js';
   import { bgHoldNow } from '../../lib/chat.svelte.js';
@@ -23,12 +23,11 @@
   // rowW / planRef：原样交给外壳（这一行马上要多宽、工作区将要占多宽），见 Workbench 的说明
   let { wide = false, overlay = false, multi = false, toolsClose = null, card = '', rowW = 0, planRef = null } = $props();
   const dock = claudeHost.state;
-  const snap = $derived(dockSnapMode());
 
   // 本轮挂起等后台任务 → 「任务」亮提示点；浏览器 = 状态灯（这个对话的浏览器里有标签就亮，看着也亮）
   const bgLive = $derived(!!bgHoldNow());
   const tools = $derived(claudeTools()
-    .filter((x) => toolAllowed(x, claudeHost, { snap }))
+    .filter((x) => toolAllowed(x, claudeHost))
     .map((x) => (x.key === 'browser' ? { ...x, lamp: browserMountedNow() }
       : x.key === 'term' ? { ...x, live: dock.termLive }
       : x.key === 'tasks' ? { ...x, live: bgLive } : x)));
@@ -69,9 +68,9 @@
   {/if}
 {/snippet}
 
-<Workbench host={claudeHost} {tools} {wide} {overlay} {multi} {card} {rowW} {planRef} skin="claude" mobile="sheet" {snap}
-  band={wide ? band : null} {panel} popOut={snap ? null : popOut} onCardBack={cardBack}
-  keysOn={ui.screen === 'claude'} pageActive={Boolean(card || snap || IS_SOLO) || ui.screen === 'claude'} {onShown} />
+<Workbench host={claudeHost} {tools} {wide} {overlay} {multi} {card} {rowW} {planRef} skin="claude" mobile="sheet"
+  band={wide ? band : null} {panel} {popOut} onCardBack={cardBack}
+  keysOn={ui.screen === 'claude'} pageActive={Boolean(card || IS_SOLO) || ui.screen === 'claude'} {onShown} />
 
 <style>
   .gone { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; padding: 0 24px; text-align: center; line-height: 1.7; }

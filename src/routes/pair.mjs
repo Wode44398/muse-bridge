@@ -12,8 +12,7 @@
 // claim 也没用——没有已登录的手机确认，票永远不会 approved。票全在内存里（3 分钟未确认即
 // 过期；确认后 60 秒内不领取也作废，铸出的 user 会话一并删掉），重启即清零。
 //
-// 手机侧身份必须是真登录态（admin / user）：share / snap 这类能力 token 身份不能替网页登录——
-// 本模块只拿不带 resolveSnap 的 identify，snap token 解析成 none 自然 401。
+// 手机侧身份必须是真登录态（admin / user）：share 这类能力 token 身份不能替网页登录。
 //
 // 后半是方向相反的「扫码配对」（开源路线 S1-2）：已登录的一方（桌面客户端完成页、设置「连接与更新」、控制台、终端）
 // 出示二维码 + 8 位数字配对码，还没登录的手机扫码 / 手输换到自己的长期会话（票仓与安全规则见 runtime/pair-connect.mjs）：
@@ -32,7 +31,7 @@ import { createConnectStore, connectUrl, pickOrigin, fmtCode, readPairAudit, CON
 import { qrSvg } from '../runtime/qr.mjs';
 import { serverAddress } from '../runtime/server-address.mjs';
 import { hostSecretOk, isLocalDirect } from '../runtime/host-secret.mjs';
-import { PUBLIC_ORIGIN, PUBLIC_ALT_ORIGINS, NO_AUTH, PORT, DEPLOY } from '../config/index.mjs';
+import { PUBLIC_ORIGIN, publicAltOrigins, NO_AUTH, PORT, DEPLOY } from '../config/index.mjs';
 import { lanCandidates } from './app-update.mjs';
 
 const PENDING_TTL = 3 * 60 * 1000;   // 二维码有效期
@@ -213,7 +212,7 @@ export function registerPairRoutes(router, {
     if (t.status !== 'pending' && t.status !== 'scanned') return json(res, 409, { error: '此二维码已被使用' });
     let cred;
     if (id.kind === 'admin') {
-      if (!adminGen) return json(res, 500, { error: '服务端未配置访问令牌' });
+      if (!adminGen) return json(res, 500, { error: '服务器未配置访问令牌' });
       cred = { kind: 'admin', user: null, token: users.createAdminSession({ gen: adminGen, label: describeClient(t.ua) + '（扫码登录）', ip: t.ip }) };
     } else {
       cred = { kind: 'user', user: id.user, token: users.createSession(id.user) };
@@ -248,7 +247,7 @@ export function registerPairRoutes(router, {
 
   // ═══ 扫码配对（电脑出码、手机扫码换自己的会话）═══
 
-  // 出示方：管理员（主令牌 / 管理员会话）或普通账号。分享桶、聊天快照这类能力身份出不了码（identify 不带 resolveSnap；share 不是 admin/user）。
+  // 出示方：管理员（主令牌 / 管理员会话）或普通账号。分享桶这类能力身份出不了码（不是 admin/user）。
   // 另认本机命令行（`node src/cli.mjs pair`，s1-linux 线 src/cli/access.mjs）：回环直连、不带任何代理头、Bearer 主机密钥
   // （config.json 的 remotePcSecret）——config.json 只存了令牌哈希时命令行拿不到明文主令牌，就靠它；当管理员出码。
   // sid = 出示方这次登录的会话 id：票绑在它上面——这次登录被退出 / 吊销 / 改密码踢掉后，3 分钟内领到的票也跟着作废
@@ -344,7 +343,7 @@ export function registerPairRoutes(router, {
     const body = await parse(req);
     const ok = connect.revoke(String(body.id || ''), owner, revokeSession);
     // 过了 10 分钟（票已清掉）：告诉他去哪收回——管理员会话在控制台逐个吊销；账号会话改一次密码，别的设备全部下线
-    if (!ok) return json(res, 409, { error: owner.kind === 'admin' ? '本次配对已无法撤销。请在「管理员登录」或「设备」中吊销该设备。' : '本次配对已无法撤销。请在「设置 › 账户」中修改密码，其他设备上的登录将全部失效。' });
+    if (!ok) return json(res, 409, { error: owner.kind === 'admin' ? '本次配对已无法撤销。请在「服务器管理」的「管理员登录」或「全部成员设备」中吊销该设备。' : '本次配对已无法撤销。请在「设置 › 账户」中修改密码，其他设备上的登录将全部失效。' });
     console.log('[pair] connect session revoked by ' + (owner.kind === 'admin' ? 'admin' : owner.user));
     json(res, 200, { ok: true });
   });
@@ -367,7 +366,7 @@ export function registerPairRoutes(router, {
     const c = r.cred;
     console.log(`[pair] connect: ${c.kind === 'admin' ? 'admin' : c.user} session issued to ${device} (${ip})`);
     let address = null;
-    try { address = serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan: c.kind === 'admin' ? lanFor(r.owner) : null, alt: PUBLIC_ALT_ORIGINS }); } catch {}
+    try { address = serverAddress().snapshot({ publicOrigin: PUBLIC_ORIGIN || '', lan: c.kind === 'admin' ? lanFor(r.owner) : null, alt: publicAltOrigins() }); } catch {}
     const cookies = [c.kind === 'admin' ? authCookie(req, c.token) : userCookie(req, c.token)];
     if (prev) {
       const n = dropPrevious(prev, c.token);

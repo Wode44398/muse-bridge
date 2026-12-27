@@ -32,7 +32,7 @@
   import { uploadToChat as hxUploadToChat, attachUp as hxAttachUp, chatKey as hxChatKey } from '@hx/lib/attach.svelte.ts';
   import { sessionRefOf, dtHasSessionRef, readSessionDT, fetchQuote, foreignRowDnd, foreignFingerLift, parseChatRefName } from '../lib/sessionRef.svelte.js';
   import { pointer } from '../lib/layout.svelte.js';
-  import { hub, hubUi, loadHub, openModelHub, openHubSheet } from '../lib/modelHub.svelte.js';
+  import { hub, hubOpen, hubUi, loadHub, openModelHub, openHubSheet } from '../lib/modelHub.svelte.js';
   import { adoptDimensioService } from '../lib/modelHubAdopt.js';   // hubUi.sheet：App 根上模型中心浮层的开合
   import { ds } from '../lib/dimensioSettings.svelte.js';
   import { openAgentSession, registerPageSession } from '../lib/collab/open.js';
@@ -249,7 +249,7 @@
     return () => clearTimeout(tid);
   });
   // 7) 模型中心：管理员在 dimensio 的「模型服务」里点「＋」/「在模型中心管理」→ 唤起 bridge 的模型中心（服务两边共用、能挂多把 Key）。
-  //    成员没有总览（hub.ok 为假）→ dimensio 照旧用自己的表单。
+  //    成员有自己那一份、而且能给 dimensio 用时同样；没有的话这两个入口都不出现，已有的服务照常能切。
   //    「＋」(start = 'add') 开的是 App 根上的全局浮层（hubUi.sheet）；不带参数 = 打开 设置 › 模型中心 这一分区——
   //    openModelHub 内部走 openSettingsFromChat 而不是直接 openSettings：分屏格 / 独立窗口里没挂设置外壳，前者托宿主页开、
   //    后者如实回 false，VendorSheet 据此不关自己（宿主接不住时别把用户晾在空白处）。只认明确的 true 才算接住。
@@ -265,7 +265,7 @@
     if (r.service?.id) openHubSheet({ type: 'service', id: r.service.id });
   }
   setModelHubHost({
-    available: () => hub.ok && hub.v2,
+    available: () => hubOpen() && hub.v2 && (!hub.member || hub.dimensio !== null),
     open: (target, opts) => {
       if (target && typeof target === 'object') {
         if (typeof target.service === 'string' && target.service) {

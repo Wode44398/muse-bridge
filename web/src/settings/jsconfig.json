@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ESNext", "DOM"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "types": []
+  },
+  "include": ["manifest/**/*", "core/**/*", "typecheck.js"],
+  "exclude": ["**/*.test.js"]
+}

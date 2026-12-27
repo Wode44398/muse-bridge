@@ -7,6 +7,7 @@
 import { readFileSync, statSync, openSync, readSync, closeSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { boxed, boxTmp } from './member-box.mjs';
 
 export const clip = (s, n) => {
   const t = s == null ? '' : String(s);
@@ -236,14 +237,17 @@ export function parseTaskNotification(text) {
 // 不加围栏就是以 bridge 进程身份替他读任意 JSON 再回给客户端。直播的 SDK 路径同样是这个形状，过得了。
 export const TASK_ROOTS = [...new Set([os.tmpdir(), process.env.TEMP, process.env.TMP, process.env.TMPDIR].filter(Boolean).map((d) => path.resolve(d, 'claude')))];
 const fold = (s) => (process.platform === 'win32' ? s.toLowerCase() : s);   // Windows 路径不分大小写
-export function isTaskOutputPath(file) {
+// ctx：这份记录是谁的。进沙箱的成员临时目录在他自己目录里（每人一份），只认他自己那份——路径写在对话记录里，成员改得到，
+// 不核对的话写上别人的路径就能读到别人的任务输出。
+export const taskRootsOf = (ctx) => { const id = boxed(ctx); return id ? [path.join(boxTmp(id), 'claude')] : TASK_ROOTS; };
+export function isTaskOutputPath(file, ctx = null) {
   if (!file || typeof file !== 'string') return false;
   const abs = path.resolve(file);
   if (!/\.output$/i.test(abs) || path.basename(path.dirname(abs)) !== 'tasks') return false;
-  return TASK_ROOTS.some((r) => fold(abs).startsWith(fold(r + path.sep)));
+  return taskRootsOf(ctx).some((r) => fold(abs).startsWith(fold(r + path.sep)));
 }
-export function readWorkflowOutput(file) {
-  if (!isTaskOutputPath(file)) return null;
+export function readWorkflowOutput(file, ctx = null) {
+  if (!isTaskOutputPath(file, ctx)) return null;
   try {
     const st = statSync(file);
     if (!st.isFile() || st.size > 2_000_000) return null;

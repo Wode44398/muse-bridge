@@ -26,14 +26,13 @@
 // dimensio 新会话生效（与 GUIDE.md 同契约）；codex 新会话生效（thread 参数只在首建时下发）。
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import {
   existsSync, mkdirSync, rmSync, readFileSync, writeFileSync, readdirSync,
   statSync, symlinkSync, rmdirSync, lstatSync, cpSync,
 } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { ROOT } from './config/index.mjs';
+import { memberExecFile, withToolOutput } from './runtime/member-box.mjs';
 import { writeJson } from './jsonfile.mjs';
 import { readSecrets, writeSecrets } from './extension-secrets.mjs';
 
@@ -68,7 +67,7 @@ const AGENT_LABEL = { codex: 'Codex', agy: 'Antigravity' };
 
 // 与 in-process MCP server 名撞车会静默顶掉内置能力，一律避让。
 // bridge 自带的进程内 MCP 服务名（claude.mjs mcpServers）：扩展连接器撞上就改名避让，否则 ...ext.mcpServers 排在最后会把内置的顶掉
-const RESERVED_MCP_KEYS = new Set(['snapshot', 'media', 'antigravity', 'phone', 'phonecontrol', 'browser', 'remotepc', 'localpc', 'bridge_browser', 'bridge_local_pc',
+const RESERVED_MCP_KEYS = new Set(['media', 'antigravity', 'phone', 'phonecontrol', 'browser', 'remotepc', 'localpc', 'bridge_browser', 'bridge_local_pc',
   'visualize', 'pr', 'sessions', 'workspace', 'terminal', 'edge', 'device', 'bridge']);
 
 // 与 dimensio 沙箱的 secret 守卫同源：技能/插件包里不许携带凭据形状的文件（解包时剔除），
@@ -272,23 +271,23 @@ export function parseFrontmatter(md) {
 // `C:\...` 当「主机:路径」远程语法直接报 "Cannot connect to C"（files.mjs 同款结论）。
 const firstExisting = (list) => list.find((p) => { try { return statSync(p).isFile(); } catch { return false; } });
 const BSDTAR = () => firstExisting(['C:\\Windows\\System32\\tar.exe', '/usr/bin/bsdtar', '/usr/bin/tar']) || 'tar';
-const execFileAsync = promisify(execFile);
-const runTar = (args) => execFileAsync(BSDTAR(), args, {
-  windowsHide: true,
-  timeout: 60_000,
-  maxBuffer: 2 * 1024 * 1024,
+// who = 替谁解 / 打（成员的在他的沙箱里跑，box = 里面另外看得到的目录）
+const runTar = (args, who = '', box = {}) => new Promise((resolve, reject) => {
+  memberExecFile(who, BSDTAR(), args, { windowsHide: true, timeout: 60_000, maxBuffer: 2 * 1024 * 1024, box },
+    (error, stdout, stderr) => (error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr })));
 });
 
-export async function extractArchive(buf, destDir) {
+export async function extractArchive(buf, destDir, { who = '' } = {}) {
   mkdirSync(destDir, { recursive: true });
   const tmpFile = path.join(destDir, '..', `.up-${crypto.randomBytes(4).toString('hex')}.bin`);
   writeFileSync(tmpFile, buf);
+  const box = { writable: [destDir], readable: [tmpFile] };
   try {
     // 双试（files.mjs 先例）：裸跑兼容 GBK 名 zip；UTF-8 名报错再补 hdrcharset=UTF-8。
     try {
-      await runTar(['-xf', tmpFile, '-C', destDir]);
+      await runTar(['-xf', tmpFile, '-C', destDir], who, box);
     } catch {
-      await runTar(['--options', 'hdrcharset=UTF-8', '-xf', tmpFile, '-C', destDir]);
+      await runTar(['--options', 'hdrcharset=UTF-8', '-xf', tmpFile, '-C', destDir], who, box);
     }
   } catch (e) {
     throw httpErr(400, '无法解压压缩包（支持 .zip 与 .skill）：' + String(e.stderr || e.message).slice(0, 200));
@@ -308,7 +307,7 @@ export async function packDirZip(dir) {
   mkdirSync(path.dirname(out), { recursive: true });
   try {
     // hdrcharset=UTF-8：bsdtar 造 zip 默认按系统 ANSI 码页写文件名，中文名下载后乱码（deliverables 同款）。
-    await runTar(['--options', 'hdrcharset=UTF-8', '-a', '-cf', out, '-C', dir, '.']);
+    await withToolOutput(dir, out, (to, box) => runTar(['--options', 'hdrcharset=UTF-8', '-a', '-cf', to, '-C', dir, '.'], dir, { writable: box ? [box] : [], readable: [dir] }));
     return await readFile(out);
   } finally { try { await rm(out, { force: true }); } catch {} }
 }
@@ -728,7 +727,7 @@ export function readExtensionFile(id, rel) {
 // 两个范围各一个：自用 = bridge（skill 名 bridge:<name>），全服 = server（server:<name>）——分开才能只把全服那个给沙箱用户。
 const AGGREGATES = [
   { scope: 'admin', dir: AGGREGATE_DIR, name: 'bridge', description: 'Bridge 扩展中心托管的技能（管理员自用）' },
-  { scope: 'shared', dir: SHARED_AGGREGATE_DIR, name: 'server', description: 'Bridge 服务端为所有成员统一加装的技能' },
+  { scope: 'shared', dir: SHARED_AGGREGATE_DIR, name: 'server', description: 'Bridge 服务器为所有成员统一加装的技能' },
 ];
 function rebuildClaudeAggregate(store = readStore()) {
   for (const agg of AGGREGATES) rebuildAggregate(agg, store.items.filter((x) => extScope(x) === agg.scope));
@@ -764,7 +763,7 @@ export function rebuildAggregate({ dir: aggDir, name, description }, items, reso
 // —— agent 驱动侧读取（现读现取，注册表即真相）——
 
 // Claude：options.plugins + options.mcpServers 增量。scopes = 这次注入哪几个范围：
-// 主机管理员 ['admin','shared']（缺省），注册用户（沙箱）只给 ['shared']，快照访客什么都不给（调用方不调）。
+// 主机管理员 ['admin','shared']（缺省），注册用户（沙箱）只给 ['shared']，插件沙箱什么都不给（调用方不调）。
 export function claudeExtensionOptions({ scopes = EXT_SCOPES } = {}) {
   const want = new Set(scopes.map(normScope));
   const items = readStore().items.filter((x) => x.enabled && want.has(extScope(x)));
@@ -824,7 +823,7 @@ export function sharedExtensionDirs() {
   return existsSync(SHARED_ROOT) ? [SHARED_ROOT] : [];
 }
 
-// 按身份取：主机管理员（非沙箱）= 自用 + 全服；注册用户 = 只有全服；快照访客 / 分享 = 都没有。
+// 按身份取：主机管理员（非沙箱）= 自用 + 全服；注册用户 = 只有全服；插件沙箱 / 分享 = 都没有。
 // 主聊天（claude.mjs）与定时任务（routines-runner.mjs）共用，两处口径不许漂。
 const NO_EXT = () => ({ plugins: [], mcpServers: {} });
 export function claudeExtensionsFor(ctx, { snap = false } = {}) {

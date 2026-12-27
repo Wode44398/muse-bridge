@@ -7,7 +7,7 @@
   import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
   import { commandPreview, failureCount } from '../../lib/codex/thread/activity.js';
   import Icon from './Icon.svelte';
-  import { t } from '../../lib/i18n.js';
+  import { t, tr } from '../../lib/i18n.js';
   import { renderMarkdown, renderStreamingMarkdown } from '../../lib/md.js';
   import { codexArtifactUrl } from '../../lib/preview.svelte.js';
   import { codexMdClick, openCodexFile } from '../../lib/codex/thread/links.js';
@@ -18,7 +18,7 @@
   import { diffLines } from '../../lib/codex/thread/diff.js';
   import {
     fmtSecs, exploreText, approvalTag, outLines, toolView, mediaKindOf, isWidgetRow, agentVerb, reviewOf,
-    firstLine, isMultiline, fillParts, sessionTargetOf,
+    firstLine, isMultiline, fillParts, sessionTargetOf, switchText,
   } from '../../lib/codex/thread/words.js';
   import { streamFade } from '../../lib/codex/thread/streamFade.js';
   import { grow, sweep, settleLine } from '../../lib/codex/thread/fx.js';
@@ -39,6 +39,9 @@
   let everOpen = $state(false);   // 展开过就留着里面的东西：收起时要有内容可收（网格行高过渡），也免得反复建大段 diff
   let touched = false;          // 你自己点过展开 / 收起：之后不再替你自动开合
   let rawOpen = $state(false);
+  let shotBad = $state(false);
+  // 全局自愈（mediaHeal）会先换线路、换凭据，最后带 _heal 再试一次；那次也失败才算真的加载不出来
+  const shotError = (e) => { if (/[?&]_heal=/.test(e.currentTarget.src)) shotBad = true; };
 
   const st = $derived(row.kind === 'explore' && row.status === 'ok' && failureCount([row]) ? 'fail' : row.status || '');
   $effect(() => { if (open) everOpen = true; });
@@ -119,7 +122,7 @@
   const switchTo = $derived.by(() => {
     if (row.kind !== 'note' || row.code !== 'switch') return '';
     const acc = (codex.pool?.accounts || []).find((a) => a.id === row.data?.to);
-    return acc ? accLabel(acc) : row.data?.to || '';
+    return acc ? accLabel(acc) : tr(row.data?.label || '') || row.data?.to || '';   // 名单里已经没有它了：用当时记下的名字
   });
 
   const modelName = (id) => findModel(id)?.name || id || '';
@@ -338,7 +341,7 @@
     <div class="row" use:enter>
       <div class="row-line">
         <span class="row-ico"><Icon name="swap" /></span>
-        <span class="row-txt"><span class="v">{row.data?.reason === 'rate-limit' || !row.data?.reason ? t('额度已用尽，已切换至 {to} 继续运行', { to: switchTo }) : row.data?.reason === 'frozen' ? t('原账号已被冻结，已切换至 {to} 继续运行', { to: switchTo }) : t('已切换至 {to} 继续运行', { to: switchTo })}</span></span>
+        <span class="row-txt"><span class="v">{switchText(row.data, switchTo)}</span></span>
       </div>
     </div>
   {:else if row.code === 'answered'}
@@ -462,7 +465,8 @@
               {/each}
             </div>
           {:else if row.kind === 'image'}
-            <button class="thumb sq" onclick={() => openFile(row.path)} title={row.path}><img src={codexArtifactUrl(sid, row.path, { name: baseName(row.path) })} alt="" loading="lazy" /></button>
+            {#if shotBad}<p class="plain">{t('图片加载失败')} · <button class="lnk" onclick={() => (shotBad = false)}>{t('重试')}</button></p>
+            {:else}<button class="thumb sq" onclick={() => openFile(row.path)} title={row.path}><img src={codexArtifactUrl(sid, row.path, { name: baseName(row.path) })} alt="" loading="lazy" onerror={shotError} /></button>{/if}
           {:else if row.kind === 'review'}
             <p class="plain sel-text">{row.text}</p>
           {:else if row.kind === 'think'}

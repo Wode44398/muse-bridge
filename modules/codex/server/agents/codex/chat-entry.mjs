@@ -8,6 +8,7 @@ import * as codexProjects from '../../codex-projects.mjs';
 import * as codexHist from '../../codex-history.mjs';
 import { runCodexChat } from '../codex.mjs';
 import { resolveHubModel } from '../../hub/provider.mjs';
+import { paysSelfAt } from '../../member/place.mjs';
 import { voiceFieldsOf } from './voice.mjs';
 import { quoteFieldsOf } from './chat-quote.mjs';
 import { vizPlatform } from '@bridge/core/mcp/visualize.mjs';
@@ -77,7 +78,9 @@ export function projectOf(ctx, sessionId, wantId) {
   }
 }
 
-export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, attachments, client = null }) {
+/** 这一轮花的是不是他自己的账号：是的话核心不拿服主给的额度拦他，也不记一轮（routes/chat.mjs）。 */
+codexChatEntry.selfPaid = (ctx, { sessionId, parsed }) => paysSelfAt(ctx, sessionId || null, modelOf(parsed.codexModel, ctx));
+export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, attachments, client = null, billed = false }) {
   // 预热、打开首页和空消息都不应生成目录。
   const fresh = !sessionId && (!parsed.codexProjectId || parsed.codexProjectId === PROJECTLESS);
   const p = fresh ? {} : projectOf(ctx, sessionId, parsed.codexProjectId);
@@ -89,7 +92,7 @@ export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, atta
     catch { return replyJson(res, 409, { error: '无法创建对话目录' }); }
   }
   return runCodexChat(req, res, {
-    message, sessionId,
+    message, sessionId, billed,
     codexModel: modelOf(parsed.codexModel, ctx),
     codexEffort: idish(parsed.codexEffort),
     codexUltra: typeof parsed.codexUltra === 'boolean' ? parsed.codexUltra : undefined,

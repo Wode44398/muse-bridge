@@ -212,3 +212,6 @@ const reaper = setInterval(
   5 * 60 * 1000,
 );
 reaper.unref();
+
+/** 还开着的终端个数。 */
+export const liveTermCount = (): number => [...terms.values()].filter((t) => !t.exited).length;

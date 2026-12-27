@@ -732,25 +732,6 @@ scenario('沙箱成员（没有命令行）：shell 工具拿掉、钩子拒 she
   h.snapshot();
 });
 
-scenario('聊天快照访客：专属提示词与工具面，定局后不停放', async (h) => {
-  const dir = path.join(h.dirs.data, 'chat-snapshots', 'snap-1');
-  mkdirSync(dir, { recursive: true });
-  const ctx = h.ctx({ kind: 'snap', token: 'snap-token-1', dir });
-  const sid = h.sid();
-  const f = frames(sid, { cwd: ctx.cwd });
-  h.script(async function* (io) {
-    await io.user();
-    yield f.init(io);
-    await pre(io, f, 'Read', { file_path: path.join(h.dirs.data, 'config.json') }, 'toolu_out');
-    await io.canUseTool('Write', { file_path: path.join(dir, 'a.md'), content: 'x' }, { toolUseID: 'toolu_w' });
-    yield* closing(io, f, '访客你好。');
-    await io.user();
-  }, CONTROL);
-  const call = h.chat(chatArgs(ctx, '你好', { origin: null, limitReplay: null, chatPrefs: null, globalMax: 3 }));
-  await h.done(call);
-  h.snapshot();
-});
-
 // =============================================================================================
 // 九、启动参数的各种形态
 // =============================================================================================
@@ -808,7 +789,7 @@ scenario('新会话预热：预热进程停在第一轮之前，真消息来了�
   const f = frames(sid, { cwd: ctx.cwd });
   const prewarmArgs = () => {
     const a = chatArgs(ctx, '', { prewarm: true });
-    delete a.origin; delete a.limitReplay; delete a.limitResume; delete a.restartResume; delete a.globalMax; delete a.family;
+    delete a.origin; delete a.limitReplay; delete a.limitResume; delete a.restartResume; delete a.family;
     return a;
   };
   const cli = h.script(async function* (io) {
@@ -835,7 +816,7 @@ scenario('新会话预热：换了参数的预热换掉旧进程；没人接的�
   const ctx = h.ctx();
   const prewarmArgs = (extra) => {
     const a = chatArgs(ctx, '', { prewarm: true, ...extra });
-    delete a.origin; delete a.limitReplay; delete a.limitResume; delete a.restartResume; delete a.globalMax; delete a.family;
+    delete a.origin; delete a.limitReplay; delete a.limitResume; delete a.restartResume; delete a.family;
     return a;
   };
   const idle = async function* (io) { await io.user(); };
@@ -861,10 +842,5 @@ scenario('早退：自定义模型不存在 → 错误帧，不起 CLI', async (
   const ctx = h.ctx();
   const call = h.chat(chatArgs(ctx, '用自定义模型', { model: 'custom:p-0a1b2c:nope-1' }));
   await h.done(call);
-  const snapDir = path.join(h.dirs.data, 'chat-snapshots', 'snap-2');
-  mkdirSync(snapDir, { recursive: true });
-  const snap = h.ctx({ kind: 'snap', token: 'snap-token-2', dir: snapDir });
-  const call2 = h.chat(chatArgs(snap, '访客用自定义模型', { model: 'custom:p-0a1b2c:nope-1', origin: null, limitReplay: null, chatPrefs: null }));
-  await h.done(call2);
   h.snapshot();
 });

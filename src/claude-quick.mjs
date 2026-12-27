@@ -2,7 +2,7 @@
 //
 // 2026-10-22 开源首发 S1-6（审查 G20 / D10）：以前叫「快照」，同时只列一条、跨桶只留最近 10 条，更老的连同
 // 产物整只删掉、没有任何提示——外人第一次用就可能丢东西。现在：
-//   · 改名「临时对话」（「快照」另指公开聊天快照链接与轮内检查点，三处撞名）；
+//   · 改名「临时对话」（「快照」另指轮内检查点，免得撞名）；
 //   · 所有还留着的临时对话都列出来、都能搜到（每只桶伪装成一枚 quick 项目，见 quickProjects）；
 //   · 回收改成按时间：一只桶最后一次活动（桶目录或里面任一条对话记录的修改时间）超过 QUICK_TTL_DAYS 天
 //     才回收；剩 QUICK_WARN_DAYS 天时界面提示，可「存为工作空间」或「继续保留」（keepQuick 记一次活动）；
@@ -31,8 +31,7 @@
 // .claude/settings.local.json { autoMemoryEnabled: false } 作第二道闸——万一将来数据根
 // 又落进某个仓库里，自动记忆也读不进来、写不出去。
 //
-// 命名注意：本项目里 `snap` 已经是【公开聊天快照链接】（chat-snapshot.mjs 的 /c/<token>
-// 桶身份），与本模块无关。这里内部一律叫 quick / quickchat，别混。
+// 命名注意：本项目里 `snap` 是插件沙箱身份（runtime/identity.mjs），与本模块无关。这里内部一律叫 quick / quickchat，别混。
 
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -64,7 +63,7 @@ const QUICK_GRACE_MS = 10 * 60 * 1000;   // 铸了没用的空桶多久之后才
 const BUCKET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRASH = '.recycled';
 
-// 公开只读分享桶 / 公开聊天快照桶本身就是一次性隔离桶，不给它们再套一层临时对话。
+// 公开只读分享桶 / 插件沙箱本身就是隔离目录，不给它们再套一层临时对话。
 const quickAllowed = (ctx) => !!ctx && (ctx.kind === 'admin' || ctx.kind === 'user');
 const err = (message, status) => Object.assign(new Error(message), { status });
 

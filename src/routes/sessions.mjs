@@ -45,7 +45,8 @@ import { archiveView, dropStaleInactive, sessionArchiveFlag } from '../runtime/s
 import { scheduleDesktopMirror, setMirrorResolvers } from '../runtime/desktop-mirror.mjs';
 import { forgetArchived, getArchiveState } from '../runtime/session-archive.mjs';
 import { sessionLineage, forgetDetached } from '../runtime/session-lineage.mjs';
-import { forgetActivity } from '../runtime/session-activity.mjs';
+import { forgetActivity, getActivity } from '../runtime/session-activity.mjs';
+import { readQuick } from '../claude-quick-unread.mjs';
 import { scheduleSearchWarm } from '../runtime/session-search.mjs';
 import { hasPeerHold } from '../runtime/session-peers.mjs';
 import { forgetPrSession, prBrief } from '../runtime/pr-monitor.mjs';
@@ -125,6 +126,8 @@ function quickExpiresFor(ctx, quickFiles, rows) {
 // 后台回收临时对话（节流见 schedulePruneQuick）。有对话进了回收站、或 announce（刚改了清理方式，quickPolicy 变了）
 // 就推一帧 quick.pruned，侧栏当场重拉；老前端不认这个事件，下次刷新时跟上。
 function pruneQuickBg(ctx, busy, { force = false, announce = false } = {}) {
+  // 「只留最近 N 条」时，跑完还没看过的同在跑的一样先不回收；按时间回收的 30 天足够长，不受影响
+  if (claudeQuick.quickRetention(quickRet(ctx)).mode === 'count') busy = new Set([...busy, ...Object.keys(getActivity(ctx).unread)]);
   claudeQuick.schedulePruneQuick(ctx, { busy, retention: quickRet(ctx), onDrop: (id) => dropChatPrefs(ctx, id) }, {
     force,
     onDone: (r) => {
@@ -194,6 +197,9 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       const a = busy ? null : arch(f.id, f.mtime, f.size);
       if (a) archived.push({ ...f, arch: a }); else files.push(f);
     }
+    // 跑完还没看过的临时对话（claude-quick-unread.mjs）
+    const unreadAt = getActivity(ctx).unread;
+    const quickUnread = new Map(quickFiles.filter((f) => unreadAt[f.id]).map((f) => [f.id, unreadAt[f.id]]));
     let capped, more = false;
     const extra = {};
     if (view === 'archived') {
@@ -220,10 +226,12 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       let quickHead;
       if (quickV2) {
         const qList = quickFiles.filter(listable);
-        quickHead = qList.slice(0, QUICK_HEAD);
+        const head = qList.slice(0, QUICK_HEAD);
+        // 在跑、待处理、跑完还没看过的不管多老都带上：侧栏默认就列它们。翻页游标仍按连续的那一段算
+        quickHead = [...head, ...qList.slice(QUICK_HEAD).filter((f) => liveIds.has(f.id) || sessionQuestions.hasFor(f.id, ctx.key) || hasPeerHold(ctx.key, f.id) || quickUnread.has(f.id))];
         extra.quickCount = qList.length;
         extra.quickMore = qList.length > QUICK_HEAD;
-        extra.quickCursor = extra.quickMore ? quickHead[quickHead.length - 1].mtime : 0;
+        extra.quickCursor = extra.quickMore ? head[head.length - 1].mtime : 0;
         // 只有文件、没有对话的桶（最近一轮回收扫出来的）：侧栏单独列，不让它们无声地走完两轮 30 天
         extra.quickOrphans = claudeQuick.quickOrphans(ctx).filter((o) => !quickFiles.some((f) => f.projectId === o.id));
       } else {
@@ -335,6 +343,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
         ...s,
         title: s.title || '（进行中…）',
         thinking: workingIds.has(s.id),      // a turn is generating in this conversation
+        ...(quickUnread.has(s.id) ? { unread: quickUnread.get(s.id) } : {}),
         pending: sessionQuestions.hasFor(s.id, ctx.key) || hasPeerHold(ctx.key, s.id), // an AskUserQuestion is waiting here（或跨会话消息等你确认）
         origin: routineSessions.has(s.id) ? 'routine' : pluginSessions.has(s.id) ? 'plugin' : (bridgeSessions.has(s.id) ? 'phone' : 'desktop'),
         ...(pluginSessions.has(s.id) ? pluginOriginOf(pluginSessions.get(s.id)) : {}),
@@ -453,6 +462,13 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     let body; try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
     projJson(res, () => ({ ok: true, ...claudeQuick.keepQuick(ctx, body && body.id, { retention: quickRet(ctx) }) }));
   });
+  // 这几条临时对话看过了（侧栏折着时不再列它们）。{ items: [{ id, at: 看到的那条结局的时刻 }] } → { ids: 真清掉的 }
+  router.on('POST', '/api/claude/quick/read', async (req, res) => {
+    const ctx = projCtx(req, res); if (!ctx) return;
+    let body; try { body = JSON.parse(await readBody(req)); } catch { res.writeHead(400); res.end('bad json'); return; }
+    const items = Array.isArray(body?.items) ? body.items.filter((x) => typeof x?.id === 'string' && Number.isFinite(x.at)).slice(0, 500) : [];
+    projJson(res, () => ({ ok: true, ids: readQuick(ctx, items) }));
+  });
   // 临时对话回收站：到期的桶整只挪在这里（对话记录留在原处），再放 30 天才永久删除。
   // → { items: [{ id, sessionId（最新那条对话，前端据此套用户改过的标题）, title, sessions, items, recycledAt, purgeAt, lastActive }] }（新回收的在前）
   router.on('GET', '/api/claude/quick/recycled', async (req, res) => {
@@ -487,7 +503,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
   });
 
   // 会话收藏 / 自定义标题（跨设备）：{op:'star'|'title'|'merge', …} → { library }。
-  // 有变化就推总线 {type:'library'}，同账号其它在线设备即刻跟上。快照访客（ctx.snap）不开放。
+  // 有变化就推总线 {type:'library'}，同账号其它在线设备即刻跟上。插件沙箱（ctx.snap）不开放。
   router.on('POST', '/api/claude/library', async (req, res) => {
     const ctx = projCtx(req, res); if (!ctx) return;
     if (ctx.snap) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden'); return; }

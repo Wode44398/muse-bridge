@@ -14,7 +14,6 @@
   import { menuPop, menuNav, backdropOut } from '../../../lib/menuMotion.js';   // 行菜单的进退场、键盘与焦点（全站菜单同一套）
   import { pointer } from '../../../lib/layout.svelte.js';
   import { drag, dropZone } from '../../../lib/dragdrop.svelte.js';
-  import { IS_CSNAP } from '../../../lib/csnap.js';
   import { t, tc, tr, isEn } from '../../../lib/i18n.js';
   import { runModeInfo } from '../../../lib/permissions.svelte.js';   // 插件运行模式的字形与名字（行首图标）
   import { arch, loadArchived, openArchivedView, closeArchivedView } from '../../../lib/sessionArchive.svelte.js';
@@ -39,6 +38,7 @@
   import SideGroups from '../../collab/inpage/SideGroups.svelte';
   import SpaceBadge from '../../collab/inpage/SpaceBadge.svelte';
   import AwayTag from '../../collab/inpage/AwayTag.svelte';
+  import { groupMenuItems } from '../../../lib/collab/groupActs.svelte.js';   // 会话菜单里的工作组几项（四个分页共用的判断）
 
   const pc = usePage();
   const dark = $derived(ui.theme !== 'light');
@@ -50,7 +50,7 @@
   }
   // 块里本页的会话：长按 / 右键在那一点打开侧栏现有的会话菜单（收藏、重命名、归档、删除……）
   function menuFromBlock(target, at) {
-    if (IS_CSNAP || !target || !target.mine || !target.sessionId || !pc.sessions.some((s) => s.id === target.sessionId)) return;
+    if (!target || !target.mine || !target.sessionId || !pc.sessions.some((s) => s.id === target.sessionId)) return;
     const x = at?.x ?? 0, y = at?.y ?? 0;
     openMenu({ type: 'contextmenu', clientX: x, clientY: y, currentTarget: at?.el || null, preventDefault() {}, stopPropagation() {} }, 'session', target.sessionId);
   }
@@ -60,7 +60,7 @@
   // ＝引用那段对话（落点在 ClaudePage 的 claudeDrop / sessionDrop 与落点层、sideDnd 的 onRowDrop）；手指原地松手什么都不出
   // （别家的会话菜单在那一家的分页里）。别把它的 id 当成 Claude 的会话去配本页的拖法
   function dndFromBlock(target) {
-    if (IS_CSNAP || !target?.sessionId) return null;
+    if (!target?.sessionId) return null;
     if (!target.mine) return foreignRowDnd(target, { mouse: pc.mouseDnd });
     const s = pc.sessions.find((x) => x.id === target.sessionId) || { id: target.sessionId, title: target.title || '', projectId: null };
     return {
@@ -74,13 +74,23 @@
       over: drag.overKey === 'chat:claude:' + s.id || pc.rowHover === s.id,
     };
   }
+  // 会话菜单里工作组的几项：全组暂停 / 继续、退出、加入。只在菜单开着时问（它读页内视图，常驻地读会让侧栏跟着每次总线事件重算）
+  let groupPick = $state(false);
+  $effect(() => { void pc.menuFor; groupPick = false; });
+  function groupItemsOf(s) {
+    if (!s || isQuickSession(s)) return [];
+    const p = pc.projects.find((x) => x.id === s.projectId);
+    return groupMenuItems('claude', { id: s.id, folder: { id: s.projectId || undefined, path: p?.path }, parent: !!s.parentId || !!pc.peerOpener(s.id) },
+      { picking: groupPick, onpick: () => { groupPick = !groupPick; } });
+  }
+  async function runGroupItem(it) { if ((await it.run()) && it.moves) pc.refreshSessions(); }
   const runWsAction = (wa, p) => { closeMenu(); if (p?.path) runWorkspaceAction('claude', { plugin: wa.plugin, id: wa.id, path: p.path, projectId: p.id }); };
   const { onSessDragStart, onSideDragEnd, onRowDragOver, onRowDragLeave, onRowDrop, sessHoldDown, sessHoldMove, sessHoldUp, rowCtx, sessionDrop, pickSession, isQuickSession, quickWarnDays, openMenu, closeDrawer, openArchived, projName, onProjDragStart, projHoldDown, projHoldMove, projHoldUp, newInProject, toggleFold, serverRest, pendIn, showMore, showLess, slideOut, newChat, NEW_KBD, openSearch, IS_MAC, openProjectModal, newQuick, openRoutines, openOrphan, showMoreQuick, openBin, projListZone, onProjDragOver, onProjDragLeave, onProjDrop, toggleUserMenu, closeMenu, menuSession, saveQuick, keepQuick, doStar, doRename, doArchive, runSessionAction, doDelete, doUnarchive, doRenameProject, menuProject, doArchiveProject, doDeleteProject, openSideApp, projectSwitch, doSpaceSwitch } = pc;
   // 收进标题行的入口（键 = 行上的 data-dock，顺序 = 行的先后）。字标留在原位，所以只收高频的几枚；放得下几枚、谁先让位见 lib/claudePage/sideDock.js
   const dockItems = $derived([
     !pc.single && { k: 'home', label: t('主页'), run: slideOut },
-    !IS_CSNAP && { k: 'chat', label: tc('claude', '新对话'), kbd: pointer.fine ? NEW_KBD : '', run: newChat },
-    !IS_CSNAP && pc.who && { k: 'search', label: t('搜索'), kbd: pointer.fine ? (IS_MAC ? '⌘K' : 'Ctrl K') : '', run: openSearch },
+    { k: 'chat', label: tc('claude', '新对话'), kbd: pointer.fine ? NEW_KBD : '', run: newChat },
+    pc.who && { k: 'search', label: t('搜索'), kbd: pointer.fine ? (IS_MAC ? '⌘K' : 'Ctrl K') : '', run: openSearch },
     { k: 'temp', label: t('新建临时对话'), run: newQuick, disabled: !pc.quickProj || pc.quickBusy },
   ].filter(Boolean));
 </script>
@@ -144,7 +154,7 @@
     {@const title = tr(k.title) || k.name || t('无标题')}
     {@const busy = hub.runs.some((r) => r && r.agent === k.agent && r.sessionId === k.id)}
     <div class="d-row d-peer child" class:indent>
-      <button class="d-recent" title={name + ' · ' + title} aria-label={name + ' · ' + title} disabled={IS_CSNAP} onclick={() => { closeDrawer(); openAgentSession({ agent: k.agent, sessionId: k.id }); }}>
+      <button class="d-recent" title={name + ' · ' + title} aria-label={name + ' · ' + title} onclick={() => { closeDrawer(); openAgentSession({ agent: k.agent, sessionId: k.id }); }}>
         {#if busy}<span class="d-dot work"></span>{/if}
         <span class="d-pic" aria-hidden="true"><AgentTile agent={k.agent} size={15} /></span>
         <span class="d-title" use:marquee><span class="d-scroll">{title}</span></span>
@@ -262,14 +272,12 @@
   <div class="d-glide" aria-hidden="true" use:hoverGlide={{ items: '.d-row, .d-item', quiet: '.cur, .alt, .dnd-on, .lifted, .menu-on', paused: () => drag.on || !!pc.sideDrag || pc.projDragging }}></div>
   <!-- 入口行（主页 / 新对话 / 搜索 / 新建项目 / 新建临时对话 / 定时触发）：图标是 SideNavIcon 那一套（20 网格、线宽 1.15、18px，
        和项目行字形同粗同大），行带 cni-host 才会在悬停 / 聚焦 / 按下时演各自的微动作。设计稿 bridge前端设计/claude-nav-icons-demo。
-       带 data-dock 的行滚到标题行底下时图标会停进标题行（SideDock）：名字要包在 .d-lab 里，图标滑过去之前它先淡掉 -->
+       带 data-dock 的行滚到标题行底下时图标会停进标题行（SideDock）：名字要包在 .d-lab 里，图标从它上面滑过去时把它擦掉 -->
   {#if !pc.single}<button class="d-item cni-host" data-dock="home" onclick={slideOut}><span class="d-lead svg"><SideNavIcon name="home" /></span><span class="d-lab">{t('主页')}</span></button>{/if}
   <!-- 新对话（官方侧栏第一行 New session；S1-6）：落在当前项目，在临时对话里就落到最近用过的真实项目 -->
-  {#if !IS_CSNAP}
-    <button class="d-item cni-host" data-dock="chat" data-stage="sidebar.new" onclick={newChat}><span class="d-lead svg"><SideNavIcon name="chat" /></span><span class="d-lab">{tc('claude', '新对话')}</span>{#if pointer.fine}<span class="d-kbd" aria-hidden="true">{NEW_KBD}</span>{/if}</button>
-  {/if}
+  <button class="d-item cni-host" data-dock="chat" data-stage="sidebar.new" onclick={newChat}><span class="d-lead svg"><SideNavIcon name="chat" /></span><span class="d-lab">{tc('claude', '新对话')}</span>{#if pointer.fine}<span class="d-kbd" aria-hidden="true">{NEW_KBD}</span>{/if}</button>
   <!-- 搜索会话（官方侧栏顶部的 Search，Ctrl+K）：标题 / 曾用名 / 全文，覆盖所有项目、临时对话与已归档会话 -->
-  {#if !IS_CSNAP && pc.who}
+  {#if pc.who}
     <button class="d-item cni-host" data-dock="search" onclick={openSearch}><span class="d-lead svg"><SideNavIcon name="search" /></span><span class="d-lab">{t('搜索')}</span>{#if pointer.fine}<span class="d-kbd" aria-hidden="true">{IS_MAC ? '⌘K' : 'Ctrl K'}</span>{/if}</button>
   {/if}
   <button class="d-item cni-host" onclick={openProjectModal}><span class="d-lead svg"><SideNavIcon name="project" /></span>{t('新建项目')}</button>
@@ -350,7 +358,7 @@
     {#if !pc.realProjects.length}<div class="d-empty">{pc.who ? t('加载中…') : t('登录后显示')}</div>{/if}
   </div>
   <!-- 「已归档（n）」入口：项目列表最底下一行，点进去是已归档视图（没有归档过的会话就不出现） -->
-  {#if arch.count && !IS_CSNAP}
+  {#if arch.count}
     <button class="d-item d-arch-ent" onclick={openArchivedView}><span class="ic d-lead">&#xe008;</span>{t('已归档')}<span class="d-count">{arch.count}</span></button>
   {/if}
   {/if}
@@ -396,7 +404,16 @@
           <button role="menuitem" disabled={!!(ms && (ms.thinking || ms.pending))} title={ms && (ms.thinking || ms.pending) ? t('无法归档运行中的会话') : undefined}
             onclick={() => doArchive(ms)}><span class="ic mi">&#xe008;</span>{t('归档')}</button>
         {/if}
-        {#if !IS_CSNAP && pluginUi.sessionActions.length}
+        {@const gi = groupItemsOf(mq)}
+        {#if gi.length}
+          <div class="rowmenu-sep" role="presentation"></div>
+          {#each gi as it (it.key)}
+            <button role="menuitem" class:sub={it.sub} disabled={it.busy} data-mm-stay={it.stay ? '' : undefined} aria-expanded={it.stay ? it.open : undefined}
+              onclick={() => { if (!it.stay) closeMenu(); runGroupItem(it); }}><span class="ic plg-ic" aria-hidden="true">{@html it.svg}</span><span class="plg-lab">{it.label}</span></button>
+          {/each}
+          {#if !pluginUi.sessionActions.length}<div class="rowmenu-sep" role="presentation"></div>{/if}
+        {/if}
+        {#if pluginUi.sessionActions.length}
           <!-- 插件的会话动作（ctx.ui.sessionAction）：交给插件的 handler，带上会话 id 与标题 -->
           <div class="rowmenu-sep" role="presentation"></div>
           {#each pluginUi.sessionActions as pa (pa.plugin + '/' + pa.id)}
@@ -426,7 +443,7 @@
             {#if sw.state !== 'off' && !sw.own}<span class="sw-of">{sw.name}</span>{/if}
           </button>
         {/if}
-        {@const wsItems = !IS_CSNAP && mp?.path ? workspaceMenuItems('claude', { path: mp.path }) : []}
+        {@const wsItems = mp?.path ? workspaceMenuItems('claude', { path: mp.path }) : []}
         {#if wsItems.length}
           <!-- 插件的文件夹菜单项（ctx.ui.workspaceAction）：确认框由 ClaudeWorkspaceDialog 画 -->
           <div class="rowmenu-sep" role="presentation"></div>
@@ -475,8 +492,8 @@
   .d-item { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; font-size: 14px; color: var(--serif); text-align: left; transition: background-color .12s ease, color .12s ease; }
   .d-item:active { background: var(--hover); color: var(--text); }
   .d-item:disabled { color: var(--muted); }
-  /* 图标起步后行里这枚隐身（标题行那一层的同一枚接着走），名字先淡掉让路。浏览器支持滚动驱动动画时 SideDock 直接在
-     .d-lead / .d-lab 上挂动画（和列表同一帧），不支持时逐帧写 --dk-icon / --dk-lab；悬停才露的快捷键两种情况都读 --dk-lab */
+  /* 图标放手后行里这枚隐身（SideDock 那一层的同一枚接着走），名字随图标经过被擦掉；--dk-icon / --dk-lab 由 SideDock 逐帧写，
+     悬停才露的快捷键也读 --dk-lab */
   .d-lead { width: 20px; text-align: center; font-size: 20px; font-weight: 430; color: var(--serif); flex: none; opacity: var(--dk-icon, 1); }
   .d-lab { opacity: var(--dk-lab, 1); }
   /* 入口图标格：高 17 = 行内文字行高，18px 的 svg 上下各溢出半像素，行高不变（33.3，同项目行） */

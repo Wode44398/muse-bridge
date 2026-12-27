@@ -136,5 +136,5 @@ front end never hard-codes level names; the chip and the slider read the table.
   `Ultracode` help text (`Ultracode is Extra high effort plus workflows. Most thorough,
   slowest, and heaviest on your limits. Applies to this session only…`) on the `ultracode`
   stop; if the table has no such stop (older backend) the accent falls back to the last stop.
-- Not available for `/c/` snapshot visitors and sandboxed (no-shell) users — the server
+- Not available for sandboxed (no-shell) users — the server
   downgrades to `xhigh`; Routines reject `ultracode` when saving.

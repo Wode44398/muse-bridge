@@ -4,9 +4,10 @@
 //    宽高须是 16 的倍数、最长边 ≤3840、总像素 ≤3840×2160（3840² 报 pixel budget）。显式 size 时不再带 aspect_ratio（会冲突）。
 //  - 改图 / 续改：input_references=[{type:'image_url',image_url:{url:dataURL}}]（≤16 张），实测保构图只改指定处。
 //  - 返回 data[].b64_json + media_type（2026-11-15 起每张都收）；没有思考/搜索/采样/人物生成参数。
-// 进程内 fetch 走 net-proxy 设的全局 dispatcher，出站代理不用另管（成员自己的服务由调用方传 publicDispatcher）。
+// 进程内 fetch 走 net-proxy 设的全局 dispatcher，出站代理不用另管（替成员跑的由调用方传 dispatcher，见 ../net.mjs）。
 // 2026-11-04 起是 Media Studio openrouter 方言的驱动：Key、地址、模型 id 都由服务传进来，不再读全局配置。
 import { IMG_OPENROUTER, IMG_QUALITIES } from '@bridge/core/config/capabilities.mjs';
+import { blockedError } from './http.mjs';
 
 export const isOpenRouterImage = (model) => Object.prototype.hasOwnProperty.call(IMG_OPENROUTER, model);
 
@@ -124,7 +125,7 @@ export async function generateOpenRouterImage(o) {
       body: JSON.stringify(body),
       signal: ac.signal,
       ...(dispatcher ? { dispatcher } : {}),
-    });
+    }).catch((e) => { throw blockedError(e) || e; });
     const text = await res.text();
     let j; try { j = JSON.parse(text); } catch { j = null; }
     const data = Array.isArray(j?.data) ? j.data.filter((d) => d && typeof d.b64_json === 'string' && d.b64_json) : [];

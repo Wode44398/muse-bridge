@@ -2,9 +2,11 @@
   // claude.ai 同款开关：36×20 胶囊、开 = #2a78d6、16px 白钮，回弹 .12s cubic-bezier(.34,1.3,.64,1)（官方实测）。
   // 窄屏（< 700，手机上这些编辑器整页铺开、是设置页的子页）换成设置页同款 iOS 27 液态玻璃开关（墨色，ios27/Toggle）；
   // compact：行尾的小号开关（Media Studio 模型列表，十几行连成一面墙的那种）在窄屏也保持扁平小号。
+  import { getContext } from 'svelte';
   import Toggle from '../ios27/Toggle.svelte';
   import { ui } from '../../lib/state.svelte.js';
   let { checked = false, onchange, disabled = false, label = '', compact = false } = $props();
+  const flat = getContext('hub-look');   // 新设置外壳里的模型中心浮层：手机上也用扁平的，样子由 modelhub/look.css 给
   const NARROW = '(max-width: 699px)';
   let narrow = $state(typeof window !== 'undefined' && !!window.matchMedia?.(NARROW).matches);
   $effect(() => {
@@ -16,7 +18,7 @@
   });
 </script>
 
-{#if narrow && !compact}
+{#if narrow && !compact && !flat?.()}
   <Toggle {checked} {disabled} {label} ink dark={ui.theme !== 'light'} onchange={() => onchange?.(!checked)} />
 {:else}
   <button type="button" role="switch" aria-checked={checked} aria-label={label || undefined} class="tg" class:on={checked}

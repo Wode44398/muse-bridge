@@ -23,8 +23,9 @@ import { studioOwnerDir, effectiveStudioSettings, STUDIO_DIR } from '@bridge/cor
 import { contextFor, userIdentity, parseOwnerKey, ownerKey } from '@bridge/core/runtime/identity.mjs';
 import { listUsers } from '@bridge/core/users.mjs';
 import { GEMINI_API_KEY } from '@bridge/core/config/index.mjs';
-import { assertPublicUrl, publicDispatcher } from '@bridge/core/runtime/public-net.mjs';
-import { studioOwner, providerSecret, usableProviders, isMemberOwner, isManaged, HOST_OWNER, modelKey, parseModelKey } from './providers.mjs';
+import { assertPublicUrl } from '@bridge/core/runtime/public-net.mjs';
+import { dispatcherFor } from './net.mjs';
+import { studioOwner, lookupOwner, closedReason, providerSecret, usableProviders, isMemberOwner, isManaged, HOST_OWNER, modelKey, parseModelKey } from './providers.mjs';
 import { resolveAny, defaultFor, etaFor, BARE_HINT } from './catalog.mjs';
 import { normalizeWithOver } from './model-config/overlay.mjs';
 import { adapterForCard, withTrace } from './adapters/index.mjs';
@@ -81,7 +82,23 @@ function loadOwner(owner) {
     jobs.set(job.id, job); ids.push(job.id);
   }
   recent.set(owner, ids.slice(0, MAX_RECENT));
+  if (restoreInputs(owner, ids)) persist(owner);
   if (again.length) { persist(owner); autoResume(owner, again); }
+}
+// 作品记录以前不带素材，只有任务记录里有，而任务只留最近几十条：趁还在，抄进作品侧车
+function restoreInputs(owner, ids) {
+  const todo = ids.map((id) => jobs.get(id)).filter((j) => j.inputs?.length && j.result?.some((a) => a?.id && !a.inputs));
+  if (!todo.length) return false;
+  let dir = null;
+  try { dir = ownerCtx(owner)?.media; } catch {}
+  if (!dir) return false;
+  for (const j of todo) for (const a of j.result) {
+    if (!a?.id || a.inputs) continue;
+    a.inputs = j.inputs;
+    try { const rec = media.get(a.id, dir); if (rec && !rec.inputs) media.updateMeta(a.id, { inputs: j.inputs }, dir); }
+    catch (e) { console.error('[studio] 补写作品素材失败：', a.id, (e && e.message) || e); }
+  }
+  return true;
 }
 const canResume = (j) => !!(j && j.resume && RESUMERS[j.resume.via]);
 
@@ -106,6 +123,7 @@ function persist(owner, immediate = false) {
   clearTimeout(timers.get(owner));
   const flush = () => {
     timers.delete(owner);
+    if (!loaded.has(owner)) return;   // 账号已删（forgetOwner）：收尾的任务别把目录又写出来
     const list = (recent.get(owner) || []).map((id) => jobs.get(id)).filter(Boolean).map(storedJob);
     try { writeJson(path.join(studioOwnerDir(owner), 'jobs.json'), { jobs: list }, 0); } catch (e) { console.error('[studio] 任务记录写不下去：', (e && e.message) || e); }
   };
@@ -405,8 +423,9 @@ export function startJob(ctx, body, opts = {}) {
 
   const keyIn = typeof body.key === 'string' ? body.key.trim() : '';
   // opts.resolved：试跑草稿配方时调用方自己给的 { provider, entry, card }（模型可能还没加进服务、配方还没存）
-  const hit = opts.resolved || (keyIn ? resolveAny(keyIn, kind, owner) : defaultFor(kind, owner));
-  if (!hit) throw bad(keyIn ? notFound(keyIn) : '还没有能用的' + KIND_LABEL[kind] + '服务：先在 设置 › Media Studio 里加一个', keyIn ? 404 : 409);
+  const from = lookupOwner(ctx);
+  const hit = opts.resolved || (keyIn ? resolveAny(keyIn, kind, from) : defaultFor(kind, from));
+  if (!hit) throw bad(keyIn ? closedReason(keyIn, from) || notFound(keyIn) : '还没有能用的' + KIND_LABEL[kind] + '服务：先在 设置 › Media Studio 里加一个', keyIn ? 404 : 409);
   const { provider, entry, card } = hit;
   // OpenAI 兼容网关收得下方言做不了的种类（音乐），但只能照调用配方发（#8）：没配方的在这里就说清楚，不建任务
   if (!card?.recipe && needsRecipe(provider.dialect, kind)) {
@@ -507,7 +526,7 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
   const member = isMemberOwner(provider.owner);
   let upstream = false;   // 出错在等上游（提交 / 轮询 / 取结果）阶段，而不是存作品
   try {
-    // 成员自己的服务：每次发请求前再查一遍是公网（保存时查过，DNS 可能变）；真正连接时 publicDispatcher 还会查
+    // 成员自己的服务：每次发请求前再查一遍是公网（保存时查过，DNS 可能变）；真正连接时 dispatcher 还会查
     if (member && !NO_BASEURL.has(provider.dialect) && provider.baseUrl) await assertPublicUrl(provider.baseUrl);
     if (job.ac.signal.aborted) return;
     const actx = {
@@ -522,7 +541,7 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
         persist(job.owner, true); emit(job);
       },
       devKey: provider.dialect === 'vertex' ? companionGeminiKey(provider) : undefined,
-      dispatcher: member ? publicDispatcher() : undefined,
+      dispatcher: dispatcherFor(provider, job.owner),
       ...pollHook,
     };
     const req = resume ? null : {
@@ -547,7 +566,7 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
         // 只重试「确定没被受理」的：429 限流（上游拒收、不计费）、连接都没建立（拒连 / DNS 失败）。5xx、超时、连接中途断开
         // 都可能是请求已经发出去、上游已经开跑——再发一次就是重复计费（2026-11-04 契约复核）
         const st = e && e.status;
-        const notSent = st === 429 || (e?.code === 'network' && /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPRIVATEADDR/.test(String(e.detail || e.message || '')));
+        const notSent = st === 429 || (e?.code === 'network' && /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/.test(String(e.detail || e.message || '')));
         const retryable = notSent && !job.uncancelable && !job.ac.signal.aborted;
         if (!retryable || attempt >= (provider.retries ?? 1)) throw e;
         attempt++;
@@ -572,7 +591,9 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
       const parents = [...new Set([job.parent, ...job.inputs.map((x) => x.asset)].filter(Boolean))];
       const meta = {
         kind: assetKindOf(job.kind), prompt: job.prompt, model: entry.id, provider: provider.id, providerName: provider.name, dialect: provider.dialect,
-        params: job.params, parents, jobId: job.id, source: job.source,
+        params: job.params, parents, ...(job.inputs.length ? { inputs: job.inputs } : {}), jobId: job.id, source: job.source,
+        // 用量页按它分「服务器账号 / 自己的账号」：花的是谁的，出图时就定下
+        ...(isMemberOwner(job.owner) ? { paidBy: provider.owner === job.owner ? 'own' : 'shared' } : {}),
         ...(job.negative ? { negativePrompt: job.negative } : {}),
         // 续改沿用根作品的编号，旧 image-chat 的会话分组照旧。
         ...(job.thread ? { sessionId: job.thread } : {}),
@@ -612,13 +633,14 @@ async function execute(job, ctx, { provider, entry, card, inputs = [], opts = {}
         }
       } catch {}
     }
-    // 等上游时超时 / 网络出错 / 鉴权失败（修好 Key 再查）：上游多半还在跑或已出结果，可以继续查询；上游明说失败的不行
+    // 等上游时超时 / 网络出错 / 鉴权失败（修好 Key 再查）/ 结果地址在内网被拦（改好对外地址再查）：上游多半还在跑或已出结果，
+    // 可以继续查询；上游明说失败的不行
     const resumable = !aborted && upstream && canResume(job) && e?.code !== 'upstream_failed'
-      && (e?.code === 'timeout' || isTransient(e) || e?.status === 401 || e?.status === 403);
+      && (e?.code === 'timeout' || e?.code === 'blocked' || isTransient(e) || e?.status === 401 || e?.status === 403);
     if (resumable) { job.resumable = true; job.error += RESUME_HINT; }
     else { delete job.resume; delete job.resumable; }
     job.finishedAt = Date.now(); job.elapsed = Math.round((job.finishedAt - t0) / 1000);
-    logCall(provider, { kind: job.kind, model: entry.id, status: aborted ? 'canceled' : 'error', ms: job.finishedAt - t0, error: aborted ? undefined : errText(e) });
+    logCall(provider, { kind: job.kind, model: entry.id, status: aborted ? 'canceled' : 'error', ms: job.finishedAt - t0, error: aborted ? undefined : errText(e) + (e?.code === 'blocked' && !errText(e).includes(e.detail) ? `（${e.detail}）` : '') });
     emit(job);
   } finally {
     settle();
@@ -705,7 +727,7 @@ export function resumeJob(ctx, id) {
 // 把一个有现场的任务重新跑起来（只查结果）；解析不到服务直接抛，任务保持原样
 function continueJob(job, ctx) {
   const hit = resolveAny(job.key, job.kind, job.owner);
-  if (!hit) throw bad(notFound(job.key), 404);
+  if (!hit) throw bad(closedReason(job.key, job.owner) || notFound(job.key), 404);
   const { provider, entry, card } = hit;
   Object.assign(job, { state: 'queued', error: null, note: '继续查询上游结果', finishedAt: null, progress: 0, elapsed: 0, resumable: false, ac: new AbortController(), uncancelable: true });
   job.done = new Promise((resolve) => { job._resolve = resolve; });
@@ -729,6 +751,13 @@ export function resumeInterrupted() {
     try { if (existsSync(path.join(studioOwnerDir(o), 'jobs.json'))) loadOwner(o); }
     catch (e) { console.error('[studio] 读任务记录失败：', (e && e.message) || e); }
   }
+}
+
+/** 删号：停掉这个人还在跑的任务，记录从内存里去掉、不再写盘。 */
+export function forgetOwner(owner) {
+  for (const [id, job] of jobs) if (job.owner === owner) { try { if (!FINAL.has(job.state)) cancelJob(owner, id); } catch {} jobs.delete(id); }
+  clearTimeout(timers.get(owner));
+  timers.delete(owner); recent.delete(owner); loaded.delete(owner);
 }
 
 /** 单测等任务结束：回 resumeJob 之后的 done（公开形状）。 */

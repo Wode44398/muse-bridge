@@ -151,13 +151,14 @@ export function noticeRunEnd(ctx, gen) {
   // 有人正盯着这个会话（例：插件应用页开着它，plugins/page-chat.mjs 的 _bridge/chat/watch 报到）：完成 / 出错不再弹通知。
   // 只挡收尾这两类——提问 / 审批（下面 onQuestionSet）照发，那是要人去点的，页面不一定接得住。
   // 由外面挂钩子而不是这里 import 插件模块：核心不静态依赖插件系统，插件系统没加载就什么都不挡。
-  try { if (suppressor && suppressor(ctx.key, gen.sessionId)) return; } catch {}
+  if (noticeSuppressed(ctx.key, gen.sessionId)) return;
   postNotice(ctx.key, { kind: o.kind, sub: o.sub || '', sessionId: gen.sessionId, body: o.body || '' });
 }
 
 // 收尾通知的抑制钩子：fn(ownerKey, sessionId) → 真 = 这轮完成 / 出错不发通知。只留一个（后挂的顶掉先挂的），传 null 撤掉。
 let suppressor = null;
 export function setNoticeSuppressor(fn) { suppressor = typeof fn === 'function' ? fn : null; }
+export function noticeSuppressed(key, sid) { try { return !!(suppressor && suppressor(key, sid)); } catch { return false; } }
 
 // —— 提问类：sessionQuestions.set 的唯一登记口 ——
 const KIND_OF = { question: 'question', offer: 'question', refusal: 'question', permission: 'permission', plan: 'permission' };

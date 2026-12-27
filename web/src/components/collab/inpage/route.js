@@ -2,13 +2,12 @@
 // 都走这里，四个分页的口径只有一份——
 //   本页这一家的会话：交给页面自己的打开函数（保住那一页的分屏焦点、收抽屉这些）；
 //   别家的会话：经数据来源的 open 跳去那一家的分页（lib/collab/open.js 的 openAgentSession）。页面不用管，也拿不到别家的 id；
-//   聊天快照的访客（source.canOpen 为假）：都不可点。
 // 菜单只给本页这一家的行（别家的行在本页没有可做的事）；派出卡例外，见 RelayCard.svelte。
 
 /** 这个目标（{ agent, sessionId }）点不点得开。own = 页面给了自己的打开函数（onopen）。 */
 export function canOpenTarget(target, { agent = '', source = null, own = false } = {}) {
   const a = String((target && target.agent) || ''), id = String((target && target.sessionId) || '');
-  if (!a || !source || !source.canOpen) return false;
+  if (!a || !source) return false;
   // 本页的要有 id 才有东西可开；别家的没有 id 也能进那一页（刚开、还没拿到 id 的会话）
   return a === agent ? own && !!id : typeof source.open === 'function';
 }

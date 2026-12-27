@@ -165,7 +165,7 @@
   <div class="hero">
     {@render ava('xl')}
     <h2>{acc.mode === 'qr' ? t('扫码登录') : acc.mode === 'register' ? t('注册新账号') : acc.mode === 'token' ? t('管理员令牌') : t('登录 The Bridge')}</h2>
-    {#if acc.mode === 'qr'}<p>{t('在手机上打开 The Bridge，然后在「设置 › 账户」中点击「扫一扫」。')}</p>{/if}
+    {#if acc.mode === 'qr'}<p>{t('在手机上打开 The Bridge，然后在账户卡片或账户菜单中点击「扫码登录网页版」。')}</p>{/if}
   </div>
   {#if acc.mode === 'login' && acc.accts.length}
     <DGroup label={t('此设备上的账号')} foot={acc.acctErr}>{@render acctRows()}</DGroup>

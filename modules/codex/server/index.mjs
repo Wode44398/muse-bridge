@@ -11,13 +11,15 @@ import { registerCodexSettingsRoutes } from './routes/settings.mjs';
 import { registerCodexModelRoutes } from './routes/models.mjs';
 import { registerCodexAssetRoutes } from './routes/assets.mjs';
 import { registerCodexHubRoutes } from './hub/router.mjs';
-import { startPool, registerVirtualAccount } from './pool/index.mjs';
-import { listAccounts, activeAccountId } from './pool/accounts.mjs';
+import { anySignedIn, startPool, registerVirtualAccount } from './pool/index.mjs';
+import { activeAccountId } from './pool/accounts.mjs';
 import { homeOfId } from './pool/index.mjs';
-import { loggedIn } from './pool/router.mjs';
 import { HUB_ID, hubThreadRoute, hubAvailable } from './hub/provider.mjs';
 import { registerDownloadedCli, warmIfEnabled } from './runtime/startup.mjs';
+import { watchEgress } from './runtime/updater.mjs';
 import { wireAccountLifecycle } from './lifecycle.mjs';
+import './member/door.mjs';       // 进沙箱的成员用服主的号：门上代签
+import './member/accounts.mjs';   // 成员自己的账号：设置页的接口、停用与移除
 import { codexLive } from './live.mjs';
 import { codexCollabDriver } from './collab.mjs';
 import './collab-memory.mjs';   // 共用记忆：开工建目录、轮末写入回执（登记在轮边界钩子上）
@@ -32,7 +34,7 @@ export function runnable() { return codexInstalled(); }
 // 设置里「已登录 / 未登录」：号池里有一个没停用、登录完成的号就算（本机号看 CODEX_HOME 或 ~/.codex，其余号看各自 home 的 auth.json）
 export function codexAuthed() {
   if (process.env.OPENAI_API_KEY) return true;
-  return listAccounts().some((a) => !a.disabled && loggedIn(a));
+  return anySignedIn();
 }
 
 // 记忆板的「常驻上下文」：Codex 用户级 AGENTS.md 在哪个 CODEX_HOME（号池当前激活的那个号；核心经 getModule('codex') 取）
@@ -56,6 +58,7 @@ export function register(router, { authOk, identify }) {
 import { startDesktopSync } from './desktop/sync.mjs';
 
 export function startup() {
+  watchEgress();
   startDesktopSync();
   startPool().catch((e) => console.warn('[codex] 号池启动失败：', e?.message || e));
   wireAccountLifecycle();

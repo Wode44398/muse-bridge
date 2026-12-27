@@ -13,7 +13,7 @@ export const DEBUG_PREFS: PrefSpec[] = [
     label: "调试模式",
     desc:
       "让 agent 批判性地使用 harness：工具报错先查是不是工具的锅，遇到冗余设计、缺的功能、不得不绕的路都记成反馈，" +
-      "存进服务端根目录的 harness-feedback 文件夹。用来改进 harness，开着时任务本身排第二；会话中途开关，下一轮生效。",
+      "存进服务器根目录的 harness-feedback 文件夹。用来改进 harness，开着时任务本身排第二；会话中途开关，下一轮生效。",
     en: {
       label: "Debug mode",
       desc:

@@ -1,5 +1,5 @@
 <script>
-  // 桌面设置 › 连接与更新：服务器地址与线路、本机服务进程、服务端控制台入口、公网地址、手机扫码连接 / 下载 App、服务端更新、软件更新。
+  // 桌面设置 › 连接与更新：服务器连接（地址与线路）、本机服务器、服务器管理入口、公网地址、手机扫码连接 / 下载 App、服务器更新、软件更新。
   // 状态在外壳创建的控制器里（./ctx.js 的 useDesk），这里只画；样式是同一套 kit.css。
   import { useDesk } from './ctx.js';
   import { fmtUptime } from '../../lib/settings/common.js';
@@ -10,17 +10,19 @@
   import DRow from '../kit/DRow.svelte';
   import DSwitch from '../kit/DSwitch.svelte';
   import { getServerBase } from '../../lib/server.js';
-  import { hasSilentUpdate } from '../../lib/appUpdate.js';
   import { me, ui } from '../../lib/state.svelte.js';
+  import { openServerAdmin } from '../../lib/serverAdmin.svelte.js';
   import { stripBrand } from '../../lib/distro.js';
   import { t, tc, tr } from '../../lib/i18n.js';
   import { clSeen } from '../../lib/changelog/seen.svelte.js';
   import { badgeOut } from '../../lib/changelog/badgeOut.js';
+  import { chooseShell, host as shellHost } from '../../settings/index.js';
 
   const D = useDesk();
   const { conn } = D;
+  const rows = $derived(conn.rows);
 </script>
-<DGroup label={t('服务器')}>
+<DGroup label={t('服务器连接')}>
   <div class="addr-line" class:hl-line={D.fl('addr')}>
     <DField bind:value={conn.addr.addrInput} placeholder={getServerBase() || t('同源（当前页面地址）')} width="100%" />
     <DButton variant="primary" disabled={conn.addr.addrBusy} onclick={conn.addr.connectAddr}>{conn.addr.addrBusy ? t('正在连接…') : t('连接')}</DButton>
@@ -37,40 +39,48 @@
       </DRow>
     {/each}
   {/if}
-  <!-- 后端跑了多久（登录后才拿得到）：以前放在「公网」组里，没有公网地址时那组只剩这一行、标题对不上 -->
+  {#if rows.lines}
+    <DRow title={t('线路管理')} onclick={() => openServerAdmin('control', 'lines')} highlight={D.fl('lines')} />
+  {/if}
+  <!-- 登录后才拿得到；放在这一组：公网那组在没有公网地址时不出现 -->
   {#if conn.srvInfo}
-    <DRow title={t('后端')}>
-      {#snippet trailing()}<span class="state">{t('已运行 {t}', { t: fmtUptime(conn.srvInfo.server?.uptimeSec) })}{conn.srvInfo.server?.node ? ' · Node ' + conn.srvInfo.server.node.replace(/^v/, '') : ''}</span>{/snippet}
+    <DRow title={t('运行时长')}>
+      {#snippet trailing()}<span class="state">{fmtUptime(conn.srvInfo.server?.uptimeSec)}{conn.srvInfo.server?.node ? ' · Node ' + conn.srvInfo.server.node.replace(/^v/, '') : ''}</span>{/snippet}
     </DRow>
   {/if}
-  {#if D.spCtl}
-    <!-- 这一行不走 bridge：服务停着也能在这里把它拉起来、看日志 -->
-    <DRow title={t('Bridge 服务')} onclick={() => D.spCtl.open()} highlight={D.fl('srvproc')}>
+</DGroup>
+<!-- 装在这台电脑上的服务器。行的条件都在 rowConditions.js（与设置搜索共用） -->
+{#if rows.srvproc}
+  <DGroup label={t('本机服务器')}>
+    <!-- 不走 bridge：服务器停着也能在这里启动、看日志 -->
+    <DRow title={t('运行状态')} onclick={() => D.spCtl.open()} highlight={D.fl('srvproc')}>
       {#snippet trailing()}<span class="state"><i class="dot" class:ok={conn.spState?.health === 'up'} class:warn={conn.spState?.health === 'unresponsive'} class:bad={conn.spState && conn.spState.health !== 'up' && conn.spState.health !== 'unresponsive'}></i>{conn.spLine}</span>{/snippet}
     </DRow>
-    {#if conn.spPrefs?.managed && typeof conn.spPrefs.confirmQuit === 'boolean'}
+    {#if rows.quitconfirm}
       <DRow title={t('退出前确认')} highlight={D.fl('quitconfirm')}>
         {#snippet trailing()}<DSwitch checked={conn.spPrefs.confirmQuit} onchange={conn.onConfirmQuit} />{/snippet}
       </DRow>
     {/if}
-    {#if conn.spPrefs?.managed && typeof conn.spPrefs.keepOnline === 'boolean'}
+    {#if rows.keeponline}
       <DRow title={t('插电时保持在线')} sub={conn.keepOnlineSub} highlight={D.fl('keeponline')}>
         {#snippet trailing()}<DSwitch checked={conn.spPrefs.keepOnline} onchange={conn.onKeepOnline} />{/snippet}
       </DRow>
     {/if}
-    {#if conn.spPrefs?.managed && D.ssCtl}
-      <!-- 本机服务端：令牌只在壳自己的本地页里显示（网页拿不到它），这里只是入口 -->
-      <DRow title={t('本机服务端访问信息')} onclick={() => D.ssCtl.open('access')} highlight={D.fl('srvaccess')} />
-      <DRow title={t('重新配置本机服务端')} onclick={() => D.ssCtl.open('edit')} />
+    {#if rows.srvaccess}
+      <!-- 令牌只在壳自己的本地页里显示（网页拿不到它），这里只是入口 -->
+      <DRow title={t('访问信息')} onclick={() => D.ssCtl.open('access')} highlight={D.fl('srvaccess')} />
+      <DRow title={t('重新配置')} onclick={() => D.ssCtl.open('edit')} />
     {/if}
-  {/if}
-  <!-- 网页版控制台整页靠 /api/admin/*：服务停着点进去只会满屏「加载失败」，所以服务不在跑时不摆这一行 -->
-  {#if conn.srvAdminOk && (conn.spState ? conn.spState.health === 'up' : true)}
-    <DRow title={t('服务端控制台')} onclick={() => { ui.serverAdminOpen = true; }} highlight={D.fl('srvadmin')} />
-  {/if}
-</DGroup>
+  </DGroup>
+{/if}
+<!-- 管理台自成一组：它管的是所连的服务器，不一定在本机。只有一行，行名就是组名，不再加组标签 -->
+{#if rows.srvadmin}
+  <DGroup>
+    <DRow title={t('服务器管理')} onclick={() => { ui.serverAdminOpen = true; }} highlight={D.fl('srvadmin')} />
+  </DGroup>
+{/if}
 <!-- 服务器那头：出门在外用的公网地址（登录后才拿得到；没有公网地址就不出这一组） -->
-{#if conn.srvInfo?.publicOrigin}
+{#if rows.public}
   <DGroup label={t('公网')}>
     <DRow title={t('公网地址')} sub={conn.srvInfo.publicOrigin.replace(/^https?:\/\//, '')} highlight={D.fl('public')}>
       {#snippet trailing()}<DButton size="sm" onclick={conn.copyPublic}>{conn.pubCopied ? t('已复制') : t('复制')}</DButton>{/snippet}
@@ -83,13 +93,13 @@
   </DGroup>
 {/if}
 <!-- 手机扫码连接（S1-2）：点开才出码（每次出码都是一张 3 分钟的一次性票，别一进页面就挂在屏幕上） -->
-{#if me.kind !== 'none'}
-  <DGroup label={t('手机扫码连接')}>
+{#if rows.pairconnect}
+  <DGroup>
     {#if conn.connectOpen}
       <ConnectQr via="settings" />
       <DRow title={t('收起二维码')} chevron={false} onclick={() => { conn.connectOpen = false; }} />
     {:else}
-      <DRow title={t('显示配对二维码')} chevron={false} onclick={() => { conn.connectOpen = true; }} highlight={D.fl('pairconnect')} />
+      <DRow title={t('添加设备')} chevron={false} onclick={() => { conn.connectOpen = true; }} highlight={D.fl('pairconnect')} />
     {/if}
   </DGroup>
 {/if}
@@ -107,11 +117,11 @@
     </div>
   </DGroup>
 {/if}
-<!-- 服务端更新（管理员）：查 GitHub 发布仓库上的版本，按部署形态一键更新（安装包里的本机服务端交给那台电脑的客户端去装）。
+<!-- 服务器更新（管理员）：查 GitHub 发布仓库上的版本，按部署形态一键更新（安装包里的本机服务端交给那台电脑的客户端去装）。
      服务端随这台电脑的客户端一起装时不摆（下面的「软件更新」就是它） -->
-{#if conn.srvUpdShow && conn.srvUpdView}
-  <DGroup label={t('服务端更新')} foot={conn.srvUpdView.how}>
-    <DRow title={t('服务端版本')} sub={conn.srvUpdView.sub} highlight={D.fl('server-update')}>
+{#if rows['server-update'] && conn.srvUpdView}
+  <DGroup label={t('服务器更新')} foot={conn.srvUpdView.how}>
+    <DRow title={t('服务器版本')} sub={conn.srvUpdView.sub} highlight={D.fl('server-update')}>
       {#snippet trailing()}
         {#if conn.srvUpd.busy || conn.srvUpd.loading}<span class="spin"></span>
         {:else if conn.srvUpdView.action}<DButton size="sm" variant={conn.srvUpdView.action === 'update' ? 'primary' : 'secondary'} onclick={() => conn.srvUpd.act(conn.srvUpdView.action)}>{conn.srvUpdView.label}</DButton>{/if}
@@ -140,7 +150,7 @@
   <DRow title={t('更新日志')} highlight={D.fl('changelog')} onclick={() => D.navigate('connect#changelog')}>
     {#snippet trailing()}{#if clSeen.newer}<span class="lognew" out:badgeOut><i aria-hidden="true"></i>{t('新 {n} 版', { n: clSeen.newer })}</span>{/if}{/snippet}
   </DRow>
-  {#if hasSilentUpdate()}
+  {#if rows['auto-update']}
     <DRow title={t('自动检查更新')} highlight={D.fl('auto-update')}>
       {#snippet trailing()}<DSwitch checked={conn.autoUp} onchange={conn.onAutoUp} />{/snippet}
     </DRow>
@@ -148,6 +158,8 @@
   {#if conn.upErr}<p class="err sel-text">{conn.upErr}</p>{/if}
   {#if conn.upNote}<p class="note sel-text">{conn.upNote}</p>{/if}
 </DGroup>
+<!-- 新旧两套设置并存期的入口 -->
+{#if me.kind !== 'none'}<DGroup><DRow title={t('使用新版设置')} sub={shellHost.fetching ? t('正在加载…') : ''} onclick={() => chooseShell('new')} /></DGroup>{/if}
 
 <style>
   @import './kit.css';

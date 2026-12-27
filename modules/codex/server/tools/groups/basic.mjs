@@ -73,7 +73,7 @@ export const DEVICE_GROUP = Object.freeze({
   key: 'device',
   description: '用户登记过的电脑（运行 bridge 客户端的 PC）：看屏幕、点按输入、驱动那台电脑上的浏览器、跑命令、读写文件、接端口。',
   available: (ctx) => deviceOk(ctx),
-  callable: (ctx) => (ownDevices(ctx).length ? '' : '这个账号名下没有登记电脑：让用户在 设置 › 设备 里登记，或在那台电脑上打开 bridge 客户端'),
+  callable: (ctx) => (ownDevices(ctx).length ? '' : '这个账号名下没有登记电脑：让用户在 设置 › 我的设备 里查看，或在那台电脑上打开 bridge 客户端'),
   build: ({ ctx, getGen, cwd }) => {
     const sid = () => getGen()?.sessionId || '';
     return makeDeviceMcp({

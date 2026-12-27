@@ -358,7 +358,7 @@ async function sendClaude(ctx, args, env, open = null) {
       // 排队 / 插话成功是 200 JSON；其余是错误
       const j = r.json || {};
       if (r.status === 200 && body.priority) {
-        return body.priority === 'later'
+        return body.priority === 'later' || j.queued === true
           ? { sessionId: sid, status: 'queued', note: '这一轮结束后自动发出（多条排队会合并成一条）', next: '之后 chat.wait 等结果' }
           : { sessionId: sid, status: 'steered', note: '已插进正在跑的这一轮', next: 'chat.wait 等这一轮结束' };
       }

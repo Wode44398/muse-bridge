@@ -17,7 +17,7 @@
   import { drag } from '../../lib/dragdrop.svelte.js';
   import { fadeOverflow } from '../../lib/fadeOverflow.js';
   import { t } from '../../lib/i18n.js';
-  import { studio, startStudio, onJobDone, isActive, saveSide, takeInbox, currentModel, closeFocus, endPick, ensureWall } from '../../modules/studio/media.svelte.js';
+  import { studio, startStudio, onJobDone, isActive, saveSide, takeInbox, currentModel, closeFocus, endPick, ensureWall, retryUnread } from '../../modules/studio/media.svelte.js';
   import { bench } from '../../modules/studio/bench/store.svelte.js';
   import { usingFixture } from '../../modules/studio/api.js';
   import { PAGES, pageOf } from '../../modules/studio/kinds.js';
@@ -259,6 +259,7 @@
   function go(p) { if (p !== studio.page) studio.page = p; }
   // 墙没拉过才拉（进 Studio 时其余三页由数据层空闲时预拉）
   $effect(() => { const p = studio.page; untrack(() => ensureWall(p)); });
+  $effect(() => { if (ui.screen === 'studio') untrack(retryUnread); });
 
   // 桌面 Ctrl/⌘ + 1…4 切页；Esc：浮层 → 挑选态（焦点 / 工作台的 Esc 归它们自己）
   function onKey(e) {
@@ -382,7 +383,7 @@
                     {#if crumbVer > 0}<span class="sd-crumb-v mono">v{crumbVer}</span>{/if}
                   {:else}
                     <b class="sd-crumb-t brand" class:hid={brandHid} use:brandMeasure>Media Studio</b>
-                    {#if fixture && !benchOn && !brandHid}<span class="sd-fx" title={t('服务端尚未提供 Media Studio 接口，当前显示本地样例数据')}>{t('样例数据')}</span>{/if}
+                    {#if fixture && !benchOn && !brandHid}<span class="sd-fx" title={t('服务器尚未提供 Media Studio 接口，当前显示本地样例数据')}>{t('样例数据')}</span>{/if}
                   {/if}
                 </span>
               {/key}

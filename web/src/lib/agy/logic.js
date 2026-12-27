@@ -502,6 +502,8 @@ function resetAssistantContentForAttach(turn) {
   turn.questions = [];
   turn.attachments = [];
   turn.error = '';
+  turn.limit = null;
+  turn.moves = [];
   turn.status = 'streaming';
 }
 
@@ -744,6 +746,12 @@ export function applyAgyStreamEvent(turn, ev) {
     return turn;
   }
 
+  // 成员自己的账号之间换了一个接着做：在这一轮里留一行（管理员号池的切换照旧只提示一下，见 store）
+  if (ev.type === 'account_switch') {
+    if (ev.own) turn.moves = [...(turn.moves || []), { to: String(ev.toLabel || ''), reason: String(ev.reason || '') }];
+    return turn;
+  }
+
   if (ev.type === 'done' || ev.type === 'interrupted' || ev.type === 'error') {
     if (!turn.md && typeof ev.result === 'string' && ev.result) {
       turn.md = ev.result;
@@ -762,6 +770,7 @@ export function applyAgyStreamEvent(turn, ev) {
     if (ev.type === 'error') {
       turn.status = 'error';
       turn.error = String(ev.message || t('请求失败'));
+      if (ev.limit) turn.limit = ev.limit;
     } else if (ev.type === 'interrupted') {
       const nowMs = typeof ev.at === 'number' ? ev.at : Date.now();
       const toolList = Object.values(turn.toolsById || {});
@@ -838,6 +847,9 @@ export function normalizeHistoryMessages(rawMessages = [], sessionId = '') {
         ai.attachments = m.attachments;
       }
       if (m.stats && typeof m.stats === 'object') ai.stats = m.stats;
+      if (m.error) ai.error = String(m.error);
+      if (m.limit) ai.limit = m.limit;
+      if (Array.isArray(m.moves)) ai.moves = m.moves;
 
       const histToolStatus = (rawSt) => {
         if (!rawSt || rawSt === 'in_progress' || rawSt === 'pending') {

@@ -53,6 +53,8 @@ function noteFamily(live, { from, family } = {}) {
 
 async function steer(ctx, live, sid, message, opts) {
   const { server } = pool.serverForThread(ctx, { accountId: live.accountId || null });
+  // 停在提问上：眼下没有能插话的轮，等答完续上再送
+  if (server?.holds?.has(sid)) return { ok: false, reason: 'busy' };
   const turnId = server?.activeTurnId?.(sid) || live.turnId || null;
   if (!server || !turnId) return { ok: false, reason: 'busy' };
   try {
@@ -68,9 +70,9 @@ async function steer(ctx, live, sid, message, opts) {
 
 /**
  * @param {object} opts { ifBusy: 'steer' | 'busy', family?, from?, source?, turnOrigin? }
- *   family / from：会话协作内核送来时给（见文件头）；source：结构化来源（不给就从信封里读）；turnOrigin：无头开的那一轮记的发起端。
+ *   billed：调用方已经过了额度闸、记了一轮；family / from：会话协作内核送来时给（见文件头）；source：结构化来源（不给就从信封里读）；turnOrigin：无头开的那一轮记的发起端。
  */
-export async function deliverToCodex(ctx, sessionId, text, { ifBusy = 'steer', family = null, from = null, source = undefined, turnOrigin = null } = {}) {
+export async function deliverToCodex(ctx, sessionId, text, { ifBusy = 'steer', family = null, from = null, source = undefined, turnOrigin = null, billed = false } = {}) {
   const sid = String(sessionId || '').trim();
   if (!ctx || !sid) return { ok: false, reason: 'Codex 会话不可用' };
   if (!ownsThread(ctx, sid)) return { ok: false, gone: true, reason: '找不到这个 Codex 会话（可能已删除）' };
@@ -96,7 +98,7 @@ export async function deliverToCodex(ctx, sessionId, text, { ifBusy = 'steer', f
   try { project = { ...project, path: codexProjects.authorizeProjectPath(ctx, project.path) }; }
   catch (e) { return { ok: false, reason: '项目路径不可用：' + (e?.message || e) }; }
   const job = Promise.resolve().then(() => runHeadless({
-    message, sessionId: sid, codexProject: project, attachments: [], attachmentMeta: [], ctx,
+    message, sessionId: sid, codexProject: project, attachments: [], attachmentMeta: [], ctx, billed,
     codexModel: prev.model || undefined, codexEffort: prev.effort || undefined, codexServiceTier: prev.serviceTier === undefined ? undefined : (prev.serviceTier || null),
     turnOrigin: turnOrigin || { kind: 'session', detail: 'bridge 内部发起', ...(src ? { source: src } : {}) },
     ...(family && typeof family === 'object' ? { family } : {}),

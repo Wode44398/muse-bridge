@@ -7,6 +7,7 @@ import { httpErrorEvent, rejectsReasoningReplay, streamErrorEvent } from "./clas
 import { deltaDetails, replayDetails } from "./reasoning-details.ts";
 import { observeWire } from "./wire-fingerprint.ts";
 import { fetchReconnect } from "../net-proxy.ts";
+import { guardedExit } from "../endpoint-guard.ts";
 import { TOOL_PROGRESS_EVERY_MS } from "./anthropic.ts";
 import { hostedTiers, modelLimits, modelSpec, modelSupportsImages, modelSupportsVideo, modelSupportsAudio, providerMediaBudget } from "../catalog.ts";
 import { applyCustomThinking, floorTierWhenNoOff } from "../custom-tiers.ts";
@@ -231,7 +232,7 @@ export function createOpenAIAdapter(cfg: AdapterConfig): ProviderAdapter {
           },
           body: JSON.stringify(wireModel === body.model ? body : { ...body, model: wireModel }),
           signal,
-          ...(custom?.noRedirect ? { redirect: "error" as const } : {}),
+          ...(custom?.noRedirect ? { redirect: "error" as const, ...guardedExit() } : {}),
         });
       let res = await send();
       let raw: string | null = null;

@@ -10,10 +10,10 @@ import { startChat, resumeActive } from '../../sse.js';
 import { noteFsChange } from '../../fsSync.svelte.js';
 import { noteCodexAgentBrowser } from '../../dock.svelte.js';
 import { busOn } from '../../bus.js';
-import { t } from '../../i18n.js';
+import { t, tr } from '../../i18n.js';
 import { codexApi } from '../api.js';
 import { api } from '../../api.js';
-import { newTurn, applyEvent, userImages, liveHead, sameAsLastMid } from '../turns.js';
+import { newTurn, applyEvent, keepAsked, userImages, liveHead, sameAsLastMid } from '../turns.js';
 import { haptic, processHaptic, resetProcessHaptic, chime } from '../feedback.js';
 import { reduced } from '../motion.js';
 import { ui } from '../../state.svelte.js';
@@ -326,6 +326,7 @@ export async function stop(th = threadOf(codex.sessionId)) {
   // 屏幕上停在已经放出来的字，后面没放的不要了
   if (r.turn.shown >= 0) r.turn.answer = r.turn.answer.slice(0, r.turn.shown);
   haptic('click');
+  keepAsked(r.turn, th.ask);
   try { await codexApi.stop(th.id || undefined); } catch {}
   r.handle?.stop?.();
   if (runs.get(th) === r && !r.pending) onEvent(th, r, { type: 'interrupted' });
@@ -379,7 +380,7 @@ export async function enqueue(text, { attachments = [], delivery = 'queue' } = {
   try {
     th.error = '';
     const result = await codexApi.op('queue/add', th.id, {
-      text: msg, attachments: attachments.map(a => a.path), delivery, expectedTurnId: lastTurn(th)?.id || undefined,
+      text: msg, attachments: attachments.map(a => a.path), delivery, expectedTurnId: lastTurn(th)?.lastId || undefined,
     });
     if (result?.warning) th.error = result.warning;
     await loadQueue(th);
@@ -412,7 +413,7 @@ export async function deliverQueued(id, delivery) {
   const th = threadOf(codex.sessionId);
   if (!th.id) return;
   try {
-    await codexApi.op('queue/deliver', th.id, { id, delivery, expectedTurnId: lastTurn(th)?.id || undefined });
+    await codexApi.op('queue/deliver', th.id, { id, delivery, expectedTurnId: lastTurn(th)?.lastId || undefined });
   } finally { loadQueue(th); }
 }
 
@@ -524,8 +525,18 @@ export function watchBus() {
       if (id && codex.usage && !codex.usage.available && ev.pool.accounts?.some((a) => a.id === id && a.limits?.available)) loadUsage(id);
       return;
     }
+    // 成员换了用谁的账号、加了或移除了自己的，或服主改了提供哪些：下一条消息用的号跟着变
+    if (ev?.type === 'own.accounts') { if (ev.agent === 'codex') { loadPool(); loadModels(); } return; }
     // 某个号的模型目录到了 / 变了（号刚起来）：重拉选择器
     if (ev?.type === 'codex.models') { loadModels(); return; }
+    if (ev?.type === 'codex.queue') {
+      const th = codex.threads[ev.sessionId];
+      if (!th) return;
+      if (ev.steerId) for (const turn of th.turns.slice(-2)) applyEvent(turn, { type: 'steer-returned', id: ev.steerId });
+      if (ev.error) th.error = tr(ev.error) + (ev.text ? `\n${ev.text}` : '');
+      loadQueue(th);
+      return;
+    }
     if (ev?.type === 'codex.desktop') {
       refreshSessions();
       for (const id of ev.ids || []) {

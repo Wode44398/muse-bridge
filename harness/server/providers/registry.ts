@@ -3,10 +3,11 @@ import { createAnthropicAdapter } from "./anthropic.ts";
 import { createOpenAIAdapter } from "./openai.ts";
 import { createGeminiAdapter } from "./gemini.ts";
 import { guardStream } from "./sse.ts";
-import { customProviderPlugin, getCustomProvider, hostBuiltin, isCustomProviderId, isSharedProvider, requestHeaders } from "../custom-providers.ts";
+import { customProviderPlugin, getCustomProvider, hostBuiltin, isCustomProviderId, isSharedProvider, ownCredential, requestHeaders, savedBuiltinProviderKey } from "../custom-providers.ts";
 import { modelSpec } from "../catalog.ts";
 import { MK } from "../model-knowledge.ts";
 import { assertPublicEndpoint, privateEndpointsBlocked } from "../endpoint-guard.ts";
+import { OWN_KEYS_CLOSED, ownKeysClosed, tenantMode } from "../tenant.ts";
 
 // R2：每家的流都套同一层空闲超时（首字节 / 字节间，见 sse.ts guardStream）。
 function hostnameOf(url: string): string {
@@ -18,7 +19,7 @@ function hostnameOf(url: string): string {
 }
 
 export function createAdapter(cfg: AdapterConfig): ProviderAdapter {
-  const adapter = createProviderAdapter(cfg);
+  const adapter = whileOwnKeysOpen(createProviderAdapter(cfg), cfg);
   try {
     applyCacheTtl(adapter, cfg);
   } catch {
@@ -27,6 +28,20 @@ export function createAdapter(cfg: AdapterConfig): ProviderAdapter {
   // 本机模型插件的型号：主循环据此改等待口径（连不上立刻报错、503 按加载中等，agent/loop.ts）
   if (modelSpec(cfg.provider, cfg.model)?.local) adapter.capabilities.local = true;
   return guardStream(adapter);
+}
+
+// 适配器建好时就带着 Key，跑着的会话一直用它：带的是成员自己的那把时，每次发请求前再问一次服主停没停用
+function whileOwnKeysOpen(adapter: ProviderAdapter, cfg: AdapterConfig): ProviderAdapter {
+  const own = isCustomProviderId(cfg.provider) ? ownCredential(cfg.provider) : tenantMode() && Boolean(cfg.apiKey) && savedBuiltinProviderKey(cfg.provider) === cfg.apiKey;
+  if (!own) return adapter;
+  return {
+    ...adapter,
+    own: true,
+    async *stream(turn, signal) {
+      if (ownKeysClosed()) throw new Error(`${OWN_KEYS_CLOSED}。可改用服务器提供的模型服务，并新建对话继续。`);
+      yield* adapter.stream(turn, signal);
+    },
+  };
 }
 
 // 内置厂商没填地址时请求发到哪（认厂商用；地址改过的看地址）

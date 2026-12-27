@@ -14,6 +14,7 @@ export async function openEdge(url, { w = 393, h = 852, dpr = 3, mobile = true, 
     `--app=${url}`, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--hide-scrollbars',
+    '--disable-features=CalculateNativeWinOcclusion',   // 几个窗口叠着并行跑时，被盖住的那个不算隐藏（否则它不出帧）
     '--enable-unsafe-webgpu', '--allow-file-access-from-files',
     `--window-size=${Math.min(w, 1400) + 40},${Math.min(h, 1000) + 80}`, '--window-position=0,0', ...flags,
   ], { stdio: 'ignore' });

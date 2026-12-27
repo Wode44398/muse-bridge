@@ -17,6 +17,11 @@ import path from 'node:path';
 
 const hosts = new Map();   // 配置档绝对路径 → 宿主
 
+// 成员的配置档：浏览器要在他自己的沙箱里起。由服务端登记（claude-browser.mjs）——这个文件随 cdp.mjs 被桌面客户端直接加载，
+// 那边没有服务端的配置，不能在这里引沙箱模块。fn({ dir, browserPath, args }) → null（照常起）或 { child, port }。
+let boxedLaunch = null;
+export function setBoxedLaunch(fn) { boxedLaunch = typeof fn === 'function' ? fn : null; }
+
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const portFile = (dir) => path.join(dir, 'DevToolsActivePort');
 
@@ -62,10 +67,11 @@ async function evictOrphan(dir) {
 }
 
 async function launchHost(dir, { browserPath, args }) {
-  mkdirSync(dir, { recursive: true });
-  await evictOrphan(dir);
+  const box = boxedLaunch ? await boxedLaunch({ dir, browserPath, args }) : null;
+  // 沙箱里的：端口是我们指定的，配置档里的 DevToolsActivePort 一眼都不看——那是成员自己能写的文件，写上别人的端口就把我们引过去了
+  if (!box) { mkdirSync(dir, { recursive: true }); await evictOrphan(dir); }
   const host = { dir, child: null, port: 0, cdpBase: '', refs: 0, dead: false, spawnError: null, closing: null };
-  host.child = spawn(browserPath, [...args, `--user-data-dir=${dir}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
+  host.child = box ? box.child : spawn(browserPath, [...args, `--user-data-dir=${dir}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
   host.child.on('error', (e) => { host.dead = true; host.spawnError = e; });
   host.child.on('exit', () => { host.dead = true; });
   const deadline = Date.now() + 15_000;
@@ -73,7 +79,7 @@ async function launchHost(dir, { browserPath, args }) {
     if (host.spawnError) throw new Error('浏览器启动失败：' + (host.spawnError.message || host.spawnError));
     // 配置档被一个不应答的进程占着时，新进程把参数转交过去就退出了
     if (host.child.exitCode != null) throw new Error('浏览器进程在暴露调试端口前退出了（配置档可能被另一个浏览器占用）');
-    const p = readPort(dir);
+    const p = box ? box.port : readPort(dir);
     if (p && (await version(p, 800))) { host.port = p; break; }
     await delay(100);
   }

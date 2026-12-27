@@ -164,7 +164,7 @@ export default {
   '连接': 'Connect',
   '请输入地址': 'Enter an address',
   '连接异常（HTTP {status}），请检查地址': 'Unexpected response (HTTP {status}). Check the address.',
-  '无法连接该地址，请确认电脑上的服务端正在运行且地址正确': 'Can’t reach this address. Make sure the server is running on your computer and the address is correct.',
+  '无法连接该地址，请确认电脑上的服务器正在运行且地址正确': 'Can’t reach this address. Make sure the server is running on your computer and the address is correct.',
 
   // 反馈弹窗
   '感谢你的反馈': 'Thanks for your feedback',
@@ -205,6 +205,7 @@ export default {
   '登录后使用对话、工作空间与用量': 'Sign in to use chats, your workspace, and usage',
   '扫电脑上网页登录页的二维码，免输密码': 'Scan the QR code on the web sign-in page — no password needed',
   '切换账号': 'Switch account',
+  '返回成员门户': 'Back to member portal',
   '先退出当前账号，再用别的账号登录': 'Sign out of this account, then sign in with another',
   '仅退出此设备，其他设备的登录不受影响。': 'Signs out of this device only. Other devices stay signed in.',
   '登录 The Bridge': 'Sign in to The Bridge',
@@ -229,7 +230,7 @@ export default {
   '当前使用 API Key（环境变量 ANTHROPIC_API_KEY），账号池中的令牌不会生效。': 'Claude is using an API key (the ANTHROPIC_API_KEY environment variable), so tokens in the pool aren’t used.',
   '当前使用配置文件中的 API Key（按量计费）。为使用中的账号填写令牌后，将改用订阅账号。': 'Claude is using the API key from the config file (pay-as-you-go). Add a token to the active account to switch to the subscription.',
   '当前使用安装向导中填写的 API Key，账号池中的令牌不会生效。如需改用订阅账号，请在该电脑托盘菜单的「本机服务端 › 重新配置…」中选择订阅令牌。': 'Claude is using the API key entered in the setup wizard, so tokens in the pool aren’t used. To switch to a subscription account, choose a subscription token from the system tray on that computer under Local server → Reconfigure…',
-  'config.json 中的 anthropicApiKey 未生效：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY 后重启服务。': 'The anthropicApiKey in config.json isn’t being used: subscription tokens in the pool take priority. To use the API key instead, set it as the ANTHROPIC_API_KEY environment variable and restart the service.',
+  'config.json 中的 anthropicApiKey 未生效：账号池中有订阅令牌时优先使用订阅账号。如需改用 API Key，请将其设为环境变量 ANTHROPIC_API_KEY 后重启服务器。': 'The anthropicApiKey in config.json isn’t being used: subscription tokens in the pool take priority. To use the API key instead, set it as the ANTHROPIC_API_KEY environment variable and restart the server.',
   '在下面「Google 云凭据」里上传凭据 JSON。': 'Upload a credentials JSON under Google Cloud credentials below.',
   '在服务器上运行一次 codex login。': 'Run codex login once on the server.',
   '在 dimensio 的 .env 里填一家模型厂商的 API key。': 'Add an API key for a model provider to dimensio’s .env.',

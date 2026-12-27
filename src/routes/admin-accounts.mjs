@@ -6,13 +6,24 @@
 //   POST /api/admin/access            { multiUser } 写进 config.json 的 features.multiUser（与 S1-7「给谁用」是同一个设置），
 //                                     重启后生效——FEATURES 启动时冻结，运行中切换会让一半的路由看到旧值
 //                                     部署方接管时（见 audienceManaged）一律拒绝，GET 带 managed:{ hint }，控制台只读显示
+//   POST /api/admin/access/box        { enabled, confirm? } 成员沙箱（runtime/member-box.mjs）开关，重启后生效。关闭前成员若登录过自己的账号，
+//                                     先回 needConfirm：没有沙箱时有命令行的成员读得到服务器上的文件，那些凭据必须一起删掉
+//   POST /api/admin/access/box/agent  { agent, open } 成员沙箱里放不放开 Codex / Antigravity，重启后生效：正在跑的进程与登录状态由重启一并收走
+//   POST /api/admin/access/box/check  重新自检，回最新状态
 //   POST /api/admin/user/trust-ack    { name } 确认保留完全信任（N12：老账号逐个确认，不自动降级）
 //   POST /api/admin/user/rename       { name, newName } 改登录名（账号 id、目录、会话、设备都不动）
 //   POST /api/admin/invite/revoke     { code } 作废一张还没用的邀请码
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import * as cfg from '../config/index.mjs';
+import { BOX_DEFAULT_AGENTS } from '../config/agents.mjs';
+import { fleetAllows, fleetManaged } from '../config/fleet.mjs';
+import { moduleOffered } from '../modules/registry.mjs';
 import * as users from '../users.mjs';
 import { isolationInfo } from '../runtime/isolation.mjs';
+import { boxAgents, boxReady, boxSetting, boxState, checkBox, withBoxAgent, withBoxEnabled } from '../runtime/member-box.mjs';
+import { dropAllMembers, membersWithOwn, ownAdapters } from '../runtime/member-accounts.mjs';
+import { ownerKey } from '../runtime/principal.mjs';
+import { forgetAccounts } from '../runtime/status.mjs';
 import { supervisor } from '../runtime/service-control.mjs';
 
 const { FEATURES, CONFIG_PATH } = cfg;
@@ -33,6 +44,9 @@ export function writeFeature(name, value) {
   let raw;
   try { raw = readConfigRaw(); } catch (e) { return { error: '无法读取 config.json，未作任何更改：' + (e?.message || e) }; }
   raw.features = { ...(raw.features && typeof raw.features === 'object' ? raw.features : {}), [name]: value };
+  return saveConfig(raw);
+}
+function saveConfig(raw) {
   try {
     const tmp = CONFIG_PATH + '.tmp';
     writeFileSync(tmp, JSON.stringify(raw, null, 2), { mode: 0o600 });
@@ -48,6 +62,7 @@ export function writeFeature(name, value) {
 // 声明了：GET 带 managed:{ hint }，控制台把开关换成徽标 + 这句话；POST 拒绝改动。没声明 = null，照旧可切换。
 export function audienceManaged({ env = process.env, config = null } = {}) {
   let hint = String(env.BRIDGE_AUDIENCE_HINT || '').trim();
+  if (fleetManaged(env)) return { hint: hint || '此实例的使用范围由托管平台管理。' };
   if (!hint) {
     let c = config;
     if (!c) { try { c = readConfigRaw(); } catch { c = {}; } }
@@ -56,11 +71,27 @@ export function audienceManaged({ env = process.env, config = null } = {}) {
   return hint ? { hint } : null;
 }
 
+// 成员沙箱：现在的状态与自检逐项结果、存着的开关（和现在跑着的不一致 = 待重启）
+function boxView() {
+  const st = boxState();
+  let saved; try { saved = readConfigRaw().memberBox; } catch {}
+  const s = boxSetting(saved), now = boxAgents(), next = boxAgents(saved ?? false);
+  // 没开多用户时沙箱恒为不开（boxWanted），存着「启用」也不算待重启
+  const agents = BOX_DEFAULT_AGENTS.filter((id) => fleetAllows(id) && moduleOffered(id)).map((id) => ({ id, open: next.includes(id), pendingRestart: now.includes(id) !== next.includes(id) }));   // open：存着的，重启后生效
+  return { state: st.state, reason: st.reason, checks: st.checks.map((c) => ({ id: c.id, ok: c.ok, detail: c.detail })), at: st.at, enabled: s.saved, locked: s.locked, supported: process.platform === 'linux', own: membersWithOwn(), agents, pendingRestart: (FEATURES.multiUser && !s.locked && s.saved !== (st.state !== 'off')) || (st.state !== 'off' && agents.some((a) => a.pendingRestart)) };
+}
+function writeBox(change) {
+  let raw;
+  try { raw = readConfigRaw(); } catch (e) { return { error: '无法读取 config.json，未作任何更改：' + (e?.message || e) }; }
+  raw.memberBox = change(raw.memberBox);
+  return saveConfig(raw);
+}
+
 export function accessState() {
   const saved = savedMultiUser();
   const deploy = cfg.DEPLOY || null;
   const fallback = deploy && typeof deploy.multiUserDefault === 'boolean' ? deploy.multiUserDefault : FEATURES.multiUser;
-  const next = typeof saved === 'boolean' ? saved : fallback;
+  const next = fleetManaged() ? FEATURES.multiUser : typeof saved === 'boolean' ? saved : fallback;
   const pending = users.listUsers().filter((u) => u.trustPending).map((u) => ({ id: u.id, name: u.name }));
   return {
     multiUser: FEATURES.multiUser,            // 现在生效的
@@ -68,7 +99,8 @@ export function accessState() {
     pendingRestart: next !== FEATURES.multiUser,
     saved,
     deploy: deploy ? { profile: deploy.profile, label: deploy.label, labelEn: deploy.labelEn } : null,
-    isolation: isolationInfo(),
+    isolation: isolationInfo({ boxed: boxReady() }),
+    box: boxView(),
     trustPending: pending,
     supervisor: supervisor() || null,
     managed: audienceManaged(),               // 部署方接管时 { hint }，否则 null
@@ -92,6 +124,23 @@ export function registerAccountAdminRoutes(router, { gate, userAction, touched }
     if (w.error) return w;
     return { ok: true, ...accessState() };
   }));
+
+  router.on('POST', '/api/admin/access/box', userAction((b) => {
+    if (typeof b.enabled !== 'boolean') return { error: '缺少 enabled（true / false）' };
+    if (boxSetting().locked) return { error: '成员沙箱由部署环境变量 BRIDGE_MEMBER_BOX 指定，此处无法修改' };
+    const members = b.enabled ? 0 : membersWithOwn();
+    if (members && b.confirm !== true) return { ok: false, needConfirm: true, members };
+    const w = writeBox((v) => withBoxEnabled(v, b.enabled));
+    if (w.error) return w;
+    if (members) { forgetAccounts(dropAllMembers()); for (const u of users.listUsers()) for (const [agent, a] of ownAdapters()) Promise.resolve(a.released({ kind: 'user', user: u.id, key: ownerKey('user', u.id) })).catch((e) => console.error(`[member-box] ${agent} 的成员进程没收干净：`, e?.code || e?.name || 'Error')); }
+    return { ok: true, ...accessState() };
+  }));
+  router.on('POST', '/api/admin/access/box/agent', userAction((b) => {
+    if (!BOX_DEFAULT_AGENTS.includes(b.agent) || typeof b.open !== 'boolean') return { error: '缺少 agent 或 open（true / false）' };
+    const w = writeBox((v) => withBoxAgent(v, b.agent, b.open));
+    return w.error ? w : { ok: true, ...accessState() };
+  }));
+  router.on('POST', '/api/admin/access/box/check', userAction(async () => { await checkBox(); return { ok: true, ...accessState() }; }));
 
   router.on('POST', '/api/admin/user/trust-ack', userAction((b) => touched(b, users.ackTrust(String(b.name || '')))));
 

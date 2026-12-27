@@ -13,7 +13,7 @@
 //     的版本对不上时才带全量），免得 dimensio 用随版本内置的快照算、和设置页上看到的点对不上。
 import { policyFor, activeStrategy, canEditPolicy, TIER_KEYS } from './dispatch-policy.mjs';
 import { CLAUDE_SUBS } from './model-ratings.mjs';
-import { modelServices, serviceHash } from './model-services.mjs';
+import { modelServices, ownModelServices, serviceHash } from './model-services.mjs';
 import { importedRatings } from './dispatch-chart.mjs';
 
 const CUSTOM_RE = /^custom:(p-[0-9a-f]{6,12}):(.+)$/;
@@ -21,17 +21,19 @@ const DIM_RE = /^((?:[a-z]{2,20}|custom-[a-f0-9]{8})):(.+)$/;
 
 // Claude 那边的服务 id（p-<10 位哈希>，插件 / 模型中心发布的）→ 同一个服务在 dimensio 里的厂商 id（custom-<8 位>）；
 // 这个型号没发给 dimensio、或不是发布出来的服务（设置里自己加的 p-<8 位随机>）→ null
-function dimensioProviderOf(pid, model) {
-  for (const s of modelServices('claude')) {
+// owner：哪个成员的——他自己模型中心里的服务只有他认得
+function dimensioProviderOf(pid, model, owner = '') {
+  const all = (agent) => [...modelServices(agent), ...(owner ? ownModelServices(owner, agent) : [])];
+  for (const s of all('claude')) {
     if ('p-' + serviceHash(s.plugin, s.sid, 10) !== pid) continue;
-    const d = modelServices('dimensio').find((x) => x.plugin === s.plugin && x.sid === s.sid);
+    const d = all('dimensio').find((x) => x.plugin === s.plugin && x.sid === s.sid);
     return d && d.models.some((m) => m.id === model) ? 'custom-' + serviceHash(s.plugin, s.sid, 8) : null;
   }
   return null;
 }
 
 /** 一档的档位自定义 → 可携写法；from = 这套策略原本是哪个作用域的（'claude' | 'dimensio'）。写法认不出 → null。 */
-export function portableOverride(ov, from) {
+export function portableOverride(ov, from, owner = '') {
   if (!ov || typeof ov.model !== 'string' || !ov.model) return null;
   const effort = typeof ov.effort === 'string' ? ov.effort : '';
   if (from === 'dimensio') {
@@ -43,15 +45,15 @@ export function portableOverride(ov, from) {
   const m = CUSTOM_RE.exec(ov.model);
   if (!m) return null;
   let provider = null;
-  try { provider = dimensioProviderOf(m[1], m[2]); } catch { provider = null; }
+  try { provider = dimensioProviderOf(m[1], m[2], owner); } catch { provider = null; }
   return { model: m[2], ...(provider ? { provider } : {}), effort, ref: ov.model };
 }
 
 /** 一套策略 → 给 dimensio 的形状 { id, name, from, floors, overrides:{ 档: 可携 | null }, note }；没有 → null。 */
-export function portableStrategy(st, from) {
+export function portableStrategy(st, from, owner = '') {
   if (!st) return null;
   const overrides = {};
-  for (const k of TIER_KEYS) overrides[k] = portableOverride(st.overrides && st.overrides[k], from);
+  for (const k of TIER_KEYS) overrides[k] = portableOverride(st.overrides && st.overrides[k], from, owner);
   const floors = {};
   for (const k of TIER_KEYS) floors[k] = st.floors && typeof st.floors[k] === 'number' ? st.floors[k] : null;
   return { id: st.id, name: st.name, from, floors, overrides, note: typeof st.note === 'string' ? st.note : '' };
@@ -80,7 +82,7 @@ export function dimensioEffective(ctx, { strategy } = {}) {
   const st = strategy !== undefined && strategy !== null ? strategy : follow ? activeStrategy(claude) : activeStrategy(dim);
   return {
     enabled: dim.enabled !== false, follow, scope: { ...dim.scope }, allowThirdParty: true,
-    strategy: portableStrategy(st, from), rev: dim.rev, claudeRev: claude ? claude.rev : undefined, readOnly: !canEditPolicy(ctx),
+    strategy: portableStrategy(st, from, ctx?.kind === 'user' ? ctx.key : ''), rev: dim.rev, claudeRev: claude ? claude.rev : undefined, readOnly: !canEditPolicy(ctx),
   };
 }
 

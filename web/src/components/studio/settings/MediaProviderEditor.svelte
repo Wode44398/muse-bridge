@@ -19,6 +19,7 @@
   import VertexCredentials from '../../modelhub/VertexCredentials.svelte';
   import { sp, createProvider, updateProvider, deleteProvider, fetchModels, testProvider, providerLog, KINDS, kindName, kindSvg, loadProviders, logOk, logBad, logStatusText, trErr, canDiscover, syncProvider, isNewModel, modelTitle, cat, loadCatalog } from '../../../modules/studio/settings.svelte.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
+  import { fileNote, keyNote } from '../../../lib/ownKeys.js';
   import { relTime } from '../../../lib/format.js';
 
   let { source, onClose, onSaved, onDeleted, dirtyOut = $bindable(false) } = $props();
@@ -388,6 +389,7 @@
                 <input bind:this={saFile} type="file" accept=".json,application/json" hidden onchange={(e) => { saRead(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} />
               </div>
               {#if saErr}<span class="fh err">{saErr}</span>{/if}
+              {#if sp.member}<div class="own">{fileNote(sp.own)}</div>{/if}
             </div>
             <label class="fld"><span class="fl">{t('项目 ID')}</span><input class="in mono" spellcheck="false" placeholder={draft.saProject || 'my-project-123'} bind:value={draft.google.project} /></label>
             <div class="f2">
@@ -417,6 +419,7 @@
                   </button></div>
                   {#if draft.hasKey}<button type="button" class="btn sm ghost" onclick={() => { keyMode = 'keep'; keyInput = ''; }}>{t('撤销')}</button>{/if}
                 </div>
+                {#if sp.member}<div class="own">{keyNote(sp.own)}</div>{/if}
               {/if}
             </div>
           {/if}
@@ -660,6 +663,7 @@
   .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12.5px; }
   .muted { color: var(--st-muted); }
   .keyrow { display: flex; align-items: center; gap: 8px; }
+  .own { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--st-muted); }
   .keybox { flex: 1; height: 36px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: var(--st-seg); color: var(--st-text2); letter-spacing: .04em; }
   .pw { display: flex; align-items: center; padding: 0 0 0 11px; }
   .pw input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); }

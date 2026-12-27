@@ -16,26 +16,28 @@ export interface UsageDelta {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  own?: boolean; // 这次请求带的是成员自己填的 Key（ProviderAdapter.own）；记进账本时换成 src
+  src?: "own" | "shared"; // 成员实例：花的是他自己填的 Key，还是服务器提供的
 }
 
 // 逐小时分桶：UTC 纪元小时（floor(毫秒 / 3600000)）→ [input, output, cacheRead, cacheWrite, calls]，口径同行本身。
 // bridge 设置 › 用量按小时画图（bridge 的 src/runtime/usage-stats/dimensio.mjs 读它）；有这个字段之前记下的量不在任何桶里。
 export type UsageHours = Record<string, [number, number, number, number, number]>;
 
-export interface UsageRow extends UsageDelta {
+export interface UsageRow extends Omit<UsageDelta, "own"> {
   calls: number;
   hours?: UsageHours;
 }
 
-// 键 = 厂商|型号|任务
+// 键 = 厂商|型号|任务，记了来源的再加 |来源（同一家先用服务器的、后来换成自己的 Key，要分得开）
 export type UsageLedger = Record<string, UsageRow>;
 
 const TASK_ORDER: Record<UsageTask, number> = { main: 0, subagent: 1, workflow: 2, compaction: 3, memory: 4 };
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 
 export function addUsage(ledger: UsageLedger, d: UsageDelta, now: number = Date.now()): void {
-  const key = `${d.provider}|${d.model}|${d.task}`;
-  const row = (ledger[key] ??= { provider: d.provider, model: d.model, task: d.task, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 });
+  const key = `${d.provider}|${d.model}|${d.task}${d.src ? "|" + d.src : ""}`;
+  const row = (ledger[key] ??= { provider: d.provider, model: d.model, task: d.task, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, ...(d.src ? { src: d.src } : {}) });
   row.input += num(d.input);
   row.output += num(d.output);
   row.cacheRead += num(d.cacheRead);
@@ -74,7 +76,7 @@ export function sanitizeLedger(raw: unknown): UsageLedger {
     const r = v as Partial<UsageRow> | null;
     if (!r || typeof r.provider !== "string" || typeof r.model !== "string" || !(r.task && r.task in TASK_ORDER)) continue;
     const hours = sanitizeHours(r.hours);
-    out[key] = { provider: r.provider, model: r.model, task: r.task as UsageTask, input: num(r.input), output: num(r.output), cacheRead: num(r.cacheRead), cacheWrite: num(r.cacheWrite), calls: num(r.calls), ...(hours ? { hours } : {}) };
+    out[key] = { provider: r.provider, model: r.model, task: r.task as UsageTask, input: num(r.input), output: num(r.output), cacheRead: num(r.cacheRead), cacheWrite: num(r.cacheWrite), calls: num(r.calls), ...(r.src === "own" || r.src === "shared" ? { src: r.src } : {}), ...(hours ? { hours } : {}) };
   }
   return out;
 }
