@@ -18,6 +18,9 @@ import { isNewChatKey } from '../quickChat.js';
 import { palette, openPalette } from '../palette.svelte.js';
 import { inGroup } from '../collab/pages.svelte.js';
 import { canAct } from '../collab/groupActs.svelte.js';
+import { removeFromTree } from '../collab/api.js';
+import { peerFamily, reloadPeerFamily } from '../sessionFamily.svelte.js';
+import { removePeer } from './sessionTree/removePeer.js';
 import { spaceSwitch, runSpaceSwitch } from '../collab/spaceSwitch.svelte.js';   // 项目菜单里的「设为 / 取消协作空间」（四个分页共用的判断）
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
@@ -98,7 +101,7 @@ export function createSessionActions(pc) {
   }
 
   // 行尾 ⋮ 菜单：会话（收藏/重命名/删除）与项目（重命名/删除）共用一套。
-  // menuFor = { kind: 'session'|'project', id }。
+  // menuFor = { kind: 'session'|'archived'|'project'|'peer', id }（peer：挂在父会话下面的别家子会话，只有「移出会话树」）。
   let menuFor = $state(null);
   let menuPos = $state({ top: null, bottom: null, right: 0, max: 292 });
   let delConfirm = $state(false);
@@ -108,11 +111,12 @@ export function createSessionActions(pc) {
   function menuHeight(kind, id) {
     let rows = 4, extra = 0;
     if (kind === 'archived') rows = 2;
+    else if (kind === 'peer') rows = 1;
     else if (kind === 'project') {
       const p = pc.projects.find((x) => x.id === id);
       extra = p?.path ? workspaceMenuItems('claude', { path: p.path }).length : 0;
       rows = 3 + (projectSwitch(p) ? 1 : 0);
-    } else extra = pluginUi.sessionActions.length + (canAct() && (inGroup('claude', id) || pc.spaceOfProject.get(pc.sessions.find((x) => x.id === id)?.projectId)) ? 2 : 0);   // 协作空间里的多一两项工作组操作
+    } else extra = (pc.findSession(id)?.background ? 1 : 0) + pluginUi.sessionActions.length + (canAct() && (inGroup('claude', id) || pc.spaceOfProject.get(pc.findSession(id)?.projectId)) ? 2 : 0);   // 协作空间里的多一两项工作组操作
     return Math.min(292, (rows + extra) * (pointer.fine ? 32 : 40) + 10 + (extra ? 18 : 0));
   }
   function openMenu(e, kind, id) {
@@ -161,7 +165,7 @@ export function createSessionActions(pc) {
   const menuStyle = $derived(menuFor
     ? (menuPos.top != null ? `top:${menuPos.top}px;` : `bottom:${menuPos.bottom}px;`) + `right:${menuPos.right}px;max-height:${menuPos.max}px;`
     : '');
-  const menuSession = () => pc.sessions.find((x) => x.id === (menuFor && menuFor.id)) || null;
+  const menuSession = () => (menuFor ? pc.findSession(menuFor.id) : null);
 
   // 收藏 / 改名存服务端（跨设备）：乐观上屏，失败由 library 退回原状，这里只提示。
   const libFail = (msg) => (e) => {
@@ -169,6 +173,12 @@ export function createSessionActions(pc) {
     uiAlert(msg, { type: 'error', detail: tr(detail) });
   };
   function doStar(id) { toggleStar(id).catch(libFail(t('收藏失败，请重试'))); closeMenu(); }
+  // 取消后台：转为普通会话，回到列表
+  async function doLeaveBackground(id) {
+    closeMenu();
+    try { await api.setSessionBackground(id, false); pc.leaveBackground(id); }
+    catch (e) { libFail(t('取消后台失败'))(e); }
+  }
   // 会话菜单里插件的动作（ctx.ui.sessionAction）
   function runSessionAction(pa, s) {
     closeMenu();
@@ -211,7 +221,8 @@ export function createSessionActions(pc) {
     // 删除请求后台跑；失败再把条目放回去（不留"删不掉的幽灵"）。
     closeMenu();
     const prev = pc.sessions;
-    const wasQuick = pc.isQuickSession(prev.find((x) => x.id === id));
+    const wasQuick = pc.isQuickSession(pc.findSession(id));
+    pc.background.take(id);
     pc.sessions = pc.sessions.filter((x) => x.id !== id);
     try {
       const r = await api.deleteSession(id);
@@ -223,10 +234,25 @@ export function createSessionActions(pc) {
       if (session.id === id) newConversation(wasQuick && pc.quickProj ? pc.quickProj.id : undefined);
       if (pc.splitOn && pc.paneId === id) pc.closePane();   // 分屏那一格正开着它：那一格也收掉
     } catch (e) {
-      pc.sessions = prev;
+      pc.sessions = prev; pc.refreshSoon();
       const detail = typeof e?.body === 'string' ? e.body : (e?.body?.error || e?.body?.message || e?.message || '');
       uiAlert(t('删除失败，请重试'), { type: 'error', detail: tr(detail) });
     }
+  }
+
+  // 别家的子会话移出会话树：它升到顶层，会话本身不动。不查它还在不在，确认框对哪种都是同一句（见 sessionTree/removePeer.js）
+  function doRemovePeer(id) {
+    closeMenu();
+    const l = peerFamily.links.find((x) => x.child === id);
+    const name = (l && (tr(l.title) || l.name)) || t('无标题');
+    return removePeer(id, {
+      confirm: () => uiConfirm(t('将「{name}」移出会话树？', { name }), {
+        detail: t('会话不会被删除。移出后，它不再向父会话汇报。此操作无法撤销。'), okLabel: t('移出'),
+      }),
+      remove: removeFromTree,
+      reload: reloadPeerFamily,
+      fail: libFail(t('移出失败，请重试')),
+    });
   }
 
   // 项目名默认 = 文件夹名（服务端派生），可在 ⋮ 里改名（见 commitProjectRename）。
@@ -269,6 +295,7 @@ export function createSessionActions(pc) {
     get menuTrigger() { return menuTrigger; },
     get menuSession() { return menuSession; },
     doStar,
+    doLeaveBackground,
     runSessionAction,
     get renameFor() { return renameFor; }, set renameFor(v) { renameFor = v; },
     doRename,
@@ -277,6 +304,7 @@ export function createSessionActions(pc) {
     get renameKey() { return renameKey; },
     get renameFocus() { return renameFocus; },
     doDelete,
+    doRemovePeer,
     doDeleteProject,
   };
 }

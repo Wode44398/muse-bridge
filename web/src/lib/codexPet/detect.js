@@ -23,7 +23,7 @@ export function liveMood(turn) {
   if (last) {
     const running = RUNNING.has(last.status);
     switch (last.kind) {
-      case 'compact': return 'compact';
+      case 'compact': if (last.status !== 'ok') return 'compact'; break;
       // 打补丁是一瞬间的事：刚改完、下一步还没出来也算在改，不然 + − 还没冒出来就过去了
       case 'edit': return 'edit';
       case 'web': case 'explore': if (running) return 'search'; break;

@@ -154,3 +154,54 @@ test('wav 播放视图：data 块后的尾块（C2PA）不发、RIFF 总长跟�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('validators + wavPlayable：播放视图自己的 ETag 能续段、能 304；与原文件的 ETag 互不相认', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-wav-val-'));
+  const file = path.join(dir, 'm.wav');
+  const raw = wav({ dataLen: 16, tail: 20 });
+  fs.writeFileSync(file, raw);
+  const srv = http.createServer((req, res) => streamFile(req, res, file, {
+    contentType: 'audio/wav', cacheControl: 'private, max-age=30', validators: true, wavPlayable: !req.url.includes('dl'),
+  }));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + srv.address().port + '/';
+  const get = async (url, headers = {}) => {
+    const r = await fetch(url, { headers });
+    return { status: r.status, headers: r.headers, body: Buffer.from(await r.arrayBuffer()) };
+  };
+  try {
+    const play = await get(base);
+    const orig = await get(base + 'dl');
+    assert.equal(play.body.length, 60);
+    assert.deepEqual(orig.body, raw);
+    const playTag = play.headers.get('etag');
+    const origTag = orig.headers.get('etag');
+    assert.notEqual(playTag, origTag, '两种内容不同，ETag 也要不同');
+
+    // 播放器每次拖动都会把收到的 ETag 原样带回来：认不出自己的 ETag 就每次都是整份
+    const seek = await get(base, { Range: 'bytes=50-', 'If-Range': playTag });
+    assert.equal(seek.status, 206);
+    assert.equal(seek.headers.get('content-range'), 'bytes 50-59/60');
+    assert.equal(seek.headers.get('etag'), playTag);
+    assert.deepEqual(seek.body, raw.subarray(50, 60));
+    const same = await get(base, { 'If-None-Match': playTag });
+    assert.equal(same.status, 304);
+    assert.equal(same.headers.get('etag'), playTag);
+    assert.equal(same.body.length, 0);
+
+    // 拿原文件的 ETag 来续播放视图（或反过来）：是另一份内容，必须整份重发
+    const cross = await get(base, { Range: 'bytes=50-', 'If-Range': origTag });
+    assert.equal(cross.status, 200);
+    assert.deepEqual(cross.body, play.body);
+    assert.equal((await get(base, { 'If-None-Match': origTag })).status, 200);
+    const back = await get(base + 'dl', { Range: 'bytes=50-', 'If-Range': playTag });
+    assert.equal(back.status, 200);
+    assert.deepEqual(back.body, raw);
+    const resume = await get(base + 'dl', { Range: 'bytes=50-', 'If-Range': origTag });
+    assert.equal(resume.status, 206);
+    assert.deepEqual(resume.body, raw.subarray(50));
+  } finally {
+    await new Promise((r) => srv.close(r));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

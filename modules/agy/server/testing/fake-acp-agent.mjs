@@ -17,6 +17,14 @@ const stateFile = process.env.FAKE_ACP_STATE_FILE || '';
 // 模拟真 agy 的数据目录（brain/<会话>/.system_generated/…）：给了才演后台子代理那一套
 const fakeDataDir = process.env.FAKE_AGY_DATA_DIR || '';
 
+// 自定义代理文件：真 agy 在建会话那一刻读一次，文件不在就用官方正文。每个会话用的是哪份记进状态文件
+const agentsDir = process.env.FAKE_AGY_AGENTS_DIR || '';
+const agentName = process.argv.includes('--agent') ? process.argv[process.argv.indexOf('--agent') + 1] : '';
+function agentFileNow() {
+  if (!agentsDir || !agentName) return '';
+  try { return fs.readFileSync(path.join(agentsDir, agentName, 'agent.md'), 'utf8'); } catch { return ''; }
+}
+
 function brainDirOf(sid) {
   return path.join(fakeDataDir, 'brain', sid);
 }
@@ -609,6 +617,7 @@ rl.on('line', async (line) => {
       await new Promise((r) => { const t = setTimeout(r, waitMs); t.unref?.(); });
     }
     const sid = crypto.randomUUID();
+    const agentFile = agentFileNow();
     const cfg = { model: 'gemini-4-carbon', thought_level: 'medium', mode: 'default' };
     liveSessions.set(sid, {
       cwd: params.cwd,
@@ -621,6 +630,7 @@ rl.on('line', async (line) => {
       title: 'New Session',
       updatedAt: new Date().toISOString(),
       append: params._meta?.antigravity?.systemPrompt?.append || '',
+      ...(agentFile ? { agentFile } : {}),
       history: [],
     };
     saveDiskState(disk);
@@ -1322,7 +1332,18 @@ ${body}
       const sessArgs = promptText.includes('[PERM_MANAGE]')
         ? { action: 'manage', op: 'delete', to: 'kid' }
         : { action: 'start', title: '派个活', prompt: 'p', background: 'b' };
-      const toolCall = promptText.includes('[PERM_SESSIONS]') || promptText.includes('[PERM_MANAGE]') ? {
+      // [PERM_TOOL:<对外名>]：bridge 的任意一个工具，不带参数
+      const named = /\[PERM_TOOL:([a-z0-9_]+)\]/.exec(promptText)?.[1];
+      const toolCall = named ? {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'call_cmd_1',
+        name: 'mcp_bridge_' + named,
+        kind: 'other',
+        status: 'pending',
+        title: 'bridge / ' + named,
+        args: {},
+        rawInput: {},
+      } : promptText.includes('[PERM_SESSIONS]') || promptText.includes('[PERM_MANAGE]') ? {
         sessionUpdate: 'tool_call',
         toolCallId: 'call_cmd_1',
         name: 'mcp_bridge_sessions',

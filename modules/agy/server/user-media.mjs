@@ -8,19 +8,44 @@ import path from 'node:path';
 import { isPathInside, mimeType } from '@bridge/core/runtime/http-file.mjs';
 import { sessionBrainDir } from './background.mjs';
 import { isSessionArtifact } from './deliverables.mjs';
+import { MAX_TRANSCRIPT_BYTES } from './disk-history.mjs';
 import { foldAgyPath, normalizeAgyPath } from './paths.mjs';
 import { isWakePrompt } from './wake-prompt.mjs';
+import { stripPluginNote } from './plugin-note.mjs';
 
 export const ACP_IMAGE_EXT = /\.(?:png|jpe?g|webp|gif)$/i;
 
-const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 const META_PROMPT_LIMIT = 400;
+const INPUT_MARK = Buffer.from('"USER_INPUT"');
+const INPUT_CACHE_MAX = 32;
+
+// file -> { stamp, inputs }：只存用户说过的话和图片地址，图片还在不在每次现查
+const userInputCache = new Map();
+
+// 附件以 resource 块送进去时，agy 写 transcript 会在用户原文末尾接上「@[路径]@[路径 (editor contents)]」。
+// 只剥附件清单里列过的那些路径：用户自己在句尾写的 @[…] 要留着
+export function stripAttachmentMentions(text) {
+  const s = String(text ?? '');
+  if (!s.trimStart().startsWith('本轮附加文件路径：')) return s;
+  // 清单到第一个空行为止，后面正文里的列表项不算
+  const list = s.trimStart().split(/\r?\n\r?\n/, 1)[0];
+  const paths = [...list.matchAll(/^- (.+?)(?:\s+←.*)?\r?$/gm)].map((m) => m[1].trim());
+  let out = s.trimEnd();
+  for (;;) {
+    const at = out.endsWith(']') ? out.lastIndexOf('@[') : -1;
+    if (at < 0) break;
+    const item = out.slice(at + 2, -1);
+    if (!paths.some((p) => item === p || (item.startsWith(p + ' (') && item.endsWith(')')))) break;
+    out = out.slice(0, at).trimEnd();
+  }
+  return out;
+}
 
 // 剥离 agy 写入 transcript 时的 <USER_REQUEST> 与系统元数据包装，还原为与 session/load 一致的用户原文
 export function extractUserRequestText(raw) {
   const s = String(raw || '');
   const m = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(s);
-  if (m) return m[1];
+  if (m) return stripAttachmentMentions(m[1]);
   return s.replace(/<([A-Z][A-Z0-9_]*)>[\s\S]*?<\/\1>/g, '');
 }
 
@@ -94,6 +119,44 @@ export function extractUserImageAtts(attachments = [], userAtts = []) {
   return out;
 }
 
+// 直接在字节上找带类型名的那几行：用户的话只占记录的零头，整份转成字符串再切行，几十 MB 的会话每次打开都要白费一遍
+function scanUserInputs(buf) {
+  const inputs = [];
+  for (let at = buf.indexOf(INPUT_MARK); at >= 0;) {
+    const start = buf.lastIndexOf(0x0a, at) + 1;
+    const nl = buf.indexOf(0x0a, at);
+    const end = nl < 0 ? buf.length : nl;
+    let o = null;
+    try { o = JSON.parse(buf.toString('utf8', start, end)); } catch {}
+    if (o && o.type === 'USER_INPUT' && (!o.source || o.source === 'USER_EXPLICIT')) {
+      const text = stripPluginNote(extractUserRequestText(o.content)).trim();
+      if (!text || !isWakePrompt(text)) {
+        inputs.push({
+          step: Number(o.step_index),
+          text,
+          media: (Array.isArray(o.media) ? o.media : [])
+            .filter((m) => m && typeof m === 'object')
+            .map((m) => ({ uri: m.uri || m.path || '', mimeType: m.mime_type || m.mimeType || '' })),
+        });
+      }
+    }
+    at = buf.indexOf(INPUT_MARK, end);
+  }
+  return inputs;
+}
+
+function loadUserInputs(file) {
+  const st = statSync(file);
+  if (!st.isFile() || !st.size || st.size > MAX_TRANSCRIPT_BYTES) return [];
+  const stamp = `${st.mtimeMs}:${st.size}`;
+  const hit = userInputCache.get(file);
+  const inputs = hit?.stamp === stamp ? hit.inputs : scanUserInputs(readFileSync(file));
+  userInputCache.delete(file);
+  userInputCache.set(file, { stamp, inputs });
+  if (userInputCache.size > INPUT_CACHE_MAX) userInputCache.delete(userInputCache.keys().next().value);
+  return inputs;
+}
+
 /** 读取 agy 磁盘文字记录中所有用户显式输入（含顺序、正文与落盘的 .user_uploaded 媒体）。 */
 export function readTranscriptUserInputs(dataDir, sessionId) {
   const brainDir = sessionBrainDir(dataDir, sessionId);
@@ -108,47 +171,29 @@ export function readTranscriptUserInputs(dataDir, sessionId) {
   }
   if (!file) return [];
 
-  try {
-    const st = statSync(file);
-    if (!st.isFile() || !st.size || st.size > MAX_TRANSCRIPT_BYTES) return [];
-  } catch {
-    return [];
-  }
-
-  let raw;
-  try { raw = readFileSync(file, 'utf8'); } catch { return []; }
+  let inputs;
+  try { inputs = loadUserInputs(file); } catch { return []; }
 
   const entries = [];
-  for (const line of raw.split('\n')) {
-    if (!line.trim() || !line.includes('"USER_INPUT"')) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
-    if (!o || o.type !== 'USER_INPUT') continue;
-    if (o.source && o.source !== 'USER_EXPLICIT') continue;
-    const text = extractUserRequestText(o.content).trim();
-    if (text && isWakePrompt(text)) continue;
-
+  for (const { step, text, media } of inputs) {
     const images = [];
     const seen = new Set();
-    if (Array.isArray(o.media)) {
-      for (const m of o.media) {
-        if (!m || typeof m !== 'object') continue;
-        const resolved = resolveSafeArtifactFile(m.uri || m.path || '', { realBrainDir });
-        if (!resolved) continue;
-        const key = foldAgyPath(resolved.real);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        images.push({
-          path: resolved.real,
-          name: path.basename(resolved.real),
-          mimeType: String(m.mime_type || m.mimeType || mimeType(resolved.real, { fallback: 'image/png' })),
-          size: resolved.size,
-        });
-      }
+    for (const m of media) {
+      const resolved = resolveSafeArtifactFile(m.uri, { realBrainDir });
+      if (!resolved) continue;
+      const key = foldAgyPath(resolved.real);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      images.push({
+        path: resolved.real,
+        name: path.basename(resolved.real),
+        mimeType: String(m.mimeType || mimeType(resolved.real, { fallback: 'image/png' })),
+        size: resolved.size,
+      });
     }
     if (!text && !images.length) continue;
     entries.push({
-      stepIndex: Number.isFinite(Number(o.step_index)) ? Number(o.step_index) : entries.length,
+      stepIndex: Number.isFinite(step) ? step : entries.length,
       text,
       images,
     });

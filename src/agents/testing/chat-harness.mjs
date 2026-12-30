@@ -304,7 +304,10 @@ export function makeChatHarness({ dirs, verbose = false }) {
         }
         await h.idle();
       },
-      async idle(n = 4) { for (let i = 0; i < n; i++) await tick(); },
+      // 有盘还在读写就接着等：盘有多快不是系统的行为，别的流程正读到哪一步不该进基准
+      async idle(n = 4) {
+        for (let i = 0; i < n; i++) { await tick(); if (process.getActiveResourcesInfo().some((r) => /^(FSReq|CloseReq)/.test(r))) i = -1; }
+      },
       /** 等某个假 CLI 走到具名的点（pause 名 / 'user#N' / 'interrupt'）。 */
       at(ref, point) { return h.until(() => ref.proc && ref.proc.state.at === point, `${ref.proc ? ref.proc.tag : 'cli'} 走到 ${point}`); },
       resume(ref, point) { rec('>>', 'resume', ref.proc.tag, point); ref.proc.resume(point); },

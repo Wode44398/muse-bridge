@@ -52,6 +52,7 @@ export const agyApi = { pool: () => api.get('/api/agy/pool'), poolUsage: () => a
 put('lib/accountDisplay.js', readFileSync(join(lib, 'accountDisplay.js'), 'utf8'));
 put('lib/agy/pool-logic.js', readFileSync(join(lib, 'agy', 'pool-logic.js'), 'utf8'));
 put('lib/codex/settings-logic.js', readFileSync(join(lib, 'codex', 'settings-logic.js'), 'utf8'));
+put('lib/codex/reset-cards.js', readFileSync(join(lib, 'codex', 'reset-cards.js'), 'utf8'));
 compile('lib/agy/pool.svelte.js');
 compile('lib/codex/settings.svelte.js');
 

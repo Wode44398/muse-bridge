@@ -28,6 +28,12 @@
 //             （默认那一套 = 默认线，即改造前 dimensio 的默认：按默认阶梯派）。旧的 dimensio 偏好（按难度选型阶梯开关、子 agent 调度偏好文本）经
 //             migrateDimensioLegacy 迁进来：文件还不存在、而旧偏好不是默认值时落盘一份（备注进自己那套，follow:false，原样保住改造前的行为）。
 //   dimensio 实际用哪一套由 runtime/dispatch-dimensio.mjs 解析（Claude 写法的档位自定义映射成 dimensio 认得的写法）。
+//   codex / agy  <dataDir>/dispatch-policy.<codex|agy>.json   Codex 的 spawn_agent、Antigravity 的 invoke_subagent（候选与落点见
+//             runtime/dispatch-agents.mjs 与各扩展的 dispatch.mjs）。没有 allowThirdParty，换成 pool = 能派哪些模型（POOLS，第一项是默认）：
+//             两家的默认就差在这里。生效范围里 workflow 没有对应的工具，留着不用。没权限的身份读到 enabled:false（照原生）。
+//             预设与 Claude 共用：自己文件里只有「默认」那一套（DEFAULT_ID，各家各一份），其余都读写 Claude 那份文件里的同一条记录——
+//             名字、判定线、备注共用；档位自定义的模型写法各家不通，按家存在记录的 agents.<家>.overrides。
+//             读出来的是并好的样子（sharedView），rev 是两份文件之和：哪边改了都变大，前端照旧按 rev 认新旧。
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -43,8 +49,14 @@ export const NAME_MAX = 24;
 export const NOTE_MAX = 2000;
 export const DEFAULT_SCOPE = Object.freeze({ workflow: true, subagent: true, session: false });
 /** 策略文件的作用域：claude = Claude 的子 agent；dimensio = dimensio 的子 agent。 */
-export const POLICY_SCOPES = Object.freeze(['claude', 'dimensio']);
-const FILES = Object.freeze({ claude: 'dispatch-policy.json', dimensio: 'dispatch-policy.dimensio.json' });
+export const POLICY_SCOPES = Object.freeze(['claude', 'dimensio', 'codex', 'agy']);
+const FILES = Object.freeze({
+  claude: 'dispatch-policy.json', dimensio: 'dispatch-policy.dimensio.json', codex: 'dispatch-policy.codex.json', agy: 'dispatch-policy.agy.json',
+});
+/** 能派哪些模型。codex：flagship 只用账号的默认型号、按难度调强度，all 用账号的全部型号，hub 再加模型中心的；agy：gemini 只用 Gemini，native 再加内置的其他厂商，all 再加外接模型 */
+export const POOLS = Object.freeze({ codex: Object.freeze(['flagship', 'all', 'hub']), agy: Object.freeze(['gemini', 'native', 'all']) });
+const shares = (scope) => Object.hasOwn(POOLS, scope);
+const LABELS = Object.freeze({ claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' });
 const LEGACY_FILE = 'claude-settings.json';
 const DEFAULT_ID = 's-00000000';   // 迁移出来的那套固定 id：没落盘时每次现造也是同一个 id，界面按 id 改得上
 const DEFAULT_NAME = '默认';
@@ -54,16 +66,23 @@ const CUSTOM_MODEL_RE = /^custom:p-[0-9a-f]{6,12}:\S.*$/;
 // dimensio 的「厂商 id:型号」：自带厂商是 2–20 个小写字母（含本机 local），自定义服务是 custom-<8 位>；型号 id 自己可以带冒号
 const DIM_MODEL_RE = /^(?:[a-z]{2,20}|custom-[a-f0-9]{8}):[^\s\u0000-\u001f]+$/;
 const MODEL_MAX = 300;
-const POLICY_KEYS = ['enabled', 'scope', 'allowThirdParty', 'activeId'];
-const DIM_POLICY_KEYS = ['enabled', 'follow', 'scope', 'activeId'];   // dimensio 那份没有 allowThirdParty
+// Codex 的型号名 / 「<服务>/<型号>」、Antigravity 的模型 id
+const AGENT_MODEL_RE = /^[A-Za-z0-9][^\s\u0000-\u001f]*$/;
+const KEYS_OF = Object.freeze({
+  claude: ['enabled', 'scope', 'allowThirdParty', 'activeId'],
+  dimensio: ['enabled', 'follow', 'scope', 'activeId'],   // dimensio 那份没有 allowThirdParty
+  codex: ['enabled', 'pool', 'scope', 'activeId'],
+  agy: ['enabled', 'pool', 'scope', 'activeId'],
+});
 
-/** 作用域参数 → 'claude' | 'dimensio'；不给 = claude，给了别的抛 400。 */
+/** 作用域参数 → POLICY_SCOPES 之一；不给 = claude，给了别的抛 400。 */
 export function policyScope(v) {
   if (v === undefined || v === null || v === '') return 'claude';
   if (typeof v === 'string' && POLICY_SCOPES.includes(v)) return v;
-  throw Object.assign(new Error(`没有「${String(v).slice(0, 20)}」这个作用域（只有 claude / dimensio）`), { status: 400 });
+  throw Object.assign(new Error(`没有「${String(v).slice(0, 20)}」这个作用域（只有 ${POLICY_SCOPES.join(' / ')}）`), { status: 400 });
 }
-const modelOk = (model, scope) => (scope === 'dimensio' ? DIM_MODEL_RE.test(model) : CLAUDE_ALIASES.includes(model) || CUSTOM_MODEL_RE.test(model));
+const modelOk = (model, scope) => (scope === 'dimensio' ? DIM_MODEL_RE.test(model)
+  : shares(scope) ? AGENT_MODEL_RE.test(model) : CLAUDE_ALIASES.includes(model) || CUSTOM_MODEL_RE.test(model));
 
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -85,19 +104,23 @@ function blankStrategy(id, name, note, now) {
   return { id, name, floors: nullTiers(), overrides: nullTiers(), note, createdAt: now, updatedAt: now };
 }
 
-// dimensio 那份多一个 follow（放在 enabled 后面，给人看的时候和总开关挨着）、没有 allowThirdParty
+// 各作用域自己的那一项：dimensio 的 follow、Codex / Antigravity 的 pool 放在 enabled 后面，给人看的时候和总开关挨着；Claude 的在 scope 后面
+const headOf = (scope, j = {}) => (scope === 'dimensio' ? { follow: j.follow === true }
+  : shares(scope) ? { pool: POOLS[scope].includes(j.pool) ? j.pool : POOLS[scope][0] } : {});
+const tailOf = (scope, j = {}) => (scope === 'claude' ? { allowThirdParty: j.allowThirdParty !== false } : {});
+
 function defaultPolicy(note = '', now = Date.now(), scope = 'claude') {
   return {
-    v: 1, enabled: true, ...(scope === 'dimensio' ? { follow: false } : {}), scope: { ...DEFAULT_SCOPE },
-    ...(scope === 'dimensio' ? {} : { allowThirdParty: true }), activeId: DEFAULT_ID,
+    v: 1, enabled: true, ...headOf(scope), scope: { ...DEFAULT_SCOPE },
+    ...tailOf(scope), activeId: DEFAULT_ID,
     strategies: [blankStrategy(DEFAULT_ID, DEFAULT_NAME, note, now)], rev: 0,
   };
 }
 
-// 没权限的身份拿到的只读默认：Claude 那份总开关关着（调度完全走 Claude Code 原生）；
+// 没权限的身份拿到的只读默认：总开关关着（调度完全照各家原生）；
 // dimensio 那份开着、用自己默认那一套（= 改造前 dimensio 的默认：按默认阶梯派，这些身份本来就改不了它）
 function readOnlyPolicy(scope = 'claude') {
-  return scope === 'dimensio' ? defaultPolicy('', 0, 'dimensio') : { ...defaultPolicy('', 0), enabled: false };
+  return scope === 'dimensio' ? defaultPolicy('', 0, 'dimensio') : { ...defaultPolicy('', 0, scope), enabled: false };
 }
 
 // 旧设置「子 agent 调度偏好」（subagentDispatch）的原值：直接读盘，不经设置注册表（那个键已经删了）
@@ -119,18 +142,30 @@ function looseOverride(v, scope = 'claude') {
   return { model, effort: effort === '' || TIER_ID_RE.test(effort) ? effort : '' };
 }
 
+function looseOverrides(v, scope) {
+  const out = nullTiers();
+  if (isObj(v)) for (const k of TIER_KEYS) out[k] = looseOverride(v[k], scope);
+  return out;
+}
+// 共用记录里别家的档位自定义：{ codex?: { overrides }, agy?: { overrides } }；一档都没指定的那家不留
+function looseAgents(v) {
+  const out = {};
+  if (isObj(v)) for (const scope of Object.keys(POOLS)) {
+    const overrides = looseOverrides(isObj(v[scope]) ? v[scope].overrides : null, scope);
+    if (Object.values(overrides).some(Boolean)) out[scope] = { overrides };
+  }
+  return Object.keys(out).length ? { agents: out } : {};
+}
+
 /** 一套策略的宽松规范化（坏字段回默认、不抛）：存盘内容和不落盘的实时预览用。id 缺了 / 不合规 → 'draft'。scope 定档位自定义认哪种写法。 */
 export function sanitizeStrategy(s, { scope = 'claude' } = {}) {
   const x = isObj(s) ? s : {};
-  const floors = nullTiers(), overrides = nullTiers();
-  for (const k of TIER_KEYS) {
-    floors[k] = looseFloor(isObj(x.floors) ? x.floors[k] : null);
-    overrides[k] = looseOverride(isObj(x.overrides) ? x.overrides[k] : null, scope);
-  }
+  const floors = nullTiers(), overrides = looseOverrides(x.overrides, scope);
+  for (const k of TIER_KEYS) floors[k] = looseFloor(isObj(x.floors) ? x.floors[k] : null);
   const name = clip(cleanName(x.name), NAME_MAX);
   return {
     id: typeof x.id === 'string' && ID_RE.test(x.id) ? x.id : 'draft',
-    name: name || DEFAULT_NAME, floors, overrides,
+    name: name || DEFAULT_NAME, floors, overrides, ...(scope === 'claude' ? looseAgents(x.agents) : {}),
     note: typeof x.note === 'string' ? clip(cleanText(x.note), NOTE_MAX) : '',
     createdAt: Number.isFinite(x.createdAt) ? x.createdAt : 0,
     updatedAt: Number.isFinite(x.updatedAt) ? x.updatedAt : 0,
@@ -146,14 +181,16 @@ function normalizePolicy(j, scope = 'claude') {
     strategies.push(sanitizeStrategy(raw, { scope }));
     if (strategies.length >= MAX_STRATEGIES) break;
   }
+  // 与 Claude 共用预设的两家：自己文件里只留「默认」，生效的那套可以是共用的（在不在读的时候再看）
+  if (shares(scope)) strategies.splice(0, strategies.length, ...strategies.filter((s) => s.id === DEFAULT_ID));
   if (!strategies.length) return null;
   const sc = isObj(j.scope) ? j.scope : {};
   const sc2 = {};
   for (const k of Object.keys(DEFAULT_SCOPE)) sc2[k] = typeof sc[k] === 'boolean' ? sc[k] : DEFAULT_SCOPE[k];
   return {
-    v: 1, enabled: j.enabled !== false, ...(scope === 'dimensio' ? { follow: j.follow === true } : {}), scope: sc2,
-    ...(scope === 'dimensio' ? {} : { allowThirdParty: j.allowThirdParty !== false }),
-    activeId: strategies.some((s) => s.id === j.activeId) ? j.activeId : strategies[0].id,
+    v: 1, enabled: j.enabled !== false, ...headOf(scope, j), scope: sc2,
+    ...tailOf(scope, j),
+    activeId: strategies.some((s) => s.id === j.activeId) || (shares(scope) && ID_RE.test(j.activeId)) ? j.activeId : strategies[0].id,
     strategies, rev: Number.isInteger(j.rev) && j.rev >= 0 ? j.rev : 0,
   };
 }
@@ -191,13 +228,27 @@ function load(ctx, scope = 'claude') {
   return policy;
 }
 
+// 共用记录 ↔ 某一家看到的样子：只有档位自定义换成这一家的，其余字段就是同一份
+const seenBy = (scope, { agents, ...s }) => ({ ...s, overrides: agents?.[scope]?.overrides || nullTiers(), shared: true });
+function putBy(scope, raw, { shared, overrides, ...s }) {
+  const { agents, ...rest } = raw;
+  return { ...rest, ...s, overrides: raw.overrides, ...looseAgents({ ...agents, [scope]: { overrides } }) };
+}
+/** Codex / Antigravity：自己的「默认」在前，后面是与 Claude 共用的那些（Claude 自己的「默认」不算）。 */
+function sharedView(ctx, scope) {
+  const mine = load(ctx, scope), lib = load(ctx, 'claude');
+  const strategies = [mine.strategies[0], ...lib.strategies.filter((s) => s.id !== DEFAULT_ID).map((s) => seenBy(scope, s))];
+  return { ...mine, strategies, activeId: strategies.some((s) => s.id === mine.activeId) ? mine.activeId : DEFAULT_ID, rev: mine.rev + lib.rev };
+}
+
 /**
- * 规范化后的策略文件（含迁移）；没权限的 / 插件沙箱 / 没有 dataDir → 只读默认（Claude 那份 enabled:false，dimensio 那份见 readOnlyPolicy）。
+ * 规范化后的策略文件（含迁移）；没权限的 / 插件沙箱 / 没有 dataDir → 只读默认（enabled:false，dimensio 那份见 readOnlyPolicy）。
  * 回副本，随便改。scope 缺省 = claude。
  */
 export function policyFor(ctx, { scope = 'claude' } = {}) {
   const sc = policyScope(scope);
-  return structuredClone(canEditPolicy(ctx) ? load(ctx, sc) : readOnlyPolicy(sc));
+  if (!canEditPolicy(ctx)) return structuredClone(readOnlyPolicy(sc));
+  return structuredClone(shares(sc) ? sharedView(ctx, sc) : load(ctx, sc));
 }
 
 /** 这个身份的 dimensio 那份有没有落过盘（没落过 = 现造的默认，旧偏好还能迁进来）。 */
@@ -285,6 +336,7 @@ function parseOverride(k, v, scope = 'claude') {
   if (model.length > MODEL_MAX || !modelOk(model, scope)) {
     throw fail(scope === 'dimensio'
       ? `「${k}」档指定的模型「${clip(model, 60)}」写法不对：dimensio 写 <厂商 id>:<型号>，如 zhipu:glm-5.3-flash`
+      : shares(scope) ? `「${k}」档指定的模型「${clip(model, 60)}」写法不对：${LABELS[scope]} 写模型 id，如 ${scope === 'codex' ? 'gpt-6.3-astra' : 'gemini-4-neon'}`
       : `「${k}」档指定的模型「${clip(model, 60)}」写法不对：Claude 写 opus / sonnet / haiku / fable，第三方写 custom:<服务 id>:<型号>`);
   }
   if (v.effort != null && typeof v.effort !== 'string') throw fail(`「${k}」档的推理强度要是字符串（'' = 不指定）`);
@@ -327,16 +379,17 @@ function parseNote(v) {
 }
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-/** 改总开关 / 范围 / 是否用非 Claude / 切换生效策略：patch = { enabled?, scope?:{…部分}, allowThirdParty?, activeId? } → 新策略文件。 */
+/** 改总开关 / 范围 / 能派哪些模型 / 切换生效策略：patch = { enabled?, scope?:{…部分}, allowThirdParty?（claude）, follow?（dimensio）, pool?（codex / agy）, activeId? } → 新策略文件。 */
 export function updatePolicy(ctx, patch, { scope = 'claude' } = {}) {
   const sc = policyScope(scope);
   requireEdit(ctx);
   if (!isObj(patch)) throw fail('patch 要是对象');
-  const keys = sc === 'dimensio' ? DIM_POLICY_KEYS : POLICY_KEYS;
+  const keys = KEYS_OF[sc];
   for (const k of Object.keys(patch)) if (!keys.includes(k)) throw fail(`不认识的字段「${clip(k, 30)}」（只能改 ${keys.join(' / ')}）`);
   if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean') throw fail('enabled 要是 true / false');
   if (patch.follow !== undefined && typeof patch.follow !== 'boolean') throw fail('follow 要是 true / false');
   if (patch.allowThirdParty !== undefined && typeof patch.allowThirdParty !== 'boolean') throw fail('allowThirdParty 要是 true / false');
+  if (patch.pool !== undefined && !POOLS[sc].includes(patch.pool)) throw fail(`pool 要是 ${POOLS[sc].join(' / ')}`);
   if (patch.scope !== undefined) {
     if (!isObj(patch.scope)) throw fail('scope 要是对象：{ workflow?, subagent?, session? }');
     for (const [k, v] of Object.entries(patch.scope)) {
@@ -346,18 +399,20 @@ export function updatePolicy(ctx, patch, { scope = 'claude' } = {}) {
     }
   }
   if (patch.activeId !== undefined && typeof patch.activeId !== 'string') throw fail('activeId 要是策略 id');
-  return commit(ctx, (p) => {
+  const r = commit(ctx, (p) => {
     const before = JSON.stringify(p);
     if (patch.enabled !== undefined) p.enabled = patch.enabled;
     if (patch.follow !== undefined) p.follow = patch.follow;
     if (patch.allowThirdParty !== undefined) p.allowThirdParty = patch.allowThirdParty;
+    if (patch.pool !== undefined) p.pool = patch.pool;
     if (patch.scope) for (const k of Object.keys(DEFAULT_SCOPE)) if (Object.hasOwn(patch.scope, k)) p.scope[k] = patch.scope[k];
     if (patch.activeId !== undefined) {
-      if (!p.strategies.some((s) => s.id === patch.activeId)) throw fail('没有这套策略（可能已经删了）', 404);
+      if (!(shares(sc) ? sharedView(ctx, sc) : p).strategies.some((s) => s.id === patch.activeId)) throw fail('没有这套策略（可能已经删了）', 404);
       p.activeId = patch.activeId;
     }
     return JSON.stringify(p) !== before;
-  }, sc).policy;
+  }, sc);
+  return shares(sc) ? policyFor(ctx, { scope: sc }) : r.policy;
 }
 
 /**
@@ -373,25 +428,34 @@ export function saveStrategy(ctx, s, { copyOf, scope = 'claude' } = {}) {
   const src = copyOf ?? s.copyOf;
   if (s.id != null && typeof s.id !== 'string') throw fail('策略 id 要是字符串');
   if (src != null && typeof src !== 'string') throw fail('copyOf 要是策略 id');
+  if (shares(sc) && s.id === DEFAULT_ID && s.name !== undefined && parseName(s.name) !== DEFAULT_NAME) throw fail('默认策略不能重命名');
+  // 共用的那些存在 Claude 那份文件里：在那边改同一条记录，这里只看得到、也只动得了自己那家的档位自定义
+  const lib = shares(sc) && s.id !== DEFAULT_ID;
+  const see = lib ? (raw) => seenBy(sc, raw) : (raw) => raw;
+  const put = lib ? (raw, v) => putBy(sc, raw, v) : (_raw, v) => v;
   const r = commit(ctx, (p) => {
     const now = Date.now();
-    let cur, created = false;
+    let raw, cur, created = false;
     if (s.id) {
-      cur = p.strategies.find((x) => x.id === s.id);
-      if (!cur) throw fail('没有这套策略（可能已经删了）', 404);
+      raw = p.strategies.find((x) => x.id === s.id);
+      if (!raw) throw fail('没有这套策略（可能已经删了）', 404);
+      cur = see(raw);
     } else {
       if (p.strategies.length >= MAX_STRATEGIES) throw fail(`最多 ${MAX_STRATEGIES} 套策略，先删掉不用的`);
-      let base = null;
-      if (src) {
-        base = p.strategies.find((x) => x.id === src);
-        if (!base) throw fail('要复制的那套策略不存在（可能已经删了）', 404);
-      }
       const taken = new Set(p.strategies.map((x) => x.id));
       let id;
       do id = 's-' + randomBytes(4).toString('hex'); while (taken.has(id));
-      cur = base
-        ? { ...structuredClone(base), id, name: clip(`${base.name} 副本`, NAME_MAX), createdAt: now, updatedAt: now }
-        : blankStrategy(id, '新策略', '', now);
+      raw = blankStrategy(id, '新策略', '', now);
+      cur = see(raw);
+      if (src) {
+        // 「默认」各家各一份：从自己那份取，不会拿到 Claude 的
+        const mine = lib && src === DEFAULT_ID;
+        const from = (mine ? load(ctx, sc) : p).strategies.find((x) => x.id === src);
+        if (!from) throw fail('要复制的那套策略不存在（可能已经删了）', 404);
+        const base = structuredClone(from);
+        if (!mine) raw = { ...base, id };
+        cur = { ...(mine ? base : see(base)), id, name: clip(`${base.name} 副本`, NAME_MAX), createdAt: now, updatedAt: now };
+      }
       created = true;
     }
     const next = {
@@ -405,27 +469,32 @@ export function saveStrategy(ctx, s, { copyOf, scope = 'claude' } = {}) {
     const strip = ({ updatedAt, ...rest }) => rest;
     if (!created && sameJson(strip(next), strip(cur))) return false;   // 什么都没改：不写、不加 rev
     next.updatedAt = now;
-    if (created) p.strategies.push(next);
-    else p.strategies[p.strategies.indexOf(cur)] = next;
+    if (created) p.strategies.push(put(raw, next));
+    else p.strategies[p.strategies.indexOf(raw)] = put(raw, next);
     return { id: next.id };
-  }, sc);
+  }, lib ? 'claude' : sc);
   const id = r.extra ? r.extra.id : s.id;
-  return { policy: r.policy, strategy: r.policy.strategies.find((x) => x.id === id) || null };
+  const policy = shares(sc) ? policyFor(ctx, { scope: sc }) : r.policy;
+  return { policy, strategy: policy.strategies.find((x) => x.id === id) || null };
 }
 
-/** 删一套（生效中的不能删，先切换）→ 新策略文件。 */
+/** 删一套（生效中的不能删，先切换；共用的那些，别家正在用也不能删）→ 新策略文件。 */
 export function deleteStrategy(ctx, id, { scope = 'claude' } = {}) {
   const sc = policyScope(scope);
   requireEdit(ctx);
   if (typeof id !== 'string' || !id) throw fail('要删的策略 id 没给');
-  return commit(ctx, (p) => {
+  if (shares(sc) && id === DEFAULT_ID) throw fail('默认策略不能删除');
+  const r = commit(ctx, (p) => {
     const i = p.strategies.findIndex((x) => x.id === id);
     if (i < 0) throw fail('没有这套策略（可能已经删了）', 404);
-    if (p.activeId === id) throw fail('生效中的策略不能删，先切换到别的那套');
+    if ((shares(sc) ? load(ctx, sc) : p).activeId === id) throw fail('生效中的策略不能删，先切换到别的那套');
+    const user = sc !== 'dimensio' && id !== DEFAULT_ID && Object.keys(LABELS).find((k) => k !== sc && load(ctx, k).activeId === id);
+    if (user) throw fail(`${LABELS[user]} 正在使用这套策略，请先为其切换到其他策略`);
     if (p.strategies.length <= 1) throw fail('至少需保留一套策略');
     p.strategies.splice(i, 1);
     return true;
-  }, sc).policy;
+  }, shares(sc) ? 'claude' : sc);
+  return shares(sc) ? policyFor(ctx, { scope: sc }) : r.policy;
 }
 
 export function _resetPolicyForTests() { cache.clear(); owners.clear(); }

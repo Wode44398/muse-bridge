@@ -13,13 +13,14 @@
   const b = $derived(errBrief(error));
   const hasMore = $derived(!!(b.detail || upstreamId));
   let open = $state(false);
-  let resuming = $state(false), resumeErr = $state('');
-  async function resume() {
-    if (resuming) return;
-    resuming = true; resumeErr = '';
-    const r = await onresume?.();
-    resuming = false;
-    if (r && r.ok === false) resumeErr = r.error || '';
+  // 重试与继续查询共用：进行中两个键都停用（重试会再计费，不能连点出两单），没成就在卡里说原因
+  let busy = $state(false), actErr = $state('');
+  async function act(fn) {
+    if (busy) return;
+    busy = true; actErr = '';
+    const r = await fn?.();
+    busy = false;
+    if (r && r.ok === false) actErr = r.error || '';
   }
   // 墙上的那张：原话放回输入栏后这张失败卡就没用了，一起收起
   function edit() { studio.pendingText = { page, text: prompt }; if (frame) ondismiss?.(); }
@@ -35,10 +36,10 @@
       {#if open && b.detail}<small class="sw-err-d sel-text">{b.detail}</small>{/if}
       {#if open && upstreamId}<small class="sw-err-d sel-text">{t('服务商任务 ID：{id}', { id: upstreamId })}</small>{/if}
     {/if}
-    {#if resumeErr}<small class="sw-err-d sel-text">{resumeErr}</small>{/if}
+    {#if actErr}<small class="sw-err-a sel-text" role="alert">{actErr}</small>{/if}
     <div class="sw-err-row">
-      {#if onresume}<button class="sw-tb pri" type="button" disabled={resuming} onclick={resume}>{t('继续查询')}</button>{/if}
-      {#if !b.policy && onretry}<button class="sw-tb" class:pri={!onresume} type="button" onclick={onretry}>{t('重试')}</button>{/if}
+      {#if onresume}<button class="sw-tb pri" type="button" disabled={busy} onclick={() => act(onresume)}>{t('继续查询')}</button>{/if}
+      {#if !b.policy && onretry}<button class="sw-tb" class:pri={!onresume} type="button" disabled={busy} onclick={() => act(onretry)}>{t('重试')}</button>{/if}
       {#if prompt}<button class="sw-tb" class:pri={!onresume && (b.policy || !onretry)} type="button" onclick={edit}>{t('修改提示词')}</button>{/if}
     </div>
   </div>
@@ -49,10 +50,10 @@
       <span class="cv-eh">{b.head}{#if hasMore}<button class="cv-more" type="button" aria-expanded={open} onclick={() => (open = !open)}>{open ? t('收起') : t('详情')}</button>{/if}</span>
       {#if b.detail && open}<small class="cv-ed sel-text">{b.detail}</small>{/if}
       {#if upstreamId && open}<small class="cv-ed sel-text">{t('服务商任务 ID：{id}', { id: upstreamId })}</small>{/if}
-      {#if resumeErr}<small class="cv-ed sel-text">{resumeErr}</small>{/if}
+      {#if actErr}<small class="cv-ed sel-text" role="alert">{actErr}</small>{/if}
     </span>
-    {#if onresume}<button class="tbtn" disabled={resuming} onclick={resume}>{t('继续查询')}</button>{/if}
+    {#if onresume}<button class="tbtn" disabled={busy} onclick={() => act(onresume)}>{t('继续查询')}</button>{/if}
     {#if b.policy && prompt}<button class="tbtn" onclick={edit}>{t('修改提示词')}</button>
-    {:else if onretry}<button class="tbtn" onclick={onretry}>{t('重试')}</button>{/if}
+    {:else if onretry}<button class="tbtn" disabled={busy} onclick={() => act(onretry)}>{t('重试')}</button>{/if}
   </div>
 {/if}

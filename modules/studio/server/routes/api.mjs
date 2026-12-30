@@ -17,12 +17,21 @@
 // 目录  GET  /api/studio/catalog                       → { ok, kinds, rev }（group.shelf = 备选模型的轻条目；上次巡检超过 6 小时的后台补一次）
 //       GET  /api/studio/models/resolve?key=           → { ok, model: ResolvedModel }（备选模型的完整条目，按需取 schema）
 //       GET  /api/studio/voices?key=<服务>/<模型>       → { ok, voices: [{ id, label, note? }] }
-// 任务  POST /api/studio/jobs  { kind, key, prompt, negative?, params, inputs, thread?, parent?, source? } → { ok, job }
+// 任务  POST /api/studio/jobs  { kind, key, prompt, negative?, params, inputs, thread?, parent?, source?, idempotencyKey? } → { ok, accepted: true, job, replayed? }
+//                                                       满了默认直接拒绝（busy）；管理员把等待队列上限调到大于 0 时排队，受理后不一定立刻开跑，job.queue = { position }（在跑 / 已结束为 null）。
+//                                                       没受理的回 { error, code, accepted: false, retryAfter?, capacity? }：code = busy | queue_full | quota（429）、
+//                                                       unavailable（503）；没建任务、没扣次数、没请求上游，可以重试。有 retryAfter 的另带 Retry-After 头（次数用完、记录文件损坏的没有：等也没用）
+//                                                       idempotencyKey（8–128 位字母、数字和 . _ : -）：同一个键重发同样的请求回原任务（replayed: true，失败、取消的也照回），
+//                                                       不会再提交、再扣次数；内容不同回 409 idempotency_conflict。键记在任务上，任务过期就失效
 //                                                       （source:'api' 只认进程内请求，即 agent 接口的 studio.generate：不自动存进工作空间）
-//       GET  /api/studio/jobs?active=1                 → { ok, jobs, active? }
+//       GET  /api/studio/jobs?active=1                 → { ok, jobs, active? }（没结束的全部 + 最近结束的 50 条）
+//       GET  /api/studio/jobs?idempotencyKey=<键>      → { ok, job | null }（没收到回执时用：null = 没受理过，或已过期）
+//       GET  /api/studio/jobs?limit=&cursor=&kind=&state= → { ok, items, cursor | null }（带其中任何一个就翻页，新的在前；limit 1–100，默认 30；
+//                                                       已结束的保留最近 300 条）
+//       GET  /api/studio/capacity                      → { ok, total: { limit, running, available }, queue: { limit, queued, available }, kinds: { <种类>: { limit, running, queued, available } } }（只含本人）
 //       GET  /api/studio/jobs/<id>                     → { ok, job }
-//       POST /api/studio/jobs/<id>/cancel              → { ok, job }
-//       POST /api/studio/jobs/<id>/resume              → { ok, job }（继续查询：只查上游结果，不重新提交；任务要带 resumable）
+//       POST /api/studio/jobs/<id>/cancel              → { ok, job }（排队的取消没能记下来回 503，任务照旧排着；归别的服务进程管的回 409）
+//       POST /api/studio/jobs/<id>/resume              → { ok, job }（继续查询：只查上游结果，不重新提交、不看并发上限；任务要带 resumable）
 // 作品  GET  /api/studio/assets?kind=&cursor=&q=&thread= → { ok, items, cursor }
 //       GET  /api/studio/assets/<id>                   → { ok, asset }
 //       GET  /api/studio/assets/<id>/peaks             → { ok, peaks?, duration? }（配音 / 音乐的 120 格波形，算过的写回侧车；
@@ -55,14 +64,15 @@ import { dialectBuiltinModels } from '../cards/dialects.mjs';
 import { catalog, resolveKey, resolvedModel } from '../catalog.mjs';
 import { syncProvider, syncOwner, maybeSyncStale, ensureSchema, discoverable } from '../discovery/index.mjs';
 import { syncView } from '../discovery/store.mjs';
-import { startJob, listJobs, getJob, cancelJob, resumeJob, forgetResult } from '../jobs.mjs';
+import { startJob, listJobs, pageJobs, getJob, getJobByKey, cancelJob, resumeJob, forgetResult, studioCapacity } from '../jobs.mjs';
+import { errorBody, retryHeaders } from '../jobs/errors.mjs';
 import { listAssets, saveAsset, deleteAsset, getAsset, assetExists } from '../assets.mjs';
 import { ensurePeaks } from '../media-probe.mjs';
 import { providerLog, logCall, dropLog } from '../log.mjs';
 import { importVertex, importAvailable, lastImport } from '../migrate.mjs';
 import { registerModelConfigRoutes } from './model-config.mjs';
 
-const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
+const json = (res, code, obj, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', ...headers }); res.end(JSON.stringify(obj)); };
 const ID_RE = /^[0-9a-f-]{36}$/;
 // 托管服务（方案 §3.8）的连接、Key、模型清单都归模型中心：在 Studio 这边改了，下次模型中心同步又会被盖掉
 const MANAGED_MSG = '此服务由模型中心管理，请在「设置 › 模型中心」中修改';
@@ -86,7 +96,7 @@ export function registerStudioApi(router, { identify }) {
   };
   const run = async (res, fn) => {
     try { json(res, 200, { ok: true, ...(await fn()) }); }
-    catch (e) { json(res, e?.status || 500, { error: e?.message || String(e), ...(e?.title ? { title: e.title } : {}) }); }
+    catch (e) { json(res, e?.status || 500, errorBody(e), retryHeaders(e)); }
   };
 
   // —— 总线 ——
@@ -271,40 +281,42 @@ export function registerStudioApi(router, { identify }) {
   });
 
   // —— 任务 ——
+  const found = (job) => { if (!job) throw Object.assign(new Error('未找到该任务'), { status: 404 }); return job; };
   router.on('POST', '/api/studio/jobs', async (req, res) => {
     const g = guard(req, res); if (!g) return;
     const b = await body(req, res, 256 * 1024); if (!b) return;
     // agent 接口（studio.generate）发起的标 source:'api'，不自动存进工作空间（放哪由 agent 的 saveTo 决定）。
     // 只认进程内请求：身份挂在 Symbol 上，网络请求伪造不了；外面带 source 一律按 Studio 自己发起的算
     const source = req[INTERNAL_IDENTITY] && b.source === 'api' ? 'api' : 'studio';
-    run(res, () => ({ job: startJob(g.ctx, b, { source }).job }));
+    run(res, () => {
+      const { job, replayed } = startJob(g.ctx, b, { source });
+      return { accepted: true, job, ...(replayed ? { replayed } : {}) };
+    });
   });
   router.on('GET', '/api/studio/jobs', async (req, res, url) => {
     const g = guard(req, res); if (!g) return;
-    run(res, () => listJobs(g.owner, { active: url.searchParams.get('active') === '1', exists: (id) => assetExists(g.ctx, id) }));
+    const q = url.searchParams, exists = (id) => assetExists(g.ctx, id);
+    run(res, () => {
+      if (q.has('idempotencyKey')) return { job: getJobByKey(g.owner, q.get('idempotencyKey')) };
+      if (['limit', 'cursor', 'kind', 'state'].some((k) => q.has(k))) return pageJobs(g.owner, Object.fromEntries(q), { exists });
+      return listJobs(g.owner, { active: q.get('active') === '1', exists });
+    });
+  });
+  router.on('GET', '/api/studio/capacity', async (req, res) => {
+    const g = guard(req, res); if (!g) return;
+    run(res, () => studioCapacity(g.owner));
   });
   router.prefix('GET', '/api/studio/jobs/', async (req, res, url) => {
     const g = guard(req, res); if (!g) return;
     const id = url.pathname.slice('/api/studio/jobs/'.length);
     if (!ID_RE.test(id)) return json(res, 404, { error: 'not found' });
-    const job = getJob(g.owner, id);
-    if (!job) return json(res, 404, { error: '未找到该任务' });
-    json(res, 200, { ok: true, job });
+    run(res, () => ({ job: found(getJob(g.owner, id)) }));
   });
   router.prefix('POST', '/api/studio/jobs/', async (req, res, url) => {
     const g = guard(req, res); if (!g) return;
     const m = /^\/api\/studio\/jobs\/([0-9a-f-]{36})\/(cancel|resume)$/.exec(url.pathname);
     if (!m) return json(res, 404, { error: 'not found' });
-    if (m[2] === 'resume') {
-      return run(res, () => {
-        const job = resumeJob(g.ctx, m[1]);
-        if (!job) throw Object.assign(new Error('未找到该任务'), { status: 404 });
-        return { job };
-      });
-    }
-    const job = cancelJob(g.owner, m[1]);
-    if (!job) return json(res, 404, { error: '未找到该任务' });
-    json(res, 200, { ok: true, job });
+    run(res, () => ({ job: found(m[2] === 'resume' ? resumeJob(g.ctx, m[1]) : cancelJob(g.owner, m[1])) }));
   });
 
   // —— 作品 ——

@@ -67,6 +67,7 @@ export default {
   '内置托管 cloudflared 隧道，给服务器一个公网地址（控制台「服务控制 → 公网访问」里选模式）。':
     'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Server admin → Running & network → Public access.',
   '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「服务器管理 › 运行与网络 › 公网访问」中选择模式。': 'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Server admin → Running & network → Public access.',
+  '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「设置 › 服务器 › 网络 › 公网访问（旧版为『服务器管理 › 运行与网络 › 公网访问』）」中选择模式。': 'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Settings → Server → Network → Public access (“Server admin → Running & network → Public access” in the old settings).',
   '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「控制台 › 服务控制 › 公网访问」中选择模式。': 'Runs a managed cloudflared tunnel that gives the server a public address. Choose the mode in Console → Service → Public access.',
   '给 agent 的接口': 'Agent API',
   'Agent 接口': 'Agent API',
@@ -88,6 +89,7 @@ export default {
   '保持唤醒': 'Keep awake',
   'Claude 干活时不让这台电脑睡眠（设置 › Claude › 这台电脑）。': 'Keeps this computer awake while Claude is working (Settings → Claude → This computer).',
   'Claude 工作时阻止此电脑进入睡眠（设置 › Claude › 此电脑）。': 'Keeps this computer awake while Claude is working (Settings → Claude → This computer).',
+  'Claude 工作时阻止此电脑进入睡眠，在「设置 › 服务器 › 运行状况（旧版为『Claude › 此电脑』）」中设置。': 'Keeps this computer awake while Claude is working. Change it in Settings → Server → Health (“Claude → This computer” in the old settings).',
   '把文件 / 文件夹生成公开的只读链接（/s/、/w/），可设密码与有效期。': 'Creates public read-only links for files and folders (/s/, /w/), with optional password and expiry.',
   '为文件或文件夹生成公开只读链接（/s/、/w/），可设置密码与有效期。': 'Creates public read-only links for files and folders (/s/, /w/), with optional password and expiry.',
   '自定义壁纸': 'Custom wallpapers',
@@ -229,6 +231,7 @@ export default {
   // —— 服务端：能力声明的说明（plugins/discover.mjs PERMISSIONS，tr()）——
   '以你授权的账号跑 Claude': 'Run Claude as an account you authorize',
   '以你授权的账号运行 Claude': 'Run Claude as an account you authorize',
+  '以你授权的账号运行 Antigravity': 'Run Antigravity as an account you authorize',
   '在插件自己的隔离工作区里跑 Claude（用服务器的 Claude 额度）': 'Run Claude in the plugin’s own isolated workspace (uses the server’s Claude quota)',
   '在插件专属的隔离工作空间中运行 Claude（使用服务器的 Claude 额度）': 'Run Claude in the plugin’s own isolated workspace (uses the server’s Claude quota)',
   '给 Claude 加工具 / 提示词': 'Add tools and prompts for Claude',
@@ -281,6 +284,11 @@ export default {
     'This account has a command line and broad access: the plugin can start conversations on its behalf, and Claude will read and write files and run commands in its workspace. Only authorize plugins you trust.',
   '已授权：插件可使用此账号的身份，在其工作区中无人值守地发起 Claude 对话。':
     'Authorized: the plugin can start unattended Claude conversations as this account, inside its own workspace.',
+  '授权「{name}」以「{who}」的身份使用 Antigravity？': 'Authorize “{name}” to use Antigravity as “{who}”?',
+  '插件可在无人值守时以此账号发起对话，会话与用量均归属此账号。Antigravity 可读取工作区以外的文件；此账号曾在 Antigravity 中选择「始终允许」的操作，插件发起时也不再询问。请仅授权你信任的插件。':
+    'The plugin can start unattended conversations as this account. Chats and usage belong to that account. Antigravity can read files outside the workspace, and anything this account has set to “Always allow” in Antigravity runs without asking. Only authorize plugins you trust.',
+  '已授权：插件可使用此账号的身份，无人值守地发起 Antigravity 对话。':
+    'Authorized: the plugin can start unattended Antigravity conversations as this account.',
 
   // —— 从 GitHub 装 / 更新 ——
   'GitHub 地址': 'GitHub repo',

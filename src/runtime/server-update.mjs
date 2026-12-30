@@ -23,7 +23,7 @@ import { supervisor, updateAvailability, updateState, startUpdate, restartState 
 import { serverHostDevice, deviceDispatch } from './devices.mjs';
 import { deviceRuntime } from './device-control.mjs';
 
-export const HOW_DESKTOP_OFFLINE = '此服务器由所在电脑上的桌面客户端托管，但客户端当前未连接。请在该电脑上打开桌面客户端，在「设置 › 连接与更新 › 软件更新」中更新（服务器随客户端安装包一同更新）。';
+export const HOW_DESKTOP_OFFLINE = '此服务器由所在电脑上的桌面客户端托管，但客户端当前未连接。请在该电脑上打开桌面客户端，在「设置 › 软件更新（旧版为『连接与更新 › 软件更新』）」中更新（服务器随客户端安装包一同更新）。';
 const JOB_TTL_MS = 2 * 3600_000;
 
 /** 部署形态：desktop | script | docker | distro | manual（见文件头）。 */

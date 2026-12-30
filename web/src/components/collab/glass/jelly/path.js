@@ -7,16 +7,19 @@ import { jellyMaterial, clearOf, materialVec, padFor } from './materials.js';
 import { jellyBody } from './body.js';
 import { safeRect } from '../clip.js';
 
-let R = null, srcOf = null, last = 0;
+let R = null, srcOf = null, last = 0, liveAt = 0, liveBox = '', movedAt = 0;
 const CAP = 16;
 const S_MAX = 3;                     // 3 倍以上的屏按 3 倍画：玻璃里没有更细的东西，边是解析抗锯齿的
 const dprNow = () => Math.min(4, window.devicePixelRatio || 1);
 const toneOf = (o) => (typeof o.tone === 'function' ? o.tone() : o.tone);
 const frac = (v, d) => { const s = v * d; return Math.max(0, (s - Math.floor(s + 1e-3)) / d); };
 
-export const jellyStart = (device) => { R = new JellyRenderer(device); srcOf = null; };
-export const jellyStop = () => { R = null; srcOf = null; };
+/** 换上一个渲染器：WebGPU 的（renderer.js）或 WebGL2 的（gl.js），两边接口一样 */
+export const jellyUse = (r) => { if (R !== r) R?.destroy?.(); R = r; srcOf = null; };
+export const jellyStart = (device) => jellyUse(new JellyRenderer(device));
+export const jellyStop = () => { R?.destroy?.(); R = null; srcOf = null; };
 export const jellyReady = () => !!R;
+export const jellyConfigure = (canvas) => R?.configure(canvas) || null;
 
 // 来源画布在视口里的映射（W：每 CSS 像素几个画布像素、画布左上角在哪）：视口 0..1 → 来源 uv
 const mapOf = (W, w, h) => [(innerWidth * W.kx) / w, (innerHeight * W.ky) / h, (-W.ox * W.kx) / w, (-W.oy * W.ky) / h];
@@ -26,11 +29,18 @@ export function jellyWall(W) {
   const w = W.cv.naturalWidth || W.cv.width, h = W.cv.naturalHeight || W.cv.height, m = mapOf(W, w, h);
   if (srcOf !== W.cv) { srcOf = W.cv; R.wall(W.cv, w, h, m); } else R.remap(m);
 }
-/** 动态壁纸：在它画完一帧的那个任务里调（源画布出了这个任务就空了），直接从源画布进显存，不经 2D 画布 */
+/** 动态壁纸：在它画完一帧的那个任务里调（源画布出了这个任务就空了），直接从源画布进显存，不经 2D 画布。返回 false＝这一帧没收 */
 export function jellyLive(src, box) {
-  if (!R || !(src.width > 0) || !(src.height > 0) || !(box.width > 0) || !(box.height > 0)) return;
+  if (!R || !(src.width > 0) || !(src.height > 0) || !(box.width > 0) || !(box.height > 0)) return true;
+  // 收一帧壁纸很贵的渲染器（R.rest，见 gl.js）：没有东西在动的时候隔一会儿才收，磨砂里看不出来；有东西在动、壁纸换了大小或位置就当场收
+  if (R.rest) {
+    const now = performance.now(), at = [src.width, src.height, box.left, box.top, box.width, box.height].join();
+    if (at === liveBox && now - liveAt < R.rest && now - movedAt > 150) return false;
+    liveAt = now; liveBox = at;
+  }
   srcOf = null;
   R.wall(src, src.width, src.height, mapOf({ kx: src.width / box.width, ky: src.height / box.height, ox: box.left, oy: box.top }, src.width, src.height));
+  return true;
 }
 
 /** 给一块玻璃配上果冻身体，接手指。返回撤掉监听的函数 */
@@ -155,7 +165,9 @@ export function jellyFrame(items, o) {
     if (o.covered && opt.ink !== 'detail') { jellyRest(it); continue; }
     const geo = o.measure(it);
     if (!geo) { jellyRest(it); continue; }
-    if (jellyStep(it, geo, dt, o.driving)) more = true;
+    const moved = jellyStep(it, geo, dt, o.driving);
+    if (moved) more = true;
+    if (moved || o.driving) movedAt = now;
     if (opt.off) continue;                                    // 看不见的（叠在后面、正让位给详情卡）：晃完它的，不画
     gen ||= R.build(innerWidth, innerHeight, o.veil);
     geo.clip = o.clipOf(it.node);
@@ -173,7 +185,7 @@ export function jellyFrame(items, o) {
 }
 const ZERO = { x: 0, y: 0, w: 0, h: 0 };
 
-/** 整屏虚化（画布在第一次画时配成 WebGPU 的） */
+/** 整屏虚化（画布在第一次画时才配上下文） */
 export function jellyDrop(d, sigma, veil) {
   if (!R || !R.src) return false;
   const gen = R.build(innerWidth, innerHeight, veil), cw = Math.max(2, Math.round(innerWidth / 2)), ch = Math.max(2, Math.round(innerHeight / 2));
@@ -183,6 +195,7 @@ export function jellyDrop(d, sigma, veil) {
   if (d.node.width !== cw) d.node.width = cw;
   if (d.node.height !== ch) d.node.height = ch;
   d.ctx ||= R.configure(d.node);
+  if (!d.ctx) return false;            // 这张画布配过 WebGPU、中途换成了 WebGL2：拿不到 2D 上下文，由调用方的 CSS 顶着
   R.drop(d, cw, ch, sigma);
   d.node.dataset.drop = '1';
   return true;

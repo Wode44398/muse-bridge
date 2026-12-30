@@ -7,11 +7,12 @@ import { parseExpr } from './template.mjs';
 import { getPath } from './path.mjs';
 
 const ANY_RE = /\{\{([^{}]*)\}\}/g;
-// 现场跟着任务记录落盘（每人最近 50 条），太大的提交响应不存，这个任务就不能继续查询
+// 现场跟着任务记录落盘（每人只留最近 50 份），太大的提交响应不存，这个任务就不能继续查询
 const MAX_STATE = 64_000;
 const ID_KEYS = ['task_id', 'taskId', 'job_id', 'jobId', 'request_id', 'requestId', 'generation_id', 'generationId', 'prediction_id', 'id'];
 
-function strings(t, out = []) {
+/** 模板里的全部字符串（对象、数组逐层找）。 */
+export function strings(t, out = []) {
   if (typeof t === 'string') out.push(t);
   else if (Array.isArray(t)) for (const x of t) strings(x, out);
   else if (t && typeof t === 'object') for (const x of Object.values(t)) strings(x, out);

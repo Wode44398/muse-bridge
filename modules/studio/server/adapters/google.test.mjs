@@ -402,6 +402,34 @@ test('Omni 创建回 503 时 SDK 不自动重复提交计费请求，过期会�
   }
 });
 
+test('Omni 继续查询：只查原来的项目与区域，抖动跳过；凭据失效与断网留着以后再查，404 不留', async () => {
+  const state = { via: 'vertex', id: 'omni-9', engine: 'omni', task: 'i2v', project: 'old-project', location: 'global' };
+  const moved = { dialect: 'vertex', google: { project: 'new-project', location: 'us-east5', mediaLocation: 'us-east5' } };
+  const resume = (extra) => googleAdapter('vertex').resume(state, moved, actx({ pollMs: 1, ...extra }));
+  const err = (status) => new Response('{"error":{"message":"nope"}}', { status, headers: { 'content-type': 'application/json' } });
+  const done = { id: 'omni-9', status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'video', uri: 'https://files.example/v' }] }] };
+  calls = [];
+  reply = (c) => (c.url === 'https://files.example/v' ? new Response('BIG') : calls.length === 1 ? err(503) : calls.length === 2 ? err(429) : calls.length === 3 ? { id: 'omni-9', status: 'in_progress' } : done);
+  const { assets } = await resume();
+  assert.equal(assets[0].bytes.toString(), 'BIG');
+  assert.deepEqual(assets[0].meta, { task: 'i2v', omniInteractionId: 'omni-9' });
+  assert.equal(calls.length, 5, 'SDK 不自己重试，每轮只查一次');
+  for (const c of calls.slice(0, 4)) assert.match(decodeURIComponent(c.url), /projects\/old-project\/locations\/global\/interactions\/omni-9/);
+  reply = () => err(503);
+  await assert.rejects(resume({ pollTimeoutMs: 5 }), (e) => e.code === 'timeout');
+  reply = () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(resume({ pollTimeoutMs: 5 }), (e) => e.code === 'timeout', '断网与 5xx 一样等下一轮');
+  reply = () => { throw new Error('invalid_grant: Token has been expired or revoked.'); };
+  await assert.rejects(resume(), (e) => e.code === 'no_key');
+  reply = () => err(404);
+  await assert.rejects(resume(), (e) => e.status === 404 && e.code === 'upstream_missing');
+  reply = (c) => { if (c.url === 'https://files.example/v') throw new TypeError('fetch failed'); return done; };
+  await assert.rejects(resume(), (e) => e.code === 'network', '成片已经出来，只差下载');
+  const ac = new AbortController(); ac.abort(); calls = [];
+  await assert.rejects(resume({ signal: ac.signal }), (e) => e.code === 'aborted');
+  assert.equal(calls.length, 0);
+});
+
 test('Veo 适配器：条数 / 种子 / 人物生成 / 首帧适配进 parameters；多条视频每条一件作品', async () => {
   calls = [];
   reply = (c) => (/:predictLongRunning/.test(c.url)

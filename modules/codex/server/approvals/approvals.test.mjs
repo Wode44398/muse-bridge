@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { handleAnswer, pendingQuestions, sessionQuestions } from '@bridge/core/runtime/questions.mjs';
+import { INTERNAL_IDENTITY } from '@bridge/core/runtime/identity.mjs';
 import { AppServerClient } from '../runtime/client.mjs';
 import { approvalHandler, askTool, homeFeatureLines, homeFeatures } from './index.mjs';
 import { _resetToolGrants, askToolCard } from './bridge.mjs';
@@ -477,6 +478,36 @@ test('用户同意卡（userOnly）：卡面与待回答条目都标上、不给
   _resetToolGrants();
 });
 
+test('会话 id 还没有时（会话表里登记不上）：同意卡靠待答条目自己的标记拦住助手，本人照常能答；普通工具卡助手照样能答', async () => {
+  _resetToolGrants();
+  const t = fakeTurn();
+  t.gen.sessionId = null;
+  const o = { getGen: () => t.gen, send: t.send, signal: t.gen.abort.signal };
+  const call = async (body, inner) => {
+    const req = Readable.from([Buffer.from(JSON.stringify(body))]);
+    req.headers = {};
+    if (inner) req[INTERNAL_IDENTITY] = { kind: 'admin', user: null };
+    const res = { code: 0, body: '', writeHead(c) { this.code = c; }, end(s) { this.body = s || ''; } };
+    await handleAnswer(req, res, { identify: () => ({ kind: 'admin' }) });
+    return [res.code, JSON.parse(res.body || '{}').code];
+  };
+  const ask = (extra) => askToolCard(ADMIN, o, { namespace: 'bridge_sessions', tool: 'manage_session', args: {}, title: 't', detail: 'd', ...extra });
+
+  const p = ask({ strict: true, userOnly: true });
+  const card = await cardFor(t.events, 'perm_request');
+  for (const decision of ['once', 'deny']) assert.deepEqual(await call({ qid: card.qid, decision }, true), [403, 'user_only'], decision);
+  assert.ok(pendingQuestions.has(card.qid), '卡还在等');
+  assert.equal((await call({ qid: card.qid, decision: 'once' }))[0], 200);
+  assert.equal(await p, 'once');
+
+  t.events.length = 0;
+  const p2 = ask({ tool: 'third' });
+  const plain = await cardFor(t.events, 'perm_request');
+  assert.equal((await call({ qid: plain.qid, decision: 'once' }, true))[0], 200);
+  assert.equal(await p2, 'once');
+  _resetToolGrants();
+});
+
 test('home 的特性开关：默认打开默认模式下的 request_user_input', () => {
   assert.deepEqual(homeFeatures(), { default_mode_request_user_input: true });
   assert.deepEqual(homeFeatures({ userInputInDefaultMode: false }), { default_mode_request_user_input: false });
@@ -487,4 +518,20 @@ test('通知里的命令去掉 powershell / bash 包装，只留真正要跑的�
   assert.equal(E.shownCommand(String.raw`"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe" -Command 'Set-Content -Path probe.txt -Value hi'`), 'Set-Content -Path probe.txt -Value hi');
   assert.equal(E.shownCommand("/bin/bash -lc 'npm test'"), 'npm test');
   assert.equal(E.shownCommand('npm run build'), 'npm run build');
+});
+
+test('设置里关着「敏感操作须本人批准」：同意卡照弹、照旧不给「始终允许」，只是不标「只能用户本人答」', async () => {
+  const { setClaudeSettings } = await import('@bridge/core/runtime/claude-settings.mjs');
+  _resetToolGrants();
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), 'codex-own-'));
+  setClaudeSettings({ ...ADMIN, dataDir }, { userOnlyCards: false });
+  const t = fakeTurn();
+  const o = { getGen: () => t.gen, send: t.send, signal: t.gen.abort.signal };
+  const p = askToolCard({ ...ADMIN, dataDir }, o, { namespace: 'bridge_sessions', tool: 'manage_session', args: { action: 'delete' }, title: 't', strict: true, userOnly: true });
+  const card = await cardFor(t.events, 'perm_request');
+  assert.deepEqual(['userOnly' in card, card.canAlways], [false, false]);
+  assert.equal('userOnly' in sessionQuestions.list(TID).find((e) => e.qid === card.qid), false);
+  t.gen.abort.abort();
+  await p;
+  rmSync(dataDir, { recursive: true, force: true });
 });

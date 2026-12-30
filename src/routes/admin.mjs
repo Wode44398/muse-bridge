@@ -35,7 +35,8 @@ import * as claudeAccounts from '../runtime/claude-account.mjs';
 import * as accountUsage from '../runtime/account-usage.mjs';
 import * as accountRouter from '../runtime/account-router.mjs';
 import * as limitResets from '../runtime/limit-resets.mjs';
-import { pendingQuestions, permAnswerFields } from '../runtime/questions.mjs';
+import { pendingQuestions, permAnswerFields, onlyUserMayAnswer } from '../runtime/questions.mjs';
+import { assistantCaller, refuseUserOnly } from '../runtime/user-only.mjs';
 import { getPolicy, setPolicy, registrationOpen } from '../runtime/policy.mjs';
 import { ownKeyHolders } from '../runtime/own-keys-holders.mjs';
 import { quotaState, quotaBlock, billingUser } from '../runtime/quota.mjs';
@@ -666,6 +667,8 @@ export function registerAdminRoutes(router, { authOk, adminCredential = null, ad
     let b; try { b = JSON.parse(await readBody(req)); } catch { res.writeHead(400, { 'Content-Type': 'text/plain' }); res.end('bad json'); return; }
     const e = pendingQuestions.get(String(b.qid || ''));
     if (!e) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('no pending question'); return; }
+    // 只能用户本人答的卡：管理员本人在控制台协助照旧，助手拿管理员身份走这里也不行
+    if (onlyUserMayAnswer(b.qid, e) && assistantCaller(req)) return refuseUserOnly(res, req);
     // 代答别人的提问 / 审批要那个成员允许（S2-7）；主机自己的、没有属主的老条目照旧。
     if (!ownerAllows(String(e.ownerKey || ''), 'assist')) return consentDenied(res, 'assist');
     // choice：sessions MCP 的 offer 卡（新会话 / 在这里做），同 /api/answer

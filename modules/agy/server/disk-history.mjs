@@ -14,11 +14,15 @@ import { parseModelAndEffort } from './subagents.mjs';
 import { extractUserRequestText } from './user-media.mjs';
 import { isWakePrompt } from './wake-prompt.mjs';
 
-const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
+// 超过这个大小就不在请求里同步读了，改走 ACP 回放（user-media.mjs 读同一个文件，用同一个上限）
+export const MAX_TRANSCRIPT_BYTES = 96 * 1024 * 1024;
+// 缓存里存的是解析后的对象，占用随转录大小走：只按条数封顶的话，几个大会话就能占掉几个 GB
+export const DISK_CACHE_BYTES = 64 * 1024 * 1024;
 const OUTPUT_CAP = 8_000;
 const DISK_CACHE_MAX = 32;
+const TRANSCRIPT_FILES = [['transcript_full.jsonl', true], ['transcript.jsonl', false]];
 
-// 极速 LRU 缓存：file -> { stamp, parsed }
+// 极速 LRU 缓存：file -> { stamp, parsed }，parsed.size 是转录的字节数
 const diskHistoryCache = new Map();
 
 function inferToolKind(name) {
@@ -102,7 +106,7 @@ export function getDiskHistoryStamp(dataDir, sessionId) {
   const dir = sessionBrainDir(dataDir, sessionId);
   if (!dir) return null;
   const logsDir = path.join(dir, '.system_generated', 'logs');
-  for (const [name, isFull] of [['transcript_full.jsonl', true], ['transcript.jsonl', false]]) {
+  for (const [name, isFull] of TRANSCRIPT_FILES) {
     const file = path.join(logsDir, name);
     try {
       if (!existsSync(file)) continue;
@@ -120,12 +124,28 @@ export function getDiskHistoryStamp(dataDir, sessionId) {
   return null;
 }
 
+/** 有没有大到读不了的转录：读不出内容不等于没有内容，判断「这个会话没用过」时不能把两者混为一谈。 */
+export function hasOversizedTranscript(dataDir, sessionId) {
+  const dir = sessionBrainDir(dataDir, sessionId);
+  if (!dir) return false;
+  return TRANSCRIPT_FILES.some(([name]) => {
+    try {
+      const st = statSync(path.join(dir, '.system_generated', 'logs', name));
+      return st.isFile() && st.size > MAX_TRANSCRIPT_BYTES;
+    } catch { return false; }
+  });
+}
+
 function cachePut(file, entry) {
   diskHistoryCache.delete(file);
   diskHistoryCache.set(file, entry);
-  while (diskHistoryCache.size > DISK_CACHE_MAX) {
-    const first = diskHistoryCache.keys().next().value;
-    diskHistoryCache.delete(first);
+  let bytes = 0;
+  for (const e of diskHistoryCache.values()) bytes += e.parsed.size;
+  // 刚放进去的那条总留着：正在看的会话就算一份超预算，也不能每次打开都重读
+  while (diskHistoryCache.size > 1 && (diskHistoryCache.size > DISK_CACHE_MAX || bytes > DISK_CACHE_BYTES)) {
+    const [oldest, e] = diskHistoryCache.entries().next().value;
+    diskHistoryCache.delete(oldest);
+    bytes -= e.parsed.size;
   }
 }
 
@@ -139,6 +159,8 @@ export function readDiskSessionHistory(dataDir, sessionId, { platform = process.
 
   const cached = diskHistoryCache.get(info.file);
   if (cached && cached.stamp === info.stamp) {
+    diskHistoryCache.delete(info.file);
+    diskHistoryCache.set(info.file, cached);
     return {
       ...cached.parsed,
       // 返回浅拷贝数组，防止调用方就地 push 污染缓存
@@ -355,4 +377,8 @@ export function computeAgyDetailFingerprint({
 
 export function _clearDiskHistoryCacheForTest() {
   diskHistoryCache.clear();
+}
+
+export function _diskHistoryCacheFilesForTest() {
+  return [...diskHistoryCache.keys()];
 }

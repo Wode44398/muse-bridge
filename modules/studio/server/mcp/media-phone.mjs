@@ -18,6 +18,7 @@ import { contextFor } from '@bridge/core/runtime/identity.mjs';
 import path from 'node:path';
 import { copyFileSync, mkdirSync, statSync } from 'node:fs';
 import { startJob, cancelJob } from '../jobs.mjs';
+import { explain } from '../jobs/errors.mjs';
 import { lookupOwner, studioOwner } from '../providers.mjs';
 import { explicitDefault } from '../catalog.mjs';
 import { mediaModelsText } from './media-models.mjs';
@@ -110,13 +111,19 @@ export function makeAdapter({ ctx, genKey, getGen }) {
           source: 'claude', presetIds: [id], autoSave: false,
           onEvent: (ev) => { if (ev.state === 'running') onProgress(ev.elapsed || 0); },
         });
-      } catch (e) { throw e?.title ? new Error(e.title + '：' + e.message) : e; }
+      } catch (e) {
+        // Claude 只拿得到文字：没受理的说清能不能重试
+        if (e?.accepted === false) throw new Error((e.title ? e.title + '：' : '') + explain(e));
+        throw e;
+      }
       const { job: j0, done, warnings } = started;
       // Claude 这一轮被中断：取消 Studio 任务（已提交到上游、取消不了的，任务里记「已放弃」）
-      const onAbort = () => { try { cancelJob(studioOwner(ctx) || 'admin', j0.id); } catch {} };
-      signal?.addEventListener('abort', onAbort, { once: true });
+      // 取消没记下来的隔一秒再试：没人等这个结果了，排着的轮到就会白花钱
+      const onAbort = (n = 0) => { try { cancelJob(studioOwner(ctx) || 'admin', j0.id); } catch { if (n < 60) setTimeout(() => onAbort(n + 1), 1000).unref?.(); } };
+      const aborted = () => onAbort();
+      signal?.addEventListener('abort', aborted, { once: true });
       let job;
-      try { job = await done; } finally { signal?.removeEventListener('abort', onAbort); }
+      try { job = await done; } finally { signal?.removeEventListener('abort', aborted); }
       if (job.state !== 'done' || !job.result.length) throw Object.assign(new Error(job.error || job.note || '无结果'), { warnings });
       const fileOf = (aid) => vertexMedia.mediaPath(aid, vertexMedia.get(aid, ctx.media)?.ext || 'bin', ctx.media);
       const a = job.result[0];

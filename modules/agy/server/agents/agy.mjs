@@ -6,6 +6,7 @@ import {
   findGenBySession, setCurrentGen, genEmit, genSubscribe, genFinish, retireGen,
 } from '@bridge/core/runtime/gen.mjs';
 import { questionTimeoutMs } from '@bridge/core/runtime/questions.mjs';
+import { userOnlyOn } from '@bridge/core/runtime/user-only.mjs';
 import { devicesEnabled, ownDevices } from '@bridge/core/runtime/devices.mjs';
 import { agentDeviceLink, setAgentDeviceLink } from '@bridge/core/runtime/agent-device-links.mjs';
 import { boxed } from '@bridge/core/runtime/member-box.mjs';
@@ -16,8 +17,10 @@ import {
   getSessionMeta, noteSessionMeta, rememberSessionConfig,
 } from '../sessions.mjs';
 import { loadAgySettings } from '../settings.mjs';
+import { noteDraftContext } from '../draft-context.mjs';
 import { listProjects } from '../projects.mjs';
 import { buildAgySessionTooling } from '../mcp/config.mjs';
+import { presetEligible, resolveAgyPrompt } from '../prompt/turn.mjs';
 import {
   agyGenKey, publishAgyRun, publishAgySessions, noticeAgyPending, noticeAgyEnd,
 } from '../presence.mjs';
@@ -52,6 +55,10 @@ import { agyStepMeta } from '../collab-step.mjs';            // 最近一步的�
 import { buildPromptBlocks, buildPromptPlan } from './agy/prompt-blocks.mjs';
 import { uploadDirsForAttachments } from './agy/attachment-dirs.mjs';
 import { makeAgyPermissionPolicy } from '../plugin-permission.mjs';
+import { noteAttended, originPatch } from '../plugin-origin.mjs';
+import { stripPluginNote, withPluginNote } from '../plugin-note.mjs';
+import { leaveBackground } from '../background-session.mjs';
+import { userSpoke } from '@bridge/core/runtime/background-session.mjs';
 import { agyMemoryTurnStart, noteAgyToolWrite } from '../collab-memory.mjs';
 import { resolveContinueTarget, resolveNewTarget, collectExtraDirs, wantsStandalone, turnWorkDir } from './agy/work-dir.mjs';
 import { takeSpareStandaloneDir, awaitPendingSpare } from '../spare.mjs';
@@ -169,6 +176,10 @@ export async function handleAgyChat(req, res, { parsed, message, sessionId, ctx,
     // steer：这个会话还在跑就中途插话（做完手头这一步就读到），不在跑就直接开跑；同样回 JSON
     steer: parsed.steer === true,
     ctx,
+    // 新对话选的系统提示词预设；没选过就按文件夹指派或默认（prompt/turn.mjs）
+    promptPreset: typeof parsed.promptPreset === 'string' ? parsed.promptPreset.slice(0, 60) : '',
+    background: parsed.background === true && !sessionId,
+    byUser: userSpoke(req, parsed),
     // 这一轮从哪种屏幕发起：内嵌图表的绘制规范按它给（手机 App / 窄屏拿手机版）
     vizPlatform: vizPlatform({ phone: parsed.client === 'apk', narrow: parsed.narrow === true }),
   });
@@ -190,10 +201,18 @@ export async function runAgyChat(req, res, {
   client = null,
   computer = '',
   internalWake = false,
+  // 这一轮没人看着（插件代跑，plugin-turn.mjs）：要批准的直接拒、提问直接取消。后台唤醒不算——用户多半还在，照常弹卡
+  unattended = false,
+  // 插件带给模型的说明：跟在 message 后面发，气泡、标题、通知里都不出现（plugin-note.mjs）
+  promptNote = '',
+  // background：新会话记成后台会话；byUser：这一条是用户本人发的，后台会话因此转为普通会话
+  background: openInBackground = false,
+  byUser = false,
   // 会话协作内核发起的轮（开会话 / 唤醒 / 排队的转来消息）：{ origin, calls }，原样挂到 gen.family（见 collab.mjs）
   family = null,
   // 新会话一拿到 id 就调一次（会话协作的 spawn 靠它补登父子关系）；出错吞掉
   onSession: onSessionCb = null,
+  promptPreset = '',
   ctx,
   vizPlatform: turnVizPlatform = 'desktop',
 }) {
@@ -226,6 +245,8 @@ export async function runAgyChat(req, res, {
           if (done.ok) {
             // 真人中途插过话（会话协作：这一轮的汇报标 driver="user"）
             liveSame.userTouched = true;
+            noteAttended(ctx, sessionId);
+            leaveBackground(ctx, sessionId, byUser);
             return replyJson(res, 200, { ok: true, steered: true, sessionId, steer: done.steer });
           }
           // 这一轮还在挂载会话、没到能收消息的那一步（或正在被停下）：改成排队，别把话丢了
@@ -237,6 +258,7 @@ export async function runAgyChat(req, res, {
             text: message, attachments, atts: userAtts, opts: { model, thoughtLevel, mode }, client, vizPlatform: turnVizPlatform,
           });
           if (!item) return replyJson(res, 429, { error: '排队的消息太多了，先等它处理几条' });
+          leaveBackground(ctx, sessionId, byUser);
           const items = listQueue(genKey, sessionId);
           genEmit(liveSame, { type: 'queue', sessionId, items });
           return replyJson(res, 200, { ok: true, queued: true, sessionId, item: queueView(item), queue: items });
@@ -269,6 +291,7 @@ export async function runAgyChat(req, res, {
     userAtts: internalWake ? [] : userAtts,
     internalWake: Boolean(internalWake),
     backgroundWake: Boolean(internalWake),
+    unattended: Boolean(unattended),
     // 会话协作：内核发起的轮原样挂它给的 family；后台兜底唤醒标成自动续（不算「用户在聊」）；用户自己发起的轮没有
     family: internalWake ? { origin: { kind: 'auto' } } : (family && typeof family === 'object' ? family : null),
     turnOrigin: client?.origin || null,
@@ -285,6 +308,7 @@ export async function runAgyChat(req, res, {
   };
 
   setCurrentGen(genKey, gen);
+  leaveBackground(ctx, sessionId, byUser);
   if (res) genSubscribe(gen, res);
   // phoneSayTap：这一轮动过手机时把 agy 说的话推到那台手机上，轮末放租约（核心 runtime/phone-say.mjs）
   const send = (obj) => { genEmit(gen, obj); phoneSayTap(ctx?.key || 'admin', gen.sessionId, obj); };
@@ -310,8 +334,8 @@ export async function runAgyChat(req, res, {
   // 附件怎么送要看 agy 报的 promptCapabilities，进程可能还没起：交给 runPrompt 在 initialize 之后再组装
   let turnPromptText = '';
   const planPrompt = (caps) => {
-    const plan = buildPromptPlan(message, attachments, { caps });
-    turnPromptText = plan.blocks.find((b) => b?.type === 'text')?.text || '';
+    const plan = buildPromptPlan(withPluginNote(message, promptNote), attachments, { caps });
+    turnPromptText = stripPluginNote(plan.blocks.find((b) => b?.type === 'text')?.text || '');
     return plan;
   };
   const turnUserImages = !internalWake ? extractUserImageAtts(attachments, userAtts) : [];
@@ -319,8 +343,12 @@ export async function runAgyChat(req, res, {
   // 共用记忆：这个空间第一次有轮开工 → 建记忆目录与骨架（只挂载 / 只看历史不建；空间外什么都不做）
   agyMemoryTurnStart(ctx, workDir);
   // mountDirs：这次挂载交给 agy 的附加目录（协作空间的记忆目录在工作目录外时多一个）；会话元数据里记的仍是 additionalDirectories
-  const { mcpServers, systemPromptAppend: effectiveSystemPrompt, toolingSig, additionalDirectories: mountDirs } = buildAgySessionTooling({
-    ctx, settings, cwd: workDir, additionalDirectories,
+  // 插件代跑的轮不带用户的提示词预设：那是给他自己的对话定的，会改掉插件要的输出（Claude 的 headless-turn 同样不带）
+  const prompt = presetEligible(ctx) && !unattended
+    ? await resolveAgyPrompt(ctx, { isNew: !sessionId, record: savedMeta?.promptPreset, requested: promptPreset, cwd: workDir, additionalDirectories })
+    : null;
+  const { mcpServers, systemPromptAppend: effectiveSystemPrompt, promptBody, toolingSig, additionalDirectories: mountDirs } = buildAgySessionTooling({
+    ctx, settings, cwd: workDir, additionalDirectories, prompt,
   });
   let mountedSid = null;
   let sawMultiAgentTool = false;
@@ -413,9 +441,12 @@ export async function runAgyChat(req, res, {
   });
 
   // 插件订阅的 turn.start / turn.end（turn-events.mjs）
-  const turnEv = agyTurnEvents(ctx, gen, { model: desiredConfig.model || '', message: internalWake ? '' : message, isNew: !sessionId, wake: !!internalWake });
+  const byPlugin = unattended ? (gen.family?.origin?.plugin || savedMeta?.origin?.plugin || '') : '';
+  gen.plugin = byPlugin;
+  const turnEv = agyTurnEvents(ctx, gen, { plugin: byPlugin, model: desiredConfig.model || '', message: internalWake ? '' : message, isNew: !sessionId, wake: !!internalWake });
   turnEv.start();
 
+  let drafted = !!sessionId || !!internalWake || !!family;
   let endHooked = false;   // 轮末钩子（runAgyTurnEndHooks）只调一次：正常收尾调过，出错分支就不再调
   try {
     const runOn = (client, over) => client.runPrompt({
@@ -425,15 +456,19 @@ export async function runAgyChat(req, res, {
       mcpServers,
       systemPromptAppend: effectiveSystemPrompt,
       additionalDirectories: mountDirs || additionalDirectories,
+      promptBody,
       desiredConfig,
       toolingSig,
       signal: abort.signal,
       // 审批一直等到有人点（同 Claude 的逐次审批；人不在时靠通知叫回来）；表单提问按「提问无人回答时」那项设置
       permissionTimeoutMs: 0,
       // 插件的审批策略（agents 含 'agy'）：先问它再走自动放行 / 审批卡；后台唤醒的轮没人在，策略要用户批的按拒绝
-      permissionPolicy: makeAgyPermissionPolicy(ctx, gen, { cwd: workDir, unattended: !!internalWake }),
+      permissionPolicy: makeAgyPermissionPolicy(ctx, gen, { cwd: workDir, unattended: !!internalWake || !!unattended, plugin: byPlugin }),
+      unattended: !!unattended,
+      plugin: byPlugin,
       collabAskFirst,
       collabStrict,
+      userOnlyCards: () => userOnlyOn(ctx),
       questionTimeoutMs: questionTimeoutMs(ctx),
       onIdle: background.onIdle,
       onSession: (snapshot) => {
@@ -458,6 +493,9 @@ export async function runAgyChat(req, res, {
           projectId: effectiveProjectId,
           additionalDirectories,
           hidden: false,
+          ...(!sessionId && prompt?.record ? { promptPreset: prompt.record } : {}),
+          ...originPatch(gen, savedMeta),
+          ...(openInBackground && !sessionId ? { background: true } : {}),
           ...(!savedTurnMedia && turnUserImages.length
             ? { appendUserMedia: { prompt: turnPromptText, images: turnUserImages, at: new Date().toISOString() } }
             : {}),
@@ -483,6 +521,11 @@ export async function runAgyChat(req, res, {
       },
       onEvent: (evt) => {
         if (lane?.hold(evt)) return;   // 官方程序说账号用不了的那一句，等弄清楚了再说
+        // 新对话第一次模型调用报的占用 = 系统提示词、工具、记忆 + 用户这句话：给下一条新对话当预计占用
+        if (!drafted && evt.type === 'usage' && evt.used > 0) {
+          drafted = true;
+          if (!attachments?.length) { try { noteDraftContext(ctx, { cwd: workDir, model: desiredConfig.model, promptPreset, message, used: evt.used }); } catch {} }
+        }
         if (evt.type === 'title' && mountedSid) {
           noteSessionMeta(ctx?.agyDir, mountedSid, { title: evt.title, cwd: workDir, projectId: effectiveProjectId });
           if (!seat) noteSessionLabel(mountedSid, evt.title);
@@ -538,12 +581,14 @@ export async function runAgyChat(req, res, {
           gen.pendingPermission = nextFirst;
           publishAgyRun(ctx, gen);
         }
-        // 自动放行或子代理自身的审批不记进主会话的 toolApprovals（重开历史时也就不挂「已允许」）
+        // 自动放行或子代理自身的审批不记进主会话的 toolApprovals（重开历史时也就不挂「已允许」）。
+        // 例外是没弹卡就拒、带着原因的：用户没见过卡，重开后也得看得出这一步为什么没执行
         const isFromSubagent = Boolean(resolved.sourceSessionId && mountedSid && resolved.sourceSessionId !== mountedSid);
-        if (mountedSid && !isFromSubagent && resolved.toolCallId && !resolved.auto) {
+        if (mountedSid && !isFromSubagent && resolved.toolCallId && (!resolved.auto || resolved.reason)) {
           const denied = resolved.outcome === 'cancelled' || /^(?:deny|reject)/i.test(String(resolved.optionId || ''));
           noteSessionMeta(ctx?.agyDir, mountedSid, {
             toolApprovals: { [resolved.toolCallId]: denied ? 'denied' : 'allowed' },
+            ...(denied && resolved.reason ? { toolApprovalNotes: { [resolved.toolCallId]: String(resolved.reason) } } : {}),
           });
         }
         send({ type: 'permission-resolved', ...resolved });

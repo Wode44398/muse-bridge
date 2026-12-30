@@ -24,6 +24,7 @@ import { busPublish } from './bus.mjs';
 import { DATA_ROOT } from './paths.mjs';
 import { userRoot } from '../config/index.mjs';
 import { killAllHostsSync, hostsUnderClosed, setBoxedLaunch } from './headless-host.mjs';
+import { killAllBrowsersSync } from './cdp/browser-proc.mjs';
 import { boxed, inboundPort, memberSpawn, readyBox, releaseInbound } from './member-box.mjs';
 import { realpathSync } from 'node:fs';
 
@@ -39,8 +40,7 @@ setBoxedLaunch(async ({ dir, browserPath, args }) => {
   try { program = realpathSync(browserPath); } catch {}
   const child = memberSpawn(id, program, [...args.filter((a) => !a.startsWith('--remote-debugging-port')), `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, 'about:blank'],
     { stdio: 'ignore' }, { net: true, programs: [path.dirname(program)] });
-  child.once('exit', () => releaseInbound(net, 'browser'));
-  return { child, port };
+  return { child, port, release: () => releaseInbound(net, 'browser') };
 });
 
 const boxedOwner = (owner) => { const p = parseOwnerKey(owner); return p?.kind === 'user' && !!boxed(p.id); };
@@ -227,7 +227,12 @@ export async function getBrowser(ws) {
     const sess = new CdpSession();
     // 隔离存储：不进桌面壳（壳里是主机的持久分区），在共享无头宿主里开独立浏览上下文；没有持久配置档的身份本来就是独立进程
     const isolate = browserIsolated(ws);
-    await sess.launch('about:blank', { desktop: s.owner === HOST_OWNER && !isolate, profileDir: profileDirFor(s.owner), isolate, sharedOnly: boxedOwner(s.owner) });
+    try {
+      await sess.launch('about:blank', { desktop: s.owner === HOST_OWNER && !isolate, profileDir: profileDirFor(s.owner), isolate, sharedOnly: boxedOwner(s.owner) });
+    } catch (e) {
+      sess.close();   // 附着到共享宿主途中失败：把已经建的标签和对宿主的引用还回去，否则宿主永远没人关
+      throw e;
+    }
     // 启动途中这个槽被 closeBrowsersOf 收了（账号删除 / 停用）：刚起来的进程不能留成没人管的孤儿
     if (s.closed) { sess.close(); throw Object.assign(new Error('浏览器已关闭'), { status: 410 }); }
     // 换了新实例后，旧实例晚到的「标签清空」不该把灯熄掉
@@ -324,6 +329,6 @@ for (const sig of ['exit', 'SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     try { closeAllBrowsers(); } catch { /* best effort */ }
     // 共享宿主的优雅退出是异步的，exit 里等不到：直接杀，最近几十秒的 Cookie 可能没落盘（下次登录一下即可）
-    if (sig === 'exit') killAllHostsSync();
+    if (sig === 'exit') { killAllHostsSync(); killAllBrowsersSync(); }
   });
 }

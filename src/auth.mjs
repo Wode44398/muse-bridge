@@ -101,6 +101,15 @@ export function createAuth(token, noAuth, { tokenHash = '', isAdminSession = nul
   }
   function authOk(req) { return !!adminCredential(req); }
 
+  // 这次请求最后认的是哪张凭据（原文；无鉴权 / 进程内请求 / 没有凭据 → ''）。次序同上，账号那半同 identity.mjs makeIdentify：
+  // 判「来的是不是 agent 密钥」要看生效的那张，浏览器里残留的另一张不算数。
+  function effectiveToken(req) {
+    const a = adminCredential(req);
+    if (a) return a.token;
+    if (req[INTERNAL_IDENTITY]) return '';
+    return [bearerToken(req), queryToken(req), getCookie(req, 'bridge_user')].find((c) => c && isUserSession && isUserSession(c)) || '';
+  }
+
   // Cookie 的 Secure 标志按请求实际协议决定：cloudflared 隧道带 X-Forwarded-Proto:https
   // → Secure；局域网明文 http 直连无此头 → 不带 Secure（否则浏览器拒存 cookie，
   // 普通用户在 LAN 下登录永远卡住——admin 有 localStorage Bearer 兜底，用户没有）。
@@ -114,5 +123,5 @@ export function createAuth(token, noAuth, { tokenHash = '', isAdminSession = nul
   const userCookie = (req, t) => `bridge_user=${encodeURIComponent(t)}; Max-Age=31536000; ${flags(req)}`;
   const clearUserCookie = (req) => `bridge_user=; Max-Age=0; ${flags(req)}`;
 
-  return { gen, tokenMatches, getCookie, bearerToken, queryToken, adminCredential, authOk, authCookie, clearAuthCookie, userCookie, clearUserCookie };
+  return { gen, tokenMatches, getCookie, bearerToken, queryToken, adminCredential, authOk, effectiveToken, authCookie, clearAuthCookie, userCookie, clearUserCookie };
 }

@@ -81,11 +81,12 @@ function rememberCwd(key, sid, cwd) {
   while (lastCwd.size > 500) lastCwd.delete(lastCwd.keys().next().value);
 }
 
-// 等人：{ kind, text[, obj, tool] }——obj / tool 是新 harness 才带的（S3：要批的命令或路径原文、工具名），没有就不带这两个键
+// 等人：{ kind, text[, obj, tool, id, userOnly] }——方括号里的是新 harness 才带的（要批的命令或路径原文、工具名、卡片编号、只能用户本人答），没有就不带
 function waitingOf(w) {
   const obj = clip(w.obj, 120);
   const tool = clip(w.tool, 120);
-  return { kind: w.kind, text: clip(w.text, 200), ...(obj ? { obj } : {}), ...(tool ? { tool } : {}) };
+  const id = clip(w.id, 80);
+  return { kind: w.kind, text: clip(w.text, 200), ...(obj ? { obj } : {}), ...(tool ? { tool } : {}), ...(id ? { id } : {}), ...(w.userOnly === true ? { userOnly: true } : {}) };
 }
 // 最近一步：{ kind, text, at[, act, obj] }——act 认不出的不带（S2），obj 只跟着 act 走
 function stepOf(s) {

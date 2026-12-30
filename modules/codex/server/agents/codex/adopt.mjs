@@ -20,7 +20,11 @@ import { threadPolicy, threadSetup } from './thread-setup.mjs';
 import { codexMemoryRoots } from '../../collab-memory.mjs';
 import { PROJECTLESS } from '../../projectless.mjs';
 import { artifactCollector } from './artifacts.mjs';
-import { finishTurn } from './finish.mjs';
+import { finishTurn, recordQueued } from './finish.mjs';
+import { noticeCodexEnd } from './notices.mjs';
+import { familyEnded } from '../../tools/groups/sessions.mjs';
+import { nextFor, stuck, switchCause, takeQueued, withStuck } from './switch.mjs';
+import { noteHealthy } from '../../pool/limits.mjs';
 import * as tools from '../../tools/index.mjs';
 import * as approvals from '../../approvals/index.mjs';
 import { openLane, switchEvent } from '../../member/lane.mjs';
@@ -154,9 +158,43 @@ async function againParams(server, threadId, { ctx, histDir, project, cwd, accou
     // 速度档每轮都要明说，不带会落回标准
     serviceTier: !viaHub && meta.serviceTier === 'fast' ? 'priority' : null,
     // 等答复时进程可能退出过：重新载线程要带齐工具与指令
-    thread: await threadSetup(ctx, { projectId: project?.id, threadId, cwd, server, tooling: meta.tooling || null, resume: true, viaHub }),
+    thread: await threadSetup(ctx, { projectId: project?.id, threadId, cwd, server, tooling: meta.tooling || null, resume: true, viaHub, model: meta.model || null }),
     ...(roots.length ? { writableRoots: roots } : {}),
   };
+}
+
+/**
+ * 撞限额那一刻跟着在旧号上开跑、当场也撞了的排队消息，在界面上补成这一轮里你插的话：它们不在队列里了，不补就像丢了。
+ * 原话已经在会话记录里，换过去由接着跑的那句话一并交代。root：之后再接着跑，是从最后这一条接。
+ */
+export function showQueued(list, { send, threadId }) {
+  if (!list.length) return;
+  for (const m of list) send({ type: 'steer', id: 'queued:' + m.turnId, text: m.text, attachments: m.attachments });
+  send({ type: 'turn', sessionId: threadId, root: list.at(-1).turnId });
+  send({ type: 'queue' });
+}
+
+// 认领的轮撞了限额、有号可换：这一轮收掉以后马上无头接着跑（开跑前会先迁到能用的号）。权限档照这条线程正在用的。
+// 会话协作挂在这一轮上的（派活的调用、谁发来的话）带过去，由接着跑的那一轮交代；没跑起来就在这里照失败交代，通知也补发
+async function goOn({ ctx, histDir, project }, threadId, gen, continues, info) {
+  let begun = false;
+  const onGen = (next) => {
+    begun = true;
+    for (const k of ['familyCalls', 'familyTouched']) if (gen[k]) next[k] = new Set(gen[k]);
+    if (gen.userTouched) next.userTouched = true;
+  };
+  try {
+    const { runCodexChat } = await import('../codex.mjs');   // 它也引这里，只在用时取
+    const policy = threadPolicy(ctx, codexHist.readThreadMeta(threadId, histDir) || {});
+    await runCodexChat(null, null, {
+      message: '', sessionId: threadId, continues, codexProject: project, attachments: [], attachmentMeta: [], ctx, onGen,
+      codexApproval: policy.approvalPolicy, codexSandbox: policy.sandbox, ...(gen.family ? { family: gen.family } : {}),
+    });
+  } catch (e) { console.warn('[codex] 换号后没能接着跑：', e?.message || e); }
+  if (begun) return;
+  gen.goesOn = false;
+  familyEnded(ctx, gen, info);
+  noticeCodexEnd(ctx, gen);
 }
 
 // 接一轮：先同步登记到客户端（后面的通知才映射得上），gen 稍后再开——上一轮的 turn/completed 与这一轮的 turn/started
@@ -184,7 +222,24 @@ function adopt(server, threadId, turn) {
 
   (async () => {
     const prev = findGenBySession(codexGenKey(ctx.key), threadId);
-    if (prev && !prev.done) await Promise.race([prev.settled, new Promise((r) => setTimeout(r, 5000).unref?.())]);
+    if (prev && !prev.done) {
+      // 上一轮撞了限额、正等着换号（handover），这一条也当场撞了：交给它换过去一起做，不单开一轮报错
+      const settled = prev.settled.then(() => null);
+      const lost = await Promise.race([
+        settled, result.then((r) => (prev.handover && switchCause(r) ? r : settled)),
+        new Promise((r) => { setTimeout(r, 5000).unref?.(); }).then(() => (prev.tookQueue ? settled : null)),
+      ]);
+      if (lost) {
+        const said = early.find(([name, args]) => name === 'onNotification' && args[1]?.item?.type === 'userMessage')?.[1][1].item.content;
+        takeUserQueued(threadId, textOf(said));
+        dropPass(threadId);
+        releaseRun(ctx.key, threadId);
+        const content = unpackQueued(said);
+        if (said) prev.handover.push({ turnId: turn?.id || '', text: textOf(content), attachments: imageAttachments(content) });   // 目标自己续跑的没有谁的话，接着跑时自然接上
+        markReady(false);
+        return;
+      }
+    }
     releaseRun(ctx.key, threadId);
     const run = openCodexGen(null, null, ctx, {
       sessionId: threadId, projectId: project?.id || null, userText: '', accountId, source: 'codex',
@@ -250,7 +305,7 @@ function adopt(server, threadId, turn) {
     // 认领的轮同样走轮边界回调（会话协作、拉取请求、电脑连接）：开工在这里，收工在下面 finally 里，各一次
     try { tools.turnStarted(ctx, gen); } catch {}
     hooksStarted = true;
-    let r;
+    let r, queued = [];
     try {
       r = await result;
       for (let reply; (reply = await asking.next(r));) {
@@ -264,6 +319,18 @@ function adopt(server, threadId, turn) {
         }))().catch((e) => ({ text: '', threadId, status: 'failed', isError: true, errorMsg: messageOf(e, 'Codex App Server 调用失败'), usage: null }));
       }
       if (lane) { lane.used(state.turnUsage?.totalTokens); r = lane.settle(r).r; }
+      else if (accountId !== HUB_ID && r.status === 'completed' && !r.isError) noteHealthy(accountId);
+      else if (switchCause(r) && !gen.stopText) {
+        r = withStuck(r, stuck(ctx, accountId, switchCause(r)));
+        // 有号可换：后面还排着的会接着在这个号上撞，等它们都收了，一起带过去。压缩这类没有谁的话的轮不替他接着跑
+        if (identity && !gen.abort.signal.aborted && nextFor(ctx, { accountId, threadId })) {
+          const q = await takeQueued(server, threadId, gen);
+          queued = q.list;
+          showQueued(queued, { send, threadId });
+          gen.goesOn = q.go;
+          if (gen.abort.signal.aborted) r = { ...r, status: 'interrupted' };   // 等的时候用户停了：按停下收尾
+        }
+      }
       if (gen.stopText) r = { ...r, status: 'failed', isError: true, errorMsg: gen.stopText, said: true };
       // Plan 模式只给计划（plan item）、正文为空：同发消息那条路，算正常完成
       if (r.status === 'completed' && !String(r.text || '').trim() && state.planText) r = { ...r, text: state.planText, isError: false, errorMsg: '' };
@@ -277,12 +344,14 @@ function adopt(server, threadId, turn) {
         send, histDir, convId: threadId, message: userAttachments.length ? userText : userText || '（Codex 自动续跑）', result: r, attachments,
         meta: { record: turnRecord(gen, state), contextUsage: r.contextUsage || state.contextUsage, projectId: project?.id, projectName: project?.name, userAttachments, assistantAttachments: attachments },
       });
+      recordQueued(queued, { threadId, histDir, result: r });
     } catch (e) {
       try { send({ type: 'error', message: 'Codex 调用失败：' + String(e?.message || e) }); } catch {}
     } finally {
       try { tools.turnEnded(ctx, gen, { text: r?.text || '', status: r?.status || 'failed' }); } catch {}
       lane?.close();
       run.close();
+      if (gen.goesOn) goOn(owner, threadId, gen, queued.at(-1)?.turnId || gen.rootTurnId || gen.turnId, { text: r?.text || '', status: r?.status || 'failed' });
     }
   })().catch(() => {});
 }

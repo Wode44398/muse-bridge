@@ -75,6 +75,7 @@
   const STATUS = {
     done: t('已完成'), failed: t('失败'), stopped: t('已停止'),
     background: t('已回答，后台运行中'), stalled: t('后台长时间无进展'),
+    waiting: t('待处理'),
   };
 
   // —— 正文的「展开」：收起状态下量出真的被截断了才给；内容或宽度变了再量 ——
@@ -145,7 +146,7 @@
       </div>
     {:else}
       {#each item.notes as n, i (i)}
-        {@const phase = n.status === 'background' || n.status === 'stalled'}
+        {@const phase = n.status === 'background' || n.status === 'stalled' || n.status === 'waiting'}
         <div class="hd" class:phase>
           <span class="kd"><Glyph k="back" /><b>{phase ? t('进展') : t('回报')}</b></span>
           {@render who(n, '')}
@@ -186,7 +187,7 @@
   .ti { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .st { flex: none; white-space: nowrap; }
   .st[data-st='failed'] { color: var(--c-err-ink); }
-  .st[data-st='stalled'] { color: var(--c-need-ink); }
+  .st[data-st='stalled'], .st[data-st='waiting'] { color: var(--c-need-ink); }
   /* 阶段状态比结局长，窄卡优先保留来源，状态与打开按钮可以换行。 */
   .hd.phase { flex-wrap: wrap; row-gap: 2px; }
   .phase .who { min-width: 80px; }

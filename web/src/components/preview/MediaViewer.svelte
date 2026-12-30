@@ -24,6 +24,7 @@
   import PdfView from './PdfView.svelte';
   import OfficeView from './OfficeView.svelte';
   import HtmlView from './HtmlView.svelte';
+  import EpubView from './EpubView.svelte';
   import ViewerBar from './kit/ViewerBar.svelte';
   import ViewerBarFloat from './kit/ViewerBarFloat.svelte';
   import ViewerMenu from './kit/ViewerMenu.svelte';
@@ -531,6 +532,8 @@
               <OfficeView item={cur} />
             {:else if cur.kind === 'html'}
               <HtmlView item={cur} />
+            {:else if cur.kind === 'epub'}
+              <EpubView item={cur} />
             {:else}
               <DocViewer item={cur} />
             {/if}

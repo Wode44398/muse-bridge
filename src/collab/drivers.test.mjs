@@ -64,7 +64,11 @@ test('Claude 驱动：假 gen → 字段齐全；等人的卡（只看本人的�
     assert.equal(a.title, '整理一下记忆');
     assert.equal(a.cwd, 'E:/w/proj');
     assert.equal(a.state, 'needs-you', '有本人的审批卡');
-    assert.deepEqual(a.need, { kind: 'permission', text: '运行 npm test？' });
+    assert.deepEqual(a.need, { kind: 'permission', text: '运行 npm test？', id: 'q1' });
+    // 处理掉这张、轮到只能用户本人答的那张：行上带标记、不带卡号
+    sessionQuestions.delete('sess-1', 'q1');
+    sessionQuestions.set('sess-1', { qid: 'q3', kind: 'permission', ownerKey: key, userOnly: true, questions: [{ question: '删除目录？' }], ts: 3 });
+    assert.deepEqual(normRun('claude', claudeDriver.live(ctx)[0]).need, { kind: 'permission', text: '删除目录？', userOnly: true });
     assert.deepEqual(a.step, { kind: 'tool', text: 'Read：a.md', at: 5 });
     assert.equal(a.subagents, 1);
     assert.equal(a.bg, 1, 'ambient 与被掐掉的后台 shell 不算');

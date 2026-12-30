@@ -74,7 +74,7 @@ export async function presentCard(ctx, o, { qid, sessionId, ev, kind, questions,
   announce();
 
   const unattended = unattendedOf(o)();
-  const waiting = waitForAnswer(qid, o.signal, unattended ? UNATTENDED_WAIT_MS : 0, key);
+  const waiting = waitForAnswer(qid, o.signal, unattended ? UNATTENDED_WAIT_MS : 0, key, { userOnly });
   // waitForAnswer 在 Promise 执行器里同步登记，这里拿到的就是这张卡自己的条目；进程重启后请求 id 会从 0 重数，
   // 只认这一份，免得旧轮收尾时把新轮同 qid 的卡也收掉
   const entry = pendingQuestions.get(qid);

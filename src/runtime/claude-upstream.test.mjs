@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -192,9 +192,9 @@ const prov = P.createProvider({
   models: [{ id: 'mimo-flash', label: 'Mimo Flash', thinking: 'none' }],
 });
 const route = providerRouteToken(P.HOST_OWNER);
-const callRoute = (model, { tok = route, sub = '/v1/messages?beta=true', effort } = {}) => fetch(`${up.baseUrl}/r/${tok}${sub}`, {
+const callRoute = (model, { tok = route, sub = '/v1/messages?beta=true', effort, agent, sid } = {}) => fetch(`${up.baseUrl}/r/${tok}${sub}`, {
   method: 'POST',
-  headers: { authorization: 'Bearer from-cli', 'content-type': 'application/json' },
+  headers: { authorization: 'Bearer from-cli', 'content-type': 'application/json', ...(agent ? { 'x-claude-code-agent-id': agent } : {}), ...(sid ? { 'x-claude-code-session-id': sid } : {}) },
   body: JSON.stringify({ model, max_tokens: 1000, stream: true, messages: [{ role: 'user', content: 'hi' }], ...(effort ? { output_config: { effort } } : {}) }),
 });
 
@@ -231,6 +231,58 @@ test('第三方子 agent：claude-* 与没登记的模型名照旧去 Anthropic�
   const bad = await callRoute('mimo-flash', { tok: 'f'.repeat(32) });
   assert.equal(bad.status, 404);
   assert.equal(third.length, 0);
+});
+
+test('子 agent 点名的型号用不了：400 说清原因，Anthropic 与第三方都不打', async () => {
+  const other = P.createProvider({ name: '另一家', protocol: 'anthropic', baseUrl: `http://127.0.0.1:${fake3.address().port}`, apiKey: 'sk-other', models: [{ id: 'dup' }, { id: 'off', enabled: false }] });
+  const twin = P.createProvider({ name: '第三家', protocol: 'anthropic', baseUrl: `http://127.0.0.1:${fake3.address().port}`, apiKey: 'sk-twin', models: [{ id: 'dup' }] });
+  const refused = async (model, re, opt) => {
+    reset(); third.length = 0;
+    const r = await callRoute(model, opt);
+    assert.equal(r.status, 400, model);
+    const { error } = await r.json();
+    assert.equal(error.type, 'invalid_request_error');
+    assert.ok(error.message.includes(model), error.message);
+    assert.match(error.message, re);
+    assert.deepEqual([seen.length, third.length], [0, 0], model);
+  };
+  try {
+    const agent = 'agent-1';
+    await refused('no-such-model', /不存在.*可用模型包括：.*mimo-flash/, { agent });
+    await refused('no-such-model', /不存在/, { agent, sub: '/v1/messages/count_tokens' });
+    await refused('dup', /多个服务/, { agent });
+    await refused('off', /已停用/, { agent });
+    for (const opt of [{ agent }, {}]) {   // 这两种写法只可能是点名点错了，主循环也报
+      await refused('custom:h-12345678:mimo-flash', /格式无效/, opt);
+      await refused('auto:xyz', /不是有效的档位/, opt);
+    }
+    // 主循环的裸名字照旧去 Anthropic，与第三方的停用、重名型号撞名也一样
+    reset(); third.length = 0;
+    for (const name of ['no-such-model', 'dup', 'off']) await (await callRoute(name)).text();
+    for (const name of ['claude-haiku-5-5', 'opus', 'inherit']) await (await callRoute(name, { agent })).text();
+    assert.deepEqual(seen.map((s) => s.model), ['no-such-model', 'dup', 'off', 'claude-haiku-5-5', 'opus', 'inherit']);
+    assert.equal(third.length, 0);
+    await (await callRoute('mimo-flash', { agent })).text();
+    assert.deepEqual(third.map((x) => x.model), ['mimo-flash']);
+  } finally { P.deleteProvider(other.id); P.deleteProvider(twin.id); }
+});
+
+test('没点名的子 agent 继承主循环的型号：服主网关自定的名字不算点错', async () => {
+  reset(); third.length = 0;
+  await (await callRoute('gateway-main', { sid: 's-1' })).text();
+  await (await callRoute('gateway-main', { sid: 's-1', agent: 'agent-1' })).text();
+  assert.deepEqual(seen.map((s) => s.model), ['gateway-main', 'gateway-main']);
+  assert.equal((await callRoute('gateway-main', { sid: 's-2', agent: 'agent-1' })).status, 400, '别的会话用过的不算');
+  process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL = 'gateway-small';
+  try { assert.equal((await callRoute('gateway-small', { sid: 's-2', agent: 'agent-1' })).status, 200); } finally { delete process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL; }
+  // 窗口后缀 CLI 发请求前会去掉；写在用户设置的 env 里的由 CLI 自己读进去，bridge 的进程环境里没有
+  const conf = mkdtempSync(path.join(tmpdir(), 'claude-conf-')), was = process.env.CLAUDE_CONFIG_DIR;
+  writeFileSync(path.join(conf, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'gateway-set' } }));
+  process.env.CLAUDE_CONFIG_DIR = conf; process.env.CLAUDE_CODE_SUBAGENT_MODEL = 'gateway-sub[1m]';
+  try {
+    for (const name of ['gateway-sub', 'gateway-set']) assert.equal((await callRoute(name, { sid: 's-2', agent: 'agent-1' })).status, 200, name);
+    assert.equal((await callRoute('gateway-none', { sid: 's-2', agent: 'agent-1' })).status, 400);
+  } finally { delete process.env.CLAUDE_CODE_SUBAGENT_MODEL; if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was; rmSync(conf, { recursive: true, force: true }); }
 });
 
 test('auto:<档>：按性价比阶梯换成首选——订阅的 Claude 改写型号与档位去 Anthropic，第三方转给那个服务；count_tokens 只换型号', async () => {

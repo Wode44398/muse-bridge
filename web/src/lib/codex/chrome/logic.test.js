@@ -260,7 +260,7 @@ test('托盘与输入栏：芯片只在 space 有值时挂；卡挂在 .comp-wra
   assert.ok(wrap > 0 && pop > wrap && pop < dockEnd, '在 .comp-wrap 里');
   assert.ok(pop > comp.indexOf('<Tray '), '不在托盘里');
   const theme = read('components', 'codex', 'theme.css');
-  assert.match(theme, /:where\(\.cx-host\) \.cx \{\s*--co-fg: var\(--fg\);/);
+  assert.match(theme, /:where\(\.cx-host\) :is\(\.cx, \.cx-skin\) \{\s*--co-fg: var\(--fg\);/);
   const rules = theme.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(!/(:root|\bhtml\b|\bbody\b)[^{}]*\{[^}]*--co-/.test(rules), '不挂 :root / html / body');
 });

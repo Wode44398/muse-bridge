@@ -40,6 +40,13 @@ export function pendingOfGen(ctx, gen) {
   return out;
 }
 
+/** 这一轮是不是停在只能用户本人答的卡上（pendingOfGen 不列它们，各处据此提醒去找用户）。 */
+export function userOnlyWaiting(ctx, gen) {
+  if (!gen || gen.done || !gen.sessionId) return false;
+  return sessionQuestions.list(gen.sessionId).some((e) => (!e.ownerKey || e.ownerKey === ctx.key)
+    && (e.userOnly || gen.events.some((ev) => ev.userOnly && String(ev.qid || '') === String(e.qid))));
+}
+
 // 这张卡是不是只能用户本人答（卡面或待回答表任一处标了就算）
 function userOnlyCard(ctx, qid) {
   for (const g of getLiveGens(keyOf(ctx))) {

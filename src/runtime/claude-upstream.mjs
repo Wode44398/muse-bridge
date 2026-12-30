@@ -45,9 +45,11 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { plainDispatcher } from './net-proxy.mjs';
 import { activeAccountId, accountFrozen, accountIdForToken, listAccounts, listAccountsWithTokens, setEngineUpstream } from './claude-account.mjs';
-import { isCustomModelId, resolveSubagentModel } from './claude-providers.mjs';
+import { HOST_OWNER, isCustomModelId, resolveSubagentModel } from './claude-providers.mjs';
 import { isAutoModel, resolveAuto, applyAutoTarget } from './model-ratings.mjs';
 import { providersProxyBase, ownerOfRouteToken } from './claude-providers-proxy.mjs';
+import { checkSubagentTarget, isClaudeName } from './subagent-target.mjs';
+import { envModels, isEnvModel } from './claude-model-env.mjs';
 import { Transform } from 'node:stream';
 import { seamlessActive, proxyRouting, leaveIfBlocked, noteLimitHit, onRouterSettings, dispatchPick, dispatchBound, dispatchSessionAccount, dispatchPreviewAccount, dispatchBegin, dispatchEnd, dispatchUsage, dispatchReadings, dispatchLimitHit } from './account-router.mjs';
 import { loginToken, bucket } from './account-usage.mjs';
@@ -190,10 +192,10 @@ function writeHead(res, up, { lent = false } = {}) {
   res.writeHead(up.status, out);
 }
 
-function fail(res, status, message) {
+function fail(res, status, message, type = 'api_error') {
   if (res.headersSent) { res.destroy(); return; }
   res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message } }));
+  res.end(JSON.stringify({ type: 'error', error: { type, message } }));
 }
 
 /**
@@ -202,9 +204,22 @@ function fail(res, status, message) {
  */
 export function routedModel(name, owner) {
   if (!owner || typeof name !== 'string' || !name) return null;
-  if (!isCustomModelId(name) && /^(claude[-_.]|opus|sonnet|haiku|fable)/i.test(name)) return null;
+  if (isClaudeName(name)) return null;
   return resolveSubagentModel(name, owner);
 }
+
+// 没点名的子 agent 会带着继承来的型号：服主接了自己的网关时，主循环与后台小任务的型号可以是任意名字，bridge 的注册表里没有。
+// 环境变量与用户设置里配的、这个会话主循环用过的都算继承，不当成点错名。
+const mainModels = new Map();   // 会话 id → Set(型号)，只记不是 Claude 名字的
+function noteMainModel(sid, model) {
+  if (!sid || !model || isClaudeName(model)) return;
+  const set = mainModels.get(sid) || new Set();
+  mainModels.delete(sid);
+  mainModels.set(sid, set);
+  if (set.size < 20) set.add(model);
+  if (mainModels.size > 500) mainModels.delete(mainModels.keys().next().value);
+}
+const inherited = (sid, model, owner) => !!mainModels.get(sid)?.has(model) || isEnvModel(model, envModels(process.env), owner === HOST_OWNER);
 
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'te', 'trailer', 'upgrade']);
 
@@ -310,6 +325,13 @@ async function relay(req, res, path, member = null, keep = false) {
       body = Buffer.from(JSON.stringify(j));
       model = j.model;
     } catch { fail(res, 400, 'bridge：请求体不是 JSON'); return; }
+  }
+
+  // 子 agent 点名的型号用不了：当场报错。发给 Anthropic 只会换回一句 404，CLI 还可能据此改用主模型
+  if (owner && (isMessages || isCount)) {
+    if (!agent) noteMainModel(sid, model);
+    const want = checkSubagentTarget(model, { owner, background: !agent || inherited(sid, model, owner) });
+    if (!want.ok) { fail(res, 400, want.message, 'invalid_request_error'); return; }
   }
 
   // CLI 断开（用户停止 / 进程退出）就掐掉上游请求，别让它在后台继续烧额度。

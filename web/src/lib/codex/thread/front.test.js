@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pendingRow, answering, liveThink, logRows, ballState, thinkHead, frontLabel, tokenCount, tokenSpeed } from './front.js';
+import { pendingRow, answering, liveThink, logRows, ballState, frontLabel, tokenCount, tokenSpeed } from './front.js';
 
 test('计时行区分未上报和零值，速度按本轮输出计算，大数保持紧凑', () => {
   assert.deepEqual([null, 0, 999, 1234, 125980, 999999, 1234567].map(tokenCount), ['—', '0', '999', '1.23k', '126k', '1M', '1.23M']);
@@ -50,13 +50,6 @@ test('ballState：等你停住、跑命令压成下划线、其余呼吸', () =>
   assert.equal(ballState(turn({ rows: [{ kind: 'cmd', status: 'ok' }] })), 'think');
 });
 
-test('thinkHead：最后一个粗体小标题，没有就取最后一段第一行', () => {
-  assert.equal(thinkHead('**先读文件**\n\n细节\n\n**再改**\n\n…'), '再改');
-  assert.equal(thinkHead('第一段\n\n最后一段第一行\n第二行'), '最后一段第一行');
-  assert.equal(thinkHead(''), '');
-  assert.equal(thinkHead('x'.repeat(130), 100).length, 100);
-});
-
 test('frontLabel：按状态挑字', () => {
   assert.deepEqual(frontLabel(turn()), { key: 'think', head: '' });
   assert.deepEqual(frontLabel(turn({ rows: [{ kind: 'cmd', status: 'run' }] })), { key: 'work', head: '' });
@@ -66,4 +59,13 @@ test('frontLabel：按状态挑字', () => {
   assert.deepEqual(frontLabel(turn({ status: 'ask' }), { kind: 'perm' }), { key: 'perm', head: '' });
   assert.deepEqual(frontLabel(turn({ rows: [{ kind: 'think', text: '**看一下 math.js**\n\n…' }] })), { key: 'head', head: '看一下 math.js' });
   assert.deepEqual(frontLabel(turn({ rows: [{ kind: 'think', text: '' }] })), { key: 'think', head: '' });
+  assert.deepEqual(frontLabel(turn({ joining: true })), { key: 'none', head: '' }, '刚接上、还不知道在做什么');
+});
+
+test('压缩上下文：在压时由前沿写，压完才进记录', () => {
+  const cmd = { kind: 'cmd', status: 'ok' }, run = { kind: 'compact', status: 'run' }, ok = { kind: 'compact', status: 'ok' }, steer = { kind: 'steer' };
+  assert.deepEqual(frontLabel(turn({ status: 'exec', rows: [cmd, run] })), { key: 'compact', head: '' });
+  assert.deepEqual(logRows(turn({ rows: [cmd, run, steer] })), [cmd, steer]);
+  assert.deepEqual(frontLabel(turn({ status: 'exec', rows: [cmd, ok] })), { key: 'think', head: '' });
+  assert.deepEqual(logRows(turn({ rows: [cmd, ok] })), [cmd, ok]);
 });

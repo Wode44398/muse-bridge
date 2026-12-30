@@ -140,4 +140,5 @@ export default {
     'This pairing can no longer be revoked. Change your password in Settings → Account to sign out all your other devices.',
   '本次配对已无法撤销。请在「设置 › 账户」中修改密码，其他设备上的登录将全部失效。': 'This pairing can no longer be revoked. Change your password in Settings → Account to sign out all your other devices.',
   '{label}（扫码配对）': '{label} (QR pairing)',
+  '本次配对已无法撤销。请在「设置 › 账户 › 已登录的设备（旧版为『服务器管理 › 用户 › 管理员登录』）」或「全部成员设备」中吊销该设备。': 'This pairing can no longer be revoked. Revoke that device in Settings → Account → Signed-in devices (“Server admin → Users → Admin sign-ins” in the old settings) or under All members’ devices.',
 };

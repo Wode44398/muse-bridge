@@ -4,9 +4,9 @@ import * as accounts from '../pool/accounts.mjs';
 import { poolSnapshot } from '../pool/index.mjs';
 import { startDeviceLogin, cancelLogin, loginStatus, addApiKeyAccount, deleteAccount } from '../pool/login.mjs';
 import { ensureHost, dropHost, hostOf } from '../pool/hosts.mjs';
-import { clearCooldown, readLimits } from '../pool/limits.mjs';
+import { clearCooldown } from '../pool/limits.mjs';
+import { listResetCards, useResetCard } from '../pool/reset-cards.mjs';
 import { codexCtxOf, adminCtxOf, readJsonBody, replyJson, replyError } from './common.mjs';
-import { randomUUID } from 'node:crypto';
 
 export function registerCodexPoolRoutes(router, { identify }) {
   const codexCtx = codexCtxOf(identify);
@@ -85,7 +85,7 @@ export function registerCodexPoolRoutes(router, { identify }) {
   router.on('POST', '/api/codex/pool/active', async (req, res) => {
     const ctx = adminCtx(req, res); if (!ctx) return;
     const body = await readJsonBody(req, res); if (!body) return;
-    const ok = accounts.setActive(String(body.id || ''));
+    const ok = accounts.setActive(String(body.id || ''), { byHand: true });
     replyJson(res, ok ? 200 : 404, ok ? { ok } : { error: '账号不存在' });
   });
 
@@ -118,19 +118,19 @@ export function registerCodexPoolRoutes(router, { identify }) {
     } catch (e) { replyError(res, e, 502); }
   });
 
-  // 重置卡（Codex 的额度重置）：花掉就没了，只给管理员手动点，必须带 confirm:true
+  // 重置卡（Codex 的额度重置）：逐张列出
+  router.on('GET', '/api/codex/pool/reset-cards', async (req, res, url) => {
+    const ctx = adminCtx(req, res); if (!ctx) return;
+    try { replyJson(res, 200, await listResetCards(String(url.searchParams.get('id') || ''))); }
+    catch (e) { replyError(res, e, 502); }
+  });
+
+  // 用掉一张：花掉就没了，只给管理员手动点，必须带 confirm:true。creditId 不给就由上游挑下一张
   router.on('POST', '/api/codex/pool/reset-credit', async (req, res) => {
     const ctx = adminCtx(req, res); if (!ctx) return;
     const body = await readJsonBody(req, res); if (!body) return;
     if (body.confirm !== true) { replyJson(res, 400, { error: '使用重置卡需要确认（confirm:true）' }); return; }
-    const id = String(body.id || '');
-    if (!accounts.getAccount(id)) { replyJson(res, 404, { error: '账号不存在' }); return; }
-    try {
-      const server = await ensureHost(id);
-      const r = await server.request('account/rateLimitResetCredit/consume', { idempotencyKey: String(body.idempotencyKey || randomUUID()) }, 30_000);
-      clearCooldown(id);
-      const limits = await readLimits(id, { force: true });
-      replyJson(res, 200, { ok: true, result: r || null, limits });
-    } catch (e) { replyError(res, e, 502); }
+    try { replyJson(res, 200, { ok: true, ...await useResetCard(String(body.id || ''), { creditId: String(body.creditId || ''), idempotencyKey: String(body.idempotencyKey || '') }) }); }
+    catch (e) { replyError(res, e, 502); }
   });
 }

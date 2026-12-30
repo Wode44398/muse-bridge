@@ -4,6 +4,7 @@
 import { codexApi } from '../api.js';
 import { codex } from './state.svelte.js';
 import { PERMS, permOf } from './catalog.svelte.js';
+import { codexPresets } from '../promptPresets.svelte.js';
 
 // 服务端备用线程 10 分钟有效：同样的条件 5 分钟内不重复打
 const SAME_WITHIN_MS = 5 * 60_000;
@@ -15,7 +16,7 @@ export function prewarm() {
   if (isNew && !codex.projectId) return;
   const perm = PERMS[permOf()] || PERMS.auto;
   const body = isNew
-    ? { projectId: codex.projectId, codexModel: codex.model || undefined, codexApproval: perm.approval, codexSandbox: perm.sandbox }
+    ? { projectId: codex.projectId, codexModel: codex.model || undefined, codexApproval: perm.approval, codexSandbox: perm.sandbox, codexPromptPreset: codexPresets.draftPreset() || undefined }
     : { sessionId: codex.sessionId };
   const key = JSON.stringify(body);
   const now = Date.now();

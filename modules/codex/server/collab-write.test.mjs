@@ -6,7 +6,7 @@
 // 给本机 app-server 实例打桩。号池注册表、会话归属台账、协作数据都在临时目录。
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -15,9 +15,9 @@ process.env.BRIDGE_DATA_ROOT = path.join(tmp, 'root');
 mkdirSync(process.env.BRIDGE_DATA_ROOT, { recursive: true });
 process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 
-const { _setRegistryFileForTest } = await import('./pool/accounts.mjs');
+const { _setRegistryFileForTest, registryDir } = await import('./pool/accounts.mjs');
 _setRegistryFileForTest(path.join(tmp, 'pool', 'accounts.json'));
-const { _resetOwnershipForTest, claimThread } = await import('./ownership.mjs');
+const { _resetOwnershipForTest, claimThread, forgetThread } = await import('./ownership.mjs');
 const F = await import('@bridge/core/runtime/session-family.mjs');
 const { registerCollabDriver } = await import('@bridge/core/collab/drivers.mjs');
 const { _clearSpacesCache, _setPluginStoreFile } = await import('@bridge/core/collab/spaces.mjs');
@@ -913,4 +913,35 @@ test('「先问我」开着时 configure_session（不动权限类设置）/ sto
   const mng = spec.tools.find((x) => x.name === 'manage_session');
   assert.ok(mng.inputSchema.properties.action && mng.inputSchema.properties.answers, 'manage_session 收 action 与答卡参数');
   assert.match(cfg.inputSchema.properties.model.description, /auto:top/);
+});
+
+test('归属台账与备份都读坏：会话树里的线程不当成删了，delete 仍要用户点头；台账好着、确实删了的不问就移出', async () => {
+  const offDriver = registerCollabDriver(codexCollabDriver);
+  _setCodexInstalledForTest(true);
+  const id = 'aaaa0000-0000-4000-8000-0000000e0002', kid = 'aaaa0000-0000-4000-8000-0000000e0003';
+  const member = { ...ctx, kind: 'user', key: 'u:traces' + n };
+  codexHist.ensureConversation(id, member.codexHist, { titleHint: 'x' });
+  claimThread(member, id, 'local');
+  F.addLink(member, id, { parent: A, title: '子', agent: 'codex' });
+  F.addLink(member, kid, { parent: id, title: '孙', parentAgent: 'codex' });
+  const pool = registryDir();
+  const files = ['threads.json', 'threads.json.bak'].map((f) => path.join(pool, f));
+  const saved = files.map((f) => { try { return readFileSync(f); } catch { return null; } });
+  let asked = 0;
+  const del = () => F.manageSession(member, 'codex', id, 'delete', {}, { confirm: async () => { asked++; return false; } });
+  try {
+    for (const f of files) writeFileSync(f, '{坏');
+    _resetOwnershipForTest();
+    assert.equal(codexCollabDriver.exists(member, id), false, '前提：读坏时回的是明确的 false');
+    assert.deepEqual([(await del()).code, asked], ['declined', 1]);
+    assert.ok(F.familyLink(member, id) && F.familyLink(member, kid));
+  } finally {
+    files.forEach((f, i) => { if (saved[i]) writeFileSync(f, saved[i]); else rmSync(f, { force: true }); });
+    _resetOwnershipForTest();
+  }
+  codexHist.removeConversation(id, member.codexHist);
+  forgetThread(id);
+  assert.deepEqual([(await del()).ok, asked], [true, 1]);
+  assert.equal(F.familyLink(member, id), null);
+  offDriver();
 });

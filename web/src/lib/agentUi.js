@@ -3,12 +3,12 @@
 // 这里把它落成用户眼前的界面动作。App.svelte 的 busOn 转来（只有主界面挂；分屏格 / 拖出的独立窗口是 solo 入口，不挂 App）。
 //   · client：只让这个客户端执行（= uiReport.js 的 uiClientId）；不带 = 收到的每一端都执行。
 //   · 按 id 去重；at 超过 60 秒的旧指令丢弃（同 uiReport.handleWsx 的口径——总线断线重连不重放，但同源多实例转发可能重复）。
-//   · 执行完拿 id 回执 {ok, reason?}（uiReport.uiAck 补上 client / visible）：点名给本端的必回；广播的只有在前台的一端回，
+//   · 执行完拿 id 回执 {ok, reason?, landed?, landedTitle?, landedElsewhere?}（后几样只有打开设置时有：实际停在哪一页，是不是要去的）（uiReport.uiAck 补上 client / visible）：点名给本端的必回；广播的只有在前台的一端回，
 //     免得后台那几端抢先回「打开了」。服务端 ui.open / ui.notify 等这个回执，没等到就照实说「未确认」。
 //   · op:'toast' → showToast(text)
 //   · op:'open' 的 target：
 //       { page, module?, section? }  换页（page ∈ home/claude/files/routines/settings/chatgpt/dimensio/studio；
-//                                    studio 的 module ∈ image/video/voice/music（旧的 page=vertex/gemini 一并落到 studio）；settings 的 section = 设置分区名）
+//                                    studio 的 module ∈ image/video/voice/music（旧的 page=vertex/gemini 一并落到 studio）；settings 的 section = 设置页的地址（device/notify）或旧分区名，清单认得的都行）
 //       { session }                  到 Claude 页打开这个会话
 //       { file }                     把工作空间里的文件推进预览（复用 handleWsx 的 preview）
 //       { folder }                   打开文件页并定位到这个文件夹（复用 handleWsx 的 goto）
@@ -31,9 +31,6 @@ startUiBeat();
 // 对外的 page 名 → 前端顶层页面（ui.screen）
 const PAGE_SCREEN = { home: 'home', claude: 'claude', files: 'files', chatgpt: 'chatgpt', codex: 'chatgpt', agy: 'agy', antigravity: 'agy', dimensio: 'harness', studio: 'studio', vertex: 'studio', gemini: 'studio' };
 const STUDIO_PAGES = new Set(['image', 'video', 'voice', 'music']);
-// 两套设置外壳都认的分区名（lib/settingsNav 的 openSettings）；外壳里没有的落首页
-const SETTINGS_SECS = new Set(['general', 'notify', 'appearance', 'language', 'account', 'about', 'connection', 'devices', 'claude', 'agents',
-  'agy', 'ag-agy', 'feedback', 'phone', 'shortcuts', 'wallpaper', 'agentapi', 'agent-api', 'extensions', 'policy', 'home', 'page-grants']);
 
 const notOpen = () => { showToast(t('此分页未向你开放'), 'err'); return false; };
 
@@ -69,15 +66,13 @@ export async function askClaudeAboutError(text) {
 async function openPageTarget({ page, module, section }) {
   const p = String(page || '').toLowerCase();
   if (p === 'settings') {
-    const { openSettings } = await import('./settingsNav.svelte.js');
-    const { isNativeDesktop } = await import('./nativeDesktop.js');
-    let sec = SETTINGS_SECS.has(String(section || '')) ? String(section) : null;
-    if (sec === 'agent-api') sec = 'agentapi';
-    // 桌面外壳没有这两页（手机操控、单独的语言页）：落「通用」
-    if (sec && isNativeDesktop() && (sec === 'phone' || sec === 'language')) sec = 'general';
+    const [{ openSettings }, { isPlace, knowsPlace, whereLanded }] = await Promise.all([import('./settingsNav.svelte.js'), import('../settings/index.js')]);
+    const sec = String(section || '');
     ui.routinesOpen = false; ui.loginOpen = false;
-    openSettings(sec);
-    return true;
+    openSettings(sec && knowsPlace(sec) ? sec : null);
+    // 实际停在哪随回执带回去：这个身份看不到那一页、或者他还没答应丢下未保存的改动，停的就不是要去的那一页
+    const got = await whereLanded();
+    return got ? { landed: got.at, landedTitle: got.title, ...(sec && got.at !== 'root' && !isPlace(sec, got.at) ? { landedElsewhere: true } : {}) } : true;
   }
   if (p === 'routines') {
     if (!screenOn('claude')) return notOpen();
@@ -227,6 +222,7 @@ export async function handleUiCmd(ev) {
     if (ack) {
       const why = typeof ok === 'string' ? ok : '';
       ack.ok = ok !== false && !why;
+      if (ok && typeof ok === 'object') Object.assign(ack, ok);
       const p = String(tg.page || '').toLowerCase();
       const unknown = !tg.session && !tg.file && tg.folder == null && !tg.app && !PAGE_SCREEN[p] && p !== 'settings' && p !== 'routines';
       if (!ack.ok) ack.reason = why || (unknown ? '这个界面不认识这个页面' : '这个分页对用户没开');   // i18n-ignore 回传给 agent 的工具结果（AI 读，服务端拼进中文工具文案）

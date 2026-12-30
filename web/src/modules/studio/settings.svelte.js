@@ -298,16 +298,25 @@ export function valueOf(key) {
 }
 /** 改过默认值没有（行上的小点、「恢复默认」）：成员 = 自己覆盖过。 */
 export const changedOf = (key) => (ss.canEditHost ? ss.host?.changed?.includes(key) : ss.mine?.changed?.includes(key)) || false;
-/** 改一项；value = null 恢复默认（成员 = 回到跟随管理员）。乐观更新，失败回滚并显示原因。 */
-export async function setSetting(key, value) {
+let saving = Promise.resolve(), queued = 0;
+/** 改一项；value = null 恢复默认（成员 = 回到跟随管理员）。乐观更新，失败回滚并显示原因。
+ *  前一项还没存完时排在后面存：每次保存都整份换新，同时存会互相覆盖；直接丢掉的话，连着改几项只有第一项生效。 */
+export function setSetting(key, value) {
+  if (!scopeOf(key) || ss.busy === key) return Promise.resolve(false);
+  const run = (after) => save(key, value, after).finally(() => { queued--; });
+  saving = queued++ ? saving.then(() => run(true)) : run(false);
+  return saving;
+}
+async function save(key, value, after) {
   const scope = scopeOf(key);
-  if (!scope || ss.busy) return false;
+  if (!scope) return false;
   const layer = scope === 'host' ? ss.host : ss.mine;
   const prevLayer = layer ? { ...layer.values } : null;
   const prevEff = { ...ss.effective };
   if (layer) layer.values = { ...layer.values, [key]: value === null ? STUDIO_SETTING_BY_KEY[key]?.default : value };
   if (value !== null) ss.effective = { ...ss.effective, [key]: value };
-  ss.busy = key; ss.err = '';
+  ss.busy = key;
+  if (!after) ss.err = '';   // 前一项刚报的错要留着
   try {
     const r = await post('/api/studio/settings', { scope, values: { [key]: value } });
     adoptSettings(r);
@@ -317,10 +326,18 @@ export async function setSetting(key, value) {
   catch (e) { if (layer && prevLayer) layer.values = prevLayer; ss.effective = prevEff; ss.err = e.message || t('保存失败'); return false; }
   finally { ss.busy = ''; }
 }
-/** 某一组里要显示的键（管理员：全部；成员：个人项）。 */
+/** 某一组里要显示的键（管理员：全部；成员：个人项） */
 export function groupKeys(gid, agentIds) {
   const values = ss.canEditHost && ss.host ? ss.host.values : ss.effective;
   return STUDIO_SETTINGS.filter((s) => s.group === gid && s.type !== 'defaults' && canEdit(s.key) && studioSettingVisible(s.key, values, agentIds, ss.canEditHost ? 'host' : 'mine')).map((s) => s.key);
+}
+/** 整数框里写的字：合格给 { value }，不合格给 { bad: 原因 }。措辞与新设置页的数字行一致 */
+export function readInt(key, text) {
+  const { min, max } = STUDIO_SETTING_BY_KEY[key], v = String(text).trim();
+  if (!v) return { bad: t('请填写数字') };
+  if (!/^-?\d+$/.test(v)) return { bad: t('需为整数') };
+  const n = Number(v);
+  return n < min || n > max ? { bad: t('需在 {a} 到 {b} 之间', { a: min, b: max }) } : { value: n };
 }
 export const settingLabel = (key) => tr(STUDIO_SETTING_BY_KEY[key]?.label || key);
 export const settingDesc = (key) => (STUDIO_SETTING_BY_KEY[key]?.desc ? tr(STUDIO_SETTING_BY_KEY[key].desc) : '');

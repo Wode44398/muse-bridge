@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -110,6 +110,21 @@ test('/api/codex/artifact：支持相对路径按项目根解析，并守住越�
     assert.equal((await sharp(Buffer.from(await grid.arrayBuffer())).metadata()).width, 640);
   });
 
+  await t.test('回答正文里相对路径的图片：preview 档回缩小的 webp，做不出来回原图', async () => {
+    const sharp = (await import('sharp')).default;
+    writeFileSync(path.join(work, 'Compare.png'), await sharp({ create: { width: 2000, height: 1000, channels: 3, background: 'red' } }).png().toBuffer());
+    const shown = await fetch(artifact + 'Compare.png&thumb=preview');
+    assert.equal(shown.headers.get('content-type'), 'image/webp');
+    assert.equal((await sharp(Buffer.from(await shown.arrayBuffer())).metadata()).width, 1280);
+    const small = await fetch(artifact + 'Compare.png&thumb=grid');
+    assert.equal(small.headers.get('content-type'), 'image/webp');
+    assert.equal((await sharp(Buffer.from(await small.arrayBuffer())).metadata()).width, 640);
+    for (const name of ['bad.png', 'move.gif']) {
+      writeFileSync(path.join(work, name), 'raw');
+      assert.equal(await (await fetch(artifact + name + '&thumb=preview')).text(), 'raw');
+    }
+  });
+
   // 2) 绝对路径照常 → 200
   const rAbs = await fetch(`${base}/api/codex/artifact?id=${sid}&path=${encodeURIComponent(target)}`);
   assert.equal(rAbs.status, 200);
@@ -127,6 +142,18 @@ test('/api/codex/artifact：支持相对路径按项目根解析，并守住越�
   writeFileSync(page, '<img src="../../../../x.png">');
   const { url: mounted } = await (await fetch(artifact + encodeURIComponent(page) + '&site=1')).json();
   assert.match(mounted, /^\/api\/hv\/[^/]+\/page\.html$/);
+
+  await t.test('locate=1：说出文件落在工作区的哪里，取不到的照样不给', async () => {
+    const locate = async (p) => { const r = await fetch(artifact + encodeURIComponent(p) + '&locate=1'); return r.status === 200 ? (await r.json()).nav : r.status; };
+    const root = realpathSync(work);
+    assert.deepEqual(await locate(rel), { ws: root, rel: 'step2/hero/key18', open: 'sample.mp4' }, '项目里的以项目为根');
+    assert.deepEqual(await locate(path.dirname(target)), { ws: root, rel: 'step2/hero/key18' }, '文件夹停在它自己');
+    writeFileSync(path.join(vaultDir, 'note.md'), '#');
+    assert.deepEqual(await locate(path.join(vaultDir, 'note.md')), { ws: ctx.cwd, rel: '', open: 'note.md' }, '工作空间里的以工作空间为根');
+    assert.deepEqual(await locate(outsideFile), { ws: realpathSync(outside), rel: '', open: 'secret.txt' }, '再外面的以所在文件夹为根');
+    assert.equal(await locate(path.relative(work, outsideFile)), 403);
+    assert.equal(await locate('step2/missing.mp4'), 404);
+  });
 
   // 3) 相对路径越界 → 403
   const trav = path.relative(work, outsideFile);

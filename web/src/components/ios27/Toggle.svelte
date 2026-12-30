@@ -7,7 +7,7 @@
   // 配色：墨色模式（设置页「墨与象牙」）开＝--i-accent（亮墨 / 暗象牙）、关＝--i-fill1，旋钮 --i-knob / --i-knob-on；
   //       其余调用方（工作空间）按 kit：关 --i-label3、开 --i-green，旋钮白。
   import { getContext, onMount, untrack } from 'svelte';
-  import { Damped, register, wake, clamp, stretch, oklab, lerpOklab, cssVarColor } from '../../lib/liquid/core.js';
+  import { Damped, register, wake, clamp, stretch, oklab, lerpOklab, mixOklab, oklabRgb, cssVarColor } from '../../lib/liquid/core.js';
   import { KIT } from '../../lib/liquid/kit.js';
   import { PressedLens } from '../../lib/liquid/lens.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
@@ -62,7 +62,9 @@
   }
 
   onMount(() => {
-    ctl.lens = new PressedLens(host, 'toggle', T.pressed, { dark, surface: '#fff' });
+    // 画布版透镜折射的是轨道：颜色按此刻滑到哪现算
+    const under = (put) => { const [r, g, b, a] = oklabRgb(mixOklab(ctl.cOff, ctl.cOn, clamp(ctl.d.value.x, 0, 1))); put(track, 0, 0, T.w, T.h, T.h / 2, [r / 255, g / 255, b / 255, a]); };
+    ctl.lens = new PressedLens(host, 'toggle', T.pressed, { dark, surface: '#fff', under });
     readColors();
     ctl.render();
     const off = register(ctl);

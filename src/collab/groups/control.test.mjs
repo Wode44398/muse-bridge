@@ -287,3 +287,118 @@ test('组没有暂停：用户单独停下的会话退组后，扣着的消息�
   G.leaveGroup(ctx, gid(), 'claude:' + X);
   assert.equal((await wake(ctx, X)).reason, 'halted');
 });
+
+test('把派出去的组员移出会话树（人工移出，不经退组）：记进组的历史；组暂停时扣着的消息照常送；没有组的会话照旧只摘链接', async () => {
+  F.rememberReplay(ctx, { headers: {}, url: '/api/chat', body: {} });
+  const g = gid();
+  const { push } = await import('../../runtime/session-family/wake.mjs');
+  live(A);
+  push(ctx, A, { kind: 'message', from: P, text: '停下时还没处理的话', at: Date.now() });
+  await G.pauseGroup(ctx, g);
+  assert.ok(inboxOf(A).every((i) => i.halted), '前提：停下时一起扣住了');
+  assert.equal(F.removeFromTree(ctx, A).ok, true);
+  assert.ok(!G.groupById(ctx, g).members.some((m) => m.sessionId === A || m.sessionId === K), '它名下的跟着它走');
+  assert.deepEqual(recordById(ctx, g).history.at(-1).before, `-claude:${A}`);
+  await until(() => woken(A), '扣着的消息送进去');
+  const len = recordById(ctx, g).history.length;
+  F.addLink(ctx, OUT, { parent: X, title: '不在组里' });
+  assert.equal(F.removeFromTree(ctx, OUT).ok, true);
+  assert.equal(recordById(ctx, g).history.length, len);
+});
+
+test('接任之后移出组员：锚点里也摘掉，不再算组里的人', async () => {
+  live(A); live(B);
+  const g = gid();
+  F.forgetSession(ctx, P);
+  await G.handover(ctx, g, 'claude:' + A, joinOpt);
+  assert.ok(G.groupById(ctx, g).members.some((m) => m.sessionId === B));
+  assert.equal(F.removeFromTree(ctx, B).ok, true);
+  assert.ok(!G.groupById(ctx, g).members.some((m) => m.sessionId === B));
+});
+
+const noGroupOf = (sid) => {
+  assert.equal(G.groupOfSession(ctx, 'claude', sid, { sync: true }), null);
+  assert.ok(!G.listGroups(ctx, { archived: true }).some((g) => g.planner.sessionId === sid));
+};
+
+test('没写过看板的组，组员逐个移出会话树：还有人时照常记历史；最后一个走了，组随之解散，不留 0 人的空壳', () => {
+  const g = gid();
+  assert.equal(recordById(ctx, g), null, '前提：没有组记录');
+  assert.equal(F.removeFromTree(ctx, B).ok, true);
+  assert.deepEqual(G.groupById(ctx, g).members.map((m) => m.name), ['alpha', 'kid']);
+  assert.equal(recordById(ctx, g).history.at(-1).before, `-claude:${B}`);
+  assert.equal(F.removeFromTree(ctx, A).ok, true);
+  noGroupOf(P);
+  _reloadGroups(); G.invalidateGroups(ctx);
+  assert.equal(recordById(ctx, g), null);
+  noGroupOf(P);
+  assert.equal(G.groupOfSession(ctx, 'claude', A, { sync: true }).role, 'planner', '移出的那个带着下一层自成一组');
+});
+
+test('移出过一个组员，其余的随后被删除：最后一个删掉，组一样解散；删的那个还有下一层时，组留着', () => {
+  const g = gid();
+  assert.equal(F.removeFromTree(ctx, B).ok, true);
+  assert.ok(recordById(ctx, g), '前提：移出那一笔建了组记录');
+  F.sessionGone(ctx, A);
+  assert.deepEqual(G.groupById(ctx, g).members.map((m) => m.name), ['kid'], '它派的那个改挂上来，组还在');
+  F.sessionGone(ctx, K);
+  assert.equal(recordById(ctx, g), null);
+  noGroupOf(P);
+});
+
+test('组暂停期间组员都移出去了：继续之后组随之解散', async () => {
+  const g = gid();
+  await G.pauseGroup(ctx, g);
+  for (const s of [A, B]) F.removeFromTree(ctx, s);
+  assert.deepEqual(G.groupById(ctx, g).members, [], '前提：暂停着，记录留着');
+  const r = await G.resumeGroup(ctx, g, {}, { sendFor: async () => ({ ok: true }) });
+  assert.equal(r.group, null);
+  assert.equal(recordById(ctx, g), null);
+  noGroupOf(P);
+});
+
+test('唯一的组员移出会话树：不为记这一笔建组记录', () => {
+  const Q = id('f1'), M = id('f2');
+  spawned(Q, M, 'only');
+  const g = G.groupOfSession(ctx, 'claude', Q, { sync: true }).id;
+  let wrote = 0;
+  const off = G.onGroupsChange(() => { wrote++; });
+  try { assert.equal(F.removeFromTree(ctx, M).ok, true); } finally { off(); }
+  assert.deepEqual([wrote, recordById(ctx, g)], [0, null]);
+  noGroupOf(Q);
+});
+
+test('最后一个组员是「加入」进来的，组还暂停又恢复过：走了一样解散；退组回执里 group 为空', async () => {
+  live(X);
+  const g = gid();
+  await G.joinGroup(ctx, g, 'claude:' + X, {}, joinOpt);
+  await G.pauseGroup(ctx, g);
+  await resumed();
+  for (const s of [A, B]) F.removeFromTree(ctx, s);
+  assert.equal(G.groupById(ctx, g).members.length, 1);
+  assert.deepEqual(G.leaveGroup(ctx, g, 'claude:' + X), { ok: true, group: null });
+  assert.equal(recordById(ctx, g), null);
+  noGroupOf(P);
+});
+
+test('最后一个组员走了，但组里写过东西、归档过、暂停着或换过规划者：组和记录都留着', async () => {
+  const { upsertRecord, _resetGroups } = await import('./store.mjs');
+  const kept = {
+    目标: (r) => { r.goal = '做完'; r.goalBy = 'user'; },
+    看板: (r) => { r.board.plan = '一二三'; r.board.rev = 1; },
+    严格模式: (r) => { r.strict = true; },
+    归档: (r) => { r.archived = true; },
+    暂停着: (r) => { r.paused = { at: Date.now(), by: 'user', planner: false, members: [] }; },
+    换过规划者: (r) => { r.formerPlanners.push({ agent: 'claude', sid: OUT, until: 1 }); },
+  };
+  F.removeFromTree(ctx, B);
+  for (const [what, set] of Object.entries(kept)) {
+    _resetGroups(); G.invalidateGroups(ctx);
+    if (!F.familyLink(ctx, A)) spawned(P, A, 'alpha');
+    const g = gid();
+    upsertRecord(ctx, g, set, { space, planner: { agent: 'claude', sid: P }, roots: [{ agent: 'claude', sid: P }] });
+    assert.equal(F.removeFromTree(ctx, A).ok, true, what);
+    assert.equal(G.groupById(ctx, g)?.members.length, 0, what);
+    assert.equal(recordById(ctx, g).history.at(-1).before, `-claude:${A}`, what);
+  }
+});

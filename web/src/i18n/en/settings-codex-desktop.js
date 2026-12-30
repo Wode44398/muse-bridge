@@ -45,6 +45,7 @@ export default {
   '上次读取': 'Last known',
   '进程未运行。使用一次后将显示额度数据。': 'Not running. Usage limits appear after it’s been used once.',
   '该账号将退出登录，其在此服务器上的 Codex 目录将被删除。': 'This account will be signed out, and its Codex folder on this server will be deleted.',
+  '该账号将退出登录，其在此服务器上的 Codex 目录将被删除。名下 {n} 个会话将保留，下次发送消息时自动切换至其他可用账号。': { one: 'This account will be signed out, and its Codex folder on this server will be deleted. Its {n} chat is kept and moves to another available account the next time you send a message.', other: 'This account will be signed out, and its Codex folder on this server will be deleted. Its {n} chats are kept and move to another available account the next time you send a message.' },
   '对「{name}」使用重置卡？': 'Use a reset on “{name}”?',
   '该账号的额度将立即重置。重置卡使用后无法撤回。': 'This account’s usage limits reset right away. A used reset can’t be undone.',
   '使用重置卡（剩余 {n} 张）': 'Use a reset ({n} left)',

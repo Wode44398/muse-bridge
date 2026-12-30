@@ -6,6 +6,7 @@
   import { getContext } from 'svelte';
   import { t, tc } from '../../../lib/i18n.js';
   import { uiConfirm } from '../../../lib/dialogs.js';
+  import { saveInPage } from '../../../lib/save.js';
   import { showToast } from '../../../lib/toast.svelte.js';
   import { layout } from '../../../lib/layout.svelte.js';
   import { openPreview, vertexAssetItem as vxItem } from '../../../lib/preview.svelte.js';
@@ -42,7 +43,7 @@
   }
 
   function save(a, name) {
-    if (!a) return;
+    if (!a || saveInPage({ url: mediaSrc(a), name })) return;
     const x = document.createElement('a');
     x.href = mediaSrc(a); x.download = name;
     document.body.appendChild(x); x.click(); x.remove();

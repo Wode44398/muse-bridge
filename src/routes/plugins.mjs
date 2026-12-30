@@ -21,8 +21,8 @@
 //   GET  /api/plugins/grants?plugin=  POST /api/plugins/grants {plugin, perm, allow}   页面权限的授权（只有 bridge 自己的界面能调）
 //   POST /api/plugins/handles {plugin, items, mode?}   给选择器里选中的文件签句柄；GET|POST /api/plugins/host-requests/<req>[/complete] 手机 App 的宿主请求中转
 //
-// 授权账号（schema 里 type:'user' + grant:'chat' 的字段）：新选上主机本人或 pro 档账号时，config 要带 confirmGrant:true，
-// 否则回 409 { needConfirm: { accounts } }，前端弹确认后重发。
+// 授权账号（schema 里 type:'user' + grant 的字段）：grant:'chat' 新选上主机本人或 pro 档账号、grant:'chat.agy' 新选上任何账号时，
+// config 要带 confirmGrant:true，否则回 409 { needConfirm: { accounts: [{ id, name, host, grant }] } }，前端弹确认后重发。
 //
 // 改动后推总线：管理员页面刷新插件列表（plugins.changed），所有在线页面重新问 /api/auth（入口按开关显隐）。
 
@@ -40,7 +40,7 @@ import { readBody } from '../runtime/body.mjs';
 import { busPublishAll } from '../runtime/bus.mjs';
 import { ConfigError } from '../kernel/schema.mjs';
 import { panelView, refreshStatuses, runAction, optionsFor } from '../plugins/panel.mjs';
-import { grantFields, grantedIn, grantNeedsConfirm, accountLabel, HOST_ACCOUNT } from '../plugins/chat.mjs';
+import { authorizedFor, confirmedConfig, grantFields, grantedIn, grantNeedsConfirm, accountLabel, HOST_ACCOUNT } from '../plugins/chat.mjs';
 import { CAPABILITIES } from '../config/capabilities.mjs';
 import { listUsers } from '../users.mjs';
 import { installFromGithub, checkUpdate, sourceOf } from '../plugins/github.mjs';
@@ -78,6 +78,7 @@ export function pluginView(p) {
   const ui = extra && extra.ui ? extra.ui : null;
   return {
     ...rest,
+    config: confirmedConfig(p.id, p.config),
     ...(p.source === 'local' || p.source === 'installed' ? { dir } : {}),
     ...(extra && extra.agents ? { agents: extra.agents } : {}),
     ...(ui ? { ui } : {}),
@@ -101,13 +102,15 @@ export function pluginsOverview() {
   return { plugins, restartPending: plugins.some((p) => p.pendingRestart || !!p.override?.pending), updates: pendingUpdates(kernel) };
 }
 
-// 这次改配置新授权了哪些要确认的账号（主机本人 / pro 档）。设置页与 agent 接口 plugins.config 同一口径。
+// 这次改配置新授权了哪些要确认的账号（Claude：主机本人 / pro 档；Antigravity：每个账号）。设置页与 agent 接口 plugins.config 同一口径。
 export function riskyGrants(id, nextConfig) {
   const schema = kernel.schemaOf(id);
-  if (!grantFields(schema).length) return [];
-  const before = grantedIn(schema, kernel.readState().plugins[id]?.config || {});
-  const after = grantedIn(schema, nextConfig || {});
-  return [...after].filter((a) => !before.has(a) && grantNeedsConfirm(a)).map((a) => ({ id: a, name: accountLabel(a), host: a === HOST_ACCOUNT }));
+  return ['chat', 'chat.agy'].flatMap((grant) => {
+    if (!grantFields(schema, grant).length) return [];
+    const before = authorizedFor(id, kernel.readState().plugins[id]?.config || {}, grant);
+    const after = grantedIn(schema, nextConfig || {}, grant);
+    return [...after].filter((a) => !before.has(a) && grantNeedsConfirm(a, grant)).map((a) => ({ id: a, name: accountLabel(a), host: a === HOST_ACCOUNT, grant }));
+  });
 }
 
 // 内置的选项来源（schema 里 options: '<来源>'）。grantSpec：授权字段的 spec（allowHost 时多一项「服务器主机」）。
@@ -121,7 +124,7 @@ export function builtinOptions(source, spec = {}) {
       .filter((u) => source !== 'users:user' || u.tier === 'user')
       .filter((u) => source !== 'users:service' || u.service)
       // 多用户关着时，代跑只认服务账号（plugins/chat.mjs identityFor），授权字段就别列别的
-      .filter((u) => !(spec.grant === 'chat' && !FEATURES.multiUser && !u.service))
+      .filter((u) => !(spec.grant && !FEATURES.multiUser && !u.service))
       .map((u) => ({ value: u.name, label: u.name, desc: (tierName[u.tier] || u.tier) + (u.service ? ' · 服务账号' : '') }));
     if (spec.allowHost) list.unshift({ value: HOST_ACCOUNT, label: '服务器主机', desc: '全权限' });
     return list;
@@ -253,7 +256,7 @@ export function registerPluginRoutes(router, { identify }) {
       // 新授权了主机本人 / pro 档账号：要用户在设置页再点一次确认
       const risky = b.confirmGrant ? [] : riskyGrants(String(b.id), b.config || {});
       if (risky.length) { json(res, 409, { error: '需要确认授权', needConfirm: { accounts: risky } }); return; }
-      const p = await kernel.setConfig(String(b.id), b.config || {});
+      const p = await kernel.setConfig(String(b.id), b.config || {}, { confirmGrant: b.confirmGrant === true });
       changed();
       json(res, 200, { plugin: pluginView(p), ...pluginsOverview() });
     } catch (e) { fail(res, e); }
@@ -488,18 +491,22 @@ export function registerPluginRoutes(router, { identify }) {
     try {
       if (op === 'config' && req.method === 'GET') {
         const p = kernel.get(id);
-        json(res, 200, { schema: p.schema, config: p.config, problems: p.problems, i18n: p.extra?.i18n?.en ? { en: p.extra.i18n.en } : null });
+        json(res, 200, { schema: p.schema, config: confirmedConfig(id, p.config), problems: p.problems, i18n: p.extra?.i18n?.en ? { en: p.extra.i18n.en } : null });
       } else if (op === 'config' && req.method === 'POST') {
         // patch 合并进当前配置（没给的字段不动）；secret 字段回传打码串 = 沿用旧值
         const b = await body(req);
         const patch = b.patch && typeof b.patch === 'object' && !Array.isArray(b.patch) ? b.patch : null;
         if (!patch) throw new PluginError(400, '要 patch：{ 字段: 新值 }');
-        const next = { ...(kernel.readState().plugins[id]?.config || {}), ...patch };
-        const risky = b.confirmGrant ? [] : riskyGrants(id, next);
+        const next = { ...confirmedConfig(id, kernel.readState().plugins[id]?.config || {}), ...patch };
+        const added = riskyGrants(id, next);
+        // 确认框由插件自己的页面弹、confirmGrant 也由它带，算不上管理员亲自确认：Antigravity 的授权只在 bridge 的设置页里给
+        const own = added.filter((a) => a.grant === 'chat.agy');
+        if (own.length) throw new PluginError(403, `授权「${own.map((a) => a.name).join('、')}」使用 Antigravity 要在设置 › 管理插件 › 插件详情里选`);
+        const risky = b.confirmGrant ? [] : added;
         if (risky.length) { json(res, 409, { error: '需要确认授权', needConfirm: { accounts: risky } }); return; }
         const p = await kernel.setConfig(id, next);
         changed();
-        json(res, 200, { config: p.config, problems: p.problems });
+        json(res, 200, { config: confirmedConfig(id, p.config), problems: p.problems });
       } else if (op === 'options' && req.method === 'GET') {
         const field = url.searchParams.get('field') || '';
         const spec = specAt(kernel.schemaOf(id), field);

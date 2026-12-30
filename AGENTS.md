@@ -42,7 +42,7 @@
 
 - **改了界面（bridge 同步带来的也算），同一个提交里改 `deploy/muse/guide/` 对应的章节**；界面名字用 **「中文」**（English）写，
   `deploy/muse/test/guide.test.mjs` 会核对中文在前端源码里、英文在英文字典里（Muse 插件页的文案在 `deploy/muse/plugin/web/`，英文在页面脚本的 `EN` 对象里，也算），
-  设置根页（`web/src/components/Settings.svelte`）的每个分组和每一行，设置那一章都要讲到。说明书只写这台 Muse 上真有的东西。
+  写到的「设置 → …」要对得上现行设置清单（`web/src/settings/manifest/`，查法见 `deploy/muse/test/settings-paths.mjs`），清单里每个顶层页，设置那一章都要讲到。说明书只写这台 Muse 上真有的东西。
 - Muse 上的 agent 是 `claude` 与 `dimensio`；bridge 的 Media Studio 扩展（`modules/studio/`，接替了 Gemini · Vertex，Gemini 对话已下线）带着但默认关（管理员在「功能扩展」里打开、在「设置 → 模型中心」接模型）；Antigravity（`agy`）和 Codex（`codex`）是可选 agent，默认不装、实验性，安装时 `--agents …,agy,codex` 才带（`install.sh` 对没选的写 `BRIDGE_MODULES_SKIP`）。
 - 模型服务统一在 bridge 的模型中心（数据目录 `model-hub/`）。模型中心接管 dimensio 自带适配的厂商之后，管理员的 dimensio 不再读 `dimensio/.env` 里的厂商 key，所以 `bootstrap.sh set-api-key` 只对 `MIMO_SEARCH_API_KEY` 还起作用，其余会照实提示去网页模型中心里填；`allow-sites` 不带参数时会把模型中心里启用着的服务地址一并算进去。
 - 部署目标是 Linux 服务端形态，数据目录与程序目录分开（`BRIDGE_DATA_ROOT`）。

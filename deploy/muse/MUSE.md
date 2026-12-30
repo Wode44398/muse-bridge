@@ -48,12 +48,12 @@
    - 有 → 可以换成**固定地址**（比如 `bridge.你的域名.com`），要在 Cloudflare 后台建一条隧道，我一步步带你（第 5 节）。
 3. **自己用，还是也给别人用？**
    - 只自己用 → 关掉注册和邀请码，只有你的管理员令牌能登录。
-   - 多人用 → 你可以在控制台给朋友发邀请码开账号。
+   - 多人用 → 你可以在设置里的「服务器 → 成员」给朋友发邀请码开账号。
 4. **出了故障，要不要自动把错误报告发给开发者？**
    - 要 → 服务崩溃、更新失败这类故障，会自动发一份报告给 Muse Bridge 的开发者，帮他们更快修好。报告只有版本、服务状态和程序自己的报错位置，**不含对话、文件、key、地址**；同一个错误每个版本只报一次。
    - 不要 → 不会自动发。遇到问题时我会先问你要不要报告、给你看内容，你同意了才发。
 
-   （这一问只管故障时的自动报告。网页里「提交反馈」和 Claude 诊断后的上报要不要发给开发者，是网页设置里另一个开关，默认关，由他自己在网页里决定，见 `guide/07-settings.md`「提交反馈」。）
+   （这一问只管故障时的自动报告。网页里「提交反馈」和 Claude 诊断后的上报要不要发给开发者，是网页里另一个开关（「设置 → 服务器 → 反馈」的「转发」），默认关，由他自己决定，见 `guide/07-settings.md`。）
 
 用户拿不准时的建议：选 A、先用临时地址、只自己用、自动上报看他自己的意愿（两种都行）。这些以后都能改（第 6 节）。
 
@@ -81,7 +81,7 @@ Muse Bridge 会访问的网站和用途（`allow-sites` 不带参数时按当前
 | 各家模型的接口网站（如 `api.deepseek.com`） | 模型中心里加了哪家的服务才有，以前写进 dimensio 的 key 对应的也算（4.5） |
 | `auth.openai.com`、`api.openai.com` | 模型中心里加了「ChatGPT 订阅」才有：登录与令牌续期、调 OpenAI 的模型（4.5） |
 | 自定义模型服务的地址 | 用户自己加的才有（第 6 节） |
-| 搜索服务的接口网站（如 `api.tavily.com`、`api.bochaai.com`、`api.exa.ai`） | 模型中心 › 搜索资源里加了、并启用着的搜索源才有（4.5）。「网页补抓」打开时还会去抓搜索结果里的网页，那些网站没法提前列出，用到时弹卡 |
+| 搜索服务的接口网站（如 `api.tavily.com`、`api.bochaai.com`、`api.exa.ai`） | 模型中心 › 搜索资源里加了、并启用着的搜索源才有（4.5）。「网页正文抓取」没有设成「仅用搜索摘要」时还会去抓搜索结果里的网页，那些网站没法提前列出，用到时弹卡 |
 | `api.github.com` | 不在 `allow-sites` 的名单里：只有用户自己把写的插件「发布到社区」时才访问（登录 GitHub、提交拉取请求），用到时弹卡，批不批由用户在卡上自己定（2.0） |
 | Google 的接口（`oauth2.googleapis.com`、`aiplatform.googleapis.com` 等 4 个） | 打开了 Media Studio，或上传了 Google 云凭据才有（4.9） |
 | `antigravity.google`、`antigravity-cli-auto-updater-974169037036.us-central1.run.app`、`storage.googleapis.com` | 下载、安装 Google 的 Antigravity CLI，CLI 之后也从这里自动更新（选了 Antigravity 才有，4.10） |
@@ -124,7 +124,7 @@ cd /tmp && curl -fLO --retry 3 https://github.com/Wode44398/muse-bridge/releases
 bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --auto-report off
 ```
 
-安装会对这台 VM 做这些事（跑之前可以照这个清单告诉用户）：用 apt 装 socat、cloudflared、jq 等，并从 apt 源里删掉经代理连不上的镜像；建一个叫 `bridge` 的系统账号，服务以它的身份运行（为了让它进得去 `/home/hatch` 底下的程序目录，安装和看门狗会给 `/home/hatch` 及程序所在的上级目录加上 o+x：只能穿过、不能列目录）；没有 Node 24 时装上，装 npm 依赖、构建前端；在 `/etc/systemd/system/` 写 4 个服务单元（bridge、cf-relay-api、cf-relay-edge、muse-tunnel）、在 `/etc/bridge/` 写服务的环境变量并启动；起一条 Cloudflare 隧道，把本机 8787 端口的网页工作台发布到一个公网地址（要令牌或账号才能登录）；运维件放在 `/home/hatch/bridge-ops/`，数据放在 `/home/hatch/bridge-srv/`，看门狗脚本放在 `~/hooks/scripts/`。
+安装会对这台 VM 做这些事（跑之前可以照这个清单告诉用户）：用 apt 装 socat、cloudflared、jq 等，并从 apt 源里删掉经代理连不上的镜像（原文件备份在 `/home/hatch/bridge-ops/apt-backup/`）；建一个叫 `bridge` 的系统账号，服务以它的身份运行（为了让它进得去 `/home/hatch` 底下的程序目录，安装和看门狗会给 `/home/hatch` 及程序所在的上级目录加上 o+x：只能穿过、不能列目录）；没有 Node 24 时装上，装 npm 依赖、构建前端；在 `/etc/systemd/system/` 写 4 个服务单元（bridge、cf-relay-api、cf-relay-edge、muse-tunnel）、在 `/etc/bridge/` 写服务的环境变量并启动；起一条 Cloudflare 隧道，把本机 8787 端口的网页工作台发布到一个公网地址（要令牌或账号才能登录）；运维件放在 `/home/hatch/bridge-ops/`，数据放在 `/home/hatch/bridge-srv/`，看门狗脚本放在 `~/hooks/scripts/`。
 
 - 依赖从 npm 源（`registry.npmjs.org`）经代理下载，第一次会弹这个网站的审核卡（选项的含义见 2.0；以后的更新也要从这里下载依赖）。里面最大的是 Claude Agent SDK（这一版 0.3.354，内置 Claude Code 2.1.354）的 Linux 平台包，自带 Claude Code 程序，解开约 250MB，所以不用另装 Claude CLI；代理慢时这一步要多等一会儿。
 - 整个安装要 5–10 分钟（装 npm 依赖、构建前端）。直接在前台跑这一条就行，不需要自己加 `nohup` / `&`：脚本自己会在后台继续跑（所以命令工具超时也不会中断安装），前台最多等 4 分半，每完成一步打印一行进度。
@@ -142,7 +142,7 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 - 它每分钟：跑 `heal.sh` 补回重启时被清掉的东西（systemd 单元、`/etc/bridge/bridge.env`、bridge 账号、目录权限，还有 cloudflared 程序——装的时候在 `bridge-ops/cloudflared` 存了一份副本，从副本拷回，不联网）→ 检查健康 → 挂了先重启 → 还不行就唤醒一个 worker 排查 → 临时地址变了就唤醒你告诉用户 → 发现新版本 / 更新完成 / 更新失败自动回退时通知你。json 里的 `prompt` 是被唤醒的 worker 读到的说明（每种事件怎么处理、要告诉用户什么）。
 - 注册之前，用几句话告诉用户这个 hook 做什么、多久跑一次；他想看脚本或 `prompt` 原文，就给他看。他同意后，用你的 hooks 工具创建 id 为 `bridge-watchdog` 的 hook（已经有了就更新它），各字段照 json 填：`id`、`script_path`、`poll_interval_secs`=60、`script_timeout_secs`=600、`delivery`、`prompt`，然后启用。
 - 你的工具支持 dry-run 的话，先 dry-run 一次，把结果贴出来。
-- 以后每次安装或更新，结果块里「看门狗 hook」那一行会说定义有没有变；变了就告诉用户变了什么（新旧 json 的差别），他同意后按新的 json 更新这个 hook。
+- 看门狗脚本（`bridge-watchdog.sh`）随每次安装和更新一起换成新版本，这一点注册时也要告诉用户。以后每次安装或更新，结果块里「看门狗 hook」那一行会说定义有没有变；变了就告诉用户变了什么（新旧 json 的差别），他同意后按新的 json 更新这个 hook。
 
 ### 2.4 验收（看结果块，不用另跑命令）
 
@@ -171,7 +171,7 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 - 令牌就是管理员密码，请马上存进密码管理器或备忘录。他用它登录成功一次之后，你这边就再也看不到它了；丢了可以找你重置，重置后旧令牌作废。
 - 用临时地址时：地址大约每几个小时变一次（VM 重启导致），变了你会主动告诉他，他也可以随时问你「地址是多少」。**令牌不会变，但换了地址要重新用令牌登录一次**（浏览器的登录状态是跟着网址存的）。嫌麻烦可以换成自己的域名（第 5 节）。
 - 这个地址谁拿到都能打开登录页，但没有令牌或账号进不去。
-- **顺带告诉他有安卓 app**（结果块里「安卓 app」那一行）：用安卓手机的浏览器打开地址并登录，进设置根页「插件」分组里的「安卓 App」就能下载安装；也可以直接从 GitHub 下载 `https://github.com/Wode44398/muse-bridge/releases/latest/download/MuseBridge.apk`。这个 app 就是 bridge 的安卓 App：界面打包在 app 里（网速慢也秒开），连上后显示 Muse Bridge 品牌，桌面图标名字是 The Bridge；版本跟着所连服务器走，服务器升级后 app 里设置根页的「软件更新」会提示新版本。第一次打开在「连接 Bridge」页扫码或手动填地址（可直接粘贴你回复的整句话）；临时地址变了一般会自动跟过去，没跟上就在 app 的「设置 › 关于 › 服务器地址」里更换。以前装过 Muse 旧版 app 的用户会看到换装提示，装新的、登录后卸载旧的。iPhone 目前没有 app，用 Safari 的「添加到主屏幕」。
+- **顺带告诉他有安卓 app**（结果块里「安卓 app」那一行）：用安卓手机的浏览器打开地址并登录，进设置根页「插件」分组里的「安卓 App」就能下载安装；也可以直接从 GitHub 下载 `https://github.com/Wode44398/muse-bridge/releases/latest/download/MuseBridge.apk`。这个 app 就是 bridge 的安卓 App：界面打包在 app 里（网速慢也秒开），连上后显示 Muse Bridge 品牌，桌面图标名字是 Bridge；版本跟着所连服务器走，服务器升级后 app 里的「设置 → 软件更新」会提示新版本。第一次打开在「连接 Bridge」页扫码或手动填地址（可直接粘贴你回复的整句话）；临时地址变了一般会自动跟过去，没跟上就在 app 的「设置 → 服务器连接 → 更换服务器」里填新地址。以前装过 Muse 旧版 app 的用户会看到换装提示，装新的、登录后卸载旧的。iPhone 目前没有 app，用 Safari 的「添加到主屏幕」。
 
 交付完，接着第 4 节：问他要不要你带他上手。
 
@@ -198,8 +198,8 @@ bash "$REL/bridge/deploy/muse/bootstrap.sh" install --agents claude --solo --aut
 Claude 需要用户自己的 Claude 订阅（Pro 或 Max）。令牌**只能在他自己的电脑上生成**，不能在这台 VM 上生成（原因见第 0 节第 2 条）：
 1. 在他自己的电脑上装 Claude Code（官方安装方式，或者 `npm install -g @anthropic-ai/claude-code`）。
 2. 在终端运行 `claude setup-token`，浏览器里登录 Claude 账号并授权，终端会打印一串以 `sk-ant-oat` 开头的长期令牌。
-3. **推荐做法**：回到 Muse Bridge，打开「设置 → Claude Code」（设置首页「分页」那排卡片里的 Claude Code），在「订阅账号池」里点「添加账号」，把令牌粘进去（服务器管理的「Claude 账号」页也一样）。这样令牌不经过聊天记录。
-4. 他更想让你代配的话：先说明令牌发在聊天里会留在聊天记录中；他把令牌发给你后，你执行 `bash /home/hatch/bridge-ops/bootstrap.sh set-claude-token <令牌>`，然后提醒他删掉聊天里那条消息。控制台「Claude 账号」里的当前账号如果存着旧令牌，这条命令会一并换掉它（输出里会说）。
+3. **推荐做法**：回到 Muse Bridge，打开 **「设置 → Claude Code → 账号」**（Settings → Claude Code → Accounts），点 **「添加账号」**（Add account），把令牌粘进去。这样令牌不经过聊天记录。
+4. 他更想让你代配的话：先说明令牌发在聊天里会留在聊天记录中；他把令牌发给你后，你执行 `bash /home/hatch/bridge-ops/bootstrap.sh set-claude-token <令牌>`，然后提醒他删掉聊天里那条消息。「设置 → Claude Code → 账号」里的当前账号如果存着旧令牌，这条命令会一并换掉它（输出里会说）。
 
 配好之后，让他在 Claude Code 页发一句「你好，介绍一下你能做什么」，有回复就说明通了。
 
@@ -222,12 +222,12 @@ bash /home/hatch/bridge-ops/bootstrap.sh set-api-key MIMO_SEARCH_API_KEY <key>
 
 **联网搜索**：dimensio 的联网搜索默认交给上面的「搜索资源」，用的是所配厂商自带的搜索（同一把 key，不用另外申请）：当前对话用哪家，就先用哪家的；其余配了 key 的厂商依次备用，都没有时退回免费但不太稳的 DuckDuckGo。管理员在搜索资源里关掉 dimensio 的接管、或成员没被共享搜索资源时，dimensio 改用它自己的搜索，规则同上。智谱、Kimi（`sk-kimi-` 订阅 key）、DeepSeek、通义、Gemini、Claude 配上 key 就能搜；**小米要多一步**：联网搜索是小米控制台「插件管理」里的「联网搜索」插件（按次计费，约 ¥16 / 千次，从账户余额扣），而且**只在按量付费的 key 上能用**。用户填的如果是 Token Plan 订阅的 key（`tp-` 开头），这把 key 搜不了（小米的 Token Plan 接口不开放插件，控制台开了也没用）：想用小米搜索，就让他在控制台再建一把按量付费的 API key，请他自己在「搜索资源」里小米 MiMo 那一行改填这把专用 key（搜索资源会认出 Token Plan 的 key 并提示），聊天照旧用 Token Plan；只有关掉了 dimensio 的接管时，才用 `set-api-key MIMO_SEARCH_API_KEY <那把 key>` 单独配给 dimensio 自己的搜索。不配也行，小米搜不了会自动退回别家，搜索结果里会提醒。
 
-**搜索资源（模型中心里的另一页）**：**「设置 → 模型中心」** 顶部能在 **「模型服务」**（Model services）和 **「搜索资源」**（Search Resources）之间切换。搜索资源是四家 agent 共用的一池搜索源：专用搜索 API（Tavily、博查、Exa、Brave、Serper、SearXNG、自定义接口）要各自的 key，也能复用模型中心里已配厂商自带的搜索；不配也有免 Key 的 DuckDuckGo 兜底。Claude 只在接的是别家模型时才用这里的搜索（用 Anthropic 官方模型时用它自己的搜索）；dimensio 默认也走这里，先挑当前对话那家厂商的搜索源。用户要加专用搜索源时，和加模型服务一样：先说明会弹这家接口网站的审核卡，他同意后跑 `allow-sites <接口地址>`（比如 `https://api.tavily.com`），再请他自己在网页里填 key；之后不带参数的 `allow-sites` 也会把启用着的搜索源算进去。「网页补抓」打开时，搜索结果里的网页要逐个去抓，那些网站没法提前放行，会在用到时弹卡或抓取失败。细节见 `guide/10-model-hub.md`「搜索资源」。
+**搜索资源（模型中心里的另一页）**：**「设置 → 模型中心」** 顶部能在 **「模型服务」**（Model services）和 **「搜索资源」**（Search Resources）之间切换。搜索资源是四家 agent 共用的一池搜索源：专用搜索 API（Tavily、博查、Exa、Brave、Serper、SearXNG、自定义接口）要各自的 key，也能复用模型中心里已配厂商自带的搜索；不配也有免 Key 的 DuckDuckGo 兜底。Claude 只在接的是别家模型时才用这里的搜索（用 Anthropic 官方模型时用它自己的搜索）；dimensio 默认也走这里，先挑当前对话那家厂商的搜索源。用户要加专用搜索源时，和加模型服务一样：先说明会弹这家接口网站的审核卡，他同意后跑 `allow-sites <接口地址>`（比如 `https://api.tavily.com`），再请他自己在网页里填 key；之后不带参数的 `allow-sites` 也会把启用着的搜索源算进去。「网页正文抓取」没有设成「仅用搜索摘要」时，搜索结果里的网页要逐个去抓，那些网站没法提前放行，会在用到时弹卡或抓取失败。细节见 `guide/10-model-hub.md`「搜索资源」。
 
 **网络审核（重要）**：这台 VM 访问外部网站要用户在 Muse 里批准，卡片是「允许 Muse 与 <网站> 分享信息？」。模型中心识别模型、或 dimensio 在后台第一次调某家模型时如果弹这张卡、而用户不在场，就会一直停在那里（识别超时、对话停在「等待模型回复」）。所以加服务之前先跑 `allow-sites <接口地址>`，趁用户在场把卡片弹出来。跑之前先告诉用户：马上会弹一张这家接口网站的审核卡；选「允许一次」的话，以后 dimensio 在后台调这家时还会再弹，没人批就会卡住，选「总是允许此站点」就不再问（各选项见 2.0），由他决定。你看不到卡片，命令会停在那里等他批（最多 3 分钟）；输出里 ✓ 表示放行了。然后再让他去模型中心添加。
 
 ### 4.6 给朋友开账号（选了「多人用」才需要）
-在服务器管理里发邀请码，朋友用邀请码注册；新账号默认能用这台上开着的全部分页（Antigravity、Codex 只有完全信任档用得上），不想给的在「可用 agent」里去掉。**先跟用户说明一件事**：新装的服务器默认不把他的 Claude 订阅给朋友用（Anthropic 的条款规定个人订阅只限本人使用），朋友发消息会提示「服务器未提供 Claude 账号」；要不要打开「允许成员使用服务器的 Claude 订阅」由他自己决定，你不要代为决定，别的办法见 `guide/06-users-admin.md`「成员用谁的 Claude」。升级前就有成员的服务器保持原样。「完全信任邀请码」给的账号带命令行、等同管理员，只发给完全信任的人。具体点哪里见 `guide/06-users-admin.md`。用户想从「只自己用」改成「多人用」（或者反过来），跑 `set-users multi` / `set-users solo`。
+在 **「设置 → 服务器 → 成员」**（Settings → Server → Members）里点 **「生成邀请码」**（Create invite code），朋友用邀请码注册；新账号默认能用这台上开着的全部分页（Antigravity、Codex 只有完全信任档用得上），不想给的在他的「可用分页」里关掉。**先跟用户说明一件事**：新装的服务器默认不把他的 Claude 订阅给朋友用（Anthropic 的条款规定个人订阅只限本人使用），朋友发消息会提示「服务器未提供 Claude 账号」；要不要打开「允许成员使用服务器的 Claude 订阅」（「设置 → 服务器 → 成员 → 注册与默认额度」）由他自己决定，你不要代为决定，别的办法见 `guide/06-users-admin.md`「成员用谁的 Claude」。升级前就有成员的服务器保持原样。「完全信任」的邀请码给的账号带命令行、等同管理员，只发给完全信任的人。具体点哪里见 `guide/06-users-admin.md`。用户想从「只自己用」改成「多人用」（或者反过来），跑 `set-users multi` / `set-users solo`。
 
 ### 4.7 需要知道的限制
 - **没有浏览器工具**：这台 VM 起不了浏览器，agent 用不了「打开网页、截图」这类功能（联网搜索、抓网页内容照常可用）。
@@ -238,23 +238,23 @@ bash /home/hatch/bridge-ops/bootstrap.sh set-api-key MIMO_SEARCH_API_KEY <key>
 ### 4.8 用 agent 密钥帮用户操作 Muse Bridge（可选）
 Muse Bridge 自带一套给 agent 用的 HTTP 接口（入口 `/agent`，项目手册 `/agent/manual`）：用户给你一把密钥后，你能在 VM 本机查用法、看谁在跑、给 Claude 派活、建定时任务、找历史会话、把用户的界面带到某页。装、更新、回滚、换域名这类运维事不在里面，照旧用 `bootstrap.sh`。这是可选的：用户不想给，就不用。
 
-- **密钥由用户自己生成**：请他打开 **「设置 → Agent 接入」**（Settings → Agent access），名字写「Muse」，点 **「生成」**（Generate），再点 **「复制 agent 接入说明」**（Copy instructions for the agent）粘给你。密钥只显示一次，以 `bak_` 开头，带用户本人的权限，90 天过期；在同一页点 **「吊销」**（Revoke）随时作废。改密码或重置访问令牌（`reset-token`）会让全部密钥立即失效，到时请他重新生成。
+- **密钥由用户自己生成**：请他打开 **「设置 → Agent 接入」**（Settings → Agent access），点 **「生成密钥」**（Create key），名称写「Muse」，点 **「生成」**（Generate），再点 **「复制 agent 接入说明」**（Copy instructions for the agent）粘给你。密钥只显示一次，以 `bak_` 开头，带用户本人的权限，90 天过期；在同一页点 **「吊销」**（Revoke）随时作废。改密码或重置访问令牌（`reset-token`）会让全部密钥立即失效，到时请他重新生成。
 - **怎么调**：在 VM 本机访问 `http://127.0.0.1:8787/agent/...`，每个请求带请求头 `Authorization: Bearer <密钥>`。这是本机回环地址，请求不出这台 VM（所以不经出站代理，临时地址变了也不受影响）。先读 `/agent` 和 `/agent/manual`（不带密钥也能看）。
 - **会改东西的操作先问用户**：给 Claude 派活、建定时任务、改设置之前，先告诉用户要做什么，他同意再做。
-- **密钥能做的和用户本人一样多**：v0.21.0 起接口里多了通用接口（`api.routes` 列出全部路由，`api.get` / `api.call` 以密钥主人的身份调），网页上他能做的都能经它做到；管理员的密钥因此也能操作服务器管理（用户、邀请码、额度、Claude 订阅账号池）。只做用户这次明确要你做的事，控制台、账号、号池、连接器的确认方式这类改动要先跟他说清楚会改什么、他同意了再调；接口也能生成新密钥，别替自己多生成。
+- **密钥能做的和用户本人一样多**：v0.21.0 起接口里多了通用接口（`api.routes` 列出全部路由，`api.get` / `api.call` 以密钥主人的身份调），网页上他能做的都能经它做到；管理员的密钥因此也能操作服务器管理（成员、邀请码、额度、Claude 订阅账号）。只做用户这次明确要你做的事，服务器设置、账号、连接器的确认方式这类改动要先跟他说清楚会改什么、他同意了再调；接口也能生成新密钥，别替自己多生成。
 - **别把密钥写进长期记忆或任何笔记**（同第 0 节第 6 条），只放在环境变量或权限 600 的文件里；丢了就请用户吊销再生成一把。
 - 用户问「这个设置页是干什么的」，说明书见 `guide/07-settings.md`「Agent 接入」。
-- **另一条路：把 Muse Bridge 加成 Muse 的自定义连接器（MCP）**。「设置 → Agent 接入」里还有「连接器」：Muse Bridge 自己提供一个远程 MCP 地址（`<公网地址>/mcp`），claude.ai、Muse 这类支持远程连接器的应用加上它、授权一次后，就能在它们的对话里查手册、给 Claude 派活。Muse 添加连接器时要填「客户端编号」：请用户在同一页的 **「手动登记的客户端」** 里登记一个（名字写「Muse」），把拿到的 `bcl_` 开头的编号填过去；跳回地址可以不填，第一次授权时用户点「允许」那一刻自动固定。要注意：① 这条路走公网地址，**要先换成固定域名**（第 5 节），临时地址重启会变，变了就得重加；② 会改东西的调用默认先在 Muse Bridge 网页里弹卡请用户批准，确认方式里的「完全放行」会让这些调用不再确认，选不选由用户决定；③ 上游的更新说明写着 Muse 能连上（bridge 909），这台 Muse Bridge 的部署没有实测过，不通就照实告诉用户、先跑 `known-issues`。用户问到时再介绍它和上面密钥那条路的区别：密钥走 VM 本机回环、不经公网；连接器走公网地址，在 Muse 的对话里直接可用。
+- **另一条路：把 Muse Bridge 加成 Muse 的自定义连接器（MCP）**。「设置 → Agent 接入」里还有 **「MCP 接入」**（MCP access）：Muse Bridge 自己提供一个远程 MCP 地址（`<公网地址>/mcp`），claude.ai、Muse 这类支持远程连接器的应用加上它、授权一次后，就能在它们的对话里查手册、给 Claude 派活。Muse 添加连接器时要填「客户端编号」：请用户在同一页的 **「登记的应用」**（Registered apps）里点 **「登记应用」**（Register app）登记一个（应用名称写「Muse」），把拿到的 `bcl_` 开头的编号填过去；返回地址可以不填，第一次授权时用户点「允许」那一刻自动固定。要注意：① 这条路走公网地址，**要先换成固定域名**（第 5 节），临时地址重启会变，变了就得重加；② 会改东西的调用默认先在 Muse Bridge 网页里弹卡请用户批准，确认方式里的「完全放行」会让这些调用不再确认，选不选由用户决定；③ 上游的更新说明写着 Muse 能连上（bridge 909），这台 Muse Bridge 的部署没有实测过，不通就照实告诉用户、先跑 `known-issues`。用户问到时再介绍它和上面密钥那条路的区别：密钥走 VM 本机回环、不经公网；连接器走公网地址，在 Muse 的对话里直接可用。
 
 ### 4.9 Media Studio（图像 / 视频 / 配音 / 音乐，可选）
 Media Studio 接替了以前的 Gemini · Vertex 扩展（Gemini 对话已经下线）。装好时是关着的。用户想生图、生视频、配音、配乐时：
-1. 请他在网页里打开：**「设置 → 扩展 → 功能扩展」**，「Agent」区 Media Studio 卡上的开关（只有管理员能开）。
+1. 请他在网页里打开：**「设置 → Media Studio」**，页头右边的开关（只有管理员能开）。
 2. 请他接模型，两条路可以都用，都在 **「设置 → 模型中心」**：
    - **Google Vertex**（Nano Banana、Veo、Gemini TTS、Lyria）：在模型中心的 Vertex AI 卡上传凭据、点「保存并测试」。**凭据（服务账号 JSON、gcloud 的凭据文件）只在设置页上传，别让他贴给你、别经你的命令行写进 VM**——你会把对话内容留在记忆里。上传之前，跑一次 `bash $OPS/bootstrap.sh allow-sites`（不带参数：Media Studio 开着或上传了凭据时会带上 Google 的 4 个接口站点）。
    - **别的媒体服务**（OpenAI 及兼容地址、OpenRouter、fal、Replicate、ElevenLabs、MiniMax、火山方舟等，地址 + key）：照 4.5 先 `allow-sites <接口地址>`，再请他在模型中心「添加服务」、把媒体模型勾给 Media Studio。有些服务把生成结果放在另一个域名上，第一次生成时可能再弹一张卡。
    - 放行之前先告诉他要弹几张审核卡，并说明各选项的后果：生成是在后台跑的，只「允许一次」的话以后后台生成时还会再弹、没人批就会停在那里；「总是允许此站点」以后不再问。怎么选由他决定（选项见 2.0）。
 3. 费用在他自己的 Google Cloud 账单或各家服务的账户上。详细步骤、报错对照、四个创作页怎么用、在 Claude 里怎么用：`guide/09-media-studio.md`。
-4. **「设置 → Media Studio」** 里能管别的 agent：用户嫌 Claude 自己配图配乐费钱，请他关掉「需要素材时主动生成」；想让 dimensio 也能生成，打开「dimensio」；还能只许生成某几种、限视频分辨率、调内容安全过滤。这些是管理员在网页里改的开关，你别经命令行去改 config.json。
+4. **「设置 → Media Studio」** 里能管别的 agent：用户嫌 Claude 自己配图配乐费钱，请他关掉「需要素材时主动生成」；想让 dimensio 也能生成，打开「dimensio」，都在它的「工具」页；还能只许生成某几种、限视频分辨率、限同时生成几个、调内容安全过滤。这些是管理员在网页里改的开关，你别经命令行去改 config.json。
 5. 从旧版升上来的：原来的 Google 云凭据、项目和区域照旧生效；旧的 Gemini 对话不再显示（记录留在磁盘上，没删）。
 
 ### 4.10 Antigravity（可选、实验性）
@@ -262,8 +262,8 @@ Antigravity 是 Google 的 agent，在 Muse Bridge 里是第三个对话页，�
 
 1. **先说明再装**：会以服务账号 `bridge` 的身份运行 Google 官方的安装脚本（`https://antigravity.google/cli/install.sh`），把约 270 MB 的 Antigravity CLI 装到 `/home/hatch/bridge-srv/home/.local/bin/agy`（在数据目录里，VM 重启后还在），CLI 之后会自己在后台更新；会弹 2.0 表里 Antigravity 那几个网站的审核卡（选项由他定）。还要知道：CPU 要支持 AES 指令，不支持时 CLI 起不来（安装输出会提示）；每个在用的人一个 Antigravity 进程，内存占用不小，8G 的 VM 上几个人同时用会吃紧。
 2. 他同意后：`set-agents <现在的名单>,agy`（比如现在是两个都装，就 `set-agents claude,dimensio,agy`；现在的名单看结果块的 agent 一行）。跟 `install` 一样自己转后台，没等完就 `wait`；完了等没人在聊时切换。装 CLI 失败不影响 Claude / dimensio，Antigravity 页会提示没找到 CLI，修好网络或批了网站后再跑一次同样的 `set-agents` 就会补装。
-3. **登录 Google 由用户自己在网页里做**，你别替他登录，也别让他把授权码、令牌贴进聊天：请管理员在网页里打开终端，输入 `~/.local/bin/agy` 回车；终端会给出一个授权网址，他在**自己的浏览器**里打开、登录 Google 并同意，页面上给出授权码，把授权码贴回终端（大约 30 秒内要贴，超时就重跑一次）。凭据存在服务账号的家目录里（`/home/hatch/bridge-srv/home/.gemini/`），只在这台 VM 上。这一步在 Muse 上也还没实测过，详细步骤和可能的现象见 `guide/11-antigravity.md`「登录」。也可以不开终端，直接用「设置 → Antigravity」号池里的「添加 Google 账号」——Muse Bridge 不内置 Google OAuth 客户端，这里由已装好的 `agy` 在单独的目录里托管登录（弹窗给授权链接，用户在自己的浏览器里登录，把授权码贴回那个弹窗）；从 v0.17.0 起，服务器上没有终端本机登录时，对话会自动借这样加的号登录，不用重启（以前这样加的号对话里用不上，Issue #10，上游已修、Muse 上未实测）；成员的进程在 Linux 上读不到终端里的本机登录，用的也是号池里这样加的号、共用它的额度，这样共用要遵守 Google 的使用条款。这些同样没在 Muse 上实测过，见 `guide/11-antigravity.md`「设置里的「订阅账号池」」。加的应当是用户自己的账号，怎么用要遵守 Google 的使用条款，不要向用户推荐用多个账号来绕开额度。
-4. 成员：Antigravity 只能开给「完全信任」档的成员（它会执行工作目录里的钩子脚本，相当于命令行权限），管理员在服务器管理按人勾选（`guide/06-users-admin.md`）。
+3. **登录 Google 由用户自己在网页里做**，你别替他登录，也别让他把授权码、令牌贴进聊天：请管理员在网页里打开终端，输入 `~/.local/bin/agy` 回车；终端会给出一个授权网址，他在**自己的浏览器**里打开、登录 Google 并同意，页面上给出授权码，把授权码贴回终端（大约 30 秒内要贴，超时就重跑一次）。凭据存在服务账号的家目录里（`/home/hatch/bridge-srv/home/.gemini/`），只在这台 VM 上。这一步在 Muse 上也还没实测过，详细步骤和可能的现象见 `guide/11-antigravity.md`「登录」。也可以不开终端，直接在 **「设置 → Antigravity → 账号」** 里点「添加账号」，再点「使用 Google 账号登录」——Muse Bridge 不内置 Google OAuth 客户端，这里由已装好的 `agy` 在单独的目录里托管登录（页面给出授权链接，用户在自己的浏览器里登录，把授权码贴回那一页）；从 v0.17.0 起，服务器上没有终端本机登录时，对话会自动借这样加的号登录，不用重启（以前这样加的号对话里用不上，Issue #10，上游已修、Muse 上未实测）；成员的进程在 Linux 上读不到终端里的本机登录，用的也是号池里这样加的号、共用它的额度，这样共用要遵守 Google 的使用条款。这些同样没在 Muse 上实测过，见 `guide/11-antigravity.md`。加的应当是用户自己的账号，怎么用要遵守 Google 的使用条款，不要向用户推荐用多个账号来绕开额度。
+4. 成员：Antigravity 只能开给「完全信任」档的成员（它会执行工作目录里的钩子脚本，相当于命令行权限），管理员在「设置 → 服务器 → 成员」里点进那个人，在「可用分页」里打开（`guide/06-users-admin.md`）。
 5. 不要了：`set-agents claude,dimensio`（或原来的名单去掉 `,agy`）。Antigravity 页和扩展中心里的入口随之消失；CLI 和登录凭据留在数据目录里不删，他想清掉，问过他再删 `/home/hatch/bridge-srv/home/.local/bin/agy` 和 `/home/hatch/bridge-srv/home/.gemini/`。
 
 ### 4.11 Codex（可选、实验性）
@@ -271,14 +271,14 @@ Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。�
 
 1. **先说明再装**：会以服务账号 `bridge` 的身份，从 GitHub Releases 下载 OpenAI 官方的 Codex 运行组件（独立的 codex-app-server，约 150 MB），按固定的 sha256 校验后装到 `/home/hatch/bridge-srv/.bin/codex/`，在数据目录里，VM 重启后还在。下载走的是已放行的 GitHub，不另弹卡。但用的时候要放行 2.0 表里 Codex 那三个网站（`chatgpt.com`、`auth.openai.com`、`api.openai.com`），选项由他定。还要知道：每个在用的 Codex 账号一个常驻进程，8G 的 VM 上几个人同时用会吃紧；装好以后运行组件会**自己跟新版**——启动 2 分钟后、之后每 6 小时查一次 OpenAI 的最新版本，有新版就下载、按官方校验清单核对后在空闲时换上，不再逐次问用户（会访问 `releases.openai.com`，见 2.0 的表）。网页设置和 `bootstrap.sh` 里都没有关掉它的开关，用户不接受的话就先别装。
 2. 他同意后：`set-agents <现在的名单>,codex`。比如现在是两个都装，就 `set-agents claude,dimensio,codex`；现在的名单看结果块的 agent 一行。跟 `install` 一样会自己转到后台，没等完就 `wait`，完了等没人在聊时切换。装好后脚本会依次访问那三个网站，把审核卡弹出来请他批，每张最多等 2 分钟；没批完的，之后在他在场时跑 `allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com`。结果块的 agent 一行会写「Codex 运行组件已装」或「还没装好」：没装好不影响 Claude / dimensio，bridge 每次启动时会自己再下，也可以再跑一次同样的 `set-agents` 补装。
-3. **登录由用户自己在网页里做**：你别替他登录，也别让他把代码、key 贴进聊天。账号只能在设置里加，Codex 页上没有添加入口：请管理员打开 **「设置 → Codex」→「ChatGPT 账号」**（进去后的标题是「Codex 账号」）。号池里固定有一行「本机账号」，在 Muse 上一般显示未登录，删不掉，只能停用，不用管它。添加有两种方式：
-   - **ChatGPT 账号**：点「添加 ChatGPT 账号」→「使用 ChatGPT 账号登录」，走设备码。用户要**先在 ChatGPT「设置 › 安全」里打开设备码登录**，否则拿不到代码。网页会给出验证网址（「打开验证页」）和一串代码，他在**自己的浏览器**里打开网址、登录 ChatGPT、输入代码，网页上就会显示登录成功。代码大约 15 分钟有效，过期了点「重新开始」。
+3. **登录由用户自己在网页里做**：你别替他登录，也别让他把代码、key 贴进聊天。账号只能在设置里加，Codex 页上没有添加入口：请管理员打开 **「设置 → Codex → 账号」**，点 **「添加账号」**（Add account）。服务器自己的「本机账号」在 Muse 上一般没登录，没登录时不会列出来，不用管它。添加有两种方式：
+   - **ChatGPT 账号**：点「使用 ChatGPT 账号登录」，走设备码。用户要**先在 ChatGPT「设置 › 安全」里打开设备码登录**，否则拿不到代码。网页会给出验证网址（「打开验证页」）和一串代码，他在**自己的浏览器**里打开网址、登录 ChatGPT、输入代码，网页上就会显示登录成功。代码大约 15 分钟有效，过期了点「重新开始」。
    - **API key**：在同一处展开「改用 API 密钥」，填 OpenAI 的 API key 后点「添加」，按量计费。
 
    一个号都没登录时，也能只用模型中心里勾给 Codex 的模型（第 5 步）。
 
    登录凭据存在数据目录里（号池在 `/home/hatch/bridge-srv/codex/`，本机账号在 `/home/hatch/bridge-srv/home/.codex/`），只在这台 VM 上。加的应当是用户自己的账号，能不能这样用以 OpenAI 的条款为准，不要向用户推荐用多个账号来绕开额度。这一步在 Muse 上也没实测过，详细步骤和可能的现象见 `guide/12-codex.md`。
-4. 成员：Codex 只能开给「完全信任」档的成员（它的命令在自己的进程里执行，相当于命令行权限），管理员在服务器管理按人勾选（`guide/06-users-admin.md`）。光勾了还不够：管理员还要在「Codex 账号」里给某个号打开「共享给成员」，成员才有号可用，否则会提示「管理员还没有共享 Codex 账号」；成员用的是管理员的号的额度，能不能这样共享以 OpenAI 的条款为准。成员默认要审批、命令跑在沙箱里；Linux 上 Codex 的沙箱靠 bubblewrap，在 Muse VM 上能不能起来没试过，成员那边命令可能执行失败（已知问题 `codex-unverified-on-muse`）。管理员默认不审批、不进沙箱，不受影响。
+4. 成员：Codex 只能开给「完全信任」档的成员（它的命令在自己的进程里执行，相当于命令行权限），管理员在「设置 → 服务器 → 成员」里点进那个人，在「可用分页」里打开（`guide/06-users-admin.md`）。光打开还不够：管理员还要在「设置 → Codex → 账号」里点进某个号，打开「与成员共享」，成员才有号可用，否则会提示「管理员还没有共享 Codex 账号」；成员用的是管理员的号的额度，能不能这样共享以 OpenAI 的条款为准。成员默认要审批、命令跑在沙箱里；Linux 上 Codex 的沙箱靠 bubblewrap，在 Muse VM 上能不能起来没试过，成员那边命令可能执行失败（已知问题 `codex-unverified-on-muse`）。管理员默认不审批、不进沙箱，不受影响。
 5. 模型中心：装了 Codex 后，模型中心里的文本模型多一个去向「Codex」；「ChatGPT 订阅」的额度也能给 Codex 用（4.5）。
 6. 不要了：`set-agents claude,dimensio`（或原来的名单去掉 `,codex`）。Codex 页和扩展中心里的入口随之消失；运行组件和登录凭据留在数据目录里不删。他想清掉，问过他再删 `/home/hatch/bridge-srv/.bin/codex/`、`/home/hatch/bridge-srv/codex/` 和 `/home/hatch/bridge-srv/home/.codex/`。
 
@@ -289,7 +289,7 @@ Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。�
 1. 登录 Cloudflare 后台，进入 **Zero Trust**（左侧栏）→ **网络 / Networks** → **Tunnels** → **创建隧道 / Create a tunnel**，类型选 **Cloudflared**，名字随便起（比如 `muse-bridge`）。
 2. 在「安装并运行连接器」那一步，页面会给出一条带 `--token` 的安装命令。**只需要把 `--token` 后面那一长串复制出来**，不用在任何电脑上运行那条命令。
 3. 下一步「路由流量 / Public hostname」：子域名填比如 `bridge`，域名选他的域名；**服务类型选 HTTP，URL 填 `localhost:8787`**。保存。
-4. 让他把两样东西发给你：完整主机名（比如 `bridge.example.com`）和第 2 步复制的令牌。你执行：
+4. 让他把两样东西发给你：完整主机名（比如 `bridge.example.com`）和第 2 步复制的令牌。先说明：令牌会留在聊天记录里，拿到它的人能冒用这条隧道，配好后可以把那条消息删掉；他同意了再发。你执行：
 
    ```bash
    bash /home/hatch/bridge-ops/bootstrap.sh set-domain bridge.example.com <隧道令牌>
@@ -307,27 +307,27 @@ Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。�
 |---|---|
 | 「地址是多少」「打不开了」 | `status`，把**公网地址**和**状态**告诉他 |
 | 「令牌忘了」 | 先说明旧令牌和所有已登录的管理员设备都会失效，他同意后执行 `reset-token`，把新令牌交给他 |
-| 「换 Claude 令牌」 | 首选让他自己在控制台「Claude 账号」里改；否则 `set-claude-token <令牌>` |
+| 「换 Claude 令牌」 | 首选让他自己在「设置 → Claude Code → 账号」里点进那个号、用「编辑账号」改；否则 `set-claude-token <令牌>` |
 | 「给 dimensio 加 / 换 / 删一家模型的 key」「接一个别家的模型 / 中转站 / OpenRouter」「Claude Code 页想用 DeepSeek」「自定义 API 去哪了」 | 按 4.5：先问接口地址，告诉他会弹这个地址的审核卡（选项见 2.0），跑 `allow-sites <地址>`，放行后**再**让他去网页 **「设置 → 模型中心」** 里「添加服务」（换 key、删 key 也在那里：打开这个服务，在「API Key」一栏操作）——否则识别模型会卡到超时。别用 `set-api-key` 代填（模型中心接管后不生效，只有 `MIMO_SEARCH_API_KEY` 在关掉 dimensio 搜索接管时例外） |
-| 「生成图片 / 视频 / 配音 / 音乐」「Gemini 分页去哪了」 | 按 4.9：Media Studio 默认关，请管理员在「功能扩展」里打开并在模型中心接模型；Gemini 对话已下线，媒体生成都在 Media Studio |
+| 「生成图片 / 视频 / 配音 / 音乐」「Gemini 分页去哪了」 | 按 4.9：Media Studio 默认关，请管理员在「设置 → Media Studio」页头打开并在模型中心接模型；Gemini 对话已下线，媒体生成都在 Media Studio |
 | 「让 Claude 和 dimensio（或别的 agent）一起做」「协作空间」「工作组」 | 网页里的功能，不用跑命令：在侧栏文件夹上右键 / 长按「设为协作空间」（默认不开；**「设置 → 协作」**（Settings → Collaboration）只调已有协作空间的设置和全局上限）；之后那个文件夹里各家会话能互相派活，主页能新建目标、成工作组（`guide/02-claude-code.md`「全 agent 协作」）。这台 Muse 默认只有 Claude 和 dimensio 两家，装了 Antigravity、Codex 才参与。几家同时跑，额度消耗快，这台 VM 每人同时最多 3 个 Claude 对话在跑；协作的四项上限默认不限，他担心派得太多、续轮太多，就请他在「设置 → 协作」最上面的「全局上限」里设个数（`guide/07-settings.md`「协作」） |
 | 「让 Claude 把那个会话改名 / 归档 / 删掉」「给子会话换模型」「让它停下」 | 网页里的功能，不用跑命令：他在对话里跟 agent 说就行，四家通用（改设置、停下、改名、归档、删除、压缩、回退、替它答卡）；删除和放宽权限会先在网页里弹卡，**只能他本人点同意**，你不要替他点、也不要劝他放宽（`guide/02-claude-code.md`「会话协作」的「管会话」） |
 | 「搜索不好用」「想换个搜索」「Claude 接别家模型后搜不了」 | 按 4.5「搜索资源」：搜索源在 **「设置 → 模型中心」** 顶部切到「搜索资源」里配；加专用搜索 API 前先说明会弹它接口网站的审核卡，他同意后跑 `allow-sites <接口地址>`，再请他自己在网页里填 key（`guide/10-model-hub.md`「搜索资源」） |
-| 「把 Muse Bridge 接到 Muse / claude.ai 的连接器里」「Muse 要填客户端编号」 | 按 4.8 最后一条：先确认已用固定域名（第 5 节），请他在 **「设置 → Agent 接入」** 的「手动登记的客户端」里登记一个，把 `bcl_` 编号填进 Muse；这条路这台部署没实测过，不通先跑 `known-issues` |
+| 「把 Muse Bridge 接到 Muse / claude.ai 的连接器里」「Muse 要填客户端编号」 | 按 4.8 最后一条：先确认已用固定域名（第 5 节），请他在 **「设置 → Agent 接入」** 的「登记的应用」里登记一个，把 `bcl_` 编号填进 Muse；这条路这台部署没实测过，不通先跑 `known-issues` |
 | 「让几个 Claude 一起做一件大事」「项目对话」 | 网页里的功能，不用跑命令：新对话里点输入框左下角的圆环勾「项目」再发（`guide/02-claude-code.md`「项目对话」）。提醒他几条讨论串同时跑，订阅额度消耗快，这台 VM 每人同时最多 3 个对话在跑 |
 | 「对话一直在等待模型回复」「模型没反应」 | 多半是有网站的审核卡没人批：让他看 Muse 里有没有待审核的卡片（输入框上方或右侧面板）；或者用户在场时跑 `allow-sites`（按现在的配置把要用的网站挨个访问一遍，卡片会再弹出来，选项见 2.0） |
 | 「我也想用 dimensio」「不要 dimensio 了」等 | `set-agents claude` / `set-agents dimensio` / `set-agents claude,dimensio`（要重新装依赖、构建，几分钟；跟 `install` 一样自己转后台，没等完就 `wait`；完了等没人在聊时自动切换） |
 | 「我想用 Antigravity / agy」「不要 Antigravity 了」 | 按 4.10：先说明它是实验性的、会装什么、访问哪些网站、要他自己在网页终端里登录 Google，他同意后在现在的名单末尾加 `,agy` 跑 `set-agents`；不要了就去掉 `,agy` 再跑一次 |
-| 「Antigravity 页说没找到 CLI」「Antigravity 说没登录」 | 没找到 CLI：多半是安装时那几个网站没放行或下载失败——用户在场时跑 `allow-sites`，再跑一次同样的 `set-agents …,agy` 补装；没登录：请他在网页终端里跑 `~/.local/bin/agy` 登录（4.10 第 3 步），登录完回到 Antigravity 页点刷新，或在「设置 → Antigravity」号池里「添加 Google 账号」；号池里有号还显示没登录，先看是不是 v0.17.0 以前的版本（`agy-pool-login-not-used-by-chat`），是的话先更新到 v0.17.0 再试，仍不行或已是新版就照实报告；登录后横幅还在，先发一句话试试（`guide/11-antigravity.md`「登录」） |
-| 「Antigravity 每一轮都报错，里面有 building toolbox」 | 多半是挂了参数带正则校验的远程连接器（比如 Cloudflare 官方连接器）。先跑 `known-issues` 看版本：v0.20.0 以前的版本是已知问题 `agy-connector-pattern-toolbox`，先更新；更新前可以请管理员在 **「设置 → Antigravity → Bridge 工具协同」** 里关掉「远程连接器」。已是 v0.20.0 或更新仍出现，就照实报告（`guide/11-antigravity.md`「常见提示」） |
+| 「Antigravity 页说没找到 CLI」「Antigravity 说没登录」 | 没找到 CLI：多半是安装时那几个网站没放行或下载失败——用户在场时跑 `allow-sites`，再跑一次同样的 `set-agents …,agy` 补装；没登录：请他在网页终端里跑 `~/.local/bin/agy` 登录（4.10 第 3 步），登录完回到 Antigravity 页点刷新，或在「设置 → Antigravity → 账号」里添加 Google 账号；账号名单里有号还显示没登录，先看是不是 v0.17.0 以前的版本（`agy-pool-login-not-used-by-chat`），是的话先更新到 v0.17.0 再试，仍不行或已是新版就照实报告；登录后横幅还在，先发一句话试试（`guide/11-antigravity.md`「登录」） |
+| 「Antigravity 每一轮都报错，里面有 building toolbox」 | 多半是挂了参数带正则校验的远程连接器（比如 Cloudflare 官方连接器）。先跑 `known-issues` 看版本：v0.20.0 以前的版本是已知问题 `agy-connector-pattern-toolbox`，先更新；更新前可以请管理员在 **「设置 → Antigravity → 工具」** 里关掉「远程连接器」，这一页旧版叫「Bridge 工具协同」。已是 v0.20.0 或更新仍出现，就照实报告（`guide/11-antigravity.md`「常见提示」） |
 | 「我想用 Codex」「不要 Codex 了」 | 按 4.11：先说明它是实验性的、会下载什么、访问哪些网站、要他自己在网页里登录，他同意后在现在的名单末尾加 `,codex` 跑 `set-agents`；不要了就去掉 `,codex` 再跑一次 |
 | 「Codex 说没找到 Codex CLI」「Codex 登录一直在等」「Codex 不回话」 | 没找到 CLI（Muse 上装的是运行组件，界面照原文这么叫）：看结果块 agent 一行是不是「Codex 运行组件还没装好」，是就重启 bridge 或再跑一次同样的 `set-agents …,codex`；登录一直在等：多半是 `auth.openai.com` 的审核卡没批，或 ChatGPT 账号没打开设备码登录——用户在场时跑 `allow-sites https://chatgpt.com https://auth.openai.com https://api.openai.com`；不回话：同样先查这三个网站批了没有，再跑 `known-issues`（4.11、`guide/12-codex.md`） |
-| 「Figma（或别的远程连接器）连不上」「连接器要授权」「Claude 说没法完成授权」 | 先问清报错是什么。**报「平台（Muse）不允许在这里登录这个服务」/ `refresh_rejected`**（Figma、Stripe、Zapier 这几家）：是这台 VM 的出口代理拦了它们的换令牌请求，**别再让他反复点「授权」、批卡也没用**。Figma 走个人访问令牌：让他在扩展页连接器标签的「添加」菜单点「添加 Figma（个人访问令牌）」；令牌交给平台保管——经他同意后，你用 `credentials.request_api_access` 建一个 API Key 型自定义连接器（provider 填 `figma_pat`，登记名就是 `custom.figma_pat`；类型 api_key，网站 `api.figma.com`，placement `custom_header:X-Figma-Token`），卡片里的令牌让他自己填（在 Figma 的 Settings › Security › Personal access tokens 生成），别让他把令牌贴进聊天。这条路还没在真 Muse 上端到端验证过，用不了就请他报告问题（第 8 节）。Stripe、Zapier 等其它被拦的：不做现成的，让他直接跟 Muse Bridge 里的 Claude 说，按「API Key 或个人令牌 + 平台 `custom.*` 自定义连接器」的思路现写一个，`custom.*` 的登记同样由你经他同意后建。这两条走的都是平台自己的凭据机制（令牌由平台保管、程序只拿替身），**不要尝试绕过出口代理、换别的出口或让令牌进 VM**。**其它报错**（「需要登录」、跳回后一直转圈）：在 Muse Bridge 扩展页这个连接器的控制面板点「连接」，或对话里输入框上方提示的「授权」，登录同意后自动跳回；第一次可能弹对方网站的审核卡（选项见 2.0），也可以在他在场时先跑 `allow-sites <网站>`。显示「需要配置 OAuth 应用」（Gmail、Zoom）的：照面板里的步骤由管理员配，回调地址要是这台 Muse 的公网地址（`guide/05-customize.md`）。**任何情况都不要在 VM 上跑 `claude mcp login` 或 `claude setup-token`**（令牌端点对这台 VM 的出口 IP 会限流） |
+| 「Figma（或别的远程连接器）连不上」「连接器要授权」「Claude 说没法完成授权」 | 先问清报错是什么。**报「平台（Muse）不允许在这里登录这个服务」/ `refresh_rejected`**（Figma、Stripe、Zapier 这几家）：是这台 VM 的出口代理拦了它们的换令牌请求，**别再让他反复点「授权」、批卡也没用**。Figma 走个人访问令牌：让他在 **「设置 → 技能与连接器」**（Settings → Skills & connectors）点 **「添加」**（Add），选「添加 Figma（个人访问令牌）」；令牌交给平台保管——经他同意后，你用 `credentials.request_api_access` 建一个 API Key 型自定义连接器（provider 填 `figma_pat`，登记名就是 `custom.figma_pat`；类型 api_key，网站 `api.figma.com`，placement `custom_header:X-Figma-Token`），卡片里的令牌让他自己填（在 Figma 的 Settings › Security › Personal access tokens 生成），别让他把令牌贴进聊天。这条路还没在真 Muse 上端到端验证过，用不了就请他报告问题（第 8 节）。Stripe、Zapier 等其它被拦的：不做现成的，让他直接跟 Muse Bridge 里的 Claude 说，按「API Key 或个人令牌 + 平台 `custom.*` 自定义连接器」的思路现写一个，`custom.*` 的登记同样由你经他同意后建。这两条走的都是平台自己的凭据机制（令牌由平台保管、程序只拿替身），**不要尝试绕过出口代理、换别的出口或让令牌进 VM**。**其它报错**（「需要登录」、跳回后一直转圈）：在「设置 → 技能与连接器」里点开这个连接器、点「连接」，或对话里输入框上方提示的「授权」，登录同意后自动跳回；第一次可能弹对方网站的审核卡（选项见 2.0），也可以在他在场时先跑 `allow-sites <网站>`。显示「需要配置 OAuth 应用」（Gmail、Zoom）的：照面板里的步骤由管理员配，回调地址要是这台 Muse 的公网地址（`guide/05-customize.md`）。**任何情况都不要在 VM 上跑 `claude mcp login` 或 `claude setup-token`**（令牌端点对这台 VM 的出口 IP 会限流） |
 | 「让朋友也能用」「只给我自己用」 | `set-users multi` / `set-users solo` |
 | 结果块要换语言 | `set-lang en` / `set-lang zh` |
 | 「想要固定地址」 | 按第 5 节带他做 |
 | 「有手机 app 吗」「怎么装到手机上」 | 安卓：手机浏览器打开地址并登录 → 设置根页「插件」分组里的「安卓 App」下载安装，或者给他 GitHub 链接 `https://github.com/Wode44398/muse-bridge/releases/latest/download/MuseBridge.apk`（文件就是 bridge 的 App；服务器自己也能下：`/download/android`）；iPhone：Safari「分享 → 添加到主屏幕」 |
-| 「app 打不开了」「app 连不上」 | 多半是临时地址换了：`status` 拿到新地址告诉他，让他在 app 的「设置 › 关于 › 服务器地址」（弹出「更换服务器地址」）里粘新地址（app 一般会自己跟过去，没跟上才需要） |
+| 「app 打不开了」「app 连不上」 | 多半是临时地址换了：`status` 拿到新地址告诉他，让他在 app 的「设置 → 服务器连接 → 更换服务器」里粘新地址、点「更换」（app 一般会自己跟过去，没跟上才需要） |
 | 「有新版本吗」 | `check-update`，把当前版本、最新版本、更新内容告诉他 |
 | 「更新」 | `update`（自己转后台、前台打印进度，完了贴结果块；没等完就 `wait`）。切换完成后：结果块说 hook 定义变了，就告诉用户变了什么，他同意后按新 json 更新 hook；更新说明里有他用得上的新功能，问一句要不要带他试一下（`guide/onboarding.md` 最后一节）——当场切换完成时看门狗不会再发 update_done，这一步只能在这里做 |
 | 「装到哪一步了」「好了没」 | `wait` |
@@ -354,7 +354,7 @@ Codex 是 OpenAI 的编程 agent，在 Muse Bridge 里是另一个对话页。�
 
 ### 服务重启后对话会自动接上
 
-bridge 服务被意外打断时（VM 被平台重启、看门狗重启了服务、`switch-now`、`rollback`），正在跑的 Claude 对话会停在一半；服务起来约 15 秒后，bridge 会自动让 Claude 从中断的地方接着做，用户什么都不用做（每个账号在「设置 → Claude → 服务意外重启时」里能关，默认开；同一件事最多连续续 3 次，中断超过 12 小时或用户先发了消息就不续）。所以：
+bridge 服务被意外打断时（VM 被平台重启、看门狗重启了服务、`switch-now`、`rollback`），正在跑的 Claude 对话会停在一半；服务起来约 15 秒后，bridge 会自动让 Claude 从中断的地方接着做，用户什么都不用做（每个账号在「设置 → Claude Code → 会话」的「自动恢复中断的对话」里能关，默认开；同一件事最多连续续 3 次，中断超过 12 小时或用户先发了消息就不续）。所以：
 
 - 你重启服务时（`systemctl restart bridge`、`switch-now`、`rollback`），也告诉用户：正在跑的 Claude 对话会在服务起来后自动接着做，他不用发「继续」；不想要可以关掉上面那个开关。看门狗在 VM 重启后拉起服务，也会这样接上。
 - 用户说「它刚才自己又开始干活了」「对话自己接着跑了」：就是这个，正常现象；想关就告诉他上面那个开关（`guide/07-settings.md`）。
@@ -434,7 +434,7 @@ bridge 服务被意外打断时（VM 被平台重启、看门狗重启了服务�
 网页那边用户有自己的两条路（说明书 `guide/07-settings.md`「提交反馈」）：设置里的「提交反馈」，和在 Claude 对话里说「是不是出 bug 了」、Claude 诊断后经用户同意上报。它们的去向：
 
 - 每条都先存在 VM 上的反馈库 `/home/hatch/bridge-srv/feedback/reports/`（每条一个 .md，你能直接读；Claude 上报的那几条 frontmatter 里有 `via: claude`）。
-- 只有管理员在网页里打开了「把用户反馈同时发给 Muse Bridge 项目的公开 GitHub Issue」、提交人也同意了那一条，才会同时提交成 Muse Bridge 仓库的公开 GitHub Issue（经同一个反馈服务；图片不公开）。这个开关默认关，你不要替用户去开，也不要用 `bootstrap.sh` 改它。
+- 只有管理员在网页里打开了「设置 → 服务器 → 反馈」里的「同时向 Muse Bridge 项目的公开 GitHub Issue 发送用户反馈」、提交人也同意了那一条，才会同时提交成 Muse Bridge 仓库的公开 GitHub Issue（经同一个反馈服务；图片不公开）。这个开关默认关，你不要替用户去开，也不要用 `bootstrap.sh` 改它。
 - 跟 `report` 用的不是同一份数据：`/home/hatch/bridge-srv/muse-feedback/` 是 `report` 的草稿、发送记录和自动上报设置，`feedback/` 是网页的反馈库，两边互不相干，别挪、别删。
 
 用户提到他在网页里提交过反馈或让 Claude 报过：去反馈库读那一条，按 8.1 判断。他说当时已经勾了「也发给开发者」（或 Claude 说已经发出去了），就别再用 `report` 重报；没发出去、而他想报给开发者，按 8.2 出草稿、他同意再发。

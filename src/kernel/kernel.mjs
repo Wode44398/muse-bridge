@@ -17,7 +17,7 @@
 // 记成「blocked」，等依赖起来自动跟上；停用一个插件会先停掉依赖它的。
 // restart:true 的插件（包了老代码、import 时就有副作用的）运行中不热插拔：改开关 / 配置只落盘，标 pending，下次启动生效。
 
-import { normalizeSchema, resolveConfig, validateConfig, maskConfig, ConfigError } from './schema.mjs';
+import { normalizeSchema, resolveConfig, validateConfig, maskConfig, addedGrants, ConfigError } from './schema.mjs';
 
 export { ConfigError };
 
@@ -75,6 +75,7 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
   const slots = new Map();
   const mixins = new Map();        // 名字 → (ctx) => 值
   const listeners = new Map();     // 事件 → Set<fn>
+  let onSave = null;               // 见 kernel.onSaveConfig
   const reached = new Set();       // 已到达的阶段
   let regSeq = 0;
   let started = false;
@@ -213,7 +214,11 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
       if (!this._alive) throw new Error('插件已停用');
       if (this._busy) throw new Error('apply / onConfig 里不能改自己的配置（会等自己）——放进回调或定时器里调');
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('ctx.setConfig 要一个对象');
-      await kernel.setConfig(this.id, { ...storedConfig(this.id), ...patch });
+      const prev = storedConfig(this.id);
+      const next = { ...prev, ...patch };
+      const self = addedGrants(kernel.schemaOf(this.id), prev, next, 'chat.agy');
+      if (self.length) throw new Error(`授权字段「${self.join('、')}」只能由管理员在插件设置里选，插件不能给自己授权`);
+      await kernel.setConfig(this.id, next);
       return kernel.configOf(this.id);
     }
     // 停用原因（12-04，本机模型插件据此决定停不停常驻引擎）：记在 ctx.disposeReason，撤销回调里读它（回调本身照旧不带参数调用）。
@@ -497,8 +502,12 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
       });
     },
 
-    // 改配置：校验 → 落盘 → 热插件当场重启（连带依赖它的）；restart 插件只标 pending。
-    setConfig(id, next) {
+    // 保存配置时要跟着记的东西，与配置同一次落盘：fn({ schema, config, stored, options }) → 并进这个插件状态的字段。
+    // 内核不认识授权这类业务，由接线层登记（plugins/chat.mjs 用它记下管理员确认过哪些账号）。
+    onSaveConfig(fn) { onSave = fn; },
+
+    // 改配置：校验 → 落盘 → 热插件当场重启（连带依赖它的）；restart 插件只标 pending。options 原样交给 onSaveConfig。
+    setConfig(id, next, options = {}) {
       return serial(async () => {
         const rec = records.get(id);
         if (!rec) throw new Error('未找到插件「' + id + '」');
@@ -508,7 +517,8 @@ export function createKernel({ store = memoryStore(), logger = console } = {}) {
         }
         const prev = storedConfig(id);
         const clean = validateConfig(rec.schema, next, prev);
-        writeState((s) => { s.plugins[id] = { ...(s.plugins[id] || {}), config: clean }; });
+        const along = onSave?.({ schema: rec.schema, config: clean, stored: storedOf(id), options }) || {};
+        writeState((s) => { s.plugins[id] = { ...(s.plugins[id] || {}), ...along, config: clean }; });
         if (rec.active && !rec.restart) {
           if (await hotConfig(rec, clean)) changed(id);
           else await restartLive([rec], 'config');

@@ -4,7 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chatRefFileName, parseChatRef } from '@bridge/core/runtime/chat-ref.mjs';
+import { chatRefFileName, parseChatRef, refCountLine, trimRefTitle } from '@bridge/core/runtime/chat-ref.mjs';
 import { isSessionDeleted, loadAgySessionDetail } from './sessions.mjs';
 
 // 存盘名四家同一种：<时间戳>-chatref-<agent>~<会话 id>--<标题>.md（@bridge/core/runtime/chat-ref.mjs）。
@@ -29,11 +29,6 @@ function stripAttachedPrefix(raw) {
   return lines.slice(i).join('\n').replace(/^\n+/, '');
 }
 
-function trimTitle(s) {
-  const clean = String(s || '').replace(/\s+/g, ' ').trim();
-  return clean.slice(0, 80);
-}
-
 export function extractAgyTurns(messages = []) {
   const turns = [];
   for (const m of (Array.isArray(messages) ? messages : [])) {
@@ -55,6 +50,7 @@ export function agySessionMarkdown(turns = [], { id = '', title = '', at = new D
     '---',
     `title: "${safeYamlTitle}"`,
     `session_id: ${id}`,
+    refCountLine(turns.length),
     `exported_at: "${iso}"`,
     'source: "claude-bridge 引用对话（Antigravity）"',
     '---',
@@ -86,8 +82,8 @@ export async function quoteAgySession(ctx, { id = '', title = '', cwd = '' } = {
   if (!turns.length) {
     throw Object.assign(new Error('此对话暂无内容'), { status: 422 });
   }
-  const given = trimTitle(title);
-  const finalTitle = given || trimTitle(detail?.customTitle || detail?.title) || ('会话 ' + sid.slice(0, 8));
+  const given = trimRefTitle(title);
+  const finalTitle = given || trimRefTitle(detail?.customTitle || detail?.title) || ('会话 ' + sid.slice(0, 8));
   const lines = agySessionMarkdown(turns, { id: sid, title: finalTitle, at: new Date() });
 
   mkdirSync(ctx.uploads, { recursive: true });

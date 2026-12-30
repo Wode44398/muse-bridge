@@ -17,6 +17,7 @@
   import PlanCard from './PlanCard.svelte';
   import Answer from './Answer.svelte';
   import TurnFoot from './TurnFoot.svelte';
+  import AgentsCard from './agents/AgentsCard.svelte';
   import VoiceMsg from './VoiceMsg.svelte';
   import { codex, leadOf, openThread, refreshSessions } from '../../lib/codex/store.svelte.js';
   import { spawnedInThread } from '../../lib/codex/thread/words.js';
@@ -109,6 +110,7 @@
   {/each}
 
   {#if outCard}<RelayCard item={outCard} agent="codex" sessionId={sid} {dark} onopen={openOwn} onmenu={menuOut} />{/if}
+  <AgentsCard {turn} {sid} />
   {#if turn.plan?.steps?.length}<PlanCard plan={turn.plan} live={turn.live} />{/if}
 
   <Answer {turn} {sid} />

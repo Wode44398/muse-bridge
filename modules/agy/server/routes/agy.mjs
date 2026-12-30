@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream';
 import path from 'node:path';
 import { readBody } from '@bridge/core/runtime/body.mjs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
+import { USER_ONLY_CODE, assistantCaller, refuseUserOnly } from '@bridge/core/runtime/user-only.mjs';
 import { boxed } from '@bridge/core/runtime/member-box.mjs';
 import { tagSessions } from '@bridge/core/collab/list-tags.mjs';
 import { writeSseHeaders } from '@bridge/core/runtime/sse.mjs';
@@ -13,6 +14,7 @@ import {
   getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe,
 } from '@bridge/core/runtime/gen.mjs';
 import { isPathInside, streamFile } from '@bridge/core/runtime/http-file.mjs';
+import { sendJson as sendBigJson } from '@bridge/core/routes/static-compress.mjs';
 import { isHtmlFile, respondHtmlSite } from '@bridge/core/runtime/html-site.mjs';
 import { refreshAgentStatus } from '@bridge/core/runtime/agent-status.mjs';
 import { pluginOn } from '@bridge/core/plugins/state.mjs';
@@ -26,7 +28,8 @@ import { registerAgyGuardRoutes } from './agy-guard.mjs';
 import { agyDataDir } from '../acp/binary.mjs';
 import { agyGenKey } from '../agents/agy.mjs';
 import { scheduleAgyPremount } from '../premount.mjs';
-import { prewarmAgyNewChat, spareEnabled } from '../spare.mjs';
+import { discardSpares, prewarmAgyNewChat, spareEnabled } from '../spare.mjs';
+import { agyDraftContext, compactView } from '../draft-context.mjs';
 import {
   listAgySessions, loadAgySessionDetail, hideSessions,
   restoreAllHiddenSessions, countHiddenSessions, getSessionMeta, resolveVerifiedSessionCwd,
@@ -42,6 +45,7 @@ import {
   probeCatalogAndTierIfNeeded,
 } from '../cli-ops.mjs';
 import { registerAgySettingsRoutes } from './agy-settings.mjs';
+import { registerAgyPromptRoutes } from '../prompt/routes.mjs';
 import { registerAgyPoolRoutes } from './agy-pool.mjs';
 import { getAgyQuota } from '../quota.mjs';
 import {
@@ -59,6 +63,7 @@ import {
 } from '../pool/index.mjs';
 import { registerAgyInternalRoutes } from './agy-internal.mjs';
 import { registerAgySessionManageRoutes } from './agy-session-manage.mjs';
+import { registerAgySessionHistoryRoutes } from './agy-session-history.mjs';
 import {
   hideAgySession, restoreAgySession, renameAgySession, applyAgyConfig, answerAgyPermission, answerAgyQuestion,
 } from '../session-actions.mjs';
@@ -70,6 +75,7 @@ import { sessionBrainDir } from '../background.mjs';
 import { isSessionArtifact } from '../deliverables.mjs';
 import { isSwarmFrameFile } from '../swarm.mjs';
 import { isStandaloneSession } from '../standalone.mjs';
+import { clampLimit, requestFp, wireDetail } from '../session-page.mjs';
 import { genEmit } from '@bridge/core/runtime/gen.mjs';
 
 const sendJson = (res, code, obj, extraHeaders = {}) => {
@@ -323,6 +329,10 @@ export function registerAgyRoutes(router, { identify }) {
       return;
     }
     const settings = saveAgySettings(ctx.agyDir, patch);
+    if (prevSettings.compactFrac !== settings.compactFrac && !isAgyTenant(ctx)) {
+      discardSpares(ctx);
+      for (const c of acpClientsOf(ctx)) c.noteCatalogChanged?.();
+    }
     // agy 内部会跨会话池化复用 stdio MCP 子进程；Bridge 工具开关变更时请求在空闲点静默重启刷新工具列表，
     // 若当前有准备中或在跑的轮次则自动顺延至最后一轮收尾后再重启，绝不误杀在途对话。
     // 调试模式同理：它在系统提示里，而系统提示只在挂载会话时带给 agy，换过进程重新挂载才用得上新的。
@@ -334,10 +344,12 @@ export function registerAgyRoutes(router, { identify }) {
   });
 
   registerAgySettingsRoutes(router, { agyCtx: hostAdminCtx, parseJsonBody, sendJson });
+  registerAgyPromptRoutes(router, { identify });
   registerAgyPoolRoutes(router, { agyCtx: hostAdminCtx, parseJsonBody, sendJson });
   registerAgyGuardRoutes(router, { parseJsonBody, sendJson });
   registerAgyInternalRoutes(router, { parseJsonBody, sendJson });
   registerAgySessionManageRoutes(router, { agyCtx, parseJsonBody, sendJson });
+  registerAgySessionHistoryRoutes(router, { agyCtx, sendJson });
   registerAgySubagentRoutes(router, { agyCtx, parseJsonBody, sendJson });
 
   // ── 项目管理（cwd 分组）────────────────────────────────────────────────────
@@ -433,6 +445,7 @@ export function registerAgyRoutes(router, { identify }) {
       projectId: url.searchParams.get('projectId') || '',
       query: url.searchParams.get('q') || '',
       includeHidden: url.searchParams.get('includeHidden') === '1',
+      background: url.searchParams.get('background') === '1' ? 'only' : '',
       refresh: url.searchParams.get('refresh') === '1',
     });
     // 工作组标记（12-15，核心 collab/list-tags.mjs）：协作空间里在组里的会话带 collab，侧栏第一帧就排出工作组块
@@ -443,14 +456,18 @@ export function registerAgyRoutes(router, { identify }) {
     const ctx = agyCtx(req, res); if (!ctx) return;
     const id = String(explicitId || url.searchParams.get('id') || '').trim();
     if (!id) { sendJson(res, 400, { error: '缺少会话 id' }); return; }
+    const limit = clampLimit(url.searchParams.get('limit'));
     try {
       const detail = await loadAgySessionDetail(ctx, id, {
         cwd: url.searchParams.get('cwd') || '',
-        fp: url.searchParams.get('fp') || '',
+        fp: requestFp(url.searchParams.get('fp') || '', limit),
       });
       // 对话（不属于任何项目 / 文件夹）：顶栏不显示那只临时目录的名字，显示「对话」
       if (detail && typeof detail === 'object' && isStandaloneSession(ctx, id, detail.cwd || '')) detail.standalone = true;
-      sendJson(res, 200, detail);
+      // 瘦身只在出网这一层做：引用会话、协作工具这些内部调用要的是完整内容
+      await sendBigJson(req, res, wireDetail(detail, { limit }), {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      });
     } catch (err) {
       sendJson(res, err?.status || 500, { error: err?.message || '加载会话失败' });
     }
@@ -547,9 +564,11 @@ export function registerAgyRoutes(router, { identify }) {
     if (!requestId) { sendJson(res, 400, { error: '缺少 requestId' }); return; }
 
     const outcome = body.outcome === 'cancelled' || body.cancel === true ? 'cancelled' : 'selected';
+    const sessionId = String(body.sessionId || '');
     const optionId = body.optionId || (body.allow === true ? 'allow' : (body.allow === false ? 'deny' : ''));
     try {
-      const r = answerAgyPermission(ctx, requestId, { optionId, outcome });
+      const r = answerAgyPermission(ctx, requestId, { optionId, outcome, sessionId, assistant: assistantCaller(req) });
+      if (r.code === USER_ONLY_CODE) { refuseUserOnly(res, req); return; }
       sendJson(res, r.ok ? 200 : 409, r);
     } catch (err) {
       sendJson(res, 500, { ok: false, error: err?.message || String(err) });
@@ -566,7 +585,7 @@ export function registerAgyRoutes(router, { identify }) {
     const content = body.content && typeof body.content === 'object' ? body.content : {};
     try {
       // bridge 自己弹的确认卡（发短信、开自动合并之类，mcp/ask.mjs）先认，再挨个问 ACP 进程
-      const r = answerAgyQuestion(ctx, requestId, { action, content });
+      const r = answerAgyQuestion(ctx, requestId, { action, content, sessionId: String(body.sessionId || '') });
       sendJson(res, r.ok ? 200 : 409, r);
     } catch (err) {
       sendJson(res, 500, { ok: false, error: err?.message || String(err) });
@@ -610,17 +629,27 @@ export function registerAgyRoutes(router, { identify }) {
 
   // ── 新建页打字：按眼下选的目标在后台预建一个会话备着，第一句发出时直接用（spare.mjs）────────────
   // 请求体与发消息同口径（agyStandalone / agyProjectId / cwd / additionalDirectories）。立即回，预建在后台跑。
-  router.on('POST', '/api/agy/prewarm', async (req, res) => {
-    const ctx = agyCtx(req, res); if (!ctx) return;
-    const body = await parseJsonBody(req, res); if (!body) return;
-    const parsed = {
+  const newChatOf = (body) => ({
       ...(body.agyStandalone === true ? { agyStandalone: true } : {}),
       ...(typeof body.agyProjectId === 'string' && body.agyProjectId ? { agyProjectId: body.agyProjectId.slice(0, 200) } : {}),
       ...(typeof body.cwd === 'string' && body.cwd ? { cwd: body.cwd.slice(0, 1000) } : {}),
       ...(Array.isArray(body.additionalDirectories) ? { additionalDirectories: body.additionalDirectories.slice(0, 8).map((d) => String(d || '').slice(0, 1000)) } : {}),
-    };
+      ...(typeof body.promptPreset === 'string' && body.promptPreset ? { promptPreset: body.promptPreset.slice(0, 60) } : {}),
+  });
+  router.on('POST', '/api/agy/prewarm', async (req, res) => {
+    const ctx = agyCtx(req, res); if (!ctx) return;
+    const body = await parseJsonBody(req, res); if (!body) return;
     sendJson(res, 202, { ok: true, enabled: spareEnabled() });
-    prewarmAgyNewChat(ctx, parsed).catch(() => {});
+    prewarmAgyNewChat(ctx, newChatOf(body)).catch(() => {});
+  });
+
+  // 新对话的预计上下文占用（发第一条消息之前的仪表弹层）与自动压缩点。目标几项同上，另带 model / thoughtLevel；带 sessionId 只回压缩点
+  router.on('POST', '/api/agy/draft-context', async (req, res) => {
+    const ctx = agyCtx(req, res); if (!ctx) return;
+    const body = await parseJsonBody(req, res); if (!body) return;
+    const text = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+    try { sendJson(res, 200, body.sessionId ? compactView(ctx) : await agyDraftContext(ctx, newChatOf(body), { model: text(body.model), thoughtLevel: text(body.thoughtLevel) })); }
+    catch (err) { sendJson(res, err?.status || 500, { error: err?.message || '读取预计占用失败' }); }
   });
 
   // ── 排队消息：撤回一条 / 立即发送一条（停下手头这一步，马上把它作为下一轮发出去）──────────

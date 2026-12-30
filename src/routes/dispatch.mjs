@@ -27,6 +27,10 @@
 //   dimensio 那份还没落过盘时，GET 先问实例要旧偏好迁一次（migrateDimensioLegacy）。总线推 { rev, scope:'dimensio' }。
 //   策略变更（两个作用域都算：跟随模式依赖 Claude 那份）还会叫这个身份在跑的 dimensio 实例丢掉缓存（不拉起没在跑的）。
 //
+// scope=codex / agy（设置 › Codex / Antigravity › 子智能体调用策略）：同上，patch 认 pool（能派哪些模型）、不认 allowThirdParty；策略里 shared:true 的
+//   与 Claude 共用同一条记录。预览由扩展给出能派的模型、runtime/dispatch-agents.mjs 排四档（扩展的 dispatchPreview）；扩展没装、这个身份用不了、
+//   一个能派的模型都没有时 preview:null + previewError。总线推 { rev, scope }；共用的预设改了推的是 Claude 那份的事件，两家的页面都认。
+//
 // 同机接口（dimensio 实例取它的生效策略，凭据 = 实例拉起时给的同机凭据，只认本机直连，见 agent-api/instance-auth.mjs）：
 //   POST /api/internal/dispatch-policy { chart?: 手里图谱数据的版本键, legacy?: { ladder, note } }
 //        → { ok, policy:（runtime/dispatch-dimensio.mjs 的 dimensioEffective）, chart:{ key, ratings? } }
@@ -36,13 +40,14 @@ import { contextFor } from '../runtime/identity.mjs';
 import { busPublish, busPublishAll } from '../runtime/bus.mjs';
 import {
   policyFor, canEditPolicy, updatePolicy, saveStrategy, deleteStrategy, onPolicyChange, policyScope, sanitizeStrategy,
-  dimensioPolicyStored, migrateDimensioLegacy,
+  dimensioPolicyStored, migrateDimensioLegacy, activeStrategy,
 } from '../runtime/dispatch-policy.mjs';
 import { ladderPreview, TIERS } from '../runtime/model-ratings.mjs';
 import { CHART_MAX_BYTES, importChartHtml, fetchChart, clearChart, chartAllPoints, chartMeta } from '../runtime/dispatch-chart.mjs';
 import { dimensioEffective, claudeSummary, chartFor } from '../runtime/dispatch-dimensio.mjs';
 import { instanceCaller } from '../agent-api/instance-auth.mjs';
 import { getModule } from '../modules/registry.mjs';
+import { labelOf } from '../collab/drivers.mjs';
 
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
@@ -65,6 +70,19 @@ let testDim;   // 测试用：顶替 getModule('dimensio') 的那几个钩子（
 const dim = () => (testDim !== undefined ? testDim : getModule('dimensio'));
 /** 测试用：{ dispatchPreview?, dispatchLegacy?, dispatchChanged? } 顶替 dimensio 扩展；undefined = 回到真的。 */
 export function _setDimensioHooksForTests(h) { testDim = h; }
+let testAgents = null;   // 测试用：{ codex?, agy? } 顶替那两个扩展
+export function _setAgentHooksForTests(h) { testAgents = h; }
+const agentModule = (id) => (testAgents ? testAgents[id] : getModule(id));
+/** Codex / Antigravity 口径的预览 → { preview, previewError? }。strategy 不给 = 按生效的那套 */
+async function agentsPreview(ctx, scope, { strategy } = {}) {
+  const fn = agentModule(scope)?.dispatchPreview, none = (why) => ({ preview: null, previewError: why });
+  if (typeof fn !== 'function') return none(`${labelOf(scope)} 未加载`);
+  if (ctx.snap) return none(`当前身份无法使用 ${labelOf(scope)}`);
+  const pol = policyFor(ctx, { scope });
+  const st = strategy ? sanitizeStrategy(strategy, { scope }) : activeStrategy(pol);
+  try { return { preview: await fn(ctx, { strategy: st, pool: pol.pool }) }; }
+  catch (e) { return none(String(e?.message || e).slice(0, 200)); }
+}
 const TITLE = Object.fromEntries(TIERS.map((t) => [t.key, { title: t.title, use: t.use }]));
 /**
  * dimensio 口径的预览 → { preview, previewError? }。strategy 不给 = 按这个身份生效的那套（dimensio 没有 allowThirdParty，候选恒为全部）。
@@ -102,14 +120,20 @@ async function syncDimensioLegacy(ctx) {
   try { migrateDimensioLegacy(ctx, await fn(ctx)); } catch { /* 实例起不来 / 老版本没有这个接口 */ }
 }
 
+// Antigravity 的说明只在挂载会话时收：落点可能变了，让已挂着的下一轮重新带上
+function remountAgy(ctx) {
+  try { agentModule('agy')?.dispatchChanged?.(ctx); } catch (e) { console.warn('[dispatch] 通知 Antigravity 出错：', e?.message || e); }
+}
+
 // 策略变更 → 同账号的设备（进程里只挂一次：路由注册几次都不重复推）；再叫这个身份在跑的 dimensio 实例丢掉缓存
 let hooked = false;
 function hookPolicyBus() {
   if (hooked) return;
   hooked = true;
   onPolicyChange((ctx, p, scope) => {
-    if (ctx && ctx.key) busPublish(ctx.key, { type: 'claude.dispatch', rev: p.rev, ...(scope === 'dimensio' ? { scope } : {}) });
+    if (ctx && ctx.key) busPublish(ctx.key, { type: 'claude.dispatch', rev: p.rev, ...(scope !== 'claude' ? { scope } : {}) });
     try { dim()?.dispatchChanged?.(ctx); } catch { /* 通知不到就等它自己的缓存过期 */ }
+    if (scope !== 'dimensio' && scope !== 'codex') remountAgy(ctx);   // Claude 那份也算（预设共用）
   });
 }
 
@@ -143,10 +167,12 @@ export function registerDispatchRoutes(router, { identify }) {
   // 写接口带回的预览：按作用域算（dimensio 的那份带 previewError 时一并给）
   const preview = async (ctx, b, scope) => {
     if (scope === 'dimensio') return dimensioPreview(ctx);
+    if (scope !== 'claude') return agentsPreview(ctx, scope);
     return { preview: ladderPreview(ctx, { basis: basisOf(b && b.basis) }) };
   };
   const chartChanged = async (ctx, chart, b, scope) => {
     busPublishAll({ type: 'claude.dispatch', chart: true });
+    remountAgy();   // 图谱大家共用
     return { chart, ...(await preview(ctx, b, scope)) };
   };
 
@@ -164,6 +190,11 @@ export function registerDispatchRoutes(router, { identify }) {
         });
         return;
       }
+      if (scope !== 'claude') {
+        const pv = await agentsPreview(ctx, scope);
+        json(res, 200, { ok: true, scope, policy: policyFor(ctx, { scope }), ...pv, canEdit: canEditPolicy(ctx), canImport: canImportChart(ctx) });
+        return;
+      }
       const basis = basisOf(url?.searchParams.get('basis'));
       // ladder=1：另带系统提示用的那份阶梯全貌（含备选、表外、未评分；agent 接口 dispatch.get ladder:true 取它）
       const ladder = url?.searchParams.get('ladder') === '1';
@@ -177,7 +208,7 @@ export function registerDispatchRoutes(router, { identify }) {
   });
 
   post('/api/claude/dispatch/update', async (ctx, b, scope) => {
-    if (b.patch === undefined) throw fail(scope === 'dimensio' ? '要给 patch：{ enabled?, follow?, scope?, activeId? }' : '要给 patch：{ enabled?, scope?, allowThirdParty?, activeId? }');
+    if (b.patch === undefined) throw fail(scope === 'dimensio' ? '要给 patch：{ enabled?, follow?, scope?, activeId? }' : scope !== 'claude' ? '要给 patch：{ enabled?, pool?, scope?, activeId? }' : '要给 patch：{ enabled?, scope?, allowThirdParty?, activeId? }');
     const policy = updatePolicy(ctx, b.patch, { scope });
     return { policy, ...(await preview(ctx, b, scope)) };
   });
@@ -195,6 +226,7 @@ export function registerDispatchRoutes(router, { identify }) {
     if (b.strategy != null && (typeof b.strategy !== 'object' || Array.isArray(b.strategy))) throw fail('strategy 要是对象');
     if (b.allowThirdParty !== undefined && typeof b.allowThirdParty !== 'boolean') throw fail('allowThirdParty 要是 true / false');
     if (scope === 'dimensio') return dimensioPreview(ctx, { strategy: b.strategy ?? undefined });
+    if (scope !== 'claude') return agentsPreview(ctx, scope, { strategy: b.strategy ?? undefined });
     return { preview: ladderPreview(ctx, { basis: basisOf(b.basis), strategy: b.strategy ?? undefined, allowThirdParty: b.allowThirdParty }) };
   }, { write: false });
 

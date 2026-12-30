@@ -41,6 +41,7 @@ import { accountEvents } from '@bridge/core/runtime/account-lifecycle.mjs';
 import { onOwnKeysChange, ownKeysOpen } from '@bridge/core/runtime/own-keys.mjs';
 import { ownerKey, ranByAdmin } from '@bridge/core/runtime/principal.mjs';
 import { boxed } from '@bridge/core/runtime/member-box.mjs';
+import { assistantCaller, agentKeyLogin } from '@bridge/core/runtime/user-only.mjs';
 import { boxedVars, openBoxed, spawnBoxed } from '../runtime/boxed.mjs';
 import { dropDimensioRuns } from '../runtime/collab-live.mjs';   // 协作在跑表的缓存：子进程退出就清掉这个账号的
 
@@ -212,7 +213,7 @@ class HarnessInstance {
 
   // Pipe one request through to the harness, streaming both ways (SSE-safe).
   proxy(req, res, url) {
-    const { path: upstreamPath, headers } = upstreamRequest(req.headers, url, this.token);
+    const { path: upstreamPath, headers } = upstreamRequest(req.headers, url, this.token, { assistant: assistantCaller(req), keyLogin: agentKeyLogin(req) });
     this.active++;
     this.lastUsed = Date.now();
     let settled = false;
@@ -240,7 +241,7 @@ class HarnessInstance {
   // 同 proxy，但整段收下 JSON 回复、交 transform 改过再回（只给小的列表接口用：会话列表挂工作组标记，见 registerHarnessRoutes）。
   // 不是 200、不是 JSON、带压缩、超过上限、解析失败、transform 抛错：原样回，和直通一样。
   proxyJson(req, res, url, transform, max = 8 * 1024 * 1024) {
-    const { path: upstreamPath, headers } = upstreamRequest(req.headers, url, this.token);
+    const { path: upstreamPath, headers } = upstreamRequest(req.headers, url, this.token, { assistant: assistantCaller(req), keyLogin: agentKeyLogin(req) });
     this.active++;
     this.lastUsed = Date.now();
     let settled = false;
@@ -610,8 +611,12 @@ export function adminDataDir() { return ADMIN_DATA.dataDir; }
 // M15（kimi K32）：远端的凭证不往 harness 带——bridge 的 Authorization / Cookie 与地址栏里的 ?token=（GET 资源用）只在 bridge
 // 这一层鉴权时用，harness 只认进程内能力令牌、根本不读它们。以前原样转过去：harness 或它起的工具哪天把请求头 / URL 记进
 // 日志、诊断包，管理员令牌就跟着落了盘。
-const STRIP_HEADERS = ['authorization', 'cookie', 'proxy-authorization', 'x-dimensio-family-call'];
-export function upstreamRequest(reqHeaders, url, token = ADMIN_TOKEN) {
+// 凭证剥掉以后 harness 分不出来的是用户本人还是助手（进程内请求、agent 密钥），「只能用户本人答」的卡就会被助手代答，
+// 所以由这一层认完告诉它。来的请求自己带的同名头一律不算数。
+const ASSISTANT_HEADER = 'x-bridge-assistant';
+const ASSISTANT_LOGIN_HEADER = 'x-bridge-assistant-login';   // 是拿 agent 密钥登录的界面：照样拦，只是拒绝文案不同
+const STRIP_HEADERS = ['authorization', 'cookie', 'proxy-authorization', 'x-dimensio-family-call', ASSISTANT_HEADER, ASSISTANT_LOGIN_HEADER];
+export function upstreamRequest(reqHeaders, url, token = ADMIN_TOKEN, { assistant = false, keyLogin = false } = {}) {
   let search = url.search || '';
   if (url.searchParams?.has('token')) {
     const params = new URLSearchParams(url.search);
@@ -625,6 +630,8 @@ export function upstreamRequest(reqHeaders, url, token = ADMIN_TOKEN) {
   for (const h of STRIP_HEADERS) delete headers[h];
   delete headers[INTERNAL_TOKEN_HEADER];
   headers[INTERNAL_TOKEN_HEADER] = token;
+  if (assistant) headers[ASSISTANT_HEADER] = '1';
+  if (assistant && keyLogin) headers[ASSISTANT_LOGIN_HEADER] = '1';
   return { path: url.pathname.slice(PREFIX.length) + search, headers };
 }
 
@@ -636,8 +643,8 @@ const FAMILY_CALL_HEADER = 'x-dimensio-family-call';
 // routine / routine-status：定时任务用 dimensio 跑（核心 runtime/routines-runner.mjs；harness 那边是 routine-runs.ts）——同一把令牌、同一个头
 // stop / config：协作第 3 期 S5c（停 bridge 那边父会话开的 dimensio 子会话；推协作配置，见 ../collab.mjs）
 // configure：老 harness 上改模型 / 推理强度（../collab-manage.mjs 的退路）；manage：管会话——看设置、改设置、改名 / 归档 / 删除 /
-// 压缩 / 回退 / 替它答卡、读最近几条消息（../collab-manage.mjs）
-const FAMILY_OPS = new Set(['spawn', 'deliver', 'state', 'info', 'routine', 'routine-status', 'stop', 'config', 'configure', 'manage']);
+// 压缩 / 回退 / 替它答卡、读最近几条消息（../collab-manage.mjs）；gone：bridge 这边的一个会话删了（../collab.mjs peerGone）
+const FAMILY_OPS = new Set(['spawn', 'deliver', 'state', 'info', 'routine', 'routine-status', 'stop', 'config', 'configure', 'manage', 'gone']);
 export async function familyCall(ctx, op, body, timeoutMs = 30_000) {
   if (!FAMILY_OPS.has(op)) throw new Error('unknown family op: ' + op);
   if (!agentEnabled('dimensio') || !ctx || !ctx.allowDimensio) throw new Error(noAccess(ctx, 'dimensio 没开，或这个账号没有 dimensio'));
@@ -696,7 +703,7 @@ export function dispatchChanged(ctx) {
 export function registerHarnessRoutes(router, { identify }) {
   router.use(async (req, res, url) => {
     if (url.pathname !== PREFIX && !url.pathname.startsWith(PREFIX + '/')) return; // not ours
-    if (HARNESS_VERSION_PATH_RE.test(url.pathname)) return;        // 设置 › 运行组件的接口，核心自己接（见 harness-version/common.mjs）
+    if (HARNESS_VERSION_PATH_RE.test(url.pathname)) return;        // 「运行组件」一节的接口，核心自己接（见 harness-version/common.mjs）
     // dimensio 这个 agent 关着（设置「Agent」页）：一律 403，不拉起 harness 进程。
     if (!agentEnabled('dimensio')) {
       res.writeHead(403, { 'Content-Type': 'application/json' });

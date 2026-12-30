@@ -3,7 +3,8 @@
 //
 //   POST /api/share         （登录鉴权）body { path, ttlSeconds? | ttlHours?, password?, maxDownloads?, inline?, ws? }
 //        → { ok, token, name, size, mime, path:'/s/<token>', url?, expiresAt, maxDownloads?, locked }
-//   GET|HEAD /s/<token>     （公开）文件字节：Content-Type / Content-Length / Content-Disposition，支持 Range
+//   GET|HEAD /s/<token>     （公开）文件字节：Content-Type / Content-Length / Content-Disposition，支持 Range；
+//        带 ETag / Last-Modified，认 If-Range 与 If-None-Match
 //   GET  /api/share/list    （登录鉴权）自己铸的 /s/ 直链与 /w/ 分享空间；主机带 all=1 看全部
 //   POST /api/share/revoke  （登录鉴权）body { token } → 作废一条 /s/ 或 /w/，之后立即 404
 //
@@ -16,7 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { requireCtx } from '../runtime/identity.mjs';
 import { readBody } from '../runtime/body.mjs';
-import { mimeType, streamFile, parseByteRange } from '../runtime/http-file.mjs';
+import { mimeType, streamFile, fileEtag, isNotModified, effectiveRange, validatorHeaders } from '../runtime/http-file.mjs';
 import { shareOrigin } from '../config/index.mjs';
 import { can } from '../runtime/principal.mjs';
 import { makePwRec, checkPw, allowAttempt, clearAttempts, gateHtml, goneHtml, pageLang } from './share-gate.mjs';
@@ -187,20 +188,25 @@ async function handleServe(req, res, url) {
     // HEAD 不读文件、不计次：外部服务常先探一下类型和大小。次数已用完（只剩续传窗口）就按已失效回
     if (links.isClosing(rec)) return gone(res, 410);
     res.writeHead(200, {
-      ...headers, 'Content-Type': ct, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=30',
+      ...headers, ...validatorHeaders(st), 'Content-Type': ct, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=30',
       'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(rec.name)}`,
     });
     res.end();
     return;
   }
-  const range = parseByteRange(req.headers.range, st.size);
-  if (!range?.unsatisfiable && !links.admit(rec, range ? range.start : 0, clientOf(req))) return gone(res, 410);
+  // 只有真会发出字节的请求才计次：304、416 都不发。起点要按生效的区间算——If-Range 对不上时发的是整份，
+  // 照请求里的 Range 当续段放行，拿过一次的人就能用对不上的 If-Range 反复取整份
+  if (!isNotModified(req, fileEtag(st))) {
+    const range = effectiveRange(req, st);
+    if (!range?.unsatisfiable && !links.admit(rec, range ? range.start : 0, clientOf(req))) return gone(res, 410);
+  }
   streamFile(req, res, hit.real, {
     stat: st,
     contentType: ct,
     cacheControl: 'private, max-age=30',
     highWaterMark: 1 << 20,
     headers,
+    validators: true,
     downloadName: rec.name,
     download,
   });

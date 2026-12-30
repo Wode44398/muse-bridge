@@ -23,7 +23,7 @@ const { tryStartGen, clearCurrentGenIfMatches } = await import('../runtime/gen.m
 const { pathKey } = await import('../collab/paths.mjs');
 const { contextFor } = await import('../runtime/identity.mjs');
 const { newCall, updateCall, flushCallsNow } = await import('../collab/calls.mjs');
-const { addLink } = await import('../runtime/session-family.mjs');
+const { addLink, familyLink } = await import('../runtime/session-family.mjs');
 const { postNotice } = await import('../runtime/notices.mjs');
 const { busSubscribe } = await import('../runtime/bus.mjs');
 const seenMod = await import('../collab/seen.mjs');
@@ -206,6 +206,23 @@ test('GET /api/collab/family：一端是这一家的父子关系 + 收件箱条�
   assert.deepEqual((await get('/api/collab/family?agent=claude', 'bob')).json.links, []);
 });
 
+test('POST /api/collab/family/remove：把一个会话移出会话树（不查它还在不在）；不在自己树里的 404；快照 403；缺 id 400', async () => {
+  const a = ctxOf('alice');
+  addLink(a, SB, { parent: SA, title: '子会话' });
+  addLink(a, SC, { parent: SB, title: '孙会话' });
+  const rm = (who, body) => call('POST', '/api/collab/family/remove', who, body);
+  assert.equal((await rm('snap', { id: SB })).status, 403);
+  assert.equal((await rm('alice', {})).status, 400);
+  const bob = await rm('bob', { id: SB });
+  assert.deepEqual([bob.status, bob.json], [404, { error: '会话树中没有此会话' }], '别人的会话');
+  assert.ok(familyLink(a, SB));
+  const ok = await rm('alice', { id: SB });
+  assert.deepEqual([ok.status, ok.json], [200, { ok: true }]);
+  assert.equal(familyLink(a, SB), null);
+  assert.equal(familyLink(a, SC).parent, SB, '它名下的不动');
+  assert.equal((await rm('alice', { id: SB })).status, 404);
+});
+
 test('「看过」POST /api/collab/seen：最近结局 unread 变 false（留在列表里）；新的结局重新未读；按账号隔离；快照 403；格式不对 400', async () => {
   const a = ctxOf('alice');
   const S1 = 'dddddddd-0000-4000-8000-00000000d004', S2 = 'eeeeeeee-0000-4000-8000-00000000e005';
@@ -324,6 +341,14 @@ test('工作组接口：甲的组乙看不到；插件沙箱 403；用户写看�
     assert.equal(o.json.groups[0].spaceKey, spaceWs.key);
     assert.equal(list.json.groups[0].spaceKey, spaceWs.key, '完整列表那份也带');
   } finally { clearCurrentGenIfMatches('u:alice', g); }
+  // 即使按 UTF-8 已超过 64 KiB，仍须走到字段校验，不能在读请求时丢掉。
+  const goal = '甲'.repeat(31995) + '\n  乙末';
+  assert.equal((await call('POST', '/api/collab/group', 'alice', { path: space, goal, agent: 'codex' })).status, 403);
+  for (const url of ['/api/collab/group/set', '/api/collab/board']) {
+    assert.equal((await call('POST', url, 'alice', { group: gid, goal })).status, 200);
+    assert.equal((await call('POST', url, 'alice', { group: gid, goal: goal + '超' })).status, 400);
+    assert.equal((await get('/api/collab/board?group=' + gid, 'alice')).json.board.goal, goal);
+  }
   // 改组（归档）：默认列表里没了，archived=1 才列
   const allRev0 = (await get('/api/collab/overview', 'alice')).json.groupsAllRev;
   assert.equal((await get('/api/collab/overview', 'alice')).json.groupsAllRev, allRev0, '没变化：号不动');

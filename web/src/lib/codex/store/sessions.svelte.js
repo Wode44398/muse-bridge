@@ -2,11 +2,13 @@
 
 import { tr, t } from '../../i18n.js';
 import { codexApi } from '../api.js';
-import { joinAskReplies, mergeHistory } from '../turns.js';
+import { joinTurns, mergeHistory, replayed } from '../turns.js';
 import { codex, NEW, threadOf, blankThread, sessionMeta } from './state.svelte.js';
 import { restoreSelection, loadUsage } from './catalog.svelte.js';
 import { prewarm } from './warm.js';
+import { codexPresets } from '../promptPresets.svelte.js';
 import { attachIfLive } from './run.svelte.js';   // 互相引用：只在调用时取，加载顺序无碍
+import { catchUp, requestSync } from './sync.js';
 import { noticeSessionSeen } from '../../notices.svelte.js';
 
 export const errText = (e, fallback) => tr(e?.body?.error || e?.body?.message || (typeof e?.body === 'string' ? e.body : '') || e?.message) || fallback || t('操作失败');
@@ -18,6 +20,7 @@ export async function refreshSessions() {
     codex.projects = p?.projects || [];
     codex.host = p?.host || codex.host;
     codex.listError = '';
+    catchUp();
   } catch (e) {
     codex.listError = errText(e, t('无法读取对话列表'));
   }
@@ -108,6 +111,7 @@ export function goHistory(step) {
 }
 
 export function newThread({ projectId, fromHistory = false } = {}) {
+  codexPresets.resetPresetDraft();
   selectProject(projectId);
   const th = codex.threads[NEW];
   // 新线程那份里如果还挂着一轮没认领到 id 的在跑，别清掉它
@@ -132,7 +136,7 @@ export async function openThread(id, { fromHistory = false } = {}) {
   prewarm();
   // 在跑的轮已经在缓存里一路收着事件：别拿历史盖掉它；但如果这条线程之前是进页 resumeAll 接上的、还没读过历史前几轮，补读并插在当前轮前面
   restoreSelection(th);
-  if (th.loaded) { loadUsage(); return; }
+  if (th.loaded) { loadUsage(); requestSync(0); return; }
   if (th.turns.some((x) => x.live)) {
     loadUsage();
     loadHistoryBeforeLive(id);
@@ -152,27 +156,51 @@ async function loadHistoryBeforeLive(id) {
       codexApi.turns(id).catch(() => null),
     ]);
     if (th.loaded) return;
-    const liveIdx = th.turns.findIndex((x) => x.live);
-    if (liveIdx < 0) return;
-    const liveTurn = th.turns[liveIdx];
-    const raw = Array.isArray(h?.turns) ? [...h.turns].reverse() : [];
-    th.messages = s?.messages || [];
-    const merged = mergeHistory(raw, th.messages);
-    const past = merged.filter((entry) => entry.status !== 'exec' && (!liveTurn.id || entry.id !== liveTurn.id));
-    if (past.length) th.turns = [...past, ...th.turns.slice(liveIdx)];
-    th.cursor = h?.nextCursor || null;
-    th.projectId = s?.projectId || th.projectId;
-    th.workspacePath = s?.workspacePath || '';
-    th.accountId = s?.accountId || th.accountId;
-    // 在跑的轮已经从 session 事件拿到本轮设置，历史只记到上轮结束。
-    if (!th.last?.model) th.last = { ...s?.last, ...th.last };
-    th.ctx = ctxOf(s?.contextUsage) || th.ctx;
-    th.loaded = true;
-    if (codex.sessionId === id) { restoreSelection(th); loadUsage(); }
+    landBeforeLive(id, th, s, h);
   } catch {} finally {
     th.loading = false;
   }
 }
+
+/** 历史放到在跑的那一轮前面。没有在跑的轮返回 false。 */
+function landBeforeLive(id, th, s, h) {
+  const liveIdx = th.turns.findIndex((x) => x.live);
+  if (liveIdx < 0) return false;
+  const liveTurn = th.turns[liveIdx];
+  const raw = Array.isArray(h?.turns) ? [...h.turns].reverse() : [];
+  th.messages = s?.messages || [];
+  const merged = keepRows(h, mergeHistory(raw, th.messages), th.turns);
+  const past = merged.filter((entry) => entry.status !== 'exec' && !replayed(liveTurn, entry));
+  if (past.length) th.turns = [...withUnsent(past, th.turns.slice(0, liveIdx)), ...th.turns.slice(liveIdx)];
+  th.cursor = h?.nextCursor || null;
+  th.projectId = s?.projectId || th.projectId;
+  th.workspacePath = s?.workspacePath || '';
+  th.accountId = s?.accountId || th.accountId;
+  // 在跑的轮已经从 session 事件拿到本轮设置，历史只记到上轮结束。
+  if (!th.last?.model) th.last = { ...s?.last, ...th.last };
+  th.ctx ||= ctxOf(s?.contextUsage);
+  th.loaded = true;
+  if (codex.sessionId === id) { restoreSelection(th); loadUsage(); }
+  return true;
+}
+
+// 没发出去的话只在这台设备上有，重读历史不能把它抹掉（输入框那时已经清空了）：按时间插回原来的位置。
+// 历史里之后又有同样一句的（重试成功了、其实发到了、侧车里记着）不留。两边时钟可能差几秒；侧车退回来的轮没有时间，同文就算
+const SKEW_MS = 10_000;
+const sameSaid = (a, b) => a.text === b.text && (!!a.text || a.attachments.length === b.attachments.length);
+function withUnsent(history, local) {
+  const out = [...history];
+  for (const x of local) {
+    if (x.id || x.live || !(x.error || x.lost) || !(x.user?.text || x.user?.attachments?.length)) continue;
+    if (history.some((y) => sameSaid(y.user, x.user) && (!y.startedAt || y.startedAt >= x.startedAt - SKEW_MS))) continue;
+    const i = out.findIndex((y) => y.startedAt > x.startedAt);
+    out.splice(i < 0 ? out.length : i, 0, x);
+  }
+  return out;
+}
+
+/** 历史接口没读到时 mergeHistory 退回侧车，只有问答：这台设备上已经有工作记录的那几轮用自己的。 */
+const keepRows = (h, turns, local) => (h ? turns : turns.map((x) => (x.id && local.find((y) => y.id === x.id && !y.lost)) || x));
 
 // 快速切回同一个线程时，旧请求即使最后返回，也不能覆盖新快照。
 const historyLoads = new WeakMap();
@@ -189,11 +217,12 @@ export async function loadThread(id, { follow = true } = {}) {
       codexApi.session(id),
       codexApi.turns(id).catch(() => null),
     ]);
-    // 等的这一会儿里这条线程自己开跑了（别的设备、续跑）：不拿历史盖
-    if (historyLoads.get(th) !== request || th.turns.some((x) => x.live)) return;
+    if (historyLoads.get(th) !== request) return;
+    // 等的这一会儿里这条线程自己开跑了（别的设备、续跑）：不拿历史盖，只补在它前面
+    if (landBeforeLive(id, th, s, h)) return;
     const raw = Array.isArray(h?.turns) ? [...h.turns].reverse() : [];
     th.messages = s?.messages || [];
-    th.turns = mergeHistory(raw, th.messages);
+    th.turns = withUnsent(keepRows(h, mergeHistory(raw, th.messages), th.turns), th.turns);
     th.cursor = h?.nextCursor || null;
     th.projectId = s?.projectId || th.projectId;
     th.workspacePath = s?.workspacePath || '';
@@ -204,7 +233,7 @@ export async function loadThread(id, { follow = true } = {}) {
     th.ctx = ctxOf(s?.contextUsage);
     th.loaded = true;
     if (codex.sessionId === id) { restoreSelection(th); loadUsage(); }
-    attachIfLive(id);
+    if (follow) attachIfLive(id);
   } catch (e) {
     if (historyLoads.get(th) === request) th.error = errText(e, t('无法打开对话'));
   } finally {
@@ -223,7 +252,7 @@ export async function loadOlder(id) {
   try {
     const h = await codexApi.turns(id, { cursor: th.cursor });
     const older = mergeHistory([...(h?.turns || [])].reverse(), th.messages || []);
-    th.turns = joinAskReplies([...older, ...th.turns]);
+    th.turns = joinTurns([...older, ...th.turns]);
     th.cursor = h?.nextCursor || null;
   } catch {} finally { th.loading = false; }
 }

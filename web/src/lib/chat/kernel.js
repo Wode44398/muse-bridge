@@ -53,7 +53,9 @@ import { promoteComposerDraft, syncComposerDraftKey } from '../composerDrafts.sv
 import { prefillComposer, composerHasDraft } from '../composerBridge.svelte.js';   // 插话最终没发出去：原文放回输入栏
 // 权限模式 / 逐次审批卡 / 计划审批卡（2026-10-20）：帧处理与状态都在 permissions.svelte.js，这里只转发
 import { permOnFinish, draftPermissionMode, draftShape, setDraftShape, resetPermDraft, steerWhileWaiting } from '../permissions.svelte.js';
+import { draftPreset, draftNarrow, resetPresetDraft, notePresetSent, presetSettled } from '../promptPresets.svelte.js';
 import { t as tt, tr } from '../i18n.js';   // 本文件的 t 是工具行/任务局部变量，翻译函数取别名 tt
+import { noteLarge } from './largeSession.svelte.js';   // 会话记录过大的提示（输入框上方的横条）
 import { noteSessionArchived } from '../sessionArchive.svelte.js';   // 单条加载带回的归档态（「此会话已归档」横条）
 import { narrowViewport } from '../widgetSeg.js';   // 对话内嵌交互图表（widget_* 帧 → widget 段；窄屏按手机宽度出图）
 import { devices, thisDeviceId } from '../devices.svelte.js';   // 用户的电脑（设备）：发消息带上本机设备 id / 新会话选的电脑
@@ -464,6 +466,7 @@ async function reconcileFromTranscript(sid) {
   try {
     const data = await timed('reconcile', api.session(sid), 12_000);
     if (ep !== kernelEpoch || sid !== session.id) return 'stale';
+    noteLarge(sid, data);
     const msgs = toUiMessages(data.messages || [], sid);
     if (msgs.length < minLen) return 'behind';   // 落盘慢半拍：这份还不完整，别记指纹
     mergeMessages(msgs);
@@ -484,6 +487,7 @@ async function freshen(sid) {
   try {
     const data = await timed('freshen', api.session(sid, _fp.get(sid)), 12_000);
     if (gen !== loadGen || sid !== session.id || session.busy || live) return;
+    noteLarge(sid, data);
     noteFp(sid, data);
     if (data.unchanged) return;   // 服务端定论：这一份跟你手里的一模一样
     const msgs = toUiMessages(data.messages || [], sid);
@@ -525,6 +529,7 @@ async function gapFill(sid, tries = 0, data = null) {
     // 手头那份只有读到了这一轮的内容，才说明前面几轮都已写完；否则重取
     let d = data && (data.messages || []).some((x) => x.ts >= from) ? data : null;
     if (!d) d = await timed('gap', api.session(sid, _fp.get(sid)), 15_000);
+    noteLarge(sid, d);
     if (d.unchanged) return;
     if (here() !== m) { if (here()) scheduleGapFill(sid); return; }   // 途中换了一轮：按新的一轮重来
     const raw = d.messages || [];
@@ -884,6 +889,7 @@ function reallySend(t, atts, handoff = false) {
   const params = chatParams(t, atts);
   markOutputStyleSent(params.outputStyle);   // 新会话随第一条带的输出风格：id 回来后转记成这个会话的覆盖（lib/outputStyle）
   if (session.id) delete status.suggestions[session.id];   // 这一轮开跑，上一条输入建议随之作废
+  notePresetSent(session.id);
   openChatStream(params, m);
 }
 
@@ -920,10 +926,10 @@ function chatParams(t, atts) {
   // 和原来粘性的 fast 开关一样，不支持的模型服务端不发、会话偏好里记的档不清。fast: true 给只认它的老服务端
   if (settings.speed === 'fast' || settings.speed === 'ultrafast') { params.speed = settings.speed; params.fast = true; }
   if (settings.research) params.research = true;
-  // 输入建议：开关开着才让服务端生成（定局后 CLI 预测下一句）。自 2026-10-20 起两项都以服务端设置为准
+  // 输入建议：开关开着才让服务端生成（定局后 CLI 预测下一句）。自 2026-10-20 起以服务端设置为准
   //（claudeCs），这里照带只为与老服务端兼容；新服务端改过的值盖过请求体。
+  // 自动压缩点不带：服务端设置回到默认时没有值可盖，这台设备（或自动续跑记下的旧请求体）里过时的压缩点会被当真。
   if (claudeCs.values.promptSuggestions !== false) params.suggest = true;
-  if (claudeCs.values.compactFrac) params.compactFrac = claudeCs.values.compactFrac;   // 自动压缩点（用量弹层滑块）
   // 新会话在加号菜单里单独选了输出风格：随第一条带上，服务端记进这个会话的 chat-prefs（lib/outputStyle）
   if (!session.id && pendingOutputStyle()) params.outputStyle = pendingOutputStyle();
   // 权限模式：只有新会话带草稿里选的（续聊用会话自己的记忆，见 src/runtime/permissions.mjs）
@@ -931,11 +937,19 @@ function chatParams(t, atts) {
   // 项目模式：新对话草稿里选了「项目」——这条对话是协调者（预热也带上，起的就是协调者版 CLI）；
   // 选了插件的运行模式（'mode:…'）同样随第一条带上，服务端不给它备预热
   if (!session.id && draftShape()) params.shape = draftShape();
+  // 系统提示词预设：草稿里点名选过才带，没选由服务端按文件夹指派的来；项目与插件运行模式不归它管
+  else if (!session.id && draftPreset()) params.promptPreset = draftPreset();
   // 转成项目（convertToProject）：首条真消息带上原会话 id，服务端在前面附一张「原会话」卡；预热（没有正文）不带、也不消费
   if (!session.id && t && fromSessionNext && draftShape() === 'project') { params.fromSession = fromSessionNext; fromSessionNext = null; }
   params.autoRetry = true;   // 声明：号池撞墙被自动换号时本端会自己重发（见 scheduleAutoRetry）
   if (atts.length) params.attachments = atts.map((a) => a.path).filter(Boolean);
   return params;
+}
+
+/** 新对话的预计占用由哪几项决定（lib/claudeDraftContext）：和真发出去时带的同一份 */
+export function draftContextParams() {
+  const { claudeProjectId, model, promptPreset, shape } = chatParams('', []);
+  return { claudeProjectId, model, promptPreset, shape };
 }
 
 // 新会话预热：「新对话」输入框获得焦点 / 开始打字时调。服务端按同一套选项提前起好 CLI（约 300MB，
@@ -948,6 +962,7 @@ export function prewarmNewChat() {
   delete params.message;
   if (params.worktree) return;   // worktree 新会话要先切目录，cwd 事先不知道
   if (String(params.shape || '').startsWith('mode:')) return;   // 插件运行模式（净室）不备预热：启动参数要等第一条消息时由插件现给
+  if (!params.shape && draftNarrow()) return;   // 预设收窄了工具：同一套净室，也不备
   const key = JSON.stringify(params);
   if (key === lastPrewarm.key && Date.now() - lastPrewarm.at < 60_000) return;
   lastPrewarm = { key, at: Date.now() };
@@ -964,6 +979,8 @@ export function prewarmNewChat() {
 async function openChatStream(params, m) {
   const ep = kernelEpoch;
   pendingSend = true;
+  const settled = presetSettled(session.id);
+  if (settled) { await settled; if (m.__stopped) return; }   // 刚换了预设：等服务端认下。等的时候按了停就不发，切走了照发
   const ctrl = new AbortController();
   const attempt = linkAbort(ctrl.signal);
   let res;
@@ -1080,6 +1097,7 @@ export function newConversation(projectId) {
   session.pendingQid = null;
   session.projectId = projectId || null;  // 项目上下文：首轮拿到会话 id 时上报归属
   resetPermDraft();                 // 权限模式草稿回到「跟文件夹默认」
+  resetPresetDraft();               // 提示词预设同样
   rememberSession(null);
   applyPrefs(lastPrefs());          // 新对话选择器 = 最近一次的选择（而不是沿用刚看的会话的）
   ui.view = 'greeting';
@@ -1151,6 +1169,7 @@ export async function loadSession(id, opts) {
     got = data;
     projId = data.projectId || null;   // 会话归属（=工作空间/项目）：服务端按 transcript 所在目录判的真值
     noteSessionArchived(id, data);   // 冷启动恢复 / 助手 open_session 打开的已归档会话也认得出
+    noteLarge(id, data);
     if (data.wt && data.wt.cwd) sessionWt[id] = data.wt;
     let raw = data.messages || [];
     if (before) raw = raw.filter((x) => !x.ts || x.ts < before);
@@ -1297,7 +1316,6 @@ function steerParams(t, atts, priority) {
   if (settings.speed === 'fast' || settings.speed === 'ultrafast') { params.speed = settings.speed; params.fast = true; }
   if (settings.research) params.research = true;
   if (claudeCs.values.promptSuggestions !== false) params.suggest = true;
-  if (claudeCs.values.compactFrac) params.compactFrac = claudeCs.values.compactFrac;
   if (atts.length) params.attachments = atts.map((a) => a.path).filter(Boolean);
   return params;
 }

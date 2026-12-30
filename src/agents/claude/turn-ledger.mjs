@@ -1,3 +1,4 @@
+import { inBackground } from '../../runtime/background-session.mjs';
 import { genFinish, retireGen } from '../../runtime/gen.mjs';
 import { busPublish } from '../../runtime/bus.mjs';
 import { ranByAdmin } from '../../runtime/principal.mjs';
@@ -34,6 +35,8 @@ export const MAX_PARALLEL_CHATS = (() => {
 // 一个 gen = 界面上的【一轮】（一条用户消息 + 它的回答）；一次 query（一个 CLI 进程）通常只有一轮，
 // 挂起接力时一个进程会先后承载好几轮——gen 随之换新（见 gen.handoff），abort 仍是整个进程的。
 export function newGen(run, userText, src, sid, atts) {
+  let markReady;
+  const ready = new Promise((r) => { markReady = r; });
   return ({
     sessionId: sid || null,
     userText,
@@ -48,6 +51,9 @@ export function newGen(run, userText, src, sid, atts) {
     billed: !!(run.plan && run.plan.billTo && !run.plan.selfPaid),   // 花的是服主的，而且开跑前过了额度闸（member-accounts/lease.mjs）
     startedAt: Date.now(), // boundary for reattach: transcript msgs at/after this belong to this in-flight turn
     settled: new Promise((r) => { run.settleGen = r; }),
+    // 控制口挂好了（armGen）。登记在跑到挂上控制口之间要清理会话记录、读费用起点，大会话可到几秒；
+    // 这期间来的插话等 ready / settled 哪个先到，不能把「口子还没挂上」当成「没在跑」。
+    ready, markReady,
     // 协作在跑表（src/collab/claude-driver.mjs）：这一轮的工作目录，与一个现取本体状态的探针（悬停 / 型号 / 后台任务电平）。
     // 只是挂个引用，热路径上不做任何事；最近一步由 frames.mjs 经 collab/step.mjs 记到 collabStep 上。
     collabCwd: (run.plan && run.plan.ctx && run.plan.ctx.cwd) || '',
@@ -88,6 +94,9 @@ export function announceStart(run) {
     dataDir: ctx.dataDir || '',
     replay: run.limitReplay || null,
     resume: Number(run.limitReplay && run.limitReplay.body && run.limitReplay.body.restartResume) || 0,
+    // 服务端自己发的「继续」（额度重置、断网、重启之后）和空闲压缩：没送达时不能请人「重新发送」一条他没发过的消息。
+    // 定时任务也是自动开跑的，但它有自己的内容，没送达就是没送达
+    auto: !!run.gen.autoTurn && run.gen.family?.origin?.kind !== 'routine',
     // 这一轮是哪些会话派的（会话协作）：重启后自动续跑时接上，续跑那一轮照「父会话派的」汇报并唤醒父会话，
     // 不再被当成「用户在子会话里自己聊的一轮」只留一条不唤醒的安静通报（12-13 相机线那次）。闭包按 run.gen 现取：接力换了 gen 也取新的
     familyProbe: () => turnFamilyOf(run.gen),
@@ -98,6 +107,7 @@ export function announceStart(run) {
     userText: run.gen.userText || '',
     startedAt: run.gen.startedAt,
     source: run.gen.source || null,
+    ...(inBackground(ctx, run.gen.sessionId) ? { background: true } : {}),   // 后台会话：侧栏不插行，也不必整表重拉
     // 新会话（不是续聊）：侧栏收到这一帧就地插一行，不等 transcript 落盘后的整表重拉（那要晚好几秒）。
     // projectId = 它落在哪个项目（缺省项目不带）；parentId = 派生它的父会话（子会话直接挂到父行下面）。
     ...(sessionId ? {} : {

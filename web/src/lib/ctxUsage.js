@@ -44,6 +44,28 @@ export function fmtResetAt(ms) {
   return t('周{day} {time} 重置', { day, time });
 }
 
+// CLI 在离窗口还有多少时自动压缩（实测 33k；服务端 runtime/ctx-usage.mjs 的 COMPACT_GAP 同一个数）。
+const COMPACT_GAP = 33_000;
+
+/**
+ * 压缩点滑块与「距自动压缩还有…」按哪个窗口、哪个默认点算：{ max, at, on }，算不出回 null。
+ * 有占用明细按 CLI 报的来；没有明细（头一轮就停下、或存得太久被清掉的会话）只要知道窗口大小就照常能调。
+ * 上一轮若带了 autoCompactWindow，threshold 是按那个窗口算的，预留要用它（autocompact.window）去减，别把覆盖值当成默认。
+ */
+export function compactBasis(usage, row) {
+  if (!usage) {
+    const max = Number(row?.total) || 0;
+    return max > COMPACT_GAP ? { max, at: max - COMPACT_GAP, on: true } : null;
+  }
+  const max = Number(usage.max) || 0;
+  if (!max) return null;
+  const ac = usage.autocompact || {};
+  const th = Number(ac.threshold) || 0, win = Number(ac.window) || max;
+  const buf = (usage.categories || []).find(isBuffer)?.tokens || 0;
+  const at = th > 0 && th < win ? max - (win - th) : buf > 0 && buf < max ? max - buf : 0;
+  return { max, at, on: ac.enabled !== false };
+}
+
 const isFree = (c) => c.kind === 'free';
 const isBuffer = (c) => c.kind === 'buffer';
 const isDeferred = (c) => c.kind === 'deferred';

@@ -19,7 +19,7 @@
 #   3. 以服务用户装 npm 依赖、构建两套前端
 #   4. 第一次安装：生成访问令牌（config.json 只存它的哈希，明文只在这里显示一次——请当场存好），问一句「给谁用」
 #      并装好成员沙箱（系统服务，或带 --shared 的用户服务）：以后开给别人用时，每个成员的进程各自隔开
-#   5. 写 systemd 单元并启动（Restart=always：「服务器管理 › 运行与网络」的重启靠它拉起）
+#   5. 写 systemd 单元并启动（Restart=always：「设置 › 服务器 › 运行状况」的重启靠它拉起）
 #   6. 装运维命令 bridgectl（sudo bridgectl access / pair / show-token / invite / logs / update …）
 #   7. 打印访问地址，并在终端里出一张手机配对二维码（--no-pair 跳过）
 set -euo pipefail
@@ -38,7 +38,7 @@ usage() {
   --local-only        只听 127.0.0.1（系统服务的默认）：对外走隧道或反代，别把明文端口直接暴露到公网
   --quick-tunnel      公网访问用临时地址（trycloudflare，免注册；服务器每次重启地址会变）
   --tunnel-token T    公网访问用 Cloudflare 命名隧道（地址固定；服务器自己托管 cloudflared）
-                      两个隧道选项都不给：公网访问保持原样（默认关），装好后随时在「服务器管理」里开
+                      两个隧道选项都不给：公网访问保持原样（默认关），装好后随时在「设置 › 服务器 › 网络」里开
 
 位置与身份：
   --data DIR          数据目录（系统服务默认 /var/lib/bridge；用户服务默认 ~/.local/share/bridge/data）
@@ -48,7 +48,7 @@ usage() {
   --ref REF           克隆哪个分支 / 标签（默认 main；环境变量 BRIDGE_REF）
 
 其它：
-  --claude-token T    Claude 订阅令牌（claude setup-token 生成）；也可以装好后在「设置 › Claude › 订阅账号池」里加
+  --claude-token T    Claude 订阅令牌（claude setup-token 生成）；也可以装好后在「设置 › Claude Code › 账号」里加
   --no-browser        不装浏览器（agent 的浏览器工具、网页截图用不了；用户服务从不装浏览器，用你机器上已有的）
   --no-member-box     第一次安装时不启用成员沙箱（默认启用：装 bubblewrap、passt，需要时加一条 AppArmor 规则；
                       不启用时，完全信任的成员读得到服务器上所有人的数据与全部凭据）
@@ -321,7 +321,7 @@ main() {
     {
       echo "# The Bridge 服务环境（只有你 / root 可读）。改完：$( [ "$MODE" = system ] && echo 'systemctl restart bridge' || echo 'systemctl --user restart bridge')"
       if [ -f "$ENV_FILE" ]; then grep -vE "$drop" "$ENV_FILE" || true
-      elif [ -z "$CLAUDE_TOKEN" ]; then echo "# CLAUDE_CODE_OAUTH_TOKEN=（claude setup-token 生成的订阅令牌；也可以在「设置 › Claude › 订阅账号池」里加）"; fi
+      elif [ -z "$CLAUDE_TOKEN" ]; then echo "# CLAUDE_CODE_OAUTH_TOKEN=（claude setup-token 生成的订阅令牌；也可以在「设置 › Claude Code › 账号」里加）"; fi
       [ -z "$CLAUDE_TOKEN" ] || echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_TOKEN"
       printf '%s' "$PROXY_LINES"
     } > "$ENV_FILE.new"
@@ -337,7 +337,7 @@ main() {
   # 重跑时换 Claude 令牌：号池上线后服务端只认号池里的激活号（环境变量里的只在第一次启动时播种号池），
   # 所以已有配置时顺手写进号池（令牌经 stdin 交给 set-auth，不出现在进程参数里）。
   if [ -n "$CLAUDE_TOKEN" ] && [ "$FIRST" = 0 ]; then
-    printf '%s' "$CLAUDE_TOKEN" | as_svc env BRIDGE_DATA_ROOT="$DATA" "$NODE_BIN" src/set-auth.mjs - || warn "写入账号池失败：装好后到「设置 › Claude › 订阅账号池」里加"
+    printf '%s' "$CLAUDE_TOKEN" | as_svc env BRIDGE_DATA_ROOT="$DATA" "$NODE_BIN" src/set-auth.mjs - || warn "写入账号池失败：装好后到「设置 › Claude Code › 账号」里加"
   fi
 
   # ── 公网访问（服务端自己托管 cloudflared，见 src/runtime/public-access.mjs）────────────────
@@ -391,8 +391,8 @@ DONE
 DONE
   fi
   [ "$BOX_ON" = 0 ] || echo "   成员沙箱  $(member_box_line)"
-  if [ -n "$quick_url" ]; then echo "   公网      $quick_url（临时地址：服务器每次重启都会变，当前地址看「服务器管理 › 运行与网络 › 公网访问」）"
-  elif [ "$QUICK_TUNNEL" = 1 ]; then echo '   公网      临时地址还在申请：稍后看「服务器管理 › 运行与网络 › 公网访问」'
+  if [ -n "$quick_url" ]; then echo "   公网      $quick_url（临时地址：服务器每次重启都会变，当前地址看「设置 › 服务器 › 网络 › 公网访问」）"
+  elif [ "$QUICK_TUNNEL" = 1 ]; then echo '   公网      临时地址还在申请：稍后看「设置 › 服务器 › 网络 › 公网访问」'
   elif [ -n "$TUNNEL_TOKEN" ]; then echo "   公网      Cloudflare 命名隧道（服务器托管）：在 Cloudflare 后台给隧道加 Public Hostname，服务填 http://localhost:$PORT"
   fi
   echo "────────────────────────────────────────────────────────────────────"
@@ -409,7 +409,7 @@ DONE
         echo "  · 公网临时地址：重跑本脚本加 --quick-tunnel（或 --tunnel-token <Cloudflare 隧道令牌>，地址固定）"
         echo "  · 同一个 Wi-Fi 里直连：重跑本脚本加 --lan（明文 http，只在自己家里的网络用）"
         echo "  · 已有反向代理 / 域名：自己电脑上 ssh -L $PORT:127.0.0.1:$PORT 登录这台服务器，浏览器开 http://127.0.0.1:$PORT"
-        echo "    用访问令牌登录，在「服务器管理 › 运行与网络 › 公网访问」里填公网地址"
+        echo "    用访问令牌登录，在「设置 › 服务器 › 网络 › 公网访问」里填公网地址"
         echo "  （重跑不动数据、令牌与账号。）"
       elif [ -n "$TOKEN_OUT" ]; then
         echo
@@ -418,7 +418,7 @@ DONE
       else
         # 重跑（令牌早就生成过、这里没有明文）：不占着终端等人扫码，只提一句——bridgectl pair 在本机用主机密钥就能出码
         echo
-        echo "手机配对：$CTL_HINT pair（终端里出二维码）；或用访问令牌登录网页后在「设置 › 关于 › 添加设备」里出码。"
+        echo "手机配对：$CTL_HINT pair（终端里出二维码）；或用访问令牌登录网页后在「设置 › 我的设备 › 添加设备」里出码。"
       fi
     fi
   fi
@@ -711,7 +711,7 @@ do_update() {
   rm -rf "\$T"
   [ "\$RC" = 0 ] || { echo "更新没成功（见上面的输出），服务没有重启。" >&2; exit "\$RC"; }
   case "\$RES" in *=unchanged*) echo "已经是最新，服务没有重启。"; exit 0 ;; esac
-  if [ "\$NR" = 1 ]; then echo "没有重启：到「服务器管理 › 运行与网络」点「空闲时重启」（或 sudo bridgectl restart）"; exit 0; fi
+  if [ "\$NR" = 1 ]; then echo "没有重启：到「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」（或 sudo bridgectl restart）"; exit 0; fi
   $sc restart bridge || exit 1
   echo "已重启：sudo bridgectl status"
   exit 0
@@ -747,7 +747,7 @@ run_ctl() { "$CTL_PATH" "$@"; }
 
 configure_tunnel() {
   # 只在给了 --tunnel-token / --quick-tunnel 时动；令牌写进数据目录的 public-access.json（0600，归服务用户），
-  # 服务端启动时按它拉起 cloudflared、探活、断了自愈，「服务器管理 › 运行与网络 › 公网访问」随时能改。
+  # 服务端启动时按它拉起 cloudflared、探活、断了自愈，「设置 › 服务器 › 网络 › 公网访问」随时能改。
   local PA_MODE=quick PA_TOKEN=""
   if [ -n "$TUNNEL_TOKEN" ]; then
     PA_MODE=token

@@ -25,6 +25,7 @@ import { allCalls } from '../calls.mjs';
 import { spaceFor, collabPolicy, readSpaces } from '../spaces.mjs';
 import { getDriver } from '../drivers.mjs';
 import { samePath, wsKey } from '../paths.mjs';
+import { needsOf } from '../need.mjs';
 import { assignWorkspaces, pathRoots } from '../workspaces.mjs';
 import { recordsRaw, recordById, storeRev, onGroupsChange, refOf, groupIdFor } from './store.mjs';
 import { projectInfo, isProjectPlanner } from './project.mjs';
@@ -361,7 +362,7 @@ function liveOf(ctx, agent, sid) {
 function titleOf(ctx, agent, sid, opts) {
   try { const t = getDriver(agent)?.title?.(ctx, sid, opts); return typeof t === 'string' ? t.slice(0, 120) : ''; } catch { return ''; }
 }
-// 组的目标怎么显示：用户或规划者明确写下的照原样（≤ 200 字）；没人写过（goalBy 为空）时用记下的或规划者会话的标题，
+// 组的目标怎么显示：用户或规划者明确写下的照原样；没人写过（goalBy 为空）时用记下的或规划者会话的标题，
 // 截到 40 字——会话刚开时标题还是用户第一句话的原文，可能很长
 export const TITLE_GOAL_MAX = 40;
 export function clipTitle(t, n = TITLE_GOAL_MAX) {
@@ -376,6 +377,8 @@ export function displayGoal(rec, plannerTitle = '') {
 function tasksOf(ctx, m) { try { return (getDriver(m.agent)?.backgroundTasks?.(ctx, m.sid) || []).slice(0, 3); } catch { return []; } }
 // 因断网停下、在等恢复
 function offlineOf(ctx, m) { try { return !!getDriver(m.agent)?.netWaiting?.(ctx, m.sid); } catch { return false; } }
+// 规划者是后台会话：组照常有，但不替它顶到侧栏最前（本页有会话露面时仍在原位）
+function quietOf(ctx, G) { try { return !!G.planner && getDriver(G.planner.agent || 'claude')?.inBackground?.(ctx, G.planner.sid) === true; } catch { return false; } }
 const callBrief = (c) => (c ? { state: c.state, endedAt: c.endedAt || 0, result: String(c.result || '').slice(0, 200) } : null);
 const isWorking = (live) => live === 'working' || live === 'background';
 
@@ -389,9 +392,12 @@ function viewOf(ctx, G, idx, now = Date.now()) {
   const kind = G.planner && isProjectPlanner(ctx, G.planner.agent, G.planner.sid) ? 'project' : 'goal';
   const proj = kind === 'project' ? projectInfo(ctx, G.planner.agent, G.planner.sid) : null;
   let lastAt = rec ? rec.updatedAt : 0;
+  const cards = new Map();   // 每家只问一次驱动，有组员在干活才问
+  const needFor = (agent, sid) => { if (!cards.has(agent)) cards.set(agent, needsOf(ctx, agent)); return cards.get(agent).get(sid) || null; };
   const members = G.members.map((m) => {
     const last = idx.lastCallTo.get(m.sid) || (m.callId ? idx.callById.get(m.callId) : null) || null;
     const live = liveOf(ctx, m.agent, m.sid);
+    const need = live === 'working' ? needFor(m.agent, m.sid) : null;
     const wait = live === 'background' ? getDriver(m.agent)?.waitInfo?.(ctx, m.sid) : null;
     lastAt = Math.max(lastAt, m.at || 0, last ? Math.max(last.at || 0, last.endedAt || 0) : 0);
     const reported = !isWorking(live) && !!last && (last.state === 'done' || last.state === 'collected');
@@ -409,6 +415,7 @@ function viewOf(ctx, G, idx, now = Date.now()) {
       ref: mref, agent: m.agent, sessionId: m.sid, title: m.title || (m.via === 'joined' ? titleOf(ctx, m.agent, m.sid, { settled: true }) : '') || (last && last.to.title) || '', name: m.name,
       parent: m.parent ? refOf(m.parent.agent, m.parent.sid) : null, depth: m.depth, via: m.via,
       callId: (last && last.id) || m.callId || '', call: callBrief(last), live, reported, ...(noCall ? { noCall: true } : {}),
+      ...(need ? { need } : {}),   // 停在待批准 / 提问的卡片上
       ...(wait && wait.group === G.id ? { wait } : {}),
       // answer = 它最近一次交回的答复（开头一句、时刻、自己标的类别）；todo = 派它的那一方在这之后还没回过话
       ...(answer ? { answer: { ...answer }, todo: answer.kind !== 'progress' && answer.at > said } : {}),
@@ -446,6 +453,7 @@ function viewOf(ctx, G, idx, now = Date.now()) {
     // active（12-09 协作反馈第 3 条：看板 / 组列表里恒为 false）= 规划者或任一组员在跑（含本体停了、后台还在跑）、或回报已到马上处理；
     // 总览 / 总线另按在跑表与未读结局补（markActive）
     active: isWorking(plannerLive) || wake || members.some((m) => isWorking(m.live)),
+    ...(quietOf(ctx, G) ? { quiet: true } : {}),
     createdAt: rec ? rec.createdAt : Math.min(...G.members.map((m) => m.at || now), now),
     lastAt,
     planner: G.planner

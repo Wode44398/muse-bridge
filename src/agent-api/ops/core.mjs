@@ -16,6 +16,8 @@ import { routineRunning } from '../../runtime/routines-runner.mjs';
 import { devicesEnabled, ownDevices } from '../../runtime/devices.mjs';
 import { getUiState } from '../../runtime/ui-state.mjs';
 import { pendingOf } from './chat.mjs';
+import { userOnlyPending } from '../../runtime/claude-pending.mjs';
+import { userOnlyNote } from '../../runtime/user-only.mjs';
 import { moduleAgentOps, moduleAgentOpsAgents } from '../../modules/registry.mjs';
 
 defineGroup('core', '身份与总览', '我是谁、能用什么、现在在跑什么。');
@@ -74,7 +76,7 @@ defineOp({
 defineOp({
   name: 'changelog', title: '更新日志：每一版更新了什么',
   desc: 'bridge 发过的每一版（版本号、versionCode、日期、一句话标题、说明），新的在前。用户问「最近更新了什么 / 某个功能是哪一版改的 / 9.8x 改了啥」时用：'
-    + 'q 按标题和说明搜，也能按版本号前缀搜（「9.8」= 9.80～9.89）。界面入口：手机 / 网页在 设置 › 关于 › 更新日志，电脑在 设置 › 连接与更新 › 更新日志。',
+    + 'q 按标题和说明搜，也能按版本号前缀搜（「9.8」= 9.80～9.89）。界面入口：设置 › 关于 › 更新日志。',
   params: {
     q: { type: 'string', max: 100, desc: '搜什么：功能名里的词（如「壁纸」）或版本号前缀；不填就是从最新的一版往前列' },
     limit: { type: 'integer', min: 1, max: 50, default: 10, desc: '要几版' },
@@ -90,24 +92,25 @@ defineOp({
   name: 'overview', title: '现在在跑什么',
   desc: '一眼看全：正在跑的 Claude 对话、在等人回答的提问与审批、定时任务、在线的设备、用户此刻开着哪些 bridge 界面。用户问「现在哪个 AI 在干活 / 任务跑完没」就看这个。'
     + 'claude.interrupted：被 bridge 服务中途退出（崩溃、重启）打断、还没人打开看过的会话；autoResume=true 表示服务端马上会自动让 Claude 接着做'
-    + '（设置 › Claude ›「服务器意外重启时」），否则要接着做就 chat.send 在那个会话里说一句「继续」。'
+    + '（设置 › Claude Code › 会话 › 自动恢复中断的对话），否则要接着做就 chat.send 在那个会话里说一句「继续」；undelivered=true 表示最后一条消息（prompt）没有送达 Claude，要重新发送原文。'
     + 'agents：别的 agent（如 Antigravity，agent=agy）眼下在跑的轮与在等你的审批 / 提问，只在有东西时出现；'
     + '要接着看或回答，sessions.* / chat.* 带上同一个 agent 参数。',
   handler: async (ctx) => {
     const runs = getLiveGens(ctx.key).filter((g) => g.sessionId).map((g) => ({
       sessionId: g.sessionId, startedAt: g.startedAt || 0, prompt: String(g.userText || '').slice(0, 200), ...(g.source ? { source: g.source } : {}),
     }));
-    const pending = [...sessionQuestions.keysFor(ctx.key)].flatMap((sid) => pendingOf(ctx, sid)).map((p) => ({ id: p.id, sessionId: p.sessionId, kind: p.kind, summary: p.title || p.question || p.questions?.[0]?.question || '' }));
+    const waitingSids = [...sessionQuestions.keysFor(ctx.key)];
+    const pending = waitingSids.flatMap((sid) => pendingOf(ctx, sid)).map((p) => ({ id: p.id, sessionId: p.sessionId, kind: p.kind, summary: p.title || p.question || p.questions?.[0]?.question || '' }));
     let rs = [];
     try { rs = routines.list(ctx.dataDir); } catch {}
     const devs = devicesEnabled() ? ownDevices(ctx) : [];
     const live = new Set(runs.map((r) => r.sessionId));
     const interrupted = interruptedRunsOf(ctx.key).filter((r) => !live.has(r.sessionId)).map((r) => ({
-      sessionId: r.sessionId, at: r.at || 0, prompt: String(r.userText || '').slice(0, 200), ...(r.resuming ? { autoResume: true } : {}),
+      sessionId: r.sessionId, at: r.at || 0, prompt: String(r.userText || '').slice(0, 200), ...(r.resuming ? { autoResume: true } : {}), ...(r.undelivered ? { undelivered: true } : {}),
     }));
     const others = await agentOverviews(ctx);
     return {
-      claude: { running: runs, pending, ...(interrupted.length ? { interrupted } : {}) },
+      claude: { running: runs, pending, ...userOnlyNote(waitingSids.filter((sid) => userOnlyPending(ctx, sid))), ...(interrupted.length ? { interrupted } : {}) },
       ...(others.length ? { agents: others } : {}),
       routines: {
         total: rs.length, enabled: rs.filter((r) => r.enabled).length,

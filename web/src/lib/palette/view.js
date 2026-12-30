@@ -177,7 +177,7 @@ function flowView(S) {
   if (ts.length) rows.sort((a, b) => b.score - a.score);
   const items = rows.map((r) => r.it);
   if (p.free && q && !opts.some((o) => o.label === q)) items.unshift({ key: 'opt:__free', kind: 'opt', ref: { id: '__free', label: q, free: true }, title: q, seg: [{ t: q, on: false }], sub: '' });
-  return { groups: items.length ? [{ id: 'opt', label: p.label, items }] : [], mode: 'flow', hint: items.length ? '' : p.hint || '' };
+  return { groups: items.length ? [{ id: 'opt', label: p.label, items }] : [], mode: 'flow', hint: items.length ? p.note || '' : p.hint || '' };
 }
 
 export function buildView(S) {

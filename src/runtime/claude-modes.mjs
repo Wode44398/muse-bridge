@@ -82,6 +82,13 @@ export function modeEntry(shape) {
   return entries().find(({ item, owner }) => owner === m[1] && item.id === m[2]) || null;
 }
 
+/**
+ * blank-mode 插件的「空白」已并进系统提示词预设（runtime/claude-prompt.mjs 的内置预设 blank）。
+ * 预设只给主机用，所以主机遇到这个旧形态一律当成那套预设，不管插件还开不开；成员照旧走插件。
+ */
+export const LEGACY_BLANK = 'mode:blank-mode/blank';
+export const isLegacyBlank = (ctx, shape) => shape === LEGACY_BLANK && !!ctx && ctx.kind === 'admin' && !ctx.sandbox && !ctx.snap;
+
 /** 这个身份在档位菜单里能看到的运行模式：[{ shape, label, description, labelEn?, descriptionEn?, icon, plugin }]。插件沙箱 / 分享页一律没有。 */
 export function runModesFor(ctx) {
   if (!ctx || ctx.snap) return [];
@@ -89,6 +96,7 @@ export function runModesFor(ctx) {
   for (const { item, owner } of entries()) {
     if (!audienceOk(item.who, { ctx, snap: null })) continue;
     const { label, description, labelEn, descriptionEn, icon } = item.spec;
+    if (isLegacyBlank(ctx, modeShapeOf(owner, item.id))) continue;
     out.push({ shape: modeShapeOf(owner, item.id), label, description, ...(labelEn ? { labelEn } : {}), ...(descriptionEn ? { descriptionEn } : {}), icon, plugin: owner });
   }
   return out;
@@ -161,7 +169,7 @@ export function sessionModeShape(ctx, sid) {
   if (!ctx || !sid) return null;
   let s = null;
   try { s = chatPrefsFor(ctx, sid)?.shape; } catch {}
-  return isModeShape(s) ? s : null;
+  return isModeShape(s) && !isLegacyBlank(ctx, s) ? s : null;
 }
 
 /**
@@ -172,11 +180,11 @@ export async function resolveModeTurn(ctx, { sessionId, shape, family, message, 
   // 新会话：用户在菜单里选的、定时任务开的，或父会话开子会话时点名的（start_session 的 mode）；别的服务端轮不认请求里的形态
   const s = sessionId ? sessionModeShape(ctx, sessionId)
     : isModeShape(shape) && !(family && family.origin && !['routine', 'spawn'].includes(family.origin.kind)) ? shape : null;
-  if (!s) return null;
+  if (!s || isLegacyBlank(ctx, s)) return null;
   const e = modeFor(ctx, s);
   if (!e) {
     const plugin = MODE_SHAPE.exec(s)[1];
-    return { error: { title: '运行模式不可用', message: `此对话使用插件「${plugin}」的运行模式，该插件未启用或当前账号无权使用。请在「设置 › 扩展 › 功能扩展」中启用后重新发送，或新建对话。` } };
+    return { error: { title: '运行模式不可用', message: `此对话使用插件「${plugin}」的运行模式，该插件未启用或当前账号无权使用。请在「设置 › 管理插件（旧版为『扩展 › 功能扩展』）」中启用后重新发送，或新建对话。` } };
   }
   try {
     return { clean: await launchClean(e, { kind: 'chat', ctx, snap: null, message: message || '', sessionId: sessionId || null, source }) };

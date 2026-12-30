@@ -145,6 +145,17 @@ function newChain({ projects, listed, starredIds, follows, isQuick, folded, curI
   return out;
 }
 
+test('projectRows：每个项目里按时间新到旧排，列表末尾附带的老行与翻页拿回来的行各归各位', () => {
+  const row = (id, mtime, projectId = 'p') => ({ id, mtime, projectId });
+  // 首页两条，跟着取消后台的老会话，然后是翻页拿回来的；另一个项目夹在中间
+  const listed = [row('n1', 20), row('n2', 15), row('back', 1), row('q1', 18, 'q'), row('o1', 9), row('o2', 5)];
+  const all = projectRows([{ id: 'p', def: true }, { id: 'q' }], listed);
+  assert.deepEqual(all.get('p').map((s) => s.id), ['n1', 'n2', 'o1', 'o2', 'back']);
+  assert.deepEqual(all.get('q').map((s) => s.id), ['q1']);
+  assert.equal(all.get('p')[4], listed[2], '行对象还是原来那个');
+  assert.deepEqual(listed.map((s) => s.id), ['n1', 'n2', 'back', 'q1', 'o1', 'o2'], '不动入参');
+});
+
 test('没有协作空间：整条链（全部项目 → 归组 → 折叠 → 分页）与改之前逐行相同（行对象也是同一个）', () => {
   // 一份够杂的列表：两个项目 + 默认工作空间、对不上号的旧项目 id、临时对话、收藏与跟去收藏区的子会话、几家子、二十多条撑出分页
   const projects = [{ id: 'pA', path: 'E:\\a' }, { id: 'pDef', def: true, path: 'E:\\d' }, { id: 'pB', path: 'E:\\b' }];

@@ -33,7 +33,7 @@ const [id, dirArg] = argv.filter((a, i) => a !== '--panel' && !taken.has(i));
 try {
   const r = scaffoldPlugin({ id, dir: path.resolve(dirArg || id || '.'), panel, from, template, name: name || '' });
   console.log('已生成插件骨架：' + r.dir + '\n  ' + r.files.join('\n  '));
-  console.log('下一步：设置 › 扩展 › 功能扩展 › 添加 › 本机目录，填上面这个路径（或让 bridge 里的 Claude 调 plugins.link）。');
+  console.log('下一步：设置 › 管理插件 › 登记本机目录，填上面这个路径（或让 bridge 里的 Claude 调 plugins.link）。');
   if (template && template !== 'basic') console.log('这是个应用（' + id + ':main）：登记后回主页就能看到它的图标；改完代码在插件详情里点「重新加载」。');
 } catch (e) {
   if (!(e instanceof ScaffoldError)) throw e;

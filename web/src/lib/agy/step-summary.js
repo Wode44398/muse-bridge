@@ -1,6 +1,6 @@
 // agy 步骤段的折叠汇总（11-18）：一段连续的思考 / 工具调用折成一行，
 // 收起时显示「执行 5 条命令，修改 4 个文件，读取 1 个文件」这样的汇总句，照 Claude 分页 ToolGroup 的做法。
-import { classifyToolKind, computeDiffLines } from './logic.js';
+import { classifyToolKind, diffStatOf } from './logic.js';
 import { t } from '../i18n.js';
 
 const locPathOf = (loc) => (typeof loc === 'string' ? loc : String(loc?.path || ''));
@@ -73,11 +73,9 @@ export function summarizeSteps(items, { sessionCwd = '' } = {}) {
     g.keys.add(fk || tool.toolCallId || ('i' + toolCount));
     if (toolIsFailed(tool)) g.err = true;
     // 与行内 ± 角标同一套算法，保证汇总数 = 各行之和
-    for (const d of Array.isArray(tool.diffs) ? tool.diffs : []) {
-      const r = computeDiffLines(d.oldText ?? '', d.newText ?? '', 1);
-      added += r.added;
-      removed += r.removed;
-    }
+    const stat = diffStatOf(tool);
+    added += stat.added;
+    removed += stat.removed;
   }
   const pieces = order.map((k) => {
     const g = groups.get(k);

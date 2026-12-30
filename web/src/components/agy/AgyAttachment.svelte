@@ -6,6 +6,7 @@
   import { agyArtifactUrl } from '../../lib/preview.svelte.js';
   import { mediaFallbackUrl } from '../../lib/server.js';
   import { dragOut } from '../../lib/dragOut.js';
+  import { saveInPage } from '../../lib/save.js';
   import { ATT_ICON, attLook, attMeta, clampRatio } from '../../lib/agy/attach-look.js';
   import { whenVisible } from '../../lib/mediaProbe.js';
   import { videoThumbQueue, isMediaLoaded, markMediaLoaded } from '../../lib/mediaSlot.js';
@@ -175,7 +176,7 @@
       <span class="aa-cap" aria-hidden="true"><span class="aa-cap-name">{look.name}</span></span>
     {/if}
     {#if download}
-      <a class="aa-dl" href={download} download={look.name} aria-label={t('下载')} title={t('下载')}><span class="msr">download</span></a>
+      <a class="aa-dl" href={download} download={look.name} onclick={(e) => saveInPage({ url: download, name: look.name }, e)} aria-label={t('下载')} title={t('下载')}><span class="msr">download</span></a>
     {/if}
     {#if onremove}
       <button type="button" class="aa-x" onclick={() => onremove(att)} aria-label={t('移除附件')}><span class="msr">close</span></button>
@@ -205,7 +206,7 @@
     </span>
     {#if att.pending}<span class="aa-spin inline" aria-hidden="true"></span>{/if}
     {#if download}
-      <a class="aa-dl" href={download} download={look.name} aria-label={t('下载')} title={t('下载')}><span class="msr">download</span></a>
+      <a class="aa-dl" href={download} download={look.name} onclick={(e) => saveInPage({ url: download, name: look.name }, e)} aria-label={t('下载')} title={t('下载')}><span class="msr">download</span></a>
     {/if}
     {#if onremove}
       <button type="button" class="aa-x" onclick={() => onremove(att)} aria-label={t('移除附件')}><span class="msr">close</span></button>

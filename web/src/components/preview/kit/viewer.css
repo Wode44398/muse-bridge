@@ -148,7 +148,10 @@ html[data-wco="1"] .vw-bar { padding-right: calc(8px + var(--wco-right, 0px)); }
   background: var(--vw-pill-bg); color: var(--vw-pill-fg); box-shadow: var(--vw-pill-shadow); white-space: nowrap; }
 .vw-toasts { position: absolute; z-index: 8; left: 50%; transform: translateX(-50%);
   bottom: calc(max(var(--vw-bottom, 0px), var(--kb, 0px), var(--sab, 0px)) + 12px);
-  display: flex; flex-direction: column-reverse; align-items: center; gap: 8px; pointer-events: none; max-width: min(88vw, 460px); }
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 8px; pointer-events: none;
+  width: max-content; max-width: min(100% - 24px, 460px); }
+/* 有浮条的页（图片缩放、PDF 页码、电子书字号）：提示条让到浮条上面，别盖住它 */
+.vw-float ~ .vw-toasts { bottom: calc(var(--vw-bottom, 0px) + 68px); }
 .vw-toast { max-width: 100%; white-space: normal; text-align: center; animation: vw-pill-in var(--mo-quick) var(--ea-decel) both; }
 .vw-toast.leaving { animation: vw-pill-out var(--mo-quick) var(--ea-accel) forwards; }
 .vw-toast.err { color: #f0a494; }

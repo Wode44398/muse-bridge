@@ -69,8 +69,9 @@ try {
 // These files are human-inspectable, so keep them pretty-printed (the atomic
 // tmp+rename write itself lives in runtime/system-store.mjs).
 const writeJson = (file, obj) => {
-  writeStore(file, obj, 2);
+  const ok = writeStore(file, obj, 2);
   invalidateHot(file);
+  return ok;
 };
 const writeJsonAtomic = writeStore;
 const readJson = readStore;
@@ -672,6 +673,11 @@ export function touchAgentKey(token) {
   return { id: sessionIdOfKey(key), label: rec.label || '' };
 }
 
+/** 这张令牌是不是在册的 agent 密钥。只读，不记「最近使用」。 */
+export function isAgentKey(token) {
+  return !!token && String(token).startsWith(AGENT_KEY_PREFIX) && !!readHotJson(SESSIONS)[sessionKey(token)]?.agent;
+}
+
 function pruneSessionObject(s, now = Date.now()) {
   let changed = false;
   for (const [token, rec] of Object.entries(s)) {
@@ -728,14 +734,29 @@ export function noteTurnStart(user) {
 // 对话轮以外按次计的用量（开源路线 S2-6，runtime/quota.mjs）：'media' 图片 / 语音 / 音乐，'video' 视频。只进分天桶。
 // 老台账的分天桶里可能还有已下线的 'assist'（旧版全局助手）计数：不再读也不再写，随分天桶到期自然清掉。
 const EVENT_KINDS = new Set(['media', 'video']);
+/** 回 { user, kind, n, day }：实际记了几次、记在哪一天（退的时候照它退）；没记上回 null。 */
 export function noteUsageEvent(user, kind, times = 1) {
-  const n = usageKey(user); if (!n || !EVENT_KINDS.has(kind)) return;
+  const n = usageKey(user); if (!n || !EVENT_KINDS.has(kind)) return null;
   const u = readJson(USAGE, {});
   const r = own(u, n) || { tokens: 0, calls: 0, costUsd: 0 };
-  const d = dayBucket(r, dayKey());
-  d[kind] = (d[kind] || 0) + Math.max(1, Math.min(100, Math.floor(Number(times)) || 1));
+  const day = dayKey(), count = eventCount(times);
+  const d = dayBucket(r, day);
+  d[kind] = (d[kind] || 0) + count;
   pruneDays(r.days);
-  u[n] = r; writeJson(USAGE, u);
+  u[n] = r;
+  return writeJson(USAGE, u) ? { user: n, kind, n: count, day } : null;
+}
+const eventCount = (times) => Math.max(1, Math.min(100, Math.floor(Number(times)) || 1));
+/** 退回 noteUsageEvent 记过的次数：只动记账那天的桶、最低减到 0；桶已经清掉就跳过，不凭空建一个（回 false）。
+ *  用量文件读写不了回 null：这时次数没有变化，调用方可以过一会儿再退。 */
+export function refundUsageEvent(user, kind, times, day) {
+  const n = usageKey(user); if (!n || !EVENT_KINDS.has(kind)) return false;
+  const u = readJson(USAGE, {});
+  const days = own(u, n)?.days;
+  const d = days && Object.hasOwn(days, String(day)) ? days[day] : null;
+  if (!d || !d[kind]) return storeReadOk(USAGE) === false ? null : false;
+  d[kind] = Math.max(0, d[kind] - eventCount(times));
+  return writeJson(USAGE, u) ? true : null;
 }
 export function addUsage(user, spend) { note(user, spend, 1); }
 /** 只加花费与 token，不算一轮：进沙箱的成员用服主的号时按代签的每个请求记（member-accounts/meter.mjs）。 */

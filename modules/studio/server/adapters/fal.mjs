@@ -803,7 +803,7 @@ export const falAdapter = {
 
   async run(req, provider, ctx) {
     const key = ctx.secret?.key;
-    if (!key) throw new AdapterError('此服务尚未配置 API Key');
+    if (!key) throw new AdapterError('此服务尚未配置 API Key', { code: 'no_key' });
     const model = String(req.model || '');
     if (!MODEL_ID_RE.test(model)) throw new AdapterError(`fal 模型 id 不对：「${model}」（只能含字母、数字和 . _ - /）`);
     const base = provider.baseUrl || FAL_QUEUE;
@@ -844,46 +844,65 @@ export const falAdapter = {
     const sub = await http(joinUrl(base, model), { method: 'POST', headers, body, timeoutMs, signal, dispatcher, label: 'fal 提交' });
     need(sub && sub.request_id, 'fal 没有返回请求编号');
     ctx.submitted?.();   // 已进队列：之后取消要走取消接口，失败也不再自动重试（见文件头「计费时点」）
-    const { statusUrl, responseUrl, cancelUrl } = queueUrls(sub, base, model);
-
-    // 任务在跑时被取消（用户点取消 / 任务超时的 abort）：尽力调一次取消接口，失败忽略
-    let canceled = false;
-    const cancel = () => {
-      if (canceled) return;
-      canceled = true;
-      http(cancelUrl, { method: 'PUT', headers, timeoutMs: 15_000, dispatcher, label: 'fal 取消' }).catch(() => {});
-    };
-    signal?.addEventListener?.('abort', cancel, { once: true });
-    try {
-      const out = await poll(async () => {
-        let s;
-        // 查状态偶发的网络错误 / 5xx / 429：跳过这一轮再查（已进队列在计费，别因一次抖动丢结果）
-        try { s = await http(statusUrl, { headers, timeoutMs, signal, dispatcher, label: 'fal 状态' }); }
-        catch (e) { if (signal?.aborted || !isTransient(e)) throw e; return { done: false }; }
-        if (s && (s.error || s.error_type)) return { failed: true, error: String(s.error || s.error_type) };
-        if (s?.status === 'COMPLETED') return { done: true, value: await http(responseUrl, { headers, timeoutMs, signal, dispatcher, label: 'fal 结果' }) };
-        ctx.progress?.({ note: s?.status === 'IN_QUEUE' ? (s.queue_position != null ? `排队中，前面还有 ${s.queue_position} 个` : '排队中') : '生成中' });
-        return { done: false };
-      }, { intervalMs: ctx.pollMs || POLL_MS, timeoutMs: req.kind === 'video' || req.kind === 'music' ? longWaitMs(provider) : timeoutMs, signal, label: 'fal 任务' });
-
-      const meta = resultMeta(out);
-      const assets = [];
-      for (const m of mediaOf(out, req.kind)) {
-        // 结果下载不带 Key（CDN 地址不需要鉴权，也不把 Key 交给别的主机）
-        const f = m.url
-          ? await download(m.url, { timeoutMs, signal, dispatcher, label: 'fal 结果下载' })
-          : { bytes: Buffer.from(m.hex, 'hex'), mime: '' };
-        const got = f.mime === 'application/octet-stream' ? '' : f.mime;   // CDN 回的泛型类型不算数，按种类兜底
-        assets.push({ bytes: f.bytes, mime: m.mime || got || DEFAULT_MIME[req.kind], meta });
-      }
-      if (!assets.length) throw new AdapterError('fal 没有返回可用的结果文件', { detail: JSON.stringify(out ?? null).slice(0, 300) });
-      return { assets };
-    } catch (e) {
-      // 等超时（poll 抛 timeout，不会 abort signal）：同样尽力取消，免得 fal 那边继续跑、继续计费
-      if (e && e.code === 'timeout') cancel();
-      throw e;
-    } finally {
-      signal?.removeEventListener?.('abort', cancel);
-    }
+    // 状态 / 结果 / 取消的地址以提交时给的为准（子路径模型拼不出来），一并记下；夹带 Key 的不记，用时再核对同源
+    const urls = {};
+    for (const k of ['status_url', 'response_url', 'cancel_url']) if (typeof sub[k] === 'string' && !sub[k].includes(key)) urls[k] = sub[k].slice(0, 2000);
+    const state = { via: 'fal', id: String(sub.request_id), model, kind: req.kind, urls };
+    ctx.checkpoint?.({ upstreamId: state.id, state });
+    return finishRequest(state, provider, ctx);
   },
+
+  resume: finishRequest,
 };
+
+// 有了请求编号之后的部分：查到终态、取结果。刚提交的和重启后继续查询的走同一段
+async function finishRequest({ id, model, kind, urls }, provider, ctx) {
+  const key = ctx.secret?.key;
+  if (!key) throw new AdapterError('此服务尚未配置 API Key', { code: 'no_key' });
+  const headers = authHeaders(provider, key);
+  const timeoutMs = (provider.timeoutSec || 600) * 1000;
+  const { signal, dispatcher } = ctx;
+  const { statusUrl, responseUrl, cancelUrl } = queueUrls({ request_id: id, ...urls }, provider.baseUrl || FAL_QUEUE, model);
+
+  // 任务在跑时被取消（用户点取消）：尽力调一次取消接口，失败忽略
+  let canceled = false;
+  const cancel = () => {
+    if (canceled) return;
+    canceled = true;
+    http(cancelUrl, { method: 'PUT', headers, timeoutMs: 15_000, dispatcher, label: 'fal 取消' }).catch(() => {});
+  };
+  signal?.addEventListener?.('abort', cancel, { once: true });
+  try {
+    await poll(async () => {
+      let s;
+      // 查状态偶发的网络错误 / 5xx / 429：跳过这一轮再查（已进队列在计费，别因一次抖动丢结果）
+      try { s = await http(statusUrl, { headers, timeoutMs, signal, dispatcher, label: 'fal 状态' }); }
+      catch (e) { if (signal?.aborted || !isTransient(e)) throw e; return { done: false }; }
+      if (s && (s.error || s.error_type)) return { failed: true, error: String(s.error || s.error_type) };
+      if (s?.status === 'COMPLETED') return { done: true };
+      ctx.progress?.({ note: s?.status === 'IN_QUEUE' ? (s.queue_position != null ? `排队中，前面还有 ${s.queue_position} 个` : '排队中') : '生成中' });
+      return { done: false };
+    }, { intervalMs: ctx.pollMs || POLL_MS, timeoutMs: ctx.pollTimeoutMs ?? (kind === 'video' || kind === 'music' ? longWaitMs(provider) : timeoutMs), signal, label: 'fal 任务' });
+
+    const out = await http(responseUrl, { headers, timeoutMs, signal, dispatcher, label: 'fal 结果' });
+    const meta = resultMeta(out);
+    const assets = [];
+    for (const m of mediaOf(out, kind)) {
+      // 结果下载不带 Key（CDN 地址不需要鉴权，也不把 Key 交给别的主机）
+      const f = m.url
+        ? await download(m.url, { timeoutMs, signal, dispatcher, label: 'fal 结果下载' })
+        : { bytes: Buffer.from(m.hex, 'hex'), mime: '' };
+      const got = f.mime === 'application/octet-stream' ? '' : f.mime;   // CDN 回的泛型类型不算数，按种类兜底
+      assets.push({ bytes: f.bytes, mime: m.mime || got || DEFAULT_MIME[kind], meta });
+    }
+    if (!assets.length) throw new AdapterError('fal 没有返回可用的结果文件', { detail: JSON.stringify(out ?? null).slice(0, 300) });
+    return { assets };
+  } catch (e) {
+    // 等超时（poll 抛 timeout，不会 abort signal）：记过现场的不取消，之后还能继续查询，取消就拿不回结果了；
+    // 没有现场可续的才取消，免得 fal 那边继续跑、继续计费
+    if (e?.code === 'timeout' && !ctx.checkpoint) cancel();
+    throw e;
+  } finally {
+    signal?.removeEventListener?.('abort', cancel);
+  }
+}

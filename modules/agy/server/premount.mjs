@@ -13,6 +13,7 @@ import { acpFor } from './acp/index.mjs';
 import { getSessionMeta, isSessionDeleted } from './sessions.mjs';
 import { loadAgySettings } from './settings.mjs';
 import { buildAgySessionTooling } from './mcp/config.mjs';
+import { resolveAgyPrompt } from './prompt/turn.mjs';
 import { readDiskSessionHistory } from './disk-history.mjs';
 import { agyGenKey } from './presence.mjs';
 import { resolveContinueTarget, collectExtraDirs, turnWorkDir } from './agents/agy/work-dir.mjs';
@@ -80,8 +81,9 @@ export async function premountAgySession(ctx, sessionId) {
     client.seedHistory(id, disk.updates, { diskStamp: disk.stamp, rawUsage: disk.rawUsage });
   }
 
+  const prompt = await resolveAgyPrompt(ctx, { record: savedMeta?.promptPreset, cwd: workDir, additionalDirectories: extra.dirs });
   const { mcpServers, systemPromptAppend, toolingSig, additionalDirectories: mountDirs } = buildAgySessionTooling({
-    ctx, settings, cwd: workDir, additionalDirectories: extra.dirs,
+    ctx, settings, cwd: workDir, additionalDirectories: extra.dirs, prompt,
   });
   // 工具清单变了就趁现在（没人在等）换进程，免得真发消息时再换
   client.noteTooling(toolingSig);

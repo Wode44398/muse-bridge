@@ -11,7 +11,7 @@
 // 下面按它判、拒绝提示里原样带上，不改）和 ASK_FIRST_DECLINED 的英文说明。
 // 本模块只依赖 collab-config.ts（不碰 session-family：bridgeapi 走工具表，引它会成环）。
 import type { ToolContext } from "./types.ts";
-import type { CollabSpace } from "../collab-config.ts";
+import { userOnlyCards, type CollabSpace } from "../collab-config.ts";
 
 // 同 bridge 核心 src/mcp/session-tools.mjs（两边要一起改）
 export const ASK_SEND_PREFIX = "发送内容：";
@@ -59,7 +59,7 @@ export async function confirmCard(ctx: ToolContext, question: string, detail?: s
         header: "操作确认",
         question,
         multiSelect: false,
-        userOnly: true,
+        ...(userOnlyCards() ? { userOnly: true } : {}),
         options: [
           { label: "允许", description: detail || "仅允许本次" },
           { label: "不允许", description: ASK_SKIP },

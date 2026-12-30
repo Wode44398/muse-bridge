@@ -11,7 +11,7 @@
 import { spaceFor, collabPolicy } from '../spaces.mjs';
 import { getDriver, driverAvailable, labelOf } from '../drivers.mjs';
 import { samePath } from '../paths.mjs';
-import { recordById, upsertRecord, pushHistory, refOf, newGroupId, GROUP_RE, LIMITS } from './store.mjs';
+import { recordById, upsertRecord, dropBareRecord, pushHistory, refOf, newGroupId, GROUP_RE, LIMITS } from './store.mjs';
 import { groupById, groupOfSession, groupRaw, kernelOf, invalidateGroups } from './derive.mjs';
 import { boardBlock } from './board.mjs';
 import { isProjectPlanner } from './project.mjs';
@@ -67,7 +67,7 @@ function bootText(id, goal, strict) {
  */
 export async function createGroup(ctx, input = {}, deps = {}) {
   const path = String(input.path || '').trim();
-  const goal = String(input.goal ?? '').replace(/\s+/g, ' ').trim();
+  const goal = String(input.goal ?? '').trim();
   const agent = String(input.agent || 'claude');
   const strict = input.strict === true;
   if (!path) throw fail(400, 'path 要给协作空间的文件夹路径');
@@ -366,6 +366,8 @@ export function sessionGone(ctx, sid, agent, children = []) {
         if (!r.planner && !movedUp) r.orphans.push(...kids);
       }, recordById(ctx, G.id) ? null : create);
     }
+    // 它名下的也算组员，还归这个组；除它之外没有别的组员，组里就没人了
+    if (!G.members.some((m) => m.sid !== sid)) dropBareRecord(ctx, G.id);
     invalidateGroups(ctx);
   } catch (e) { console.warn('[collab] 工作组处理删会话出错（按不在组里处理）：', e?.message || e); }
 }

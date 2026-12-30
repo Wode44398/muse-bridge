@@ -33,7 +33,7 @@ async function accessToken() {
     client = await new (googleAuthLib().GoogleAuth)({ scopes: SCOPES, ...(credentials ? { credentials } : {}) }).getClient();
   }
   const t = await client.getAccessToken();
-  if (!t?.token) throw Object.assign(new Error('拿不到 Google 云凭据的令牌：到 设置 › Media Studio 里上传 Vertex 凭据'), { status: 401 });
+  if (!t?.token) throw Object.assign(new Error('拿不到 Google 云凭据的令牌：到 设置 › 模型中心 › Vertex AI 里上传凭据'), { status: 401 });
   return t.token;
 }
 
@@ -106,7 +106,7 @@ const GEMINI_PATH = /^\/models\/([A-Za-z0-9._-]{1,120}):(generateContent|streamG
 
 /** 网关的上游处理器。service.location 缺省 = 设置里的 Vertex 对话区（global）。 */
 export async function handleVertex({ service, proto, rest, search, method, body, signal }) {
-  if (!VERTEX_PROJECT) throw Object.assign(new Error('还没配 Vertex 项目：到 设置 › Media Studio 里填项目并上传凭据'), { status: 400 });
+  if (!VERTEX_PROJECT) throw Object.assign(new Error('还没配 Vertex 项目：到 设置 › 模型中心 › Vertex AI 里填项目并上传凭据'), { status: 400 });
   const loc = service.location || VERTEX_LOCATION || 'global';
   const root = `${host(loc)}/v1/projects/${encodeURIComponent(VERTEX_PROJECT)}/locations/${encodeURIComponent(loc)}`;
   const headers = { authorization: 'Bearer ' + await accessToken(), 'content-type': 'application/json' };

@@ -15,7 +15,8 @@ process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 const F = await import('./session-family.mjs');
 const C = await import('../collab/calls.mjs');
 const { setQueueReplayer } = await import('./claude-queue.mjs');
-const { tryStartGen } = await import('./gen.mjs');
+const { tryStartGen, findGenBySession, isBackgroundSession, markBackgroundSession, clearBackgroundSession } = await import('./gen.mjs');
+const { setClaudeSettings } = await import('./claude-settings.mjs');
 const { _clearSpacesCache, _setPluginStoreFile } = await import('../collab/spaces.mjs');
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001';   // Claude
@@ -403,4 +404,54 @@ test('12-09 跨 agent 的汇报：引用约 1200 字，截掉的后半截里提�
   assert.ok(t.length < 1200 + 200, `长度 ${t.length}`);
   assert.match(t, /…\n（后文还提到：\[方案\]\(design\/方案-agy\.md\)、\[反馈\]\(<design\/协作 反馈\.md>\)）$/);
   assert.doesNotMatch(t, /example\.com/, '网址不算产物');
+});
+
+test('后台会话派出的会话也在后台：开跑前就记上，没开成就撤掉；用户亲手点开的、关了后台会话的、普通会话派出的都不算', async () => {
+  // 开跑那一刻（重放口）新会话是不是已经记上了
+  const marks = [];
+  let refuse = false;
+  setQueueReplayer(async (rq) => {
+    const sid = rq.body.sessionId || rq.family?.newSessionId;
+    marks.push([sid, isBackgroundSession(sid)]);
+    if (refuse) return { status: 409, detail: '{"error":"忙"}' };
+    tryStartGen(ctx.key, { sessionId: sid, done: false, events: [], subscribers: new Set(), family: rq.family });
+    return { status: 200, res: { writableEnded: false, chunks: [] } };
+  });
+  const job = { title: '整理', prompt: '整理一下' };
+  markBackgroundSession(A);
+  try {
+    const kid = await F.spawnChild(ctx, A, job);
+    assert.equal(kid.ok, true, kid.reason);
+    assert.deepEqual(marks.at(-1), [kid.id, true]);
+    const away = await F.spawnChild(ctx, A, { ...job, project: { id: 'p-1', name: '别的项目', path: dir } });
+    assert.deepEqual(marks.at(-1), [away.id, true], '开在别的项目里也一样');
+    assert.equal((await F.spawnChild(ctx, A, { ...job, agent: 'agy' })).ok, true);
+    assert.equal(agy.log.at(-1).req.quiet, true, '别家的由驱动开成后台');
+
+    const mine = await F.spawnChild(ctx, A, { ...job, byUser: true });
+    assert.deepEqual(marks.at(-1), [mine.id, false]);
+    const plain = await F.spawnChild(ctx, B, job);
+    assert.deepEqual(marks.at(-1), [plain.id, false]);
+    await F.spawnChild(ctx, B, { ...job, agent: 'agy' });
+    assert.equal(agy.log.at(-1).req.quiet, false);
+
+    // 前面开的都收工，免得先撞上「同时在跑」的上限
+    for (const [sid] of marks) findGenBySession(ctx.key, sid).done = true;
+    for (const s of agy.sessions.values()) s.working = false;
+    refuse = true;
+    assert.equal((await F.spawnChild(ctx, A, job)).code, 'start');
+    assert.equal(marks.at(-1)[1], true);
+    assert.equal(isBackgroundSession(marks.at(-1)[0]), false, '没开成的不留标记');
+    refuse = false;
+
+    // 别家的后台会话开 Claude 会话：问它的驱动
+    const p = agy.newSession(dir);
+    agy.inBackground = (c, sid) => sid === p;
+    const fromAgy = await F.openSessionFor(ctx, null, { agent: 'agy', sid: p, cwd: dir }, { agent: 'claude', ...job });
+    assert.deepEqual(marks.at(-1), [fromAgy.id, true]);
+
+    setClaudeSettings(ctx, { backgroundSessions: false });
+    const off = await F.spawnChild(ctx, A, job);
+    assert.deepEqual(marks.at(-1), [off.id, false], '用户关闭了后台会话');
+  } finally { clearBackgroundSession(A); }
 });

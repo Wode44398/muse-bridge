@@ -65,6 +65,8 @@ export default {
   '另有 {n} 个请求待处理': { one: '{n} more request waiting', other: '{n} more requests waiting' },
   'Claude 处于计划模式，此操作需由你批准。': 'Claude is in plan mode, so only you can approve this.',
   '子 agent 发起的请求': 'Requested by a subagent',
+  '仅限本人批准': 'Only you can approve this',
+  '插件「{name}」要求确认': 'Plugin “{name}” requires confirmation',
   '自动模式的安全检查无法评估此操作，需由你批准。': 'Auto mode’s safety check can’t assess this action, so it needs your approval.',
   '访问 {dir}': 'access to {dir}',
   '将在后台持续运行。': 'Keeps running in the background.',
@@ -141,5 +143,9 @@ export default {
   '打开新会话': 'Open new session',
   '新会话启动失败': 'Couldn’t start the new session',
   // —— 服务端下发与运行时拼接的文案 ——
+  '这张卡只能用户本人在界面上答，助手无法代答。请提醒用户打开该会话处理，不要用其他方式代答。':
+    'Only the user can answer this card in the interface; assistants can’t answer it for them. Ask the user to open the session, and don’t try to answer it another way.',
+  '这张卡只能用户本人在界面上答。当前界面以 agent 密钥登录，按助手处理；请改用扫码或访问令牌登录后再答。':
+    'Only the user can answer this card in the interface. This interface is signed in with an agent key, so it’s treated as an assistant. Sign in by scanning the code or with the access token, then answer.',
   'Claude 已提交计划，待批准': 'Claude submitted a plan for approval',
 };

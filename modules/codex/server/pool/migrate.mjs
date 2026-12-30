@@ -22,7 +22,10 @@ import { listAppServers } from '../runtime/instances.mjs';
 import { HUB_ID, HUB_PROVIDER, hubHome, hubSeat } from '../hub/provider.mjs';
 import { rewriteProvider, providerOfHome, purgeThreadRows } from './rollout-rewrite.mjs';
 
-const locks = new Set();
+const locks = new Map();   // threadId -> 迁完（不管成没成）才落定的 Promise
+export const migrating = (threadId) => locks.has(threadId);
+/** 这个会话正在迁移就等它迁完；没在迁立即返回。开跑、再迁之前都要等：迁到一半的会话，记录在两头各有一份。 */
+export async function migrationSettled(threadId) { while (locks.has(threadId)) await locks.get(threadId); }
 const err = (status, message, code) => Object.assign(new Error(message), { status, code });
 export { findRollouts };
 
@@ -148,7 +151,8 @@ export async function migrateThread({ threadId, fromId, toId, stripReasoning = t
   const to = endpoint(toId, ctx), max = to?.member ? MEMBER_MAX : 0;
   if (!to || (to.member && !to.seat)) throw err(404, '目标账号不存在');
   if (locks.has(threadId)) throw err(409, '这个会话正在迁移');
-  locks.add(threadId);
+  let settle;
+  locks.set(threadId, new Promise((resolve) => { settle = resolve; }));
   try {
     const from = endpoint(fromId, ctx);
     const src = from?.server || null;
@@ -213,5 +217,6 @@ export async function migrateThread({ threadId, fromId, toId, stripReasoning = t
     return { ok: true, from: fromId, to: toId, path: dest, strippedReasoning: strip, provider: to.provider, purged: { removed: purged.removed, locked: purged.locked, failed: purged.failed } };
   } finally {
     locks.delete(threadId);
+    settle();
   }
 }

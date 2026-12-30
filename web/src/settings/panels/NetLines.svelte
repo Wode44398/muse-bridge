@@ -18,6 +18,8 @@
   // 正在添加、还没有结果的
   const pending = $derived(Object.keys(pl.marks).filter((o) => markOf(pl.marks, o) && !findLine(d, o)));
   const full = $derived(!!d && !d.managed.lines && d.available && d.lines.length >= d.max);
+  // 通断、设备数、证书三列只有公网线路才有：一条都没有时不留空位，地址写得全；有的时候先保地址，通断条让位
+  const lined = $derived(list.some((r) => r.line)), cols = $derived(lined ? '30px minmax(150px,1fr) minmax(80px,176px) 62px 62px 88px' : '30px minmax(0,1fr) 62px');
   const add = () => nav.follow({ sheet: 'LineAdd', title: t('添加线路') });
   /** 字和单位分开，一列里的单位对得齐 */
   const lag = (ms) => { const [n, u] = fmtLineMs(ms).split(' '); return { n, u }; };
@@ -33,13 +35,13 @@
   {:else}
     {#each list as r (r.id)}
       {@const c = certText(r.line?.cert)}{@const k = ids.indexOf(r.id)}
-      <TableRow two kind="net" off={old || r.off} cols="30px minmax(0,1fr) 176px 62px 62px 88px" slim="30px minmax(0,1fr) 120px 62px" narrow="32px minmax(0,1fr) auto" hov={lit.line === r.id} onhover={(on) => { lit.line = on ? r.id : null; }} onclick={() => nav.push({ page: 'server/line', arg: r.id })}>
+      <TableRow two kind="net" off={old || r.off} {cols} slim={lined ? '30px minmax(0,1fr) 120px 62px' : cols} narrow="32px minmax(0,1fr) auto" hov={lit.line === r.id} onhover={(on) => { lit.line = on ? r.id : null; }} onclick={() => nav.push({ page: 'server/line', arg: r.id })}>
         <span class="ic">{#if k >= 0}<Rings {radii} at={k} on={r.active && !r.down} down={r.down} s={tight ? 32 : 30} />{:else}<Ic n={r.lan ? 'server' : 'connect'} s={20} />{/if}</span>
         <span class="lk-nmc stack nm"><b use:fadeOverflow>{r.name}</b><i use:fadeOverflow>{#each r.flags as x (x)}<em class={x === tc('线路', '断开') ? 'lk-err' : r.off ? '' : 'lk-warn'}>{x}</em>{/each}{#each r.tags as x (x)}<em class:on={x === t('当前线路')}>{x}</em>{/each}</i></span>
-        <span class="st">{#if r.line?.enabled}<Strip bad={stripOf(r.gaps, r.blank)} label={strip(r)} />{/if}</span>
+        {#if lined}<span class="st">{#if r.line?.enabled}<Strip bad={stripOf(r.gaps, r.blank)} label={strip(r)} />{/if}</span>{/if}
         {@render lagging(r)}
-        <span class="lk-qy lk-wide dv">{r.line?.enabled && r.line.devices ? t('{n} 台', { n: r.line.devices }) : ''}</span>
-        <span class="lk-qy lk-wide ct {c.tone}">{c.text}</span>
+        {#if lined}<span class="lk-qy lk-wide dv">{r.line?.enabled && r.line.devices ? t('{n} 台', { n: r.line.devices }) : ''}</span>
+        <span class="lk-qy lk-wide ct {c.tone}">{c.text}</span>{/if}
         {#if tight && (c.text || r.line?.devices)}<span class="lk-qy ft" class:up={!r.line?.enabled}><span>{r.line?.enabled && r.line.devices ? t('{n} 台设备', { n: r.line.devices }) : ''}</span><span class={r.off ? '' : c.tone}>{c.text}</span></span>{/if}
       </TableRow>
     {/each}
@@ -68,7 +70,7 @@
   .foot + .foot { padding-top: 0; }
   .add :global(.lk-ld) { width: 30px; margin-right: 4px; }
   /* 「近 24 小时」写在通断条那一列上头 */
-  :global(.look:not(.phone) .lk-page:not(.slim)) .nl :global(.lk-h2) { display: grid; grid-template-columns: minmax(0, 1fr) 176px 62px 62px 88px 15px; column-gap: 18px; }
+  :global(.look:not(.phone) .lk-page:not(.slim)) .nl :global(.lk-h2) { display: grid; grid-template-columns: minmax(198px, 1fr) minmax(80px, 176px) 62px 62px 88px 15px; column-gap: 18px; }
   :global(.look:not(.phone) .lk-page:not(.slim)) .nl :global(.lk-hx) { margin: 0; justify-self: start; }
   /* 手机：名字与延迟一行，下面是通断条，再下面是设备数与证书；箭头在正中 */
   :global(.look .lk-page.tight .lk-rw.net) { min-height: 66px; padding-top: 12px !important; padding-bottom: 13px !important; row-gap: 9px; column-gap: 14px; }

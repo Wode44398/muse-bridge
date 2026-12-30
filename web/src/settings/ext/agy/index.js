@@ -2,4 +2,6 @@
 import settings from './settings.svelte.js';
 import pool from './pool.svelte.js';
 import { mcp, plugins } from './cli.svelte.js';
-export default [settings, pool, mcp, plugins];
+import prompt from './prompt.svelte.js';
+import dispatch from './dispatch.svelte.js';
+export default [settings, pool, mcp, plugins, prompt, dispatch];

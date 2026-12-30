@@ -147,10 +147,14 @@ export function resetText(seconds, now = Date.now()) {
   const d = new Date(ms);
   return t('{m} 月 {d} 日重置', { m: d.getMonth() + 1, d: d.getDate() });
 }
+/** 这个号的登录失效了（跑一轮时被拒过）：和额度用尽一样先让选号绕开一会儿，但等不来恢复，要重新登录。 */
+export const loginLost = (cooling, now = Date.now()) => cooling?.reason === 'auth' && Number(cooling.until) > now;
+
 /** 冷却中（撞线后等窗口重置）：until 是毫秒。 */
 export function coolingText(cooling, now = Date.now()) {
   const until = Number(cooling?.until) || 0;
   if (until <= now) return '';
+  if (loginLost(cooling, now)) return t('登录已失效');
   return until - now < 24 * 3600_000 ? t('已达用量上限，将于 {time} 恢复', { time: hhmm(until) }) : t('已达用量上限');
 }
 

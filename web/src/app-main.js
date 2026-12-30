@@ -62,10 +62,10 @@ if (devQ?.has('dkit')) {
   if (devQ.has('dmock')) document.documentElement.dataset.desktop = '1';
   setBootAttr(null); dropFirstFrame();
   app = Promise.all([import('./settings/index.js'), devQ.has('sampler') ? import('./settings/index.js').then((m) => m.loadSampler()) : null, import('./lib/state.svelte.js'), import('./lib/api.js')])
-    .then(async ([{ loadShellForDev }, , { ui, applyMe }, { api }]) => {
+    .then(async ([{ SettingsShell }, , { ui, applyMe }, { api }]) => {
       ui.booted = true;
       try { applyMe(await api.auth()); } catch (e) { if (e?.body && typeof e.body === 'object') applyMe(e.body); }
-      return mount(await loadShellForDev(), { target: document.getElementById('app'), props: { mode: 'window' } });
+      return mount(SettingsShell, { target: document.getElementById('app'), props: { mode: 'window' } });
     });
 } else {
   // 开机首帧封面（index.html 的 #boot-cover + html[data-boot]）只有 App 的入场会撤；别的根（分享页）

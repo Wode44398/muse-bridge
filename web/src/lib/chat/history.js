@@ -10,6 +10,7 @@ import { chat } from './store.svelte.js';
 import { revokeMessageBlobUrls, toUiAttachments, toDeliverAtts } from './attachments.js';
 import { makeTool, noticeFromEvent } from './turn.js';
 import { mergeTurns } from './gapFill.js';
+import { fillServedModels } from './servedModels.js';
 
 // 历史段归一：tools 条目补齐直播同款字段（id/input/status/ms/task——旧服务端只给 name/summary），
 // notice 段走同一构造器（at 缺省 0 求稳定，指纹不看它）；其余段原样。
@@ -128,7 +129,8 @@ export function mergeMessages(next) {
   let i = 0;
   while (i < curList.length && i < next.length && msgFp(curList[i]) === msgFp(next[i])) i++;
   const urlsChanged = refreshAttachmentUrls(curList, next, i);
-  if (i === curList.length && i === next.length) return urlsChanged;   // 正文一模一样 → 只可能换了附件 URL
+  const servedFilled = fillServedModels(curList, next, i);
+  if (i === curList.length && i === next.length) return urlsChanged || servedFilled;   // 正文一模一样 → 只可能动了指纹不看的这两样
   releaseDropped(curList.splice(i, curList.length - i, ...next.slice(i)));
   return true;
 }

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as accounts from './pool/accounts.mjs';
 import { createHome } from './pool/homes.mjs';
-import { ownsThread, claimThread, threadAccount, _resetOwnershipForTest } from './ownership.mjs';
+import { ownsThread, claimThread, threadAccount, threadTraces, forgetThread, _resetOwnershipForTest } from './ownership.mjs';
 import * as codexHist from './codex-history.mjs';
 import { threadOf } from './threads/ops.mjs';
 import { runCodexChat } from './agents/codex.mjs';
@@ -97,4 +97,21 @@ test('翻修前的老会话（台账与 sidecar 都没记号）续聊钉在本�
   });
   assert.deepEqual(used, ['local']);
   assert.equal(threadAccount(TID), 'local', '第一次续聊顺手补登所属号');
+});
+
+test('threadTraces：查不到归属时，台账读不出来、台账或侧车里还有它的都不算删了；经 bridge 删掉的两样都没有', (t) => {
+  const { dir, admin, alice, bob } = setup(t);
+  const id = '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0aaa', other = '0199aaaa-bbbb-7ccc-8ddd-eeeeffff0bbb';
+  codexHist.ensureConversation(id, alice.codexHist, { titleHint: 'a' });
+  claimThread(alice, id, 'cx-shared');
+  assert.equal(threadTraces(alice, id), true);
+  assert.equal(threadTraces(bob, id), false, '台账记着是别人的、自己这边没有侧车');
+  codexHist.removeConversation(id, alice.codexHist);
+  assert.equal(threadTraces(alice, id), true, '台账还记着：侧车所在的盘可能没挂上');
+  forgetThread(id);
+  assert.equal(threadTraces(alice, id), false);
+  for (const f of ['threads.json', 'threads.json.bak']) writeFileSync(path.join(dir, 'pool', f), '{坏');
+  _resetOwnershipForTest();
+  assert.equal(threadTraces(alice, other), true, '台账与备份都读不出来');
+  assert.equal(threadTraces(admin, other), true);
 });

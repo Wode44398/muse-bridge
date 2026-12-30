@@ -70,14 +70,15 @@
         : pv.kind === 'edit' ? t('Codex 请求修改这些文件，是否允许？')
           : (tr(ask?.title) || t('Codex 请求继续，是否允许？')),
   );
-  const sub = $derived.by(() => {
+  const sub = $derived([ask?.agent && t('来自子智能体 {name}', { name: ask.agent }), about()].filter(Boolean).join(' · '));
+  function about() {
     if (!isPerm) return questions.length > 1 ? t('第 {i} / {n} 个问题', { i: qi + 1, n: questions.length }) : '';
     if (pv.kind === 'command' && pv.network) return t('需要网络访问');
     if (pv.kind === 'edit') return files.length ? t('{n} 个文件', { n: files.length + (pv.more || 0) }) : '';
     if (pv.kind === 'mcp') return [pv.server, pv.tool].filter(Boolean).join(' · ');
     if (pv.kind === 'tool') return [pv.namespace, pv.tool].filter(Boolean).join('.');
     return '';
-  });
+  }
 
   function optLabel(o) {
     if (o.key === 'once') return t('允许一次');

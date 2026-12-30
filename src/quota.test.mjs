@@ -2,7 +2,8 @@
 // 花费收轮再记；「今天」按策略时区换日、「最近 7 天」滚动；注册开关落盘；改密码的自助接口。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -13,9 +14,9 @@ process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 
 const users = await import('./users.mjs');
 const { getPolicy, setPolicy, registrationOpen, dayKey } = await import('./runtime/policy.mjs');
-const { quotaBlock, limitsFor, quotaState } = await import('./runtime/quota.mjs');
+const { quotaBlock, limitsFor, quotaState, chargeUsage, refundUsage } = await import('./runtime/quota.mjs');
 const { registerMeRoutes } = await import('./routes/me.mjs');
-const { CONFIG_PATH, FEATURES } = await import('./config/index.mjs');
+const { CONFIG_PATH, FEATURES, SYSTEM_DIR } = await import('./config/index.mjs');
 
 await users.createUser('dora', 'password123', 'user');
 await users.createUser('eve', 'password123', 'user');
@@ -69,6 +70,63 @@ test('最近 7 天滚动：6 天前的还算、8 天前的不算', (t) => {
   assert.equal(quotaState('eve').week.turns, 1);
   users.noteTurnStart('eve'); users.noteTurnStart('eve');
   assert.equal(quotaBlock('eve').title, '近 7 日额度已用尽');
+});
+
+// 直接看账本：usageWindow 只露出今天与 7 天合计，看不出退到了哪一天
+const bucket = (name, day) => {
+  const all = JSON.parse(readFileSync(path.join(SYSTEM_DIR, 'usage.json'), 'utf8'));
+  return all[users.accountId(users.getUser(name))].days[day];
+};
+
+test('媒体按次计数能退：凭据只在真记了账时给，退的是扣费那一天，不会减成负数', async (t) => {
+  await users.createUser('fay', 'password123', 'user');
+  setPolicy({ quota: {}, timezone: 'Asia/Shanghai', member: { media: true, video: true } });
+  const member = { kind: 'user', user: users.accountId(users.getUser('fay')) };
+  const media = () => users.usageWindow('fay').today.media;
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 1, 4, 0) });   // 北京 11-01 12:00
+  const { charge, block } = chargeUsage(member, 'media', 3);
+  assert.equal(block, undefined);
+  assert.deepEqual(charge, { user: member.user, kind: 'media', n: 3, day: '2026-11-01' });
+  assert.equal(media(), 3);
+  assert.equal(chargeUsage(member, 'media', 999).charge.n, 100, '凭据里的次数与记账时夹取后的一致');
+
+  t.mock.timers.setTime(Date.UTC(2026, 10, 2, 4, 0));   // 过了一天
+  chargeUsage(member, 'media', 2);
+  assert.equal(refundUsage(charge), true);
+  assert.equal(bucket('fay', '2026-11-01').media, 100, '退到扣费那天');
+  assert.equal(media(), 2, '今天的不动');
+
+  assert.equal(refundUsage({ ...charge, n: 98 }), true);
+  assert.equal(refundUsage({ ...charge, n: 5 }), true);
+  assert.equal(bucket('fay', '2026-11-01').media, 0, '最低为 0');
+  assert.equal(refundUsage({ ...charge, day: '2026-10-20' }), false, '那天的桶已经清掉：跳过，不凭空建一个');
+  assert.equal(bucket('fay', '2026-10-20'), undefined);
+
+  // 用量文件写不进：次数没变，回 null（调用方留着凭据再试），不能和「没有可退的」混在一起
+  const { renameSync } = fs, { error } = console, { charge: later } = chargeUsage(member, 'media', 2);
+  const used = media();
+  console.error = () => {};
+  fs.renameSync = () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); }; syncBuiltinESMExports();
+  try { assert.equal(refundUsage(later), null); } finally { fs.renameSync = renameSync; syncBuiltinESMExports(); console.error = error; }
+  assert.equal(media(), used);
+  assert.equal(refundUsage(later), true);
+  assert.equal(media(), used - 2);
+});
+
+test('没有记账就没有凭据：管理员、管理员代成员发起、被额度拦下', async () => {
+  const member = { kind: 'user', user: users.accountId(users.getUser('fay')) };
+  assert.deepEqual(chargeUsage({ ...member, actor: 'admin' }, 'media'), { charge: null });
+  assert.deepEqual(chargeUsage({ kind: 'admin' }, 'media'), { charge: null });
+  setPolicy({ quota: { dayMedia: 1 } });
+  const before = users.usageWindow('fay').today.media;
+  const r = chargeUsage(member, 'media', 5);
+  assert.match(r.block.title, /额度/);
+  assert.equal(r.charge, undefined);
+  assert.equal(users.usageWindow('fay').today.media, before);
+  assert.equal(refundUsage(null), false);
+  assert.equal(refundUsage({ user: member.user, kind: 'turns', n: 1, day: dayKey() }), false, '只退媒体与视频');
+  setPolicy({ quota: {} });
 });
 
 test('换日看策略时区（默认北京时间）', () => {

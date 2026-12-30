@@ -19,6 +19,20 @@ const PAGES = ['home', 'claude', 'files', 'routines', 'settings', 'chatgpt', 'ag
 const PAGE_AGENT = { claude: 'claude', chatgpt: 'codex', agy: 'agy', dimensio: 'dimensio', studio: 'studio' };
 const STUDIO_MODULES = ['image', 'video', 'voice', 'music'];
 
+// 旧版前端（没更新的 App，或用户选着旧版设置）认得的设置分区名。不在里面的只有新版设置才有
+const OLD_SECTIONS = new Set(['general', 'notify', 'appearance', 'language', 'account', 'about', 'connection', 'devices', 'claude', 'agents',
+  'agy', 'ag-agy', 'feedback', 'phone', 'shortcuts', 'wallpaper', 'agentapi', 'agent-api', 'extensions', 'policy', 'home', 'page-grants']);
+const HOME_NOTE = '设置打开了，但停在首页，没有到要去的那一页：可能是这个用户看不到它，或这个界面用的是旧版设置。别说已经打开到那一页，把它在设置里的位置告诉用户。';
+const MAYBE_HOME_NOTE = '设置打开了，但这个界面没说停在哪一页，可能停在设置首页（旧版设置没有这一页）。别说已经打开到那一页，把它在设置里的位置告诉用户。';
+const OTHER_NOTE = '设置停在了 landed 写的那一页，不是要去的那一页：这个用户可能看不到它，或者他还有没保存的更改、没答应离开。别说已经打开到要去的那一页。';
+/** 打开设置以后的说明：landed 是界面报回来的地址，'root' 是首页；elsewhere：界面说停的不是要去的那一页。旧版前端都不报 */
+function settingsNote(section, landed, elsewhere) {
+  if (!section || section === 'root') return '';
+  if (landed === 'root') return HOME_NOTE;
+  if (landed) return elsewhere ? OTHER_NOTE : '';
+  return OLD_SECTIONS.has(section) ? '' : MAYBE_HOME_NOTE;
+}
+
 // 等回执的上限：换页 / 开会话要加载，给宽一点；弹提示是即时的
 const ACK_MS = { open: 5000, toast: 3000 };
 
@@ -117,11 +131,14 @@ async function deliver(ctx, pick, op, body) {
   const kind = (getUiState(ctx.key).find((c) => c.clientId === client) || {}).client || pick.kind;
   const ok = a.ok !== false;
   const visible = typeof a.visible === 'boolean' ? a.visible : null;
+  const landed = ok && typeof a.landed === 'string' ? a.landed.slice(0, 200) : '';
+  const notes = [ok && visible === false ? HIDDEN[op] : '', ok && body.target?.page === 'settings' ? settingsNote(body.target.section, landed, a.landedElsewhere === true) : ''].filter(Boolean);
   return {
     delivered: true, confirmed: true, ...(op === 'open' ? { opened: ok } : { shown: ok }),
     ...(client ? { client } : {}), ...(kind ? { kind } : {}), ...(pick.device ? { device: pick.device } : {}), visible,
     ...(!ok && a.reason ? { reason: String(a.reason).slice(0, 200) } : {}),
-    ...(ok && visible === false ? { note: HIDDEN[op] } : {}),
+    ...(landed ? { landed, ...(a.landedTitle ? { landedTitle: String(a.landedTitle).slice(0, 60) } : {}) } : {}),
+    ...(notes.length ? { note: notes.join(' ') } : {}),
   };
 }
 
@@ -132,7 +149,9 @@ defineOp({
     '默认发给用户最近在用、且在前台的那个界面；client 指定某一个（ui.view 里的 client），device 指定某台手机上的 bridge（ui.view 的 device，即手机操控的设备句柄，也认设备名 / 机型），all 发给全部。',
     '结果以 confirmed / opened 为准：confirmed=true 才是界面回执过；opened=false 时 reason 说明原因；visible=false 表示打开在后台、用户此刻看不见。',
     '没收到回执时 delivered=false、confirmed=false（界面在后台 / 锁屏 / 已关，或旧版 App 不回执）——别跟用户说已经打开。用户没开着任何 bridge 界面时 delivered=false。',
-    'page 取值：', PAGES.join(' / '), '；studio（Media Studio）的 module 是创作页：', STUDIO_MODULES.join(' / '), '；settings 的 section 是设置分区（如 account、devices、agentapi（Agent 接入）、home（主页图标的顺序与显隐））。',
+    'page 取值：', PAGES.join(' / '), '；studio（Media Studio）的 module 是创作页：', STUDIO_MODULES.join(' / '), '；settings 的 section 是要去的设置页，新旧两版都认的有：account（账户）、devices（我的设备）、page-grants（页面权限）、claude、agy、extensions（技能与连接器）、agentapi（Agent 接入）、general（通用）、appearance（外观）、home（主页图标的顺序与显隐）、notify（通知）、shortcuts（快捷键）、connection（服务器连接）、phone（手机操控）、policy（注册与默认额度）、feedback（提交反馈）、about（关于）。',
+    '需要新版设置才有的写成地址「页」或「页#标签@行」，如 agents/claude/accounts、agents/codex、agents/agy、agents/dimensio、agents/studio、shared/models（模型中心）、shared/collab（协作）、plugins/manage（管理插件）、device/update（软件更新）、server/overview、server/members、server/network、server/health、server/dist（更新与分发）；全部地址见手册 settings 章。',
+    '打开设置后结果带 landed（实际停在的地址，root 是首页）和 landedTitle（页名）；没带、或停在首页时按 note 说。',
     'app 写成「插件id:应用id」（如 hello-app:hello）：先调 ui.apps 拿这个用户看得到的应用列表，直接用每项的 app 字段（成员身份看不到 plugins.list，只能走 ui.apps）。只认这个用户看得到、插件开着的应用。',
     '只在用户要你「带我去 / 打开给我看」时用，别擅自把用户从正在看的地方拽走。',
   ].join(''),
@@ -140,7 +159,7 @@ defineOp({
   params: {
     page: { type: 'string', enum: PAGES },
     module: { type: 'string', enum: STUDIO_MODULES },
-    section: { type: 'string', max: 40 },
+    section: { type: 'string', max: 200, desc: 'page=settings 时要去的设置页：分区名或地址' },
     session: { type: 'string', desc: 'Claude 会话 id' },
     file: { type: 'string', desc: '相对工作空间根的文件路径' },
     folder: { type: 'string', desc: '相对工作空间根的文件夹路径' },

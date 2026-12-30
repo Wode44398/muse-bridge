@@ -12,6 +12,13 @@ license. The SDK is installed from npm with the other dependencies; the Claude C
 an existing Claude Code installation on the machine or downloaded from the official npm registry the first time
 the server starts.
 
+## Codex CLI (Windows installer only)
+
+The Codex module of the Windows installer ships the official Codex CLI for Windows, unmodified, as published by OpenAI
+on npm (`@openai/codex`): `codex.exe`, its helper programs and `rg.exe`. Copyright 2025 OpenAI, Apache License 2.0; the
+license and notice are included in the module as `codex-LICENSE.txt` and `codex-NOTICE.txt`. `rg.exe` is ripgrep,
+Copyright (c) 2015 Andrew Gallant, MIT License or The Unlicense. This source repository does not contain these programs.
+
 ## Fonts
 
 | Shipped as | Source | License | Full text |

@@ -1,5 +1,5 @@
 // 轻量 toast（即时反馈，3 秒自隐）的统一入口：状态只有一份，App 根常驻的 <Toast /> 渲染。
-// kind：'ok'（默认）| 'err'。本模块不 import 任何东西，谁都能静态 import 它而不成环。
+// kind：'ok'（默认）| 'warn'（没成或要留意，但不是报错：感叹号、不变红）| 'err'。本模块不 import 任何东西，谁都能静态 import 它而不成环。
 //
 // 红字报错（kind='err'）右侧带「询问 Claude」：点了开一个新的 Claude 对话、把报错填进输入框（用户确认后由 Claude 诊断、上报）。
 // 动作由 App 启动时经 setErrorToastAction 注册（导航与输入栏都在别的模块里，这里不 import）；没注册或这台没开 Claude 时不出按钮。

@@ -10,7 +10,8 @@
   import { agySubagents } from '../../lib/agy/subagents.svelte.js';
   import { agySwarm } from '../../lib/agy/swarm.svelte.js';
   import { agyPrefs } from '../../lib/agy/settings.svelte.js';
-  import { buildActivityTimeline } from '../../lib/agy/workspace-logic.js';
+  import { agyOlderSteps, ensureAgyOutline } from '../../lib/agy/history.svelte.js';
+  import { buildActivityTimeline, joinTimelines } from '../../lib/agy/workspace-logic.js';
   import { t } from '../../lib/i18n.js';
   import { agentPopOut, listenCardBack } from '../../lib/solo.js';
   import Workbench from '../dock/Workbench.svelte';
@@ -28,7 +29,10 @@
     return ui.theme === 'light' ? 'light' : 'dark';
   });
 
-  const activityCounts = $derived(buildActivityTimeline(agy.messages, agy.cwd).counts);
+  // 计数要涵盖整条会话：没载入的那一段在工作区打开时才去取
+  $effect(() => { if (agyDock.open) ensureAgyOutline(); });
+  const olderActivity = $derived(buildActivityTimeline(agyOlderSteps(), agy.cwd));
+  const activityCounts = $derived(joinTimelines(olderActivity, buildActivityTimeline(agy.messages, agy.cwd)).counts);
   const subTree = $derived(agySubagents.sessionId === agy.sessionId ? agySubagents.tree : null);
   const swarmSnap = $derived(agySwarm.sessionId === agy.sessionId && agySwarm.data?.hasSwarm ? agySwarm.data : null);
   const subActive = $derived(Boolean(subTree?.hasActive || swarmSnap?.hasActive));

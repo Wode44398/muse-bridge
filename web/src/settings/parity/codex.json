@@ -1,5 +1,5 @@
 {
-  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"what":"Codex 的头部与运行组件","taken":{"agents/codex":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"Codex 的头部与运行组件"}}},
+  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"what":"Codex 的头部与运行组件","taken":{"agents/codex":{"blob":"4e4c285985515526f5f67be06fe4b713155e224f","what":"Codex 的头部与运行组件"}}},
   "web/src/components/settings/ios/codex/CodexAccountSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/account":{"blob":"85093556e78b3dc9c5d200540d4fe3737e74e356"}}},
   "web/src/components/settings/ios/codex/CodexDesktop.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/sessions":{"blob":"e90f787d4e69f1a0c68ebd293907d9cbf6c27167"}}},
   "web/src/components/settings/ios/codex/CodexLoginSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/codex/account-new":{"blob":"3dd4cc72e5fad78bd7d387881eb40d3e49df1b55"}}},

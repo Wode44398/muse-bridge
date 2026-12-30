@@ -154,6 +154,100 @@ test('次数在服务端原子维护：并发从头取，放行的恰好是 maxD
   assert.equal(rs.filter((s) => s === 410).length, 5);
 });
 
+// 发出去的文件会被改写，下面几条各用自己的文件，免得影响别的用例
+const sizeOf = async (r) => (await r.arrayBuffer()).byteLength;
+
+test('校验头：GET / HEAD / 206 / 416 带同一个强 ETag；416 不计次', async () => {
+  writeFileSync(path.join(VAULT, 'tag.bin'), BYTES);
+  const j = (await mint(HOST, { path: 'tag.bin', maxDownloads: 5 })).json;
+  const h = await get(j.path, {}, 'HEAD');
+  const etag = h.headers.get('etag');
+  assert.match(String(etag), /^"[0-9a-f]+-[0-9a-f]+"$/);
+  assert.ok(h.headers.get('last-modified'));
+  const g = await get(j.path); await g.arrayBuffer();
+  const part = await get(j.path, { range: 'bytes=5-9' }); await part.arrayBuffer();
+  const over = await get(j.path, { range: 'bytes=20-', 'if-range': etag }); await over.arrayBuffer();
+  assert.deepEqual([g.status, part.status, over.status], [200, 206, 416]);
+  for (const r of [g, part, over]) {
+    assert.equal(r.headers.get('etag'), etag);
+    assert.equal(r.headers.get('last-modified'), h.headers.get('last-modified'));
+  }
+  assert.equal(links.get(j.token).downloads, 1);
+});
+
+test('只许取 1 次的直链：中途断开后带 If-Range 续完不另计次，收齐后再问得 416 而不是 410', async () => {
+  const big = Buffer.alloc(8 << 20, 0);
+  for (let i = 0; i < big.length; i += 4096) big.writeUInt32LE(i, i);
+  writeFileSync(path.join(VAULT, 'big.bin'), big);
+  const j = (await mint(HOST, { path: 'big.bin', maxDownloads: 1 })).json;
+  const ac = new AbortController();
+  const first = await fetch(base + j.path, { signal: ac.signal });
+  const etag = first.headers.get('etag');
+  assert.ok(etag, '没有校验头就没法安全续传');
+  const { value } = await first.body.getReader().read();
+  ac.abort();
+  const rest = await get(j.path, { range: `bytes=${value.length}-`, 'if-range': etag });
+  assert.equal(rest.status, 206);
+  assert.ok(Buffer.concat([value, Buffer.from(await rest.arrayBuffer())]).equals(big), '拼起来与原文件一致');
+  const done = await get(j.path, { range: `bytes=${big.length}-`, 'if-range': etag }); await done.arrayBuffer();
+  assert.equal(done.status, 416);
+  assert.equal(links.get(j.token).downloads, 1);
+  const again = await get(j.path); await again.text();
+  assert.equal(again.status, 410, '从头再取仍算新的一次');
+});
+
+test('If-Range 对不上会发整份，按从头下载计次：不能拿它绕过次数，文件换过也不拼接新旧字节', async () => {
+  writeFileSync(path.join(VAULT, 'swap.bin'), BYTES);
+  const j = (await mint(HOST, { path: 'swap.bin', maxDownloads: 2 })).json;
+  const a = await get(j.path); await a.arrayBuffer();
+  const stale = a.headers.get('etag');
+  writeFileSync(path.join(VAULT, 'swap.bin'), Buffer.concat([BYTES, BYTES]));
+  const b = await get(j.path, { range: 'bytes=5-', 'if-range': stale });
+  assert.equal(b.status, 200);
+  assert.equal(await sizeOf(b), BYTES.length * 2);
+  assert.equal(links.get(j.token).downloads, 2);
+  for (const v of [stale, '"nope"', 'W/' + b.headers.get('etag'), 'Thu, 01 Jan 1970 00:00:00 GMT']) {
+    const r = await get(j.path, { range: 'bytes=1-', 'if-range': v }); await r.text();
+    assert.equal(r.status, 410, 'If-Range: ' + v);
+  }
+  const past = await get(j.path, { range: 'bytes=999-', 'if-range': '"nope"' }); await past.text();
+  assert.equal(past.status, 410, '起点越界也不例外：对不上时 Range 整个不算数');
+});
+
+test('没变过的回 304，不计次；带着对不上的 If-None-Match 照常计次', async () => {
+  writeFileSync(path.join(VAULT, 'cached.bin'), BYTES);
+  const j = (await mint(HOST, { path: 'cached.bin', maxDownloads: 2 })).json;
+  const a = await get(j.path); await a.arrayBuffer();
+  const etag = a.headers.get('etag');
+  for (const h of [{ 'if-none-match': etag }, { 'if-none-match': 'W/' + etag }, { 'if-none-match': etag, range: 'bytes=0-3' }]) {
+    const r = await get(j.path, h);
+    assert.equal(r.status, 304);
+    assert.equal(await sizeOf(r), 0);
+  }
+  assert.equal(links.get(j.token).downloads, 1);
+  const b = await get(j.path, { 'if-none-match': '"nope"' });
+  assert.equal(b.status, 200);
+  assert.equal(await sizeOf(b), BYTES.length);
+  assert.equal(links.get(j.token).downloads, 2);
+  const seek = await get(j.path, { 'if-none-match': etag, range: 'bytes=5-9' });
+  assert.equal(seek.status, 304, '次数用完后，同一方回看缓存里已有的分段');
+  const c = await get(j.path, { 'if-none-match': '"nope"' }); await c.text();
+  assert.equal(c.status, 410);
+});
+
+test('带密码的直链：没过密码时不出校验头，也不回 304', async () => {
+  writeFileSync(path.join(VAULT, 'locked.bin'), BYTES);
+  const j = (await mint(HOST, { path: 'locked.bin', password: 'pw-123' })).json;
+  const ok = await get(j.path, { authorization: 'Basic ' + Buffer.from('x:pw-123').toString('base64') }); await ok.arrayBuffer();
+  const etag = ok.headers.get('etag');
+  assert.ok(etag);
+  const gate = await get(j.path, { 'if-none-match': etag });
+  assert.equal(gate.status, 200);
+  assert.match(gate.headers.get('content-type'), /text\/html/);
+  assert.equal(gate.headers.get('etag'), null);
+  await gate.text();
+});
+
 test('越界：.. 被剥掉、文件夹不给、根里指向外面的链接（铸链时 / 铸链后换掉）都不出', async () => {
   assert.equal((await mint(HOST, { path: '../outside/secret.txt' })).status, 404, '.. 剥掉后在根里找不到');
   mkdirSync(path.join(VAULT, 'dir'), { recursive: true });

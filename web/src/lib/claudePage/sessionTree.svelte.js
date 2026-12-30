@@ -85,7 +85,7 @@ export function createSessionTree(pc) {
     pc.chosenQuick = id;
     pc.openNew(id);
   }
-  // 每个项目的【全部】会话（含被收藏、跟去收藏区的；不含临时对话），照列表先后——工作组块的摆法要的是这一份
+  // 每个项目的【全部】会话（含被收藏、跟去收藏区的；不含临时对话），按时间新到旧——工作组块的摆法要的是这一份
   // 默认工作空间认 def 标记（服务端保证 projects[0] 是它，但侧栏顺序可以被拖乱）；归属对不上号的兜进它
   const projectAll = $derived(projectRows(pc.realProjects, listed, isQuickSession));
   // —— 工作组块（全 agent 协作第二批）：协作空间里的项目，块落在组里本页最靠前那条会话的位置、组里其余的会话收进块里、
@@ -216,6 +216,8 @@ export function createSessionTree(pc) {
   let older = [];                   // 翻页拿回来的老会话行（非响应式；并进 sessions 才上屏）
   let olderBusy = $state({});
   let pager = $state({});           // 项目 id → { hi, lo, done }：[lo, hi) 这段翻过了；done = 服务端说更早的没了
+  // 有老会话插进了已经翻过的那一段（后台会话转为普通会话）：游标说那一段都拿到了，不从头翻就再也翻不出来。已拿到的行按 id 去重
+  function restartPaging() { pager = {}; pc.quickPager = null; }
   function withOlder(list) {
     // 已归档的、所属项目已经不在了的（别处删了项目）不再并回来
     const pids = pc.projects.length ? new Set(pc.projects.map((p) => p.id)) : null;
@@ -280,6 +282,7 @@ export function createSessionTree(pc) {
     get older() { return older; }, set older(v) { older = v; },
     get olderBusy() { return olderBusy; }, set olderBusy(v) { olderBusy = v; },
     get pager() { return pager; }, set pager(v) { pager = v; },
+    restartPaging,
     withOlder,
     dropRows,
     get serverRest() { return serverRest; },

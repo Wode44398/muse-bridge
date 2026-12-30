@@ -4,8 +4,8 @@
   //   section 分组标题（同组字段排在一起，按第一次出现的顺序）     when { 字段: 值 | [值…] } 条件显示
   //   widget  textarea / password / slider / chips / segmented        options 动态选项（服务端 /api/plugins/options 现算）
   //   结构化  array + items（逐行增删；items 是带 fields 的 object 时每行一个小表单）、object + fields（固定子表单）、
-  //           map（按键编辑的表：键 + 值 / 一组子字段）、user（选账号；grant:'chat' = 授权插件以它跑 Claude）
-  // 授权了服务器主机 / Pro 档账号时服务端回 409 needConfirm，这里弹确认后带 confirmGrant 重发。
+  //           map（按键编辑的表：键 + 值 / 一组子字段）、user（选账号；grant:'chat' = 授权插件以它跑 Claude，'chat.agy' = 跑 Antigravity）
+  // 授权了要确认的账号（Claude：服务器主机 / Pro 档；Antigravity：每个账号）时服务端回 409 needConfirm，这里弹确认后带 confirmGrant 重发。
   import { untrack } from 'svelte';
   import { api } from '../../lib/api.js';
   import { t, tr } from '../../lib/i18n.js';
@@ -122,6 +122,24 @@
 
   $effect(() => (onguard ? untrack(() => onguard({ dirty: () => dirty, save: async () => { await save(); return !dirty; }, discard: () => initDraft(plugin) })) : undefined));
 
+  // 两家的授权各问各的：给出去的能力不同，合成一句话说不清
+  async function confirmGrants(accounts) {
+    const name = plText(plugin, 'name', plugin.name);
+    const who = (list) => list.map((a) => a.host ? t('服务器主机') : a.name).join('、');
+    const agy = accounts.filter((a) => a.grant === 'chat.agy'), claude = accounts.filter((a) => a.grant !== 'chat.agy');
+    if (claude.length && !await confirm({
+      title: t('授权「{name}」以「{who}」的身份运行 Claude？', { name, who: who(claude) }),
+      desc: t('此账号可使用命令行且权限较高：插件可代其发起对话，Claude 将在其工作区中读写文件、执行命令。请仅授权你信任的插件。'),
+      yes: t('授权'), danger: true,
+    })) return false;
+    if (agy.length && !await confirm({
+      title: t('授权「{name}」以「{who}」的身份使用 Antigravity？', { name, who: who(agy) }),
+      desc: t('插件可在无人值守时以此账号发起对话，会话与用量均归属此账号。Antigravity 可读取工作区以外的文件；此账号曾在 Antigravity 中选择「始终允许」的操作，插件发起时也不再询问。请仅授权你信任的插件。'),
+      yes: t('授权'), danger: true,
+    })) return false;
+    return true;
+  }
+
   async function save(confirmGrant = false) {
     if (!plugin || saving) return;
     const out = {};
@@ -147,13 +165,7 @@
       const need = e?.status === 409 && e.body && e.body.needConfirm;
       if (need) {
         saving = false;
-        const names = need.accounts.map((a) => a.host ? t('服务器主机') : a.name).join('、');
-        const ok = await confirm({
-          title: t('授权「{name}」以「{who}」的身份运行 Claude？', { name: plText(plugin, 'name', plugin.name), who: names }),
-          desc: t('此账号可使用命令行且权限较高：插件可代其发起对话，Claude 将在其工作区中读写文件、执行命令。请仅授权你信任的插件。'),
-          yes: t('授权'), danger: true,
-        });
-        if (ok) return save(true);
+        if (await confirmGrants(need.accounts)) return save(true);
         return;
       }
       formErr = errMsg(e);
@@ -295,6 +307,8 @@
     {/if}
     {#if s.type === 'user' && s.grant === 'chat' && draft[k]}
       <small class="pf-grant">{t('已授权：插件可使用此账号的身份，在其工作区中无人值守地发起 Claude 对话。')}</small>
+    {:else if s.type === 'user' && s.grant === 'chat.agy' && draft[k]}
+      <small class="pf-grant">{t('已授权：插件可使用此账号的身份，无人值守地发起 Antigravity 对话。')}</small>
     {/if}
   </div>
 {/snippet}

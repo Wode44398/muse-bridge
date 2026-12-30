@@ -372,3 +372,116 @@ test('/agent/family/manage：info / configure / stop / read / 操作都交给内
     assert.equal((await post({ to: '' })).ok, false);
   } finally { F._setDriverForTest('agy', null); F._resetFamily(); }
 });
+
+test('/agent/family/gone：只清挂在 dimensio 名下的那个会话；别家的 id 不动、重复来的不报错；清完「在干活」的记号也没了', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+  const { busTap } = await import('@bridge/core/runtime/bus.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  const { dimensioCollabDriver } = await import('../collab.mjs');
+  F._resetFamily();
+  const ctx = contextFor({ kind: 'admin', user: null });
+  const P = 'aaaaaaaa-0000-4000-8000-0000000000e1', C = 'cccccccc-0000-4000-8000-0000000000e2', D = 'dddddddd-0000-4000-8000-0000000000e3';
+  const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+  const goneOf = async (id) => { const res = fakeRes(); await handleFamily('gone', fakeReq(headers, JSON.stringify({ id })), res); return { code: res.code, ...JSON.parse(res.body) }; };
+  F.addLink(ctx, D, { parent: P, title: 'dim', agent: 'dimensio' });
+  F.addLink(ctx, C, { parent: P, title: 'claude' });
+  dimensioCollabDriver.noteState(ctx, D, true);
+  const seen = [];
+  const off = busTap((k, ev) => { if (k === ctx.key && ev.type === 'family') seen.push(ev); });
+  try {
+    for (const id of [C, P, '', 'constructor']) {
+      const r = await goneOf(id);
+      assert.equal(r.code, 200);
+      assert.equal(r.ok, false, id);
+    }
+    assert.ok(F.familyLink(ctx, C) && F.familyLink(ctx, D), '别家的都还在');
+    assert.deepEqual(await goneOf(D), { code: 200, ok: true });
+    assert.equal(F.familyLink(ctx, D), null);
+    assert.ok(F.familyLink(ctx, C));
+    assert.equal(dimensioCollabDriver.state(ctx, D), 'idle');
+    assert.deepEqual(seen.map((e) => [e.sessionId, e.child, e.agent, e.gone]), [[P, D, 'dimensio', true]]);
+    assert.equal((await goneOf(D)).code, 200, '重复来的照样 200');
+    assert.equal(seen.length, 1);
+  } finally { off(); F._resetFamily(); }
+});
+
+test('/agent/family/gone：只剩 dimensio 的成员也能清（不因为没有 Claude 就 403），清的只是他自己那份', async () => {
+  const users = await import('@bridge/core/users.mjs');
+  const { mintAgentDeviceToken, agentDeviceTokenCtx } = await import('@bridge/core/runtime/agent-device-token.mjs');
+  const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  F._resetFamily();
+  await users.createUser('dimonly', 'pw-dimonly-123', 'pro');
+  users.setAgents('dimonly', ['dimensio']);
+  const uid = users.getUser('dimonly').id || 'dimonly';
+  const { ctx } = agentDeviceTokenCtx(mintAgentDeviceToken(uid, 'dimensio'));
+  const admin = contextFor({ kind: 'admin', user: null });
+  assert.equal(!!ctx.allowClaude, false, '前提：没有 Claude');
+  const P = 'aaaaaaaa-0000-4000-8000-0000000000f1', D = 'dddddddd-0000-4000-8000-0000000000f3';
+  F.addLink(ctx, D, { parent: P, title: 'dim', agent: 'dimensio' });
+  F.addLink(admin, D, { parent: P, title: 'dim', agent: 'dimensio' });
+  try {
+    const headers = { authorization: 'Bearer ' + mintAgentDeviceToken(uid, 'dimensio') };
+    const st = fakeRes();
+    await handleFamily('state', fakeReq(headers, JSON.stringify({ sid: D, working: true })), st);
+    assert.equal(st.code, 403, '前提：别的操作照旧要有 Claude 或别家');
+    const res = fakeRes();
+    await handleFamily('gone', fakeReq(headers, JSON.stringify({ id: D })), res);
+    assert.equal(res.code, 200, res.body);
+    assert.equal(JSON.parse(res.body).ok, true);
+    assert.equal(F.familyLink(ctx, D), null);
+    assert.ok(F.familyLink(admin, D), '管理员那份不动');
+  } finally { F._resetFamily(); }
+});
+
+test('familyCall：gone 在操作白名单里', async () => {
+  const { familyCall } = await import('./harness.mjs');
+  await assert.rejects(familyCall({ allowDimensio: false }, 'gone', {}), /dimensio 没开/);
+});
+
+test('/agent/family/gone：规划者先删、链接已经没了的 dimensio 组员，删掉后也从工作组里清掉；台账误记成 dimensio 的 Claude 会话不动', async () => {
+  const { ensureHostSecret } = await import('@bridge/core/runtime/host-secret.mjs');
+  const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+  const { busTap } = await import('@bridge/core/runtime/bus.mjs');
+  const { tryStartGen, clearCurrentGenIfMatches } = await import('@bridge/core/runtime/gen.mjs');
+  const { newCall, callById } = await import('@bridge/core/collab/calls.mjs');
+  const { setSpace } = await import('@bridge/core/collab/spaces.mjs');
+  const F = await import('@bridge/core/runtime/session-family.mjs');
+  const G = await import('@bridge/core/collab/groups.mjs');
+  F._resetFamily();
+  G.registerGroupHooks();
+  const ctx = contextFor({ kind: 'admin', user: null });
+  const ws = mkdtempSync(path.join(tmpdir(), 'family-gone-space-'));
+  setSpace(ctx, { path: ws, on: true });
+  const P = 'aaaaaaaa-0000-4000-8000-0000000000a7', C = 'cccccccc-0000-4000-8000-0000000000a8', D = 'dddddddd-0000-4000-8000-0000000000a9', X = 'eeeeeeee-0000-4000-8000-0000000000aa';
+  const spawned = (agent, sid) => {
+    const c = newCall(ctx, { kind: 'spawn', from: { agent: 'claude', sid: P }, to: { agent, sid }, brief: { title: 't', text: 'x' }, ws, state: 'done' });
+    F.addLink(ctx, sid, { parent: P, title: 't', call: c.id, ...(agent === 'claude' ? {} : { agent }) });
+    G.invalidateGroups(ctx);
+    return c.id;
+  };
+  const call = spawned('dimensio', D);
+  spawned('claude', C);
+  const gid = G.groupOfSession(ctx, 'claude', P, { sync: true }).id;
+  const refs = () => G.groupById(ctx, gid).members.map((m) => m.ref);
+  const headers = { authorization: 'Bearer ' + ensureHostSecret(), 'x-bridge-agent': 'dimensio' };
+  const goneOf = async (id) => { const res = fakeRes(); await handleFamily('gone', fakeReq(headers, JSON.stringify({ id })), res); return JSON.parse(res.body); };
+  F.sessionGone(ctx, P, { agent: 'claude' });
+  assert.equal(F.familyLink(ctx, D), null, '前提：链接随规划者删掉了');
+  assert.ok(refs().includes('dimensio:' + D), '前提：还留在组里');
+  const wrong = newCall(ctx, { kind: 'message', from: { agent: 'claude', sid: C }, to: { agent: 'dimensio', sid: X }, brief: { title: '', text: 'x' }, state: 'done' });
+  const g = { sessionId: X, userText: 'x', startedAt: 1, done: false, events: [], subscribers: new Set(), abort: new AbortController() };
+  assert.ok(tryStartGen(ctx.key, g).ok);
+  const seen = [];
+  const off = busTap((k, ev) => { if (k === ctx.key && ev.type === 'family') seen.push(ev); });
+  try {
+    assert.equal((await goneOf(X)).ok, false);
+    assert.notEqual(callById(ctx, wrong.id).to.gone, true);
+    assert.equal((await goneOf('dddddddd-0000-4000-8000-0000000000ff')).ok, false, '从没往来过的');
+    assert.deepEqual(await goneOf(D), { ok: true });
+    assert.deepEqual(refs(), ['claude:' + C]);
+    assert.equal(callById(ctx, call).to.gone, true, '调用台账里不再可寻址');
+    assert.deepEqual(seen, [], '没清到链接：不发事件');
+  } finally { off(); clearCurrentGenIfMatches(ctx.key, g); setSpace(ctx, { path: ws, on: false }); F._resetFamily(); }
+});

@@ -16,14 +16,17 @@ import { runPhoneCmd } from '../phonecmd.js';
 import { showToast } from '../toast.svelte.js';
 import { t, tr } from '../i18n.js';
 import { agyApi } from './api.js';
+import { agyHistory, bindAgyHistory, resetAgyHistory, landAgyHistory, noteViewFp, currentViewFp } from './history.svelte.js';
 import { agySwitchToastText } from './pool-logic.js';
 import { computeWorkspaceFileTarget } from './workspace-logic.js';
+import { alignBackground, findSessionRow, loadBackgroundRows } from './background-list.js';
 // 给核心的 lib/agentUi.js（agy 的 ui_open）转出：核心只经本入口懒加载 agy 代码，不直接引共享 chunk（web/scripts/module-chunks.mjs）
 export { agyUiTargetOf } from './workspace-logic.js';
-import { createEmptyAssistantTurn, applyAgyStreamEvent, normalizeHistoryMessages, resolveApprovalDecision, bridgeToolOf, classifyToolKind, groupModels, agyTitleAllowed, baseModelOf, wireModelOf } from './logic.js';
+import { createEmptyAssistantTurn, applyAgyStreamEvent, resolveApprovalDecision, bridgeToolOf, classifyToolKind, groupModels, agyTitleAllowed, baseModelOf, wireModelOf } from './logic.js';
 import { flattenSelectOptions } from './catalog.js';
 import { normTier } from '../speedTier.js';
 import { agyPrefs, ensureAgySettingsLoaded, registerAgyChatDefaultsHook } from './settings.svelte.js';
+import { agyPresets, registerAgyPresetChat } from './promptPresets.svelte.js';
 import { api } from '../api.js';
 import { busOn } from '../bus.js';
 import { registerNoticeAgent, noticeSessionSeen, noticesLiveFor } from '../notices.svelte.js';
@@ -52,6 +55,7 @@ const LAST_PROJ_KEY = 'bridge-agy-project';
 const LAST_CWD_KEY = 'bridge-agy-cwd';
 // 上次的新对话是不是「对话」（不进任何项目 / 文件夹）：'1' / '0'；没存过 = 老用户第一次升级
 const LAST_STANDALONE_KEY = 'bridge-agy-standalone';
+const BACKGROUND_OPEN_KEY = 'bridge-agy-background-open';
 const LAST_SID_KEY = 'bridge-agy-session';
 const PROJ_ORDER_KEY = 'bridge-agy-proj-order';
 const readStored = (key) => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
@@ -103,6 +107,8 @@ export const agy = $state({
     || (readStored(LAST_STANDALONE_KEY) === '' && !readStored(LAST_PROJ_KEY) && !readStored(LAST_CWD_KEY)),
   // sessions 先用本机缓存垫着（冷启动 / 断网时侧栏不是空的），拉到新的再换
   sessions: loadSessionsCache(), hiddenSessions: [], hiddenCount: 0, activeSessionIds: [],
+  // 后台会话单独一份（background-list.js）；数量随主列表来，内容展开「后台」分组才取
+  backgroundSessions: [], backgroundCount: 0, backgroundOpen: readStored(BACKGROUND_OPEN_KEY) === '1',
   // 在等你的会话：sessionId -> 'permission'（等审批）| 'question'（等回答）；侧栏的「在等你」点
   pendingSessions: {},
   // 这一轮说完了、后台还在跑的会话（转入后台的命令 / 定时任务 / 子代理）：侧栏的「在等后台」空心环
@@ -122,6 +128,8 @@ export const agy = $state({
   highlightedFileName: '', highlightSeq: 0,
   draftText: '', draftAtts: [],
 });
+// 服务端内容变过、翻页接不上时，由它按尾页重新落一次
+bindAgyHistory({ agy, refetchTail: (sid) => reconcileAgySessionSilent(sid, { alone: true }) });
 
 function syncDockContext() {
   setAgyDockSession(agy.sessionId || '');
@@ -261,6 +269,7 @@ function setStandalone(on) {
 }
 
 registerAgyChatDefaultsHook(applySettingsDefaultsToIdleChat);
+registerAgyPresetChat(() => agy);
 
 export async function refreshAgyStatus(ensure = false) {
   try {
@@ -329,23 +338,14 @@ function slimDetailForCache(detail) {
     cwd: detail.cwd || '',
     projectId: detail.projectId || null,
     messages: detail.messages,
+    // 只存最近一页；翻出来的更早内容不进缓存
+    ...(Number.isInteger(detail.start) ? { start: detail.start, total: detail.total, headKey: detail.headKey } : {}),
     usage: detail.usage || null,
     commands: Array.isArray(detail.commands) ? detail.commands : [],
     model: detail.model || null,
     thoughtLevel: detail.thoughtLevel || null,
     mode: detail.mode || null,
   };
-}
-
-function agyMessagesSignature(list) {
-  if (!Array.isArray(list) || !list.length) return '';
-  return list.map((m) => {
-    if (!m) return '';
-    if (m.role === 'user') return `u:${(m.text || '').length}:${(m.atts || []).length}`;
-    const b = Array.isArray(m.blocks) ? m.blocks.length : 0;
-    const a = Array.isArray(m.attachments) ? m.attachments.length : 0;
-    return `a:${m.status || ''}:${(m.md || '').length}:${(m.thinking || '').length}:${b}:${a}:${m.stats?.ms ?? ''}`;
-  }).join('|');
 }
 
 let prefetchTimer = null;
@@ -403,8 +403,9 @@ export async function refreshAgySessions({ refresh = false } = {}) {
     if (act && Array.isArray(act.bgSessions)) agy.bgSessionIds = act.bgSessions;
     saveSessionsCache(fresh);
     lastSessionsSyncedAt = Date.now();
+    await alignBackground(agy, agyApi, res);
     // 正看着的会话在别处被改了名：标题跟上
-    const cur = agy.sessionId ? fresh.find((s) => s.sessionId === agy.sessionId) : null;
+    const cur = agy.sessionId ? [...fresh, ...agy.backgroundSessions].find((s) => s.sessionId === agy.sessionId) : null;
     if (cur && (cur.customTitle || cur.title)) agy.title = cur.customTitle || cur.title;
     scheduleAgyPrefetch(fresh);
   } catch {} finally {
@@ -419,6 +420,15 @@ export async function refreshHiddenSessions() {
     agy.hiddenSessions = all.filter((s) => s.hidden);
     agy.hiddenCount = agy.hiddenSessions.length;
   } catch {}
+}
+
+export function refreshBackgroundSessions() {
+  return loadBackgroundRows(agy, agyApi).catch(() => {});
+}
+export function setBackgroundOpen(open) {
+  agy.backgroundOpen = open;
+  writeStored(BACKGROUND_OPEN_KEY, open ? '1' : '0');
+  if (open) refreshBackgroundSessions();
 }
 
 // 额度：读 language server 缓存零成本，仪表挂着时每分钟读一次；每轮结束与打开弹层时强刷（服务端 30s 防抖）。
@@ -492,28 +502,16 @@ function bindBus() {
   });
 }
 
-// 屏幕上这份对话对应服务端的哪个指纹（fp）：对账时带上，没变服务端只回几十字节。
-// 连同当时的消息签名一起记——之后屏幕内容变过（跑了一轮、插了话），这份指纹就不作数，对账时拿全量来比。
-// 不能用本机缓存里的 fp：侧栏空闲预取会悄悄把缓存更到最新，屏幕却还是旧的。
-let viewFp = { sid: '', fp: '', sig: '' };
-function noteViewFp(sid, fp) {
-  viewFp = { sid: sid || '', fp: fp || '', sig: fp ? agyMessagesSignature(agy.messages) : '' };
-}
-function currentViewFp(sid) {
-  if (!viewFp.fp || viewFp.sid !== sid) return '';
-  return viewFp.sig === agyMessagesSignature(agy.messages) ? viewFp.fp : '';
-}
-
 // 静默把服务端最新的消息对账进当前对话：不闪骨架屏、不动草稿、不重挂舞台。
 // 用在：后台自动唤醒收尾、别的设备在这个会话里聊过（收尾事件、断线重连、切回前台 / 回到这一页时补查）。
 let reconciling = false;
 let openingSession = 0;
-async function reconcileAgySessionSilent(sid) {
+async function reconcileAgySessionSilent(sid, { alone = false } = {}) {
   if (!sid || sid !== agy.sessionId || agy.busy || agy.loadingSession || reconciling || openingSession > 0) return;
   reconciling = true;
   const seq = viewSeq;
   try {
-    const detail = await agyApi.getSession(sid, agy.cwd || '', currentViewFp(sid));
+    const detail = await agyApi.getSession(sid, agy.cwd || '', alone ? '' : currentViewFp(sid));
     if (seq !== viewSeq || agy.sessionId !== sid || agy.busy) return;
     if (!detail || detail.unchanged) return;
     if (detail.live) {
@@ -522,9 +520,7 @@ async function reconcileAgySessionSilent(sid) {
     }
     if (Array.isArray(detail.messages)) {
       syncConfigFromSnapshot(detail);
-      const next = normalizeHistoryMessages(detail.messages, sid);
-      // 内容其实一样（指纹过期而已）就不换数组，免得整列重排
-      if (agyMessagesSignature(next) !== agyMessagesSignature(agy.messages)) agy.messages = next;
+      landAgyHistory(sid, detail, { alone });
       if (detail.customTitle || detail.title) agy.title = detail.customTitle || detail.title;
       noteViewFp(sid, detail.fp || '');
       const slim = slimDetailForCache(detail);
@@ -573,7 +569,9 @@ function onRemoteRun(ev) {
   markSessionLive(sid, !!ev.live);
   setSessionPending(sid, ev.live ? ev.pending : '');
   if (ev.live) {
-    if (!agy.sessions.some((s) => s.sessionId === sid)) {
+    // 后台会话不插占位行：它开始等人、处理完时在两份列表之间来回，由列表同步搬
+    if (ev.background) scheduleListSync(400, false);
+    else if (!agy.sessions.some((s) => s.sessionId === sid)) {
       // 别的设备新建的会话：先插一行占位，随后静默对齐列表
       upsertLocalSession(sid, { cwd: ev.cwd || '', projectId: ev.projectId || '', title: placeholderTitle(ev.userText, 40) });
       scheduleListSync();
@@ -674,6 +672,8 @@ function markSessionLive(sid, live) {
 }
 
 function firstUserTextTitle() {
+  // 更早的没加载进来：手里第一条不是整条会话的开头，不能拿来当标题
+  if (agyHistory.start > 0) return agy.title;
   const u = agy.messages.find((m) => m.role === 'user' && (m.text || (Array.isArray(m.atts) && m.atts.length > 0)));
   const raw = String(u?.text || '');
   const txt = (stripRelay(raw).relayed ? placeholderTitle(raw, 41) : raw).replace(/\s+/g, ' ').trim();
@@ -735,6 +735,7 @@ function handleStreamEvent(ev) {
   if (ev.type === 'session') {
     if (ev.sessionId) {
       const prevSid = agy.sessionId;
+      if (!prevSid) { agyPresets.adoptPresetDraft(ev.sessionId); agyPresets.resetPresetDraft(); }   // 选的提示词预设转记成这个会话的，菜单不闪回默认
       agy.sessionId = ev.sessionId;
       writeStored(LAST_SID_KEY, ev.sessionId);
       if (!prevSid) {
@@ -750,10 +751,11 @@ function handleStreamEvent(ev) {
     syncDockContext();
     syncConfigFromSnapshot(ev);
     if (ev.sessionId) {
-      const known = agy.sessions.some((s) => s.sessionId === ev.sessionId);
+      const row = findSessionRow(agy, ev.sessionId);
+      const known = !!row;
       const placeholder = firstUserTextTitle();
       if (!agy.title && placeholder && !known) agy.title = placeholder;
-      upsertLocalSession(ev.sessionId, { cwd: ev.cwd || agy.cwd, projectId: ev.projectId || '', title: placeholder, standalone: agy.standalone });
+      if (!row?.background) upsertLocalSession(ev.sessionId, { cwd: ev.cwd || agy.cwd, projectId: ev.projectId || '', title: placeholder, standalone: agy.standalone });
       markSessionLive(ev.sessionId, true);
       if (!known) scheduleListSync();
     }
@@ -797,7 +799,7 @@ function handleStreamEvent(ev) {
 
   if (ev.type === 'title' && ev.title) {
     const sid = ev.sessionId || agy.sessionId;
-    const hit = agy.sessions.find((s) => s.sessionId === sid);
+    const hit = findSessionRow(agy, sid);
     // 用户改过名（customTitle）、或是被别的会话派活开出来的（familyTitle，服务端已把 title 定成派活标题）：agy 自己起的名不覆盖。
     // 这一行还不在列表里、或只有在跑表插的占位行（不带 familyTitle）时，父子关系里认得出它是被派活开出来的也不覆盖——
     // 不先写上它自己起的名、等下一次刷新列表才纠正
@@ -986,11 +988,13 @@ export function newAgyChat({ projectId, cwd, standalone, entry } = {}) {
   agy.sessionId = null;
   agy.title = '';
   agy.messages = [];
+  resetAgyHistory();
   agy.configOptions = [];
   agy.contextUsage = null;
   agy.queue = [];
   agy.deviceLink = '';
   agy.deviceDraft = 'auto';
+  agyPresets.resetPresetDraft();
   writeStored(LAST_SID_KEY, '');
 
   const cfg = agyPrefs.settings;
@@ -1058,7 +1062,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
   if (liveHandle) { liveHandle.stop(); liveHandle = null; }
   finishAgyTurnNotify('', { silent: true });
   stashDraft(agy.sessionId);
-  const row = agy.sessions.find((s) => s.sessionId === id);
+  const row = findSessionRow(agy, id);
   const rowTitle = row?.customTitle || row?.title || '';
   agy.drawerOpen = false;
   agy.loadingSession = true;
@@ -1068,6 +1072,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
     // 换会话时立刻清掉旧对话：不能出现「sessionId 已是新会话、屏幕上还是旧会话」的窗口——
     // 那时点「重新生成」或发消息，会把旧会话里的话发进新会话
     agy.messages = [];
+    resetAgyHistory();
     agy.title = rowTitle;
     agy.contextUsage = null;
     agy.queue = [];
@@ -1094,7 +1099,6 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
 
   let paintedFromCache = false;
   let cachedFp = '';
-  let cachedSig = '';
 
   openingSession += 1;
   try {
@@ -1112,9 +1116,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
         writeStored(LAST_PROJ_KEY, snap.projectId);
       }
       syncConfigFromSnapshot(snap);
-      const cachedMsgs = normalizeHistoryMessages(snap.messages, id);
-      agy.messages = cachedMsgs;
-      cachedSig = agyMessagesSignature(cachedMsgs);
+      landAgyHistory(id, snap, { replace: true });
       cachedFp = cached.fp || '';
       noteViewFp(id, cachedFp);
       paintedFromCache = true;
@@ -1166,10 +1168,7 @@ export async function openAgySession(sessionId, { _retry = 0 } = {}) {
         writeStored(LAST_PROJ_KEY, detail.projectId);
       }
       syncConfigFromSnapshot(detail);
-      const nextMsgs = normalizeHistoryMessages(detail.messages || [], id);
-      if (!paintedFromCache || agyMessagesSignature(nextMsgs) !== cachedSig) {
-        agy.messages = nextMsgs;
-      }
+      landAgyHistory(id, detail, { replace: !paintedFromCache });
       if (!detail.live) {
         noteViewFp(id, detail.fp || '');
         const slim = slimDetailForCache(detail);
@@ -1281,12 +1280,14 @@ export async function sendAgyVoice({ blob, durationSec, peaks, fileName } = {}) 
   }
 }
 
-// 新会话发到哪里（请求体里的这几项与预建新会话共用，口径一致服务端才认得出是同一处）
-function newChatTarget() {
+// 新会话发到哪里（请求体里的这几项与预建新会话、预计占用共用，口径一致服务端才认得出是同一处）
+export function newChatTarget() {
+  const promptPreset = agyPresets.draftPreset();
   return {
     ...(agy.standalone ? { agyStandalone: true } : {}),
     ...(!agy.standalone && agy.projectId ? { agyProjectId: agy.projectId } : {}),
     ...(!agy.standalone && !agy.projectId && agy.cwd ? { cwd: agy.cwd } : {}),
+    ...(promptPreset ? { promptPreset } : {}),   // 系统提示词在建会话时定下：备着的那个也要按选的这套建
   };
 }
 
@@ -1448,7 +1449,7 @@ export async function submitAgyPermission(perm, optionId) {
   if (!perm || perm.status !== 'pending') return;
   try {
     const outcome = optionId ? 'selected' : 'cancelled';
-    const res = await agyApi.answerPermission(perm.requestId, optionId, outcome);
+    const res = await agyApi.answerPermission(perm.requestId, optionId, outcome, perm.sessionId);
     if (res?.ok) {
       perm.status = optionId ? 'resolved' : 'cancelled';
       perm.selectedOptionId = optionId || null;
@@ -1466,7 +1467,7 @@ export async function submitAgyPermission(perm, optionId) {
 export async function submitAgyQuestion(qItem, action, content = {}) {
   if (!qItem || qItem.status !== 'pending') return;
   try {
-    const res = await agyApi.answerQuestion(qItem.requestId, action, content);
+    const res = await agyApi.answerQuestion(qItem.requestId, action, content, qItem.sessionId);
     if (res?.ok) {
       qItem.status = action === 'accept' ? 'answered' : 'cancelled';
       qItem.action = action;

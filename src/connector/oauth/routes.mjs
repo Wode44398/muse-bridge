@@ -223,7 +223,7 @@ export function registerOAuthRoutes(router, { identify, multiUser = () => false 
     const nonce = newNonce();
     const fail = (text) => sendPage(res, 400, nonce, messagePage({ lang, nonce, head: d.errorHead, text }));
     const settings = connectorSettings();
-    if (!settings.enabled) return sendPage(res, 403, nonce, messagePage({ lang, nonce, head: d.errorHead, text: lang === 'en' ? 'The bridge connector is turned off on this server.' : '这台服务器的 bridge 连接器关着（设置 › Agent 接入 › 连接器）。' }));
+    if (!settings.enabled) return sendPage(res, 403, nonce, messagePage({ lang, nonce, head: d.errorHead, text: lang === 'en' ? 'The bridge connector is turned off on this server.' : '这台服务器的 bridge 连接器关着（设置 › Agent 接入 › MCP 接入，旧版在「连接器」一节）。' }));
     const p = url.searchParams;
     let client;
     try { client = await resolveClient(p.get('client_id')); } catch (e) { return fail(String(e?.message || e)); }

@@ -11,6 +11,7 @@ import { noteTurnStart } from '../../users.mjs';
 import { makeCostMeter } from '../../runtime/usage-ledger.mjs';
 import { getPolicy } from '../../runtime/policy.mjs';
 import { peersOn, dropPeerGate, unregisterPeerGate } from '../../runtime/session-peers.mjs';
+import { dropCompactRun } from './retune.mjs';
 import { makeWidgetStream } from '../../mcp/visualize.mjs';
 import { reasonText } from '../../runtime/account-router.mjs';
 import { upstreamEvents } from '../../runtime/claude-upstream.mjs';
@@ -107,6 +108,7 @@ export function stageRun(run) {
   // 工作流 agent 档位的直播来源：本会话的 subagents 目录（worktree 会话的 cwd 以 init 帧为准）+ 按 agent 的读盘缓存
   run.wfLive = {
     cache: new Map(),
+    thirdParty: !!custom,   // 自定义服务会话里点 Claude 名字的 agent 也会落到别的型号上，要一并查实际型号
     dir() {
       const sid = run.gen.sessionId || sessionId;
       const sp = sid ? sessionPaths(sid, (run.gen.mirror && run.gen.mirror.cwd) || ctx.cwd, ctx.configDir) : null;
@@ -140,6 +142,7 @@ export function stageRun(run) {
   run.bgWatch = armBgWatch(run);
   run.runModel = model;
   run.runEffort = effortKey(run.plan.effortOpts);   // 进程起来时的档位 / Ultracode（接力换档时对比，见 controls.mjs handoff）
+  run.compact = run.plan.compact;
   run.runPermMode = turnPerm.mode;
   run.askedPermMode = turnPerm.mode;
   // 这个进程够不着自动模式的原因（第三方模型）：一个进程不会在官方 / 第三方模型之间切，进程起来时定一次
@@ -173,6 +176,7 @@ export function detachRun(run) {
 export function sealRun(run) {
   const { ctx } = run.plan;
   if (run.offLive) run.offLive();
+  dropCompactRun(run);
   // 进程没了：hold 档扣着的跨会话消息随之作废（session-peers.mjs）
   if (run.peerGate && run.gen.sessionId) dropPeerGate(ctx.key, run.gen.sessionId, run.peerGate);
   if (run.peerGate) unregisterPeerGate(ctx.key, run.peerGate);

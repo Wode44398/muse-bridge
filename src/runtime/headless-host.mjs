@@ -9,35 +9,22 @@
 //
 // 生命周期：引用计数，最后一个会话释放就优雅退出（Browser.close，让 Cookie 落盘——直接杀进程会丢最近
 // 几十秒写的登录态）。bridge 崩溃留下的孤儿宿主占着配置档：下次启动前读配置档里的 DevToolsActivePort，
-// 还在应答就先让它 Browser.close，再起新的。
+// 还在应答就先让它 Browser.close，联系不上而配置档还被占着就按目录收掉，再起新的。
 
-import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { browserVersion as version, portFile, readPortFile, sameBrowser, startBrowser } from './cdp/browser-proc.mjs';
+import { reapProfile } from './cdp/profile-reaper.mjs';
+import { delay } from './cdp/shared.mjs';
 
 const hosts = new Map();   // 配置档绝对路径 → 宿主
+// 配置档绝对路径 → 旧宿主还没收干净的善后。收尾会按配置档目录收进程，同一个目录的新宿主必须等它做完再起，否则刚起来就被一起收走
+const closings = new Map();
 
 // 成员的配置档：浏览器要在他自己的沙箱里起。由服务端登记（claude-browser.mjs）——这个文件随 cdp.mjs 被桌面客户端直接加载，
-// 那边没有服务端的配置，不能在这里引沙箱模块。fn({ dir, browserPath, args }) → null（照常起）或 { child, port }。
+// 那边没有服务端的配置，不能在这里引沙箱模块。fn({ dir, browserPath, args }) → null（照常起）或 { child, port, release }，release 在浏览器没了之后叫一次。
 let boxedLaunch = null;
 export function setBoxedLaunch(fn) { boxedLaunch = typeof fn === 'function' ? fn : null; }
-
-const delay = (ms) => new Promise((r) => setTimeout(r, ms));
-const portFile = (dir) => path.join(dir, 'DevToolsActivePort');
-
-function readPort(dir) {
-  try {
-    const p = Number(readFileSync(portFile(dir), 'utf8').split('\n')[0]?.trim());
-    return p > 0 ? p : 0;
-  } catch { return 0; }
-}
-
-async function version(port, ms = 1500) {
-  try {
-    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(ms) });
-    return r.ok ? await r.json() : null;
-  } catch { return null; }
-}
 
 // 经浏览器级端点发 Browser.close：Chromium 自己把 Cookie / 本地存储落盘后整树退出。
 function browserClose(wsUrl, ms = 3000) {
@@ -54,65 +41,58 @@ function browserClose(wsUrl, ms = 3000) {
   });
 }
 
-// 上一代 bridge 留下、还占着这个配置档的宿主：请它体面退出，等端口不再应答。
-async function evictOrphan(dir) {
-  const port = readPort(dir);
-  if (!port) return;
-  const v = await version(port);
-  if (v?.webSocketDebuggerUrl) {
+// 有没有浏览器占着这个配置档：Chromium 开着配置档时留一个锁文件，正常退出就没了。崩溃后留下的空锁也算占着，多查一次进程而已。
+// 是符号链接、指向的又不是真文件，所以不能用 existsSync。
+function profileLocked(dir) {
+  try { lstatSync(path.join(dir, process.platform === 'win32' ? 'lockfile' : 'SingletonLock')); return true; } catch { return false; }
+}
+
+// 上一代 bridge 留下、还占着这个配置档的宿主：请它体面退出，等端口不再应答；请不动的按配置档收掉。
+async function evictOrphan(dir, browserPath, reap = reapProfile) {
+  const at = readPortFile(dir);
+  const v = at && await version(at.port);
+  let left = false;
+  // 端口号可能早被别的浏览器（用户自己那个也算）用走了：对得上文件里的标识才请它退出，没有标识就当认不出
+  if (v && at.wsPath && sameBrowser(v, at)) {
     await browserClose(v.webSocketDebuggerUrl);
-    for (let i = 0; i < 40 && (await version(port, 500)); i++) await delay(150);
+    for (let i = 0; i < 40 && !left; i++) { left = !(await version(at.port, 500)); if (!left) await delay(150); }
+  }
+  // 自己退出的可能还在写 Cookie，不许硬收。查进程要大半秒，没人占着就不查
+  if (!left && profileLocked(dir) && await reap(dir, browserPath)) {
+    // 收掉到文件真正放开还有一会儿，机器忙时更久；锁没了才算。别的系统上硬收不会带走锁，只等一下
+    for (let i = 0; i < 20 && (!i || (process.platform === 'win32' && profileLocked(dir))); i++) await delay(150);
   }
   try { rmSync(portFile(dir), { force: true }); } catch { /* 下面等新文件时会覆盖 */ }
 }
 
-async function launchHost(dir, { browserPath, args }) {
+async function launchHost(dir, { browserPath, args, deps }) {
   const box = boxedLaunch ? await boxedLaunch({ dir, browserPath, args }) : null;
-  // 沙箱里的：端口是我们指定的，配置档里的 DevToolsActivePort 一眼都不看——那是成员自己能写的文件，写上别人的端口就把我们引过去了
-  if (!box) { mkdirSync(dir, { recursive: true }); await evictOrphan(dir); }
-  const host = { dir, child: null, port: 0, cdpBase: '', refs: 0, dead: false, spawnError: null, closing: null };
-  host.child = box ? box.child : spawn(browserPath, [...args, `--user-data-dir=${dir}`, 'about:blank'], { stdio: 'ignore', windowsHide: true });
-  host.child.on('error', (e) => { host.dead = true; host.spawnError = e; });
-  host.child.on('exit', () => { host.dead = true; });
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    if (host.spawnError) throw new Error('浏览器启动失败：' + (host.spawnError.message || host.spawnError));
-    // 配置档被一个不应答的进程占着时，新进程把参数转交过去就退出了
-    if (host.child.exitCode != null) throw new Error('浏览器进程在暴露调试端口前退出了（配置档可能被另一个浏览器占用）');
-    const p = box ? box.port : readPort(dir);
-    if (p && (await version(p, 800))) { host.port = p; break; }
-    await delay(100);
-  }
-  if (!host.port) { try { host.child.kill('SIGKILL'); } catch {} throw new Error('等待浏览器调试端口超时'); }
-  host.cdpBase = `http://127.0.0.1:${host.port}`;
-  return host;
+  if (!box) { mkdirSync(dir, { recursive: true }); await evictOrphan(dir, browserPath, deps?.reap); }
+  const proc = await startBrowser({ browserPath, args: [...args, `--user-data-dir=${dir}`, 'about:blank'], dir, boxed: box, deps });
+  return { dir, proc, port: proc.port, cdpBase: proc.cdpBase, refs: 0, closing: null, get dead() { return !proc.alive; } };
 }
 
-async function closeHost(host) {
-  if (host.closing) return host.closing;
-  host.closing = (async () => {
-    if (hosts.get(host.dir) === host) hosts.delete(host.dir);
-    if (!host.dead) {
-      const v = await version(host.port, 800);
-      if (v?.webSocketDebuggerUrl) await browserClose(v.webSocketDebuggerUrl);
-      for (let i = 0; i < 30 && !host.dead; i++) await delay(100);
-      if (!host.dead) { try { host.child.kill('SIGKILL'); } catch {} }
-    }
-  })();
+function closeHost(host) {
+  if (!host.closing) {
+    if (hosts.get(host.dir)?.host === host) hosts.delete(host.dir);
+    host.closing = host.proc.close().finally(() => { if (closings.get(host.dir) === host.closing) closings.delete(host.dir); });
+    closings.set(host.dir, host.closing);
+  }
   return host.closing;
 }
 
 /**
  * 取（必要时启动）某个配置档的共享宿主，引用计数 +1。
- * opts = { browserPath, args }：args 是不含 --user-data-dir 与起始页的无头参数（cdp.mjs headlessArgs）。
+ * opts = { browserPath, args }：args 是不含 --user-data-dir 与起始页的无头参数（cdp.mjs headlessArgs）；deps 只给测试换。
  * 返回 { cdpBase, port, dir, alive, release() }；release() 返回宿主真正退出（若因此退出）的 Promise。
  */
 export async function acquireHeadlessHost(dir, opts) {
   const key = path.resolve(dir);
   let entry = hosts.get(key);
-  if (entry?.closing) { await entry.closing; entry = null; }
-  if (!entry || (entry.host && entry.host.dead)) {
-    entry = { host: null, launching: launchHost(key, opts) };
+  if (entry?.host?.dead) { void closeHost(entry.host); entry = null; }
+  if (!entry) {
+    entry = { host: null, launching: null };
+    entry.launching = (async () => { await closings.get(key); return launchHost(key, opts); })();
     hosts.set(key, entry);
     try {
       entry.host = await entry.launching;
@@ -120,7 +100,7 @@ export async function acquireHeadlessHost(dir, opts) {
       if (hosts.get(key) === entry) hosts.delete(key);
       throw e;
     } finally { entry.launching = null; }
-    entry.host.child.on('exit', () => { if (hosts.get(key) === entry) hosts.delete(key); });
+    entry.host.proc.onExit(() => { if (hosts.get(key) === entry) hosts.delete(key); });
   } else if (entry.launching) {
     await entry.launching;
   }
@@ -137,7 +117,6 @@ export async function acquireHeadlessHost(dir, opts) {
       released = true;
       host.refs = Math.max(0, host.refs - 1);
       if (host.refs > 0) return Promise.resolve();
-      if (hosts.get(key) === entry) hosts.delete(key);
       return closeHost(host);
     },
   };
@@ -146,14 +125,17 @@ export async function acquireHeadlessHost(dir, opts) {
 /** 某个目录下（例如要删的成员目录）所有宿主都退出后才 resolve；cap 毫秒封顶。 */
 export async function hostsUnderClosed(root, cap = 8000) {
   const base = path.resolve(root).toLowerCase();
-  const under = [...hosts.entries()].filter(([dir]) => dir.toLowerCase().startsWith(base));
-  const waits = under.map(([, e]) => (e.host ? closeHost(e.host) : e.launching?.then((h) => closeHost(h), () => {})));
+  const under = (map) => [...map.entries()].filter(([dir]) => dir.toLowerCase().startsWith(base)).map(([, x]) => x);
+  const waits = [
+    ...under(closings),
+    ...under(hosts).map((e) => (e.host ? closeHost(e.host) : e.launching?.then((h) => closeHost(h), () => {}))),
+  ];
   await Promise.race([Promise.allSettled(waits), delay(cap)]);
 }
 
 /** 进程退出时：同步能做的只有杀进程（exit 事件里不能等），优雅关闭留给下次启动的孤儿驱逐。 */
 export function killAllHostsSync() {
-  for (const e of hosts.values()) { try { e.host?.child?.kill('SIGKILL'); } catch {} }
+  for (const e of hosts.values()) { try { e.host?.proc.killSync(); } catch {} }
   hosts.clear();
 }
 

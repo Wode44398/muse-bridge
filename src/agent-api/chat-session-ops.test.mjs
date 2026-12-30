@@ -119,6 +119,8 @@ beforeEach(() => {
       const body = raw ? JSON.parse(raw) : {};
       routed.push({ url: req.url, body });
       if (req.url === '/api/stop' || req.url === '/api/answer') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); return; }
+      // 不是开轮的查询：回 404（落到下面会得到一条不结束的事件流，调用方要等满上限）
+      if (req.url.startsWith('/api/claude/permission-mode')) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{}'); return; }
       // 在跑的会话收到排队 / 插话：路由回 200 JSON（同 routes/chat.mjs）
       if (body.priority) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); return; }
       const sid = body.sessionId || randomUUID();
@@ -185,6 +187,20 @@ test('whenBusy steer：插进对方在跑的这一轮（familyCalls 记下调用
   assert.match(g.steered[0], new RegExp(`^<session-message from="${A}"`));
   assert.ok(g.familyCalls.has(r.callId));
   assert.equal(F._inbox(ctx.key, B).length, 0);
+  assert.doesNotMatch(r.note, /停在一张卡片上/);
+});
+
+test('对方停在待批准的卡片上：steered / queued 的说明里都写明', async () => {
+  const { sessionQuestions } = await import('../runtime/questions.mjs');
+  liveClaude(B);
+  sessionQuestions.set(B, { qid: 'q1', kind: 'permission', ownerKey: ctx.key, questions: [{ question: '要运行 npm test 吗？' }], ts: Date.now() });
+  try {
+    for (const [whenBusy, status] of [['steer', 'steered'], ['queue', 'queued']]) {
+      const r = await send({ message: '补一句', sessionId: B, whenBusy }, envOf(A));
+      assert.equal(r.status, status);
+      assert.match(r.note, /对方停在一张卡片上（等待批准：要运行 npm test 吗？），那张卡处理之后它才会读到这条消息；对方这一轮收尾时会给你回执/);
+    }
+  } finally { sessionQuestions.delete(B, 'q1'); }
 });
 
 test('whenBusy queue：对方在跑时不插话，进收件箱等这一轮收尾再送（status=queued）', async () => {
@@ -605,4 +621,167 @@ test('unboundSendMode 的表：四家与外部各自的去向', async () => {
     [{ via: 'mcp', instance: 'some-plugin-server' }, 'as-is'], [null, 'as-is'],
   ];
   for (const [env, want] of cases) assert.equal(unboundSendMode(env), want, JSON.stringify(env));
+});
+
+test('sessions.manage：对方已经查不到、但仍在会话树里的，delete 移出会话树；不在树里的、看信息的照旧回 not_found', async () => {
+  const gone = 'codex-gone-0001', stray = 'codex-gone-0002';
+  const runs = [];
+  codex.actions = { delete: { irreversible: true, idle: true, run: async (c, sid) => { runs.push(sid); return { ok: true }; } } };
+  F.addLink(ctx, gone, { parent: A, title: '外家', agent: 'codex' });
+  const manage = (args, c = ctx) => callOp(c, 'sessions.manage', { agent: 'codex', ...args }, { via: 'http', identity: { kind: 'admin' } });
+  await assert.rejects(manage({ sessionId: gone, action: 'info' }), (e) => e.code === 'not_found');
+  await assert.rejects(manage({ sessionId: stray, action: 'delete' }), (e) => e.code === 'not_found');
+  await assert.rejects(manage({ agent: 'agy', sessionId: 'agy-sess-0009', action: 'delete' }), (e) => e.code === 'not_found');
+  // 别的身份的会话树不算数
+  const other = { ...ctx, key: ctx.key + '-b', dataDir: mkdtempSync(path.join(root, 'other-')) };
+  await assert.rejects(manage({ sessionId: gone, action: 'delete' }, other), (e) => e.code === 'not_found');
+  assert.ok(F.familyLink(ctx, gone));
+  const r = await manage({ sessionId: gone, action: 'delete' });
+  assert.equal(r.ok, true);
+  assert.match(r.text, /Codex 中查不到此会话，已从会话树中移除。/);
+  assert.equal(F.familyLink(ctx, gone), null);
+  assert.deepEqual(runs, [], '没有交给驱动去删');
+});
+
+test('sessions.manage：会话还在的 delete 照旧交给驱动，删完清会话树', async () => {
+  const sid = 'codex-live-0001';
+  const runs = [];
+  codex.sessions.set(sid, { title: '在' });
+  codex.actions = { delete: { irreversible: true, idle: true, run: async (c, id) => { runs.push(id); return { ok: true, text: '已删除。' }; } } };
+  F.addLink(ctx, sid, { parent: A, title: '外家', agent: 'codex' });
+  const r = await callOp(ctx, 'sessions.manage', { agent: 'codex', sessionId: sid, action: 'delete' }, { via: 'http', identity: { kind: 'admin' } });
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [sid]);
+  assert.equal(F.familyLink(ctx, sid), null);
+});
+
+test('会话里只剩「仅限本人」的卡：chat.wait / chat.pending / overview / sessions.manage 都说清要提醒用户去答，不带卡的内容与编号；有普通卡时照旧', async () => {
+  const { sessionQuestions } = await import('../runtime/questions.mjs');
+  const env = envOf(A);
+  const g = liveClaude(B);
+  const op = (name, args = {}) => callOp(ctx, name, args, env);
+  const put = (qid, extra = {}) => {
+    sessionQuestions.set(B, { qid, kind: 'permission', ownerKey: ctx.key, questions: [{ question: '跑 deploy 吗' }], ts: 1, ...extra });
+    g.events.push({ type: 'perm_request', qid, tool: 'Bash', title: '跑 deploy 吗', ...(extra.userOnly ? { userOnly: true } : {}) });
+  };
+  const WAITING = /只能用户本人在界面上答.*请提醒用户打开该会话处理/;
+  const noLeak = (r) => assert.doesNotMatch(JSON.stringify(r), /deploy|q-own/);
+  try {
+    let r = await op('chat.wait', { sessionId: B, timeout: 0 });
+    assert.deepEqual([r.status, r.next, 'userOnlyPending' in r], ['running', '稍后 chat.wait 继续等', false], '没有卡：一个字不变');
+    assert.deepEqual(await op('chat.pending', { sessionId: B }), { pending: [] });
+
+    put('q-own', { userOnly: true });
+    r = await op('chat.wait', { sessionId: B, timeout: 0 });
+    assert.deepEqual([r.status, r.userOnlyPending], ['running', true]);
+    assert.match(r.next, WAITING);
+    noLeak(r);
+    for (const args of [{ sessionId: B }, {}]) {
+      r = await op('chat.pending', args);
+      assert.deepEqual([r.pending, r.userOnlySessions], [[], [B]]);
+      assert.match(r.note, WAITING);
+      noLeak(r);
+    }
+    r = (await op('overview')).claude;
+    assert.deepEqual([r.pending, r.userOnlySessions], [[], [B]]);
+    noLeak(r);
+    r = await op('sessions.manage', { sessionId: B });
+    assert.equal(r.userOnlyPending, true);
+    assert.match(r.text, WAITING);
+    noLeak(r);
+    await assert.rejects(op('sessions.manage', { sessionId: B, action: 'answer', decision: 'once' }), (e) => e.code === 'forbidden' && WAITING.test(e.message));
+    // 点名了那张卡：和 chat.answer 同一个返回码（failed 像临时失败，助手会重试）
+    await assert.rejects(op('sessions.manage', { sessionId: B, action: 'answer', id: 'q-own', decision: 'once' }), (e) => e.code === 'forbidden');
+
+    put('q-any');
+    r = await op('chat.wait', { sessionId: B, timeout: 0 });
+    assert.deepEqual([r.status, r.pending.map((p) => p.id), r.next], ['needs_input', ['q-any'], '用 chat.answer 回答，再 chat.wait 等结果']);
+    r = await op('chat.pending', { sessionId: B });
+    assert.deepEqual([r.pending.map((p) => p.id), r.userOnlySessions], [['q-any'], [B]]);
+    await assert.rejects(op('sessions.manage', { sessionId: B, action: 'answer', decision: 'once' }), (e) => e.code === 'bad_args' && /q-any/.test(e.message));
+
+    sessionQuestions.delete(B, 'q-own');
+    assert.deepEqual(Object.keys(await op('chat.pending', { sessionId: B })), ['pending'], '只有普通卡：返回形状不变');
+    // 别人的「仅限本人」卡不算
+    sessionQuestions.set(B, { qid: 'q-other', kind: 'permission', ownerKey: 'someone', questions: [], ts: 1, userOnly: true });
+    assert.deepEqual(Object.keys(await op('chat.pending', { sessionId: B })), ['pending']);
+  } finally { sessionQuestions.clear(); g.done = true; }
+});
+
+test('没有后台会话的 agent 带 background 报 bad_args，不静默开成普通会话', async () => {
+  const human = { via: 'mcp', identity: { kind: 'admin' } };
+  const n = routed.length;
+  for (const [name, args] of [['chat.send', { message: '你好' }], ['sessions.list', {}]]) {
+    await assert.rejects(callOp(ctx, name, { ...args, agent: 'codex', background: true }, human), (e) => e.code === 'bad_args' && /background/.test(e.message) && /Claude/.test(e.message) && /agy/.test(e.message), name);
+  }
+  assert.equal(routed.length, n, '一条都没发出去');
+});
+
+test('Claude 新会话带 background：标记交给对话路由，返回里写明；没传就不提', async () => {
+  const human = { via: 'http', identity: { kind: 'admin' } };
+  const a = await send({ message: '后台跑', background: true }, human);
+  assert.deepEqual([routed.at(-1).body.background, a.background, 'note' in a], [true, true, false]);
+  const b = await send({ message: '从会话里开', background: true }, envOf(A));
+  assert.deepEqual([routed.at(-1).body.background, b.background, !!b.callId], [true, true, true]);
+  const c = await send({ message: '普通' }, human);
+  assert.deepEqual(['background' in routed.at(-1).body, 'background' in c], [false, false]);
+});
+
+test('用户关闭了后台会话：chat.send 照常开成普通会话，返回里说明；续聊仍说续聊那句', async () => {
+  const { setClaudeSettings } = await import('../runtime/claude-settings.mjs');
+  const human = { via: 'http', identity: { kind: 'admin' } };
+  setClaudeSettings(ctx, { backgroundSessions: false });
+  for (const env of [human, envOf(A)]) {
+    const r = await send({ message: '后台跑', background: true }, env);
+    assert.deepEqual([r.status, r.background], ['running', false]);
+    assert.match(r.note, /用户关闭了后台会话/);
+  }
+  assert.match((await send({ message: '接着', sessionId: B, background: true }, human)).note, /续聊/);
+  assert.equal('note' in await send({ message: '普通' }, human), false);
+});
+
+test('Claude 续聊带 background：照发，每条出口都说明没有生效', async () => {
+  const human = { via: 'http', identity: { kind: 'admin' } };
+  const ignored = (r, status) => { assert.deepEqual([r.status, r.background], [status, false]); assert.match(r.note, /background/); };
+  ignored(await send({ message: '接着', sessionId: B, background: true }, human), 'running');
+  assert.equal('background' in routed.at(-1).body, false);
+  ignored(await send({ message: '排队', sessionId: B, background: true }, human), 'queued');
+  ignored(await send({ message: '插话', sessionId: B, whenBusy: 'steer', background: true }, human), 'steered');
+});
+
+test('「后台任务还在跑」与「后台会话」分得开：传了 background 时那个字段只说会话', async () => {
+  const human = { via: 'http', identity: { kind: 'admin' } };
+  const hold = (r) => { const g = findGenBySession(ctx.key, r.sessionId); g.events.push({ type: 'bg_hold' }, { type: 'done', result: '先答一半' }); };
+  const plain = await send({ message: '普通' }, human); hold(plain);
+  const p = await callOp(ctx, 'chat.wait', { sessionId: plain.sessionId, timeout: 0 }, human);
+  assert.deepEqual([p.background, p.backgroundStillRunning], [true, true], '旧字段还在');
+  const sending = send({ message: '接着', sessionId: B, background: true, wait: 3 }, human);
+  await wait(100); hold({ sessionId: B });
+  const r = await sending;
+  assert.deepEqual([r.reply, r.background, r.backgroundStillRunning], ['先答一半', false, true]);
+});
+
+test('sessions.list：行上与总数带后台信息，background=true 按后台视图取并能翻页', async () => {
+  const human = { via: 'http', identity: { kind: 'admin' } };
+  const asked = [];
+  setInternalRouter({ async dispatch(req, res) {
+    asked.push(req.url);
+    const bg = req.url.includes('background=1');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ sessions: [{ id: A, title: 'x', mtime: 5, ...(bg ? { background: true } : {}) }], more: bg, backgroundCount: 3 }));
+  } });
+  const all = await callOp(ctx, 'sessions.list', {}, human);
+  assert.deepEqual([all.backgroundCount, 'background' in all.sessions[0]], [3, false]);
+  const one = await callOp(ctx, 'sessions.list', { background: true, project: 'p1', limit: 2 }, human);
+  assert.deepEqual([one.sessions[0].background, one.more, one.cursor], [true, true, '2']);
+  await callOp(ctx, 'sessions.list', { background: true, limit: 2, cursor: one.cursor }, human);
+  assert.deepEqual(asked.map((u) => u.split('?')[1]), ['limit=30', 'limit=2&project=p1&background=1', 'limit=2&background=1&offset=2']);
+});
+
+test('从会话里给已有的 Antigravity 会话发话时带 background：照发，并说明没有生效', async () => {
+  agy.sessions.set('agy-sess-0001', { title: '工人' });
+  const r = await send({ agent: 'agy', sessionId: 'agy-sess-0001', message: '接着做', background: true }, envOf(A));
+  assert.equal(agy.log.length, 1);
+  assert.equal(r.background, false);
+  assert.match(r.note, /background/);
 });

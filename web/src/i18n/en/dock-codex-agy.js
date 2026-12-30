@@ -10,6 +10,8 @@ export default {
   'codex::文件': 'Files',
   'codex::更改': 'Changes',
   'codex::关闭更改': 'Close changes panel',
+  'codex::子智能体': 'Subagents',
+  'codex::关闭子智能体': 'Close subagents panel',
   'codex::关闭文件': 'Close files panel',
   // —— 各分页共用的工作区外壳与工具（lib/dock/tools.js、components/dock/Workbench.svelte）——
   'dock::文件': 'Files',

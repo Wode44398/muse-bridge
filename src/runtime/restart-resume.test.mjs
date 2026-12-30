@@ -4,14 +4,15 @@
 // 忙就重试、发不出去交还给人；没来得及发的条目跨命续上，连着几条命都没发出就放弃。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const root = mkdtempSync(path.join(tmpdir(), 'restart-resume-'));
 process.env.BRIDGE_DATA_ROOT = root;
 const { setQueueReplayer } = await import('./claude-queue.mjs');
-const { initInflight, beginInflight, interruptedRun } = await import('./inflight.mjs');
+const { initInflight, beginInflight, notePrep, interruptedRun } = await import('./inflight.mjs');
+const { sessionPaths } = await import('./paths.mjs');
 const RR = await import('./restart-resume.mjs');
 
 const KEY = 'admin';
@@ -137,6 +138,47 @@ test('服务器正忙就留着下次再试；发不出去（会话被别处占�
   await RR._fireForTest(KEY, sid);
   assert.deepEqual(RR._pendingForTest(), []);
   assert.equal(interruptedRun(KEY, sid).resuming, undefined, 'attach 改回「说一句继续」');
+});
+
+/** 上一条命死在启动准备阶段：台账上那一条带着 prep。 */
+function diedPreparing(rec) {
+  initInflight(root);
+  beginInflight(rec);
+  const ledger = path.join(root, 'inflight-runs.json');
+  writeFileSync(ledger, JSON.stringify(JSON.parse(readFileSync(ledger, 'utf8')).map((r) => ({ ...r, prep: Date.now() }))));
+  return initInflight(root);
+}
+
+test('死在启动准备阶段的不续：再发一次多半还死在同一处，attach 仍让人自己说「继续」', () => {
+  const { sid, rec } = world();
+  assert.equal(RR.initRestartResume(diedPreparing(rec), { enabledFor: on, delayMs: 1e9 }), 0);
+  assert.ok(interruptedRun(KEY, sid));
+  assert.equal(interruptedRun(KEY, sid).resuming, undefined);
+});
+
+test('自动继续的那一轮死在启动准备阶段、待续清单还没来得及销：旧条目一并作废，不再发', () => {
+  const { sid, rec } = world();
+  RR.initRestartResume(crashWith(rec), { enabledFor: on, delayMs: 1e9 });
+  assert.equal(RR._pendingForTest().length, 1);
+  RR.initRestartResume(diedPreparing({ ...rec, resume: 1 }), { enabledFor: on, delayMs: 1e9 });
+  assert.deepEqual(RR._pendingForTest(), []);
+  assert.equal(interruptedRun(KEY, sid).resuming, undefined);
+});
+
+test('大会话过了启动准备阶段才中断：照旧续满 3 次', () => {
+  const { sid, rec } = world();
+  truncateSync(sessionPaths(sid, rec.cwd, rec.configDir).file, 65 * 1024 * 1024);
+  const attempts = [];
+  for (let resume = 0; resume < 4; resume++) {
+    initInflight(root);
+    beginInflight({ ...rec, resume });
+    notePrep(KEY, sid, true);
+    notePrep(KEY, sid, false);
+    RR._resetForTest();
+    RR.initRestartResume(initInflight(root), { enabledFor: on, delayMs: 1e9 });
+    attempts.push(...RR._pendingForTest().map((e) => e.attempt));
+  }
+  assert.deepEqual(attempts, [1, 2, 3]);
 });
 
 test('没来得及发的条目跨命续上；连着 3 条命都没发出就放弃', () => {

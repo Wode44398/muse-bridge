@@ -20,6 +20,7 @@ const clean = (r) => (r?.exists !== true ? null : {
   exists: true, totalSteps: int(r.totalSteps), activeSteps: int(r.activeSteps), waitingSteps: int(r.waitingSteps),
   activeStepIdxs: ints(r.activeStepIdxs), activeTurnStepIdxs: ints(r.activeTurnStepIdxs), waitingStepIdxs: ints(r.waitingStepIdxs),
   hasActiveSteps: r.hasActiveSteps === true, hasRunning: r.hasRunning === true, hasWaiting: r.hasWaiting === true, lastIdx: int(r.lastIdx), lastStatus: int(r.lastStatus), maxPlannerIdx: int(r.maxPlannerIdx),
+  turnStepAt: Math.max(0, int(r.turnStepAt)),
 });
 
 const readers = new Map();   // 成员 → { child, wait: Map(序号 → 回调), n, timer }

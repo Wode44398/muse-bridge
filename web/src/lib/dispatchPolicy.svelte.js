@@ -5,6 +5,8 @@
 //            它没有「主对话是订阅还是自定义 API」的口径（不发 basis），落点按这个 dimensio 实例此刻能用的型号与各家 API 价算；
 //            策略文件多一个 follow（true = 生效的那一套跟随 Claude 那边生效的那一套），应答多带 claude（Claude 生效的那一套：名字等）
 //            与 previewError（harness 没起来 / 读不到时 preview 为 null，这里是给人看的原因）。
+//   codex / agy  设置 › Codex / Antigravity 的同名页（codexDispatch / agyDispatch）。同样带作用域、没有口径、有 previewError；多一个 pool（能派哪些模型）。
+//            策略里 shared:true 的与 Claude 共用同一条记录：在哪边改，另一边都跟着变。
 //
 // dp 是两套设置外壳、子页与性价比图共用的一份状态：
 //   policy   策略文件（总开关、生效范围、是否调用非 Claude 模型、多套策略、生效的那套；dimensio 另有 follow）
@@ -18,8 +20,8 @@
 //     更小的只有「在我们上次见到 rev 变大之后才发出」的请求才收（那是服务端的策略文件真被重置了），其余都是晚到的旧应答。
 //   · 拖判定线时的实时预览（previewStrategy）不落盘：120ms 里只发最后一次、上一个请求没回来不发下一个，换了口径的旧应答丢掉。
 //   · 换口径（setBasis，只有 Claude 那份有）同样先改界面：新口径的落点没读出来就换回原来的口径并抛，dp.basis 与 dp.preview 的口径不会长期对不上。
-// 总线 {type:'claude.dispatch'}：Claude 那份只认 scope 缺省 / 'claude' 与图谱变更（chart）；dimensio 那份认全部——跟随模式下
-// Claude 那边一改，它的落点也跟着变。收到就重新拉一次（没人看过这页的不拉）。
+// 总线 {type:'claude.dispatch'}：各份认自己的、图谱变更（chart），以及 Claude 那份的（scope 缺省 / 'claude'）——dimensio 可能跟随它，
+// Codex 与 Antigravity 和它共用预设。收到就重新拉一次（没人看过这页的不拉）。
 import { api } from './api.js';
 import { busOn } from './bus.js';
 import { caps } from './state.svelte.js';
@@ -68,21 +70,21 @@ class PointTable {
 }
 
 /**
- * 一份调用策略的状态与读写。scope = 'claude' | 'dimensio'。
+ * 一份调用策略的状态与读写。scope = 'claude' | 'dimensio' | 'codex' | 'agy'。
  * 返回 { scope, dp, loadDispatch, setDispatch, saveStrategy, deleteStrategy, previewStrategy, setBasis, loadAllPoints,
  *        importChartFile, fetchChartOnline, clearChart, activeStrategy, modelName, effortName, _reset }。
  */
 export function createDispatchStore(scope = 'claude') {
-  const dim = scope === 'dimensio';
+  const own = scope !== 'claude';   // 落点由那一家自己排：请求带作用域、没有口径
   const dp = $state({
     loaded: false,       // 拿到过一次（policy / preview 可用）
     loading: false,
     err: '',             // 最近一次读取失败的那句话（读好了就清掉）
     policy: null,
     preview: null,
-    previewError: '',    // dimensio：落点算不出来的原因（harness 没起来等，preview 此时为 null）
+    previewError: '',    // 别家：落点算不出来的原因（没启动等，preview 此时为 null）
     claude: null,        // dimensio：Claude 那边生效的那一套 { activeId, name, enabled, rev, … }（跟随时给人看在跟哪一套）
-    basis: dim ? 'dimensio' : 'official',   // Claude：落点按哪种主对话算（'official' 订阅 | 'custom' 自定义 API）；dimensio 恒为 'dimensio'
+    basis: own ? scope : 'official',   // Claude：落点按哪种主对话算（'official' 订阅 | 'custom' 自定义 API）；别家恒为作用域名
     canEdit: false,      // 管理员或 shell 身份：能改策略
     canImport: false,    // 管理员：能导入 / 拉取 / 清除图谱
     points: null,
@@ -90,8 +92,8 @@ export function createDispatchStore(scope = 'claude') {
     chartBusy: '',       // '' | 'import' | 'fetch' | 'clear'
   });
   // 写请求带上作用域（Claude 那份照旧不带：请求体与改造前一字不差）
-  const withScope = (b) => (dim ? { ...b, scope } : b);
-  const readUrl = () => (dim ? '/api/claude/dispatch?scope=' + scope : '/api/claude/dispatch?basis=' + encodeURIComponent(dp.basis));
+  const withScope = (b) => (own ? { ...b, scope } : b);
+  const readUrl = () => (own ? '/api/claude/dispatch?scope=' + scope : '/api/claude/dispatch?basis=' + encodeURIComponent(dp.basis));
 
   // —— 应答的收与不收 ——
   let confirmed = null;    // 服务端确认过的策略文件（普通对象）
@@ -105,6 +107,7 @@ export function createDispatchStore(scope = 'claude') {
     const out = { ...policy, scope: { ...(policy.scope || {}) } };
     if (typeof patch.enabled === 'boolean') out.enabled = patch.enabled;
     if (typeof patch.follow === 'boolean') out.follow = patch.follow;
+    if (typeof patch.pool === 'string') out.pool = patch.pool;
     if (patch.scope && typeof patch.scope === 'object') for (const k of SCOPE_KEYS) if (typeof patch.scope[k] === 'boolean') out.scope[k] = patch.scope[k];
     if (typeof patch.allowThirdParty === 'boolean') out.allowThirdParty = patch.allowThirdParty;
     if (typeof patch.activeId === 'string' && (policy.strategies || []).some((s) => s.id === patch.activeId)) out.activeId = patch.activeId;
@@ -182,8 +185,8 @@ export function createDispatchStore(scope = 'claude') {
 
   busOn((ev) => {
     if (!ev || ev.type !== 'claude.dispatch') return;
-    // Claude 那份只认自己的（老服务端不带 scope）与图谱变更；dimensio 那份全认（跟随模式依赖 Claude 那边）
-    if (!dim && ev.scope && ev.scope !== 'claude' && !ev.chart) return;
+    // 老服务端不带 scope = Claude 那份的
+    if (!ev.chart && ![scope, 'claude'].includes(ev.scope || 'claude')) return;
     // 没人看过这页就不拉：策略只在设置里用，别让每个会话都多一个请求
     if (dp.loaded || loadP) loadDispatch({ force: true });
   });
@@ -208,7 +211,7 @@ export function createDispatchStore(scope = 'claude') {
   }
 
   /**
-   * 即点即存：patch = { enabled?, scope?: { workflow?, subagent?, session? }, allowThirdParty?, activeId?, follow?（只有 dimensio） }。
+   * 即点即存：patch = { enabled?, scope?: { workflow?, subagent?, session? }, allowThirdParty?, activeId?, follow?（只有 dimensio）, pool?（只有 codex / agy） }。
    * 界面先变；失败撤回这一次的改动并抛（Error.message 是给人看的那句话）。
    */
   async function setDispatch(patch) {
@@ -267,7 +270,7 @@ export function createDispatchStore(scope = 'claude') {
    */
   function previewStrategy(strategy, { allowThirdParty } = {}) {
     if (pv) pv.resolve(null);
-    const body = dim ? { strategy, scope } : { strategy, basis: dp.basis };
+    const body = own ? { strategy, scope } : { strategy, basis: dp.basis };
     if (typeof allowThirdParty === 'boolean') body.allowThirdParty = allowThirdParty;
     return new Promise((resolve, reject) => {
       pv = { body, resolve, reject };
@@ -287,10 +290,10 @@ export function createDispatchStore(scope = 'claude') {
   /**
    * 换口径（主对话是 Claude 订阅 / 自定义 API）并按新口径重拉。界面先变；新口径的落点没读出来就换回原来的口径并抛
    *（Error.message 是给人看的那句话）——不然分段停在新口径上、落点和图还是旧口径的，再点一次又因为「已经是它了」不重试。
-   * dimensio 那份没有口径一说：什么都不做。
+   * 别家没有口径一说：什么都不做。
    */
   async function setBasis(basis) {
-    if (dim) return;
+    if (own) return;
     if (basis !== 'official' && basis !== 'custom') return;
     if (basis === dp.basis) { await loadDispatch(); return; }
     if (basisFail && basisFail.basis === basis && Date.now() - basisFail.at < BASIS_RETRY_MS) throw new Error(basisFail.err);
@@ -381,14 +384,15 @@ export function createDispatchStore(scope = 'claude') {
    * 策略里存的模型写法 → 给人看的名字。
    *   Claude：'opus' → 'Opus 5.6'（别名现在指向的那一版）；custom:<服务>:<型号> → 设置里的显示名。
    *   dimensio：<厂商>:<型号> → 预览里的显示名；预览里没有（这台 dimensio 眼下用不了它）就只写型号段。
+   *   Codex / Antigravity：模型 id → 预览里的显示名；没有就写 id，Codex 经模型中心的（<服务>/<型号>）只写型号段。
    */
   function modelName(model) {
     const s = typeof model === 'string' ? model.trim() : '';
     if (!s) return '';
-    if (dim) {
+    if (own) {
       const label = previewLabel(s);
       if (label) return label;
-      const i = s.indexOf(':');   // 冒号后面整段都是型号（型号 id 自己也可以带冒号：qwen3:32b）
+      const i = s.indexOf(scope === 'dimensio' ? ':' : '/');   // 分隔符后面整段都是型号（型号 id 自己也可以带冒号：qwen3:32b）
       return i > 0 ? s.slice(i + 1) : s;
     }
     if (isCustomModel(s)) {
@@ -404,11 +408,11 @@ export function createDispatchStore(scope = 'claude') {
     }
     return agentModelName(s);
   }
-  /** 推理强度的显示名：'' = 不指定 →「默认」；自定义模型用它自己档位表里的名字；dimensio 的思考档用通用叫法。 */
+  /** 推理强度的显示名：'' = 不指定 →「默认」；自定义模型用它自己档位表里的名字；别家用能力表里那一家的叫法，没有就用通用的。 */
   function effortName(model, effort) {
     const e = typeof effort === 'string' ? effort.trim() : '';
     if (!e) return t('默认');
-    if (dim) return OFF_EFFORTS.includes(e.toLowerCase()) ? t('不思考') : agentEffortName(e);
+    if (own) return OFF_EFFORTS.includes(e.toLowerCase()) ? t('不思考') : (caps.data?.[scope]?.efforts || []).find((x) => x.id === e)?.name || agentEffortName(e);
     if (isCustomModel(model)) {
       const hit = ((customModelInfo(model) || {}).efforts || []).find((x) => x.id === e);
       if (hit && hit.name) return hit.name;
@@ -427,7 +431,7 @@ export function createDispatchStore(scope = 'claude') {
     pointsFor = null; pointsP = null; basisFail = null; pulled = 0;
     Object.assign(dp, {
       loaded: false, loading: false, err: '', policy: null, preview: null, previewError: '', claude: null,
-      basis: dim ? 'dimensio' : 'official', canEdit: false, canImport: false, points: null, pointsLoading: false, chartBusy: '',
+      basis: own ? scope : 'official', canEdit: false, canImport: false, points: null, pointsLoading: false, chartBusy: '',
     });
   }
 
@@ -445,6 +449,9 @@ export function createDispatchStore(scope = 'claude') {
 export const claudeDispatch = createDispatchStore('claude');
 /** dimensio 那份（设置 › dimensio › 子 agent 调用策略）。 */
 export const dimDispatch = createDispatchStore('dimensio');
+/** Codex、Antigravity 那两份（设置 › Codex › 子智能体调用策略、设置 › Antigravity › 子代理调用策略）。 */
+export const codexDispatch = createDispatchStore('codex');
+export const agyDispatch = createDispatchStore('agy');
 
 // 老调用方（两套外壳的入口行、子页、图）按名字直接引的都是 Claude 那份
 export const {

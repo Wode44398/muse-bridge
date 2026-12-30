@@ -9,6 +9,7 @@ import { library, titleFor } from '../library.svelte.js';
 import { collabView } from '../collab/hub.svelte.js';
 import { screenOf, AGENT_ORDER } from '../collab/agents.js';
 import { getCachedSessions } from '../cache.js';
+import { needOf } from './approve.js';
 
 const FRESH_MS = 30_000;
 const ms = (v) => { if (typeof v === 'string') { const d = Date.parse(v); return Number.isFinite(d) ? d : 0; } const n = Number(v) || 0; return n > 0 && n < 1e11 ? n * 1000 : n; };
@@ -77,8 +78,7 @@ export function loadSessions({ force = false } = {}) {
 const ST = { need: 'need', run: 'run', bg: 'run', done: 'done', err: 'err' };
 function statusOf(row) {
   const st = ST[row.st] || 'idle';
-  const k = row.need?.kind;
-  const need = st === 'need' ? { kind: k === 'permission' ? 'approve' : k === 'question' ? 'question' : 'other', what: row.need?.text || '', mono: !!row.need?.mono } : null;
+  const need = st === 'need' ? needOf(row.need) : null;
   const act = st === 'run' && row.step ? { kind: row.step.k || 'think', obj: row.step.t || '', mono: !!row.step.mono } : null;
   return { st, need, act, t0: row.t0 || 0 };
 }

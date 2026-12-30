@@ -12,6 +12,7 @@
 //
 // 内核钩子（session-family 的 setGroupHooks，G2 加；还没有这个导出时登记是空操作，可经 registerGroupHooks 再登一次）：
 //   gone(ctx, sid, agent, children)     forgetSession 改写链接之前调；不在组里不写盘
+//   leaving(ctx, agent, sid) → fn | null 用户把组员移出会话树：摘链接之前调，返回摘掉之后的收尾（记历史、放行暂停时扣着的消息）
 //   addenda(ctx, agent, sid, { reporting }?) → string   唤醒整包末尾的看板摘要块；不是协作空间里的规划者 → ''；
 //                                       reporting = 这一包里正在汇报的组员，摘要里按已回报写
 //   target(ctx, v) → '<agent>:<sid>' | { vacant: true } | null   'grp_xxxxxxxx' → 那个组此刻的规划者；规划者空缺 → { vacant: true }；没有这个组 / 不是 grp_ 写法 → null
@@ -19,7 +20,7 @@
 //   attached(ctx, agent, sid, ok)       内核把 addenda 取的那一块真的送出去了（ok）/ 没送出去（!ok）：确认或作废那次取的看板摘要
 // 钩子都只查索引、不抛（出错按「不在组里」处理并打一行日志）。
 
-import { pausedRole } from './groups/control.mjs';
+import { pausedRole, leavingMember } from './groups/control.mjs';
 import './claude-driver.mjs';
 import { kernelOf, plannerRefOf, groupRaw, groupById, groupOfSession } from './groups/derive.mjs';
 import { boardBlock, memberHeader, confirmBoard, discardBoard } from './groups/board.mjs';
@@ -46,6 +47,7 @@ export { pauseGroup, resumeGroup, joinGroup, leaveGroup } from './groups/control
 
 export const groupHooks = Object.freeze({
   paused: pausedRole,
+  leaving: leavingMember,
   memberGroup(ctx, agent, sid) {
     const me = groupOfSession(ctx, agent, sid, { sync: true });
     if (me?.role !== 'member') return null;

@@ -38,7 +38,7 @@ const pages = [
         { type: 'link', id: 'claude.skills', label: t('技能与连接器'), go: { page: 'shared/skills' } },
         { type: 'link', id: 'claude.routines', label: t('定时任务'), go: { act: 'agents.openRoutines' }, when: [{ is: 'agents.routines' }], qa: 'skip' },
       ] },
-      { id: 'all', rows: [{ type: 'panel', id: 'claude.pages', panel: 'AgentPages', props: { page: 'agents/claude', values: { 'agents/claude/accounts': 'claudePool.count' } } }] },
+      { id: 'all', rows: [{ type: 'panel', id: 'claude.pages', panel: 'AgentPages', uses: ['claudePrompt.count'], props: { page: 'agents/claude', values: { 'agents/claude/accounts': 'claudePool.count', 'agents/claude/prompt': 'claudePrompt.count' } } }] },
     ] },
 
   // 成员在这里看自己的额度和「限额重置后自动继续」；账号池的几节另要 probe: 'claudePool'
@@ -118,11 +118,27 @@ const pages = [
       { id: 'context', title: t('上下文'), rows: [claude('cacheExpiry'), claude('compactFrac')] },
     ] },
 
-  { id: 'agents/claude/subagent', group: 'agents', parent: 'agents/claude', title: t('子 agent'), owner: 'account', when: [on, shell],
+  { id: 'agents/claude/prompt', group: 'agents', parent: 'agents/claude', title: t('系统提示词'), owner: 'account', admin: true, width: 'split', status: ['claudePrompt.when'], when: [on, admin],
     sections: [{ id: 'main', rows: [
-      claude('enableWorkflows'),
-      { type: 'toggle', id: 'claudeDispatch.on', label: t('子 agent 调用策略'), bind: 'claudeDispatch.on' },
-      { type: 'link', id: 'claudeDispatch.open', label: t('当前策略'), value: 'claudeDispatch.line', go: { page: 'agents/claude/dispatch' } },
+      { type: 'panel', id: 'claudePrompt.presets', panel: 'PromptPresets', find: [
+        { row: 'prompt.source', label: t('正文来源') },
+        { row: 'prompt.g-base', label: t('Bridge 说明') },
+        { row: 'prompt.append', label: t('追加指令') },
+        { row: 'prompt.md', label: 'CLAUDE.md' },
+        { row: 'prompt.mem', label: t('记忆') },
+        { row: 'prompt.files', label: t('附加文件') },
+        { row: 'prompt.attach', label: t('展开文本附件') },
+        { row: 'prompt.tools', label: t('可用工具') },
+        { row: 'prompt.assign', label: t('适用项目') },
+      ] },
+    ] }] },
+
+  { id: 'agents/claude/subagent', group: 'agents', parent: 'agents/claude', title: t('子 agent'), owner: 'account', when: [on, { any: [[shell], [signedIn, { plugin: 'phone-control' }]] }],
+    sections: [{ id: 'main', rows: [
+      claude('enableWorkflows', { when: [shell] }),
+      { type: 'toggle', id: 'claudeDispatch.on', label: t('子 agent 调用策略'), bind: 'claudeDispatch.on', when: [shell] },
+      { type: 'link', id: 'claudeDispatch.open', label: t('当前策略'), value: 'claudeDispatch.line', go: { page: 'agents/claude/dispatch' }, when: [shell] },
+      claude('phoneOperatorMaxTurns', { when: [signedIn, { plugin: 'phone-control' }] }),
     ] }] },
   { id: 'agents/claude/dispatch', group: 'agents', parent: 'agents/claude/subagent', title: t('子 agent 调用策略'), owner: 'account', width: 'wide', when: [on, shell],
     sections: [{ id: 'main', rows: [

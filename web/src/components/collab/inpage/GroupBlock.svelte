@@ -36,6 +36,7 @@
   //   引用这段对话，松在这一行上 = 引用进这一条；别家的行（mine 为假，维护者 12-13：任何一家的会话都能拖进任何一家的输入栏）
   //   只当拖源，页面一般交给 lib/sessionRef.svelte.js 的 foreignRowDnd。返回挂在行外面那层上的东西，不给 / 返回 null 就不能拖：
   //   { draggable, ondragstart, ondragend, ondragover, ondragleave, ondrop, onpointerdown, onpointermove, onpointerup, onpointercancel,
+  //     oncontextmenu（别家的行右键出什么由页面定，onmenu 不管它们）,
   //     acts（[[action, 参数], …]：要挂在这一层上的 Svelte action——手指拖放的落点 [dropZone, 参数]、dimensio 的 [dragSource, 参数]；
   //       由页面交进来，共用组件不引各页的拖拽库）,
   //     lifted（拎起来了，行变淡）, over（有东西拖到这一行上） }。

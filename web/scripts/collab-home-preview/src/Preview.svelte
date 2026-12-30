@@ -5,7 +5,7 @@
   //           bare=1 不画控制条（截图用）  cards=1 加一排插件卡片的替身  lang=en 英文
   //           glass=0 不画玻璃（块退回磨砂，同没有 WebGPU 时）  live=1 底图换成一张每帧在动的画布（同流光这类动态壁纸的接法）
   //           native=1 在手机 App 的 WebView 里打开时（adb reverse + CDP 导航过去）：壁纸与块的玻璃交给原生画（lib/nativeHome、nh/CollabGL），页面透明
-  // 块的玻璃要 WebGPU：内置的无头浏览器截不到，用同目录的 gpu-shot.mjs（有界面的 Edge）。
+  // 块的玻璃要 WebGPU（WebKit 上没有就用 WebGL2）：内置的无头浏览器截不到，用同目录的 gpu-shot.mjs（有界面的 Edge）。
   // 表单与菜单是正式版的（GoalSheet / GroupSheet / menus.js）：预览页没有服务端，它们发出去的请求都落空，能看的是样子与挂法。
   // 控制台 / 无头驱动：window.__pv（见 onMount）。
   // i18n-ignore-file（开发专用页）
@@ -17,6 +17,7 @@
   import { KEY } from '../../collab-qa/make.mjs';
   import { dbg, SCENES, load, act, play, stopPlay } from './stage.js';
   import { NATIVE_BG, glass } from '../../../src/components/collab/glass/engine.svelte.js';
+  import { GLASS_OK } from '../../../src/lib/figmaHomeGlass.svelte.js';
   import { NH_AVAIL, nhActive, nhRun, nhSend, nhHomeShown } from '../../../src/lib/nativeHome.svelte.js';
 
   const q = new URLSearchParams(location.search);
@@ -32,7 +33,7 @@
   load(scene0);
 
   // 块的玻璃从哪取壁纸：静态底图给地址与那张 <img> 的矩形；live=1 时是一张每帧在画的画布，画完当场分给订阅方（同主页的流光壁纸）
-  const glassOn = q.get('glass') !== '0' && typeof navigator !== 'undefined' && !!navigator.gpu;
+  const glassOn = q.get('glass') !== '0' && GLASS_OK;
   const live = q.get('live') === '1';
   let wpImg = $state(), liveCv = $state();
   const subs = new Set();

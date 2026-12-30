@@ -117,15 +117,18 @@ defineOp({
   params: {
     id: { type: 'string', required: true, desc: '插件 id' },
     config: { type: 'object', required: true, desc: '新配置 { 字段: 值 }' },
-    confirmGrant: { type: 'boolean', desc: '授权字段（type user + grant chat）新选了服务器主机或 Pro 档账号时必须带 true——先问过用户再带' },
+    confirmGrant: { type: 'boolean', desc: '授权字段（type user）里 grant chat 新选了服务器主机或 Pro 档账号、grant chat.agy 新选了任何账号时必须带 true——先问过用户再带' },
   },
   handler: (ctx, args) => wrap(async () => {
     must(args.id);
     const risky = args.confirmGrant ? [] : riskyGrants(args.id, args.config);
     if (risky.length) {
-      throw new OpError('conflict', '这次配置把「' + risky.map((a) => a.name).join('、') + '」授权给插件以它的身份跑 Claude（有命令行、权限大）', { hint: '先问用户同不同意；同意后带 confirmGrant: true 重试' });
+      const named = (grant) => risky.filter((a) => a.grant === grant).map((a) => a.name).join('、');
+      const [claude, agy] = [named('chat'), named('chat.agy')];
+      const what = [claude && '「' + claude + '」授权给插件以它的身份跑 Claude（有命令行、权限大）', agy && '「' + agy + '」授权给插件以它的身份使用 Antigravity（会话与用量归该账号，能读到工作区以外的文件）'].filter(Boolean).join('，并把');
+      throw new OpError('conflict', '这次配置把' + what, { hint: '先问用户同不同意；同意后带 confirmGrant: true 重试' });
     }
-    const p = await kernel.setConfig(args.id, args.config);
+    const p = await kernel.setConfig(args.id, args.config, { confirmGrant: args.confirmGrant === true });
     changed();
     return { plugin: pluginView(p) };
   }),
@@ -301,7 +304,7 @@ defineOp({
 defineOp({
   name: 'plugins.community_account', title: '看发布到社区用的 GitHub 账号',
   desc: '发布到社区市场要用作者自己的 GitHub 账号。回 { ok, login, via（gh = 这台电脑 gh 登录的账号 / device 设备码登录 / token 粘贴的令牌）, deviceLogin（能不能用设备码登录） }；'
-    + 'ok=false 时让用户去 设置 › 扩展 › 功能扩展 › 插件详情 › 发布到社区 里登录（令牌不经过对话）。',
+    + 'ok=false 时让用户去 设置 › 管理插件 › 发布到社区 里登录（令牌不经过对话）。',
   access: 'read', need: ['server.manage'],
   params: {},
   handler: () => wrap(() => accountView()),

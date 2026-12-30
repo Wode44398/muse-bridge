@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { bundledCodex, cmpVersion, forgetResolvedCodex, locateCodex, pickNewestVersion, resolveCodex, setExtraCandidate, newestOf, storePackageNames, storeRootOf } from './binary.mjs';
+import { appServerCommand, bundledCodex, cmpVersion, forgetResolvedCodex, locateCodex, npmCodex, npmPackageOf, pickNewestVersion, resolveCodex, setExtraCandidate, newestOf, storePackageNames, storeRootOf } from './binary.mjs';
 
 test('商店版：从注册表包仓库里认出 Codex 桌面应用本体，运行时依赖包不算；取包目录', () => {
   const listing = [
@@ -108,4 +108,107 @@ test('按版本挑程序：新版胜出、同版本按候选顺序、问不出�
   assert.ok(cmpVersion('0.177.0', '0.174.9') > 0);
   assert.ok(cmpVersion('0.10.0', '0.9.0') > 0);
   assert.ok(cmpVersion(null, '0.1.0') < 0);
+});
+
+// —— 用户自己装的（公开库 #41）——
+const EXE = process.platform === 'win32' ? 'codex.exe' : 'codex';
+const TARGET = `${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}-${{ win32: 'pc-windows-msvc', darwin: 'apple-darwin' }[process.platform] || 'unknown-linux-musl'}`;
+const PLAT = `codex-${process.platform}-${process.arch}`;
+const put = (file, body = '') => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, body); return file; };
+/** 在 dir 里摆一份 npm 全局安装（平台包嵌在主包里），返回主包目录与原生程序。 */
+function npmInstall(dir, version, { native = true } = {}) {
+  const pkg = path.join(dir, 'node_modules', '@openai', 'codex');
+  put(path.join(pkg, 'package.json'), JSON.stringify({ name: '@openai/codex', version }));
+  put(path.join(pkg, 'bin', 'codex.js'));
+  const exe = path.join(pkg, 'node_modules', '@openai', PLAT, 'vendor', TARGET, 'bin', EXE);
+  if (native) put(exe);
+  // npm 在全局目录里放的启动脚本（Windows 上 sh 与 cmd 各一份）
+  put(path.join(dir, 'codex'), '#!/bin/sh\nbasedir=$(dirname "$0")\nif [ -x "$basedir/node" ]; then\n  exec "$basedir/node"  "$basedir/node_modules/@openai/codex/bin/codex.js" "$@"\nfi\n');
+  put(path.join(dir, 'codex.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n)\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n');
+  return { pkg, exe };
+}
+function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  forgetResolvedCodex();
+  try { return fn(); } finally {
+    for (const [k, v] of Object.entries(saved)) if (v == null) delete process.env[k]; else process.env[k] = v;
+    forgetResolvedCodex();
+  }
+}
+
+test('npm 包里的原生程序：嵌套、同层、旧版三种摆法都认；版本读 package.json；平台包没装上回空', () => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'codex-npm-test-')));
+  try {
+    const a = npmInstall(path.join(dir, 'a'), '0.180.0');
+    assert.deepEqual(npmCodex(a.pkg), { file: a.exe, viaShell: false, version: '0.180.0', npm: true });
+    const b = npmInstall(path.join(dir, 'b'), '0.181.0-alpha.2', { native: false });
+    assert.equal(npmCodex(b.pkg), null, '主包在、平台包没装上');
+    const side = put(path.join(b.pkg, '..', PLAT, 'vendor', TARGET, 'bin', EXE));
+    assert.deepEqual(npmCodex(b.pkg), { file: side, viaShell: false, version: '0.181.0', npm: true });
+    const c = npmInstall(path.join(dir, 'c'), '0.90.0', { native: false });
+    const old = put(path.join(c.pkg, 'vendor', TARGET, 'codex', EXE));
+    assert.equal(npmCodex(c.pkg).file, old);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('从启动脚本找到主包：npm 的 sh 与 cmd、pnpm 的脚本；原生程序和不相干的脚本不算', () => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'codex-npm-test-')));
+  try {
+    const { pkg } = npmInstall(dir, '0.180.0');
+    assert.equal(npmPackageOf(path.join(dir, 'codex')), pkg);
+    assert.equal(npmPackageOf(path.join(dir, 'codex.cmd')), pkg);
+    assert.equal(npmPackageOf(path.join(pkg, 'bin', 'codex.js')), pkg, 'Linux 上 PATH 里的就是指到它的链接');
+    const home = path.join(dir, 'pnpm');
+    const deep = path.join(home, 'global', '5', 'node_modules', '@openai', 'codex');
+    put(path.join(deep, 'bin', 'codex.js'));
+    put(path.join(home, 'codex.cmd'), '@SETLOCAL\r\n@IF EXIST "%~dp0\\node.exe" (\r\n  "%~dp0\\node.exe"  "%~dp0\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n)\r\n');
+    assert.equal(npmPackageOf(path.join(home, 'codex.cmd')), deep);
+    assert.equal(npmPackageOf(put(path.join(dir, 'other.cmd'), '@echo off\r\nwsl codex %*\r\n')), '');
+    assert.equal(npmPackageOf(put(path.join(dir, 'native'), Buffer.alloc(70_000))), '');
+    assert.equal(npmPackageOf(path.join(dir, 'missing')), '');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('自己装的 Codex 和下载的一起按版本比：新的胜出，同版本用下载的；原生程序不在时不选它', () => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'codex-npm-test-')));
+  try {
+    const downloaded = put(path.join(dir, 'dl', EXE));
+    const { exe } = npmInstall(path.join(dir, 'npm'), '900.0.0');
+    // PATH 只留这一处；APPDATA / LOCALAPPDATA 指到空目录，免得测到本机真装的
+    const env = { PATH: path.join(dir, 'npm'), APPDATA: path.join(dir, 'none'), LOCALAPPDATA: path.join(dir, 'none'), BRIDGE_CODEX_NO_STORE: '1' };
+    withCodexBin(null, () => withEnv(env, () => {
+      setExtraCandidate(() => ({ file: downloaded, version: '800.0.0' }));
+      const hit = locateCodex();
+      assert.deepEqual([hit.file, hit.version, hit.npm, hit.viaShell], [exe, '900.0.0', true, false]);
+      setExtraCandidate(() => ({ file: downloaded, version: '900.0.0' }));
+      assert.equal(locateCodex().file, downloaded);
+      setExtraCandidate(null);
+      if (!bundledCodex()) assert.equal(locateCodex().file, exe, '只有它时也直接起原生程序');
+      // 卸载或升级途中文件先没了：当场换别的，不等缓存过期
+      rmSync(exe);
+      setExtraCandidate(() => ({ file: downloaded, version: '850.0.0' }));
+      if (!bundledCodex()) assert.equal(locateCodex().file, downloaded, '装坏了的 npm 包不能顶掉能用的');
+    }));
+    if (process.platform === 'win32') {
+      npmInstall(path.join(dir, 'roaming', 'npm'), '900.0.0');
+      withCodexBin(null, () => withEnv({ ...env, PATH: path.join(dir, 'none'), APPDATA: path.join(dir, 'roaming') }, () => {
+        setExtraCandidate(() => ({ file: downloaded, version: '800.0.0' }));
+        assert.equal(locateCodex().npm, true, 'PATH 里没有 npm 的全局目录也找得到');
+      }));
+    }
+  } finally {
+    setExtraCandidate(null);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('给成员沙箱的是真程序的位置：PATH 上只是一条链接时，沙箱挂的目录里才有它', { skip: process.platform === 'win32' ? 'Windows 上建链接要权限，也没有成员沙箱' : false }, () => {
+  const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'codex-link-test-')));
+  try {
+    const real = put(path.join(dir, 'packages', 'current', 'bin', EXE));
+    mkdirSync(path.join(dir, 'bin'));
+    symlinkSync(real, path.join(dir, 'bin', EXE));
+    withCodexBin(path.join(dir, 'bin', EXE), () => { forgetResolvedCodex(); assert.equal(appServerCommand().file, real); });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

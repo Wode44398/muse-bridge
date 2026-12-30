@@ -23,6 +23,7 @@ import { isNativeDesktop } from './nativeDesktop.js';
 import { WINDOW_PAGE, isPageWindow, hasDesktopPageWindows, routeToPageWindow } from './windowPage.svelte.js';
 import { screenOf } from './collab/agents.js';
 import { stackNotice } from './noticeStack.js';
+import { wantsWatch } from './noticeWatch.js';
 
 const LS = 'bridge-msg-notify';
 const DEF = { preview: true, sound: true, tone: 'system', toneUri: '', toneName: '', vibrate: true, vibe: 'double', inApp: true, keepAlive: false };
@@ -369,13 +370,8 @@ export function initNotices() {
     if (ev.type === 'hello') {
       if (ev.noticesV) live = true;
       liveAgents = new Set(Array.isArray(ev.noticeAgents) && ev.noticeAgents.length ? ev.noticeAgents : ['claude']);
-      // 别的分页有轮在跑：手机在前台时同样把原生跟踪拉起来
-      if (live && Array.isArray(ev.ext) && ev.ext.some((e) => e && Array.isArray(e.runs) && e.runs.length)) watchKick();
-      if (live && Array.isArray(ev.runs) && ev.runs.length) watchKick();
-      return;
     }
-    if (ev.type === 'run.start') { if (live) watchKick(); return; }
-    if (ev.type === 'agy.run') { if (ev.live && noticesLiveFor('agy')) watchKick(); return; }
+    if (wantsWatch(ev, { live, agyLive: noticesLiveFor('agy') })) watchKick();
     if (ev.type === 'notice') { live = true; onNotice(ev); }
   });
   // 原生通知点进来：打开那个会话（冷启动时先存着，页面起来后来取）

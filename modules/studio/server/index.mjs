@@ -34,9 +34,10 @@ export function register(router, { authOk, identify }) {
 
 // 首次启动迁移：主机一个 Studio 服务都没有、但 Vertex 已经配好时自动导入一次（升级后零配置就能用）。
 // 自动识别新模型（方案 §9.3）：启动后 2 分钟巡检一次主机的服务，之后每 12 小时（discovery/index.mjs）。
-// 上次没跑完、已经提交到上游的配方任务：启动后接着查结果（jobs.mjs resumeInterrupted），不等有人打开创作页。
-export function startup() {
-  setTimeout(() => { try { resumeInterrupted(); } catch (e) { console.error('[studio] 继续查询中断的任务失败：', (e && e.message) || e); } }, 3000).unref?.();
+// 上次没跑完、已经提交到上游的任务：启动后接着查结果（jobs.mjs resumeInterrupted），不等有人打开创作页。
+// production：调试实例和正式服务共用数据根，不能和它抢没跑完的任务。
+export function startup({ production = true } = {}) {
+  setTimeout(() => { try { resumeInterrupted({ production }); } catch (e) { console.error('[studio] 继续查询中断的任务失败：', (e && e.message) || e); } }, 3000).unref?.();
   setTimeout(() => { autoImportIfEmpty().catch((e) => console.error('[studio] 首次启动导入失败：', (e && e.message) || e)); }, 1500).unref?.();
   if (process.env.BRIDGE_STUDIO_AUTOSYNC !== '0') startSchedule();
 }

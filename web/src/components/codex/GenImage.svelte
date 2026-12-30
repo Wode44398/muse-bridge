@@ -21,7 +21,7 @@
 
   const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
   const phase = $derived(path ? 'img' : status === 'run' && live ? 'wait' : 'fail');
-  const src = $derived(path ? codexArtifactUrl(sid, path, { name: baseName(path) }) : '');
+  const src = $derived(path ? codexArtifactUrl(sid, path, { thumb: 'preview' }) : '');
 
   // 挂上时还在画 → 这张要演；已经有图的直接摆
   const develop = untrack(() => !path && status === 'run');

@@ -22,7 +22,7 @@
   <div class="bp-section" id="legacy" hidden>
     <div class="bp-section-title" data-t="这台手机"></div>
     <div class="bp-group">
-      <div class="bp-row"><div class="bp-row-main"><div class="bp-row-title" data-t="旧版 App 已停止更新"></div><div class="bp-row-desc" data-t="请装新版 App（图标上写着 The Bridge），连上这个地址并登录后，把旧版卸载掉"></div></div></div>
+      <div class="bp-row"><div class="bp-row-main"><div class="bp-row-title" data-t="旧版 App 已停止更新"></div><div class="bp-row-desc" data-t="请装新版 App（图标上写着 Bridge），连上这个地址并登录后，把旧版卸载掉"></div></div></div>
       <div class="bp-row"><div class="bp-row-main"><div class="bp-row-title" data-t="下载新版 App"></div><div class="bp-row-desc meta"></div></div><button class="bp-btn bp-btn-primary dl" data-t="下载"></button></div>
     </div>
   </div>
@@ -38,20 +38,20 @@
       <div class="bp-row"><div class="bp-row-main"><div class="bp-row-title" data-t="GitHub 发布页"></div><div class="bp-row-desc" data-t="每个版本的 apk 也都挂在这里"></div></div><button class="bp-btn" id="gh" data-t="打开"></button></div>
     </div>
     <div class="qr" id="qr" hidden></div>
-    <p class="bp-muted foot" data-t="App 把界面装在手机里，网速慢也能秒开；第一次打开粘贴这个网址并登录，之后临时地址变了它多数时候自己就能找回来。App 跟着服务器的版本自动更新。图标上写的是 The Bridge（Muse Bridge 用的就是 bridge 的 App），进去后显示 Muse Bridge。没有 iPhone App：在 Safari 里「添加到主屏幕」即可。"></p>
+    <p class="bp-muted foot" data-t="App 把界面装在手机里，网速慢也能秒开；第一次打开粘贴这个网址并登录，之后临时地址变了它多数时候自己就能找回来。App 跟着服务器的版本自动更新。图标上写的是 Bridge（Muse Bridge 用的就是 bridge 的 App），进去后显示 Muse Bridge。没有 iPhone App：在 Safari 里「添加到主屏幕」即可。"></p>
   </div>
 </div>
 <script type="module">
   import { bridge } from '/plugins/_sdk/bridge-plugin.js';
   const EN = {
     '这台手机': 'This phone', '旧版 App 已停止更新': 'This old app no longer gets updates',
-    '请装新版 App（图标上写着 The Bridge），连上这个地址并登录后，把旧版卸载掉': 'Install the new app (its icon says The Bridge), connect it to this address and sign in, then uninstall the old one',
+    '请装新版 App（图标上写着 Bridge），连上这个地址并登录后，把旧版卸载掉': 'Install the new app (its icon says Bridge), connect it to this address and sign in, then uninstall the old one',
     '下载新版 App': 'Download the new app', '你正在用安卓 App': 'You are using the Android app',
     'App 跟着这台服务器的版本更新：服务器升级后，设置根页的「软件更新」会提示新版本': 'The app updates to match this server: after the server is upgraded, “Software update” on the main Settings page offers the new version',
     '下载': 'Download', '下载 apk': 'Download the apk',
     'GitHub 发布页': 'GitHub releases', '每个版本的 apk 也都挂在这里': 'Every version’s apk is also there', '打开': 'Open',
-    'App 把界面装在手机里，网速慢也能秒开；第一次打开粘贴这个网址并登录，之后临时地址变了它多数时候自己就能找回来。App 跟着服务器的版本自动更新。图标上写的是 The Bridge（Muse Bridge 用的就是 bridge 的 App），进去后显示 Muse Bridge。没有 iPhone App：在 Safari 里「添加到主屏幕」即可。':
-      'The app keeps the interface on your phone, so it opens instantly even on a slow connection. The first time, paste this address and sign in; after that it usually finds a changed temporary address by itself. The app updates to match your server. Its icon says The Bridge (Muse Bridge uses the Bridge app) and it shows Muse Bridge inside. There is no iPhone app: use “Add to Home Screen” in Safari.',
+    'App 把界面装在手机里，网速慢也能秒开；第一次打开粘贴这个网址并登录，之后临时地址变了它多数时候自己就能找回来。App 跟着服务器的版本自动更新。图标上写的是 Bridge（Muse Bridge 用的就是 bridge 的 App），进去后显示 Muse Bridge。没有 iPhone App：在 Safari 里「添加到主屏幕」即可。':
+      'The app keeps the interface on your phone, so it opens instantly even on a slow connection. The first time, paste this address and sign in; after that it usually finds a changed temporary address by itself. The app updates to match your server. Its icon says Bridge (Muse Bridge uses the Bridge app) and it shows Muse Bridge inside. There is no iPhone app: use “Add to Home Screen” in Safari.',
     '从 GitHub 下载最新版': 'Download the latest from GitHub', '版本 {v} · {kb} KB': 'Version {v} · {kb} KB',
   };
   const RELEASES = 'https://github.com/Wode44398/muse-bridge/releases/latest';

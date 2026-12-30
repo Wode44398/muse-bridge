@@ -10,7 +10,7 @@
 #   2. 建系统用户 bridge，数据目录 /var/lib/bridge（config.json、账号、工作空间、Claude 会话都在这里）
 #   3. 以服务用户装 npm 依赖、构建前端
 #   4. 第一次安装时生成访问令牌：config.json 只存它的哈希，明文只在这里显示一次——请当场存好
-#   5. 写 systemd 单元 bridge.service（Restart=always：控制台「服务控制 → 重启」靠它拉起）并启动
+#   5. 写 systemd 单元 bridge.service（Restart=always：网页「设置 → 服务器 → 运行状况」里的重新启动靠它拉起）并启动
 #
 # 选项：
 #   --agents LIST       要启用的 agent：claude / dimensio / claude,dimensio（默认 claude,dimensio）。
@@ -238,7 +238,7 @@ if [ ! -f /etc/bridge/bridge.env ] || [ -n "$CLAUDE_TOKEN" ] || [ -n "$PROXY_LIN
     echo "# Muse Bridge 服务环境（只有 root 可读）。改完：systemctl restart bridge"
     if [ -n "$CLAUDE_TOKEN" ]; then echo "CLAUDE_CODE_OAUTH_TOKEN=$CLAUDE_TOKEN"
     elif [ -f /etc/bridge/bridge.env ]; then grep -E '^(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY)=' /etc/bridge/bridge.env || true
-    else echo "# CLAUDE_CODE_OAUTH_TOKEN=（claude setup-token 生成的订阅令牌；也可以在控制台「Claude 账号」里加）"; fi
+    else echo "# CLAUDE_CODE_OAUTH_TOKEN=（claude setup-token 生成的订阅令牌；也可以在网页「设置 → Claude Code → 账号」里加）"; fi
     [ -f /etc/bridge/bridge.env ] && grep -E '^BRIDGE_PUBLIC_ORIGIN=' /etc/bridge/bridge.env || true
     printf '%s' "$PROXY_LINES"
   } > /etc/bridge/bridge.env.new
@@ -351,7 +351,7 @@ DONE
 fi
 cat <<DONE
  下一步
-   · Claude 认证：/etc/bridge/bridge.env 写 CLAUDE_CODE_OAUTH_TOKEN，或登录后在控制台「Claude 账号」里添加
+   · Claude 认证：/etc/bridge/bridge.env 写 CLAUDE_CODE_OAUTH_TOKEN，或登录后在「设置 → Claude Code → 账号」里添加
    · dimensio 的模型 key：写进 $DATA/dimensio/.env（如 ANTHROPIC_API_KEY=…），再 systemctl restart bridge
 DONE
 if [ "$WANT_AGY" = 1 ]; then
@@ -361,10 +361,10 @@ DONE
 fi
 if [ "$WANT_CODEX" = 1 ]; then
 cat <<DONE
-   · Codex：管理员登录网页后在「设置 → Codex → ChatGPT 账号」里添加——ChatGPT 账号走设备码（先在 ChatGPT「设置 › 安全」里打开设备码登录），或填 API key
+   · Codex：管理员登录网页后在「设置 → Codex → 账号」里添加——ChatGPT 账号走设备码（先在 ChatGPT「设置 › 安全」里打开设备码登录），或填 API key
 DONE
 fi
 cat <<DONE
-   · 给朋友开账号：控制台「用户」页发邀请码 / 直接建号；额度在「额度与注册」
+   · 给朋友开账号：网页「设置 → 服务器 → 成员」发邀请码 / 直接建号；额度在同一页的「注册与默认额度」
 ────────────────────────────────────────────────────────────────────
 DONE

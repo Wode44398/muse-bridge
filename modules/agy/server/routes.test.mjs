@@ -496,9 +496,30 @@ test('端到端对话流：图片块、文件编辑 diff、字符串 ID 权限�
   });
   assert.equal(histImgRes.status, 200);
   await histImgRes.arrayBuffer();
-  assert.equal(detail.messages[1].tools.length, 2);
-  assert.equal(detail.messages[1].tools[0].diffs[0].oldText, 'before\n');
-  assert.equal(detail.messages[1].tools[1].approvalState, 'allowed');
+  const histTools = detail.messages[1].blocks.filter((b) => b.type === 'tool').map((b) => b.tool);
+  assert.equal(histTools.length, 2);
+  assert.equal(histTools[0].diffs[0].oldText, 'before\n');
+  assert.equal(histTools[1].approvalState, 'allowed');
+
+  // 出网只留一份：工具在 blocks 里，content 与 diffs / output 是同一份内容
+  assert.equal('tools' in detail.messages[1], false);
+  assert.ok(histTools.every((x) => !('content' in x)));
+  assert.equal('start' in detail, false);
+
+  // limit：只回最后一页；指纹带页大小后缀，和全量的不互认
+  const getDetail = async (q) => (await fetch(`${BASE}/api/agy/session/${encodeURIComponent(sessionId)}?${q}`, { headers: ADMIN_HEADERS })).json();
+  const settled = await getDetail('');
+  assert.match(settled.fp, /^agy2:[0-9a-f]{16}$/);
+  const page = await getDetail('limit=1');
+  assert.equal(page.fp, settled.fp + '.p1');
+  assert.deepEqual([page.start, page.total, page.truncated, page.messages.length], [0, 2, false, 2], '起点对齐到用户消息');
+  assert.match(page.headKey, /^u:\d+:[0-9a-f]{12}$/);
+  assert.deepEqual(await getDetail(`limit=1&fp=${page.fp}`), { sessionId, unchanged: true, fp: page.fp });
+  assert.deepEqual(await getDetail(`fp=${settled.fp}`), { sessionId, unchanged: true, fp: settled.fp });
+  for (const q of [`fp=${page.fp}`, `limit=2&fp=${page.fp}`, `limit=1&fp=${settled.fp}`]) {
+    assert.equal((await getDetail(q)).messages?.length, 2, q);
+  }
+  assert.equal((await getDetail('limit=abc')).fp, settled.fp, 'limit 不合法当没带');
 
   // 中途停止与恢复续聊
   const slowChatPromise = fetch(`${BASE}/api/chat`, {
@@ -848,4 +869,37 @@ test('附件：上传目录里的 PDF 按 agy 报的能力作为 resource 送入
   assert.equal(res?.resource?.mimeType, 'application/pdf');
   assert.match(res.resource.uri, /^file:\/\/.*paper\.pdf$/);
   assert.match(prompt[0].text, /← 已作为文件内容附上/);
+});
+
+test('会话详情出网：40KB 的小部件原样到达，别的超长参数只在分页时截断并带标记', async (t) => {
+  const sid = '99999999-2222-3333-4444-555555555555';
+  const prevDataDir = testClient.dataDir;
+  testClient.dataDir = path.join(tmp, 'agy-data');
+  t.after(() => { testClient.dataDir = prevDataDir; });
+  const logs = path.join(testClient.dataDir, 'brain', sid, '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const widget = '<svg>' + '图'.repeat(40 * 1024) + '</svg>';
+  const body = 'z'.repeat(40 * 1024);
+  const steps = [
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: '<USER_REQUEST>画一张图</USER_REQUEST>' },
+    {
+      step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: '画好了',
+      tool_calls: [
+        { id: 'w1', name: 'visualize_show_widget', args: { title: 'demo', widget_code: widget } },
+        { id: 'w2', name: 'call_mcp_tool', args: { ServerName: 'x', Payload: body } },
+      ],
+    },
+  ];
+  writeFileSync(path.join(logs, 'transcript_full.jsonl'), steps.map((s) => JSON.stringify(s)).join('\n') + '\n');
+  for (const q of ['', '&limit=80']) {
+    const res = await fetch(`${BASE}/api/agy/session?id=${sid}${q}`, { headers: ADMIN_HEADERS });
+    assert.equal(res.status, 200, res.ok ? '' : await res.text());
+    assert.equal(res.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.equal(res.headers.get('content-encoding'), 'gzip');
+    const [w1, w2] = (await res.json()).messages[1].blocks.filter((b) => b.type === 'tool').map((b) => b.tool);
+    assert.equal(w1.args.widget_code, widget);
+    assert.equal('clipped' in w1, false);
+    assert.equal(w2.args.Payload.length === body.length, !q);
+    assert.deepEqual(w2.clipped, q ? { args: true } : undefined);
+  }
 });

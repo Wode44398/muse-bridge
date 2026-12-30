@@ -107,7 +107,7 @@
       {/if}
     </div>
   {:else if it.tool}
-    <div class="agy-step-slot" class:agy-grow={streaming}><ToolCard tool={it.tool} {sessionId} /></div>
+    <div class="agy-step-slot" class:agy-grow={streaming}><ToolCard tool={it.tool} {msg} {sessionId} /></div>
   {/if}
 {/snippet}
 

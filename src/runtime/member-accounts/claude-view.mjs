@@ -11,7 +11,7 @@ const TOKEN_RE = /^sk-ant-oat\d{2}-[A-Za-z0-9_-]{40,}$/;
 /** 贴进来的长期令牌先看形状：贴成 API Key、贴多了一行都当场说清楚。 */
 function checkToken(raw) {
   const token = String(raw || '').replace(/^CLAUDE_CODE_OAUTH_TOKEN=/, '').trim();
-  if (/^sk-ant-api/.test(token)) return { error: '这是 API Key。请在设置 › Claude › 模型服务中添加 Anthropic 服务。' };
+  if (/^sk-ant-api/.test(token)) return { error: '这是 API Key。请在设置 › 模型中心（旧版为「模型服务」）中添加 Anthropic 服务。' };
   return TOKEN_RE.test(token) ? { token } : { error: '令牌格式不正确。请粘贴 claude setup-token 生成的完整令牌。' };
 }
 

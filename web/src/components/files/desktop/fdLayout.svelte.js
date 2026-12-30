@@ -5,6 +5,7 @@
 // P 是外壳（FilesDesktop.svelte）交出来的状态与动作视图，见那边的 P。
 import { untrack } from 'svelte';
 import { M } from '../../../lib/files/wsMotion.js';
+import { dragGrip } from '../../../lib/gripDrag.js';
 
 const DEF = { sideW: 216, peekW: 300 };
 const LIM = { sideW: [180, 320], peekW: [240, 420], col: [64, 280] };
@@ -93,12 +94,7 @@ export function createFdLayout(P) {
   // —— 分隔条：拖宽；双击回默认 ——
   let SP = null;
   function splitDown(e, which) {
-    if (e.button !== 0) return;
-    e.preventDefault();
     const el = e.currentTarget;
-    el.classList.add('drag');
-    ss?.stop(); ps?.stop();
-    SP = { which, el, x0: e.clientX, w0: which === 'side' ? sideW : peekW, x: e.clientX, raf: 0 };
     const move = (ev) => {
       if (!SP) return;
       SP.x = ev.clientX;
@@ -110,12 +106,14 @@ export function createFdLayout(P) {
         else { peekW = M.clamp(SP.w0 - (SP.x - SP.x0), ...LIM.peekW); peekCur = peekW; setVar('--peek-cur', peekW + 'px'); setVar('--peek-w', peekW + 'px'); }
       });
     };
-    const up = () => {
-      removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+    const end = () => {
       if (SP) { cancelAnimationFrame(SP.raf); SP.el.classList.remove('drag'); SP = null; }
       P.savePrefs();
     };
-    addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+    if (!dragGrip(e, { move, end })) return;
+    el.classList.add('drag');
+    ss?.stop(); ps?.stop();
+    SP = { which, el, x0: e.clientX, w0: which === 'side' ? sideW : peekW, x: e.clientX, raf: 0 };
   }
   function splitReset(which) {
     const from = which === 'side' ? sideW : peekW, to = DEF[which === 'side' ? 'sideW' : 'peekW'];
@@ -129,22 +127,20 @@ export function createFdLayout(P) {
   function togglePeek() { P.peekOn = !peekShown; P.savePrefs(); }
 
   // —— 列宽：拖表头左缘 ——
-  let colJust = false;
+  let colJust = false, colT = 0;
   function colDown(e, by) {
-    if (e.button !== 0) return;
-    e.preventDefault(); e.stopPropagation();
     const g = e.currentTarget, x0 = e.clientX, w0 = cols[by];
     let x = x0, raf = 0;
-    g.classList.add('drag'); P.rootEl?.classList.add('colresize');
-    colJust = true;
     const move = (ev) => { x = ev.clientX; if (!raf) raf = requestAnimationFrame(() => { raf = 0; cols[by] = Math.round(M.clamp(w0 - (x - x0), ...LIM.col)); }); };
-    const up = () => {
-      removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+    const end = () => {
       cancelAnimationFrame(raf); g.classList.remove('drag'); P.rootEl?.classList.remove('colresize');
-      setTimeout(() => (colJust = false), 60);   // 松手那一下的 click 别算成点表头排序
+      colT = setTimeout(() => (colJust = false), 60);   // 松手那一下的 click 别算成点表头排序
       P.savePrefs();
     };
-    addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+    if (!dragGrip(e, { move, end })) return;
+    e.stopPropagation();
+    g.classList.add('drag'); P.rootEl?.classList.add('colresize');
+    clearTimeout(colT); colJust = true;   // 紧接着又拖：上一次的定时器别把这一次的记号清掉
   }
   const colDragged = () => colJust;
 

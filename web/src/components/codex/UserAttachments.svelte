@@ -37,7 +37,7 @@
     <div class="u-atts" class:compact>
       {#each atts as a}
         {#if a.kind === 'image'}
-          <button class="u-img sq" onclick={() => openAtt(a)} title={a.name}><img src={codexArtifactUrl(sid, a.path, { name: a.name })} alt={a.name} loading="lazy" /></button>
+          <button class="u-img sq" onclick={() => openAtt(a)} title={a.name}><img src={codexArtifactUrl(sid, a.path, { thumb: 'grid' })} alt={a.name} loading="lazy" /></button>
         {:else if a.kind === 'video'}
           <button class="u-img sq" onclick={() => openAtt(a)} title={a.name} aria-label={a.name}>
             <VideoThumb {sid} file={a} />

@@ -74,7 +74,7 @@ export const HUB_PROMPT_HINTS = Object.freeze({
   pr: '- 【拉取请求】gh pr create 后单独一行写 <pr-created>PR链接</pr-created> 自动绑定；之后看状态用 pr(action:"status") 代替轮询 gh pr checks，把基线分支并进来用 pr(action:"sync_base")；用户没要求别开自动修复或自动合并。',
   project: '- 【项目记忆】project_memory 读写本项目（同一 Antigravity 项目或同一文件夹里的会话共用）的共享记忆：开工前可先读 MEMORY.md 索引；定下的决定、约定、用户的长期偏好、踩过的坑写进去，进度流水不写。',
   plugins: '',
-  remote: '- 【远程连接器】ext_* 来自扩展中心远程连接器；报「要求登录 / 已过期」时请用户去扩展中心重新授权。',
+  remote: '- 【远程连接器】ext_* 来自用户接的远程连接器；报「要求登录 / 已过期」时请用户去 设置 › 技能与连接器 › 连接器 重新授权。',
 });
 
 const VALID_MODES = new Set(['default', 'accept-edits', 'auto', 'plan', 'bypass']);
@@ -96,6 +96,8 @@ export const DEFAULT_AGY_SETTINGS = Object.freeze({
   particles: true,
   fontSize: 'md',
   fontScale: 100,
+  // 自动压缩点（占官方压缩线的比例，用量弹层的滑块）；null = 官方那条线，也是最大值。只对主机账号生效（compact.mjs）
+  compactFrac: null,
   // 调试模式：只对主机管理员生效（判定在 debug-mode.mjs 的 agyDebugOn）
   debugMode: false,
 });
@@ -155,7 +157,11 @@ function normalizeBridgeTools(raw) {
 
 const DAEMON_PSEUDO_RE = /(?:^|[\\/])daemon-cwd(?:[\\/]|$)/i;
 
-export function buildEffectiveAgySystemPrompt(settings = {}, {
+/**
+ * 随会话带给 agy 的说明，按名字分段：[[段名, 文字]…]（段名见 prompt/sections.mjs）。
+ * extensionInstructions 可以是一整段文字，也可以是已经带名字的几段。
+ */
+export function agyPromptParts(settings = {}, {
   hasBridgeTools = false,
   localCategories = null,
   hubGroups = [],
@@ -168,43 +174,46 @@ export function buildEffectiveAgySystemPrompt(settings = {}, {
   debug = false,
 } = {}) {
   const parts = [];
+  const put = (name, text) => { if (text) parts.push([name, text]); };
   const base = typeof settings?.systemPromptAppend === 'string'
     ? stripLegacyBridgeHint(settings.systemPromptAppend).trim()
     : DEFAULT_SYSTEM_PROMPT_APPEND;
-  if (base) parts.push(base);
-  if (builtInTools) parts.push(NATIVE_IMAGE_HINT);
+  put('custom', base);
+  if (builtInTools) put('nativeImage', NATIVE_IMAGE_HINT);
   if (hasBridgeTools) {
     // localCategories：这一轮子进程实际列出的本地工具类别（media / ui / phone）；没传按全开（老调用方）
-    const hint = bridgeLocalToolsHint(Array.isArray(localCategories) ? localCategories : undefined);
-    if (hint) parts.push(hint);
+    put('media', bridgeLocalToolsHint(Array.isArray(localCategories) ? localCategories : undefined));
   }
   if (hasBridgeTools) {
-    for (const key of hubGroups) if (HUB_PROMPT_HINTS[key]) parts.push(HUB_PROMPT_HINTS[key]);
+    for (const key of hubGroups) put(key, HUB_PROMPT_HINTS[key]);
     // 体量大的 bridge 工具给的是精简版定义，完整说明现取
     if (hubGroups.length) {
-      parts.push('- 【工具说明】标有「精简版说明」的 bridge 工具，首次调用或参数拿不准时先调 tool_docs(name:"工具名")。');
+      put('toolDocs', '- 【工具说明】标有「精简版说明」的 bridge 工具，首次调用或参数拿不准时先调 tool_docs(name:"工具名")。');
     }
   }
-  if (extensionInstructions) parts.push(extensionInstructions);
+  for (const [name, text] of Array.isArray(extensionInstructions) ? extensionInstructions : [['extensions', extensionInstructions]]) put(name, text);
 
   // agy acp 会在系统环境信息的 Active Workspaces 首位与 Command Working Directory 填入常驻进程 cwd（daemon-cwd），
   // 必须将本会话真实项目绝对路径明确注入提示词，避免模型首轮按 daemon-cwd 猜测文件位置。
   const cleanCwd = cwd ? normalizeAgyPath(cwd) : '';
   if (cleanCwd && !DAEMON_PSEUDO_RE.test(cleanCwd)) {
-    parts.push(
+    put('cwd',
       `- 【当前会话工作目录】：\`${cleanCwd}\`（若环境信息中同时列出 \`daemon-cwd\`，它仅为常驻进程的只读空占位目录，严禁读写或进入 \`daemon-cwd\`）。所有文件读写、编辑、搜索及相对路径一律以 \`${cleanCwd}\` 为基准并使用其下的完整绝对路径；执行终端命令时以此目录为工作空间。`
     );
   }
   if (Array.isArray(additionalDirectories) && additionalDirectories.length > 0) {
     const cleanExtra = normalizeAdditionalDirs(additionalDirectories).filter((d) => !DAEMON_PSEUDO_RE.test(d));
     if (cleanExtra.length > 0) {
-      parts.push(`- 已授权附加工作目录：${cleanExtra.map((d) => `\`${d}\``).join('、')}。`);
+      put('dirs', `- 已授权附加工作目录：${cleanExtra.map((d) => `\`${d}\``).join('、')}。`);
     }
   }
   // 调试模式放最末尾：离对话最近、优先级最高
-  if (debug) parts.push(agyDebugPrompt({ bridgeCall: hasBridgeTools && hubGroups.includes('bridge') }));
-  return parts.join('\n');
+  if (debug) put('debug', agyDebugPrompt({ bridgeCall: hasBridgeTools && hubGroups.includes('bridge') }));
+  return parts;
 }
+
+export const joinPromptParts = (parts) => parts.map(([, text]) => text).join('\n');
+export const buildEffectiveAgySystemPrompt = (settings, o) => joinPromptParts(agyPromptParts(settings, o));
 
 export function sanitizeAgySettings(raw = {}) {
   const s = raw && typeof raw === 'object' ? raw : {};
@@ -226,6 +235,7 @@ export function sanitizeAgySettings(raw = {}) {
   const particles = s.particles !== false;
   const fontSize = inferFontSize(s);
   const fontScale = FONT_SCALE_BY_SIZE[fontSize] || 100;
+  const compactFrac = typeof s.compactFrac === 'number' && s.compactFrac > 0 && s.compactFrac < 1 ? s.compactFrac : null;
   const debugMode = s.debugMode === true;
 
   return {
@@ -241,6 +251,7 @@ export function sanitizeAgySettings(raw = {}) {
     particles,
     fontSize,
     fontScale,
+    compactFrac,
     debugMode,
   };
 }

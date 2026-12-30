@@ -94,6 +94,10 @@ test('后台阶段与停滞不是最终回报：服从服务端判定，时长�
 test('待批准带命令原文（服务端补丁 S3 的 need.obj）：显示原文、等宽', () => {
   const v = deriveView(base({ runs: [run('codex', 'a1', { ws: KEY.mr, need: { kind: 'permission', text: '运行 git push？', obj: 'git push origin main', tool: 'shell' } })] }));
   assert.deepEqual(row(v, 'codex', 'a1').need, { kind: 'permission', text: 'git push origin main', mono: true, raw: 'permission', tool: 'shell' });
+  // 卡号与「只能用户本人答」原样带给命令面板，没有就不带
+  const n = (need) => row(deriveView(base({ runs: [run('codex', 'a1', { ws: KEY.mr, need: { kind: 'permission', text: 'x', ...need } })] })), 'codex', 'a1').need;
+  assert.equal(n({ id: 'q1' }).id, 'q1');
+  assert.equal(n({ userOnly: true }).userOnly, true);
 });
 
 test('标签后面那一句不接服务端给审批卡用的原句：计划只写「计划」；待批准而没有原文的写工具名（MCP 工具写成「服务.工具」）；提问照旧', () => {
@@ -791,4 +795,13 @@ test('全组暂停：调用记录看不出来的（用户自己开的那一轮�
   ]), active: true, paused: true, pausedAt: T0 - 60_000 };
   const v = deriveView(base({ groups: [g] }));
   assert.deepEqual(['j1', 'k1', 'l1'].map((id) => row(v, 'claude', id).st), ['paused', 'paused', 'seen']);
+});
+
+test('长目标只在列表里显示单行摘要，编辑用的原文不变', () => {
+  const goal = '甲\n  乙' + '末'.repeat(300);
+  const g = group('grp_00000001', KEY.bb, { agent: 'claude', id: 'p1' }, [], { goal });
+  const v = deriveView(base({ groups: [g] }));
+  const row = v.groups[g.id];
+  assert.equal(v.sess[row.planner].title, '甲 乙' + '末'.repeat(196) + '…');
+  assert.equal(g.goal, goal);
 });

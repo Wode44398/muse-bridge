@@ -30,6 +30,8 @@ process.env.BRIDGE_MODULES_SKIP = 'studio,codex,dimensio';
 process.env.AGY_BIN = FAKE_AGENT;
 process.env.AGY_NO_WARMUP = '1';
 process.env.FAKE_ACP_STATE_FILE = stateFile;
+process.env.BRIDGE_PLUGINS_DIR = path.join(tmp, 'plugins');
+process.env.BRIDGE_PLUGINS_STATE = path.join(tmp, 'plugins.json');
 
 const { loadModules, registerModuleRoutes } = await import('@bridge/core/modules/registry.mjs');
 await loadModules();
@@ -344,7 +346,7 @@ test('审批口径：管会话撤得回的免卡；彻底删除、改权限类�
   assert.deepEqual(card.options.map((o) => o.optionId), ['allow', 'deny'], '去掉了「始终允许」');
   assert.deepEqual(await agyCollabDriver.pending(ctx, p.sid), [], '不列给 agent');
   const refused = await agyCollabDriver.actions.answer.run(ctx, p.sid, { id: String(card.requestId), decision: 'once' });
-  assert.equal(refused.code, 'forbidden');
+  assert.equal(refused.code, 'user_only');
   assert.match(refused.reason, /只能用户本人在界面上答/);
   assert.deepEqual((await agyAgentOps.pending(ctx, { sessionId: p.sid }, {}, { OpError: Error })).pending, [], 'chat.pending 也不列');
   await assert.rejects(agyAgentOps.answer(ctx, { id: String(card.requestId), decision: 'once' }, {}, { OpError: class extends Error { constructor(code, msg) { super(msg); this.code = code; } } }), /只能用户本人在界面上答/);
@@ -353,11 +355,83 @@ test('审批口径：管会话撤得回的免卡；彻底删除、改权限类�
   assert.equal(answerAgyPermission(ctx, card.requestId, { optionId: 'deny' }).ok, true);
   await p.done;
   assert.equal(takeConsentApproval([testClient], s.sid, 'manage_session', { to: 'kid', action: 'delete' }), false, '拒绝不算同意');
+  // 设置里关着「敏感操作须本人批准」：照旧一定上卡、完全放行也不替用户点，但助手列得出、答得了，批准照样算同意
+  const { setClaudeSettings } = await import('@bridge/core/runtime/claude-settings.mjs');
+  setClaudeSettings(ctx, { userOnlyCards: false });
+  const open = await agyChat('[PERM] [PERM_MANAGE] [PERM_ALWAYS] 再删一次', { sessionId: s.sid });
+  const shared = await waitFor(() => findGenBySession(genKey, open.sid)?.pendingPermissions?.[0] || null);
+  assert.ok(shared, '完全放行没有替用户点');
+  assert.deepEqual(shared.options.map((o) => o.optionId), ['allow', 'deny']);
+  assert.equal((await agyCollabDriver.pending(ctx, open.sid)).length, 1);
+  assert.equal((await agyCollabDriver.actions.answer.run(ctx, open.sid, { id: String(shared.requestId), decision: 'once' })).ok, true);
+  await open.done;
+  assert.equal(takeConsentApproval([testClient], s.sid, 'manage_session', { to: 'kid', action: 'delete' }), true);
+  setClaudeSettings(ctx, { userOnlyCards: true });
   // 对照：普通命令在完全放行下直接放
   const c = await agyChat('[PERM] 跑个命令', { sessionId: s.sid });
   await c.done;
   assert.match(lastText(c.frames), /perm=allow/);
   await agyCollabDriver.configure(ctx, s.sid, { permission_mode: 'default' });
+});
+
+test('「敏感操作须本人批准」按弹卡那一刻的值算：开跑之后才拨的，对这一轮随后弹出的卡同样生效', async () => {
+  const { setClaudeSettings } = await import('@bridge/core/runtime/claude-settings.mjs');
+  const route = testClient._routePermission;
+  // 开跑时是 from，这一轮的卡弹出来之前用户拨成 to
+  const cardAfterFlip = async (from, to) => {
+    setClaudeSettings(ctx, { userOnlyCards: from });
+    testClient._routePermission = function (...a) { setClaudeSettings(ctx, { userOnlyCards: to }); return route.apply(this, a); };
+    try {
+      const p = await agyChat('[PERM] [PERM_MANAGE] 删掉子会话');
+      const card = await waitFor(() => findGenBySession(genKey, p.sid)?.pendingPermissions?.[0] || null);
+      return { ...p, id: String(card.requestId) };
+    } finally { testClient._routePermission = route; }
+  };
+  try {
+    const on = await cardAfterFlip(false, true);
+    assert.deepEqual(await agyCollabDriver.pending(ctx, on.sid), []);
+    assert.equal((await agyCollabDriver.actions.answer.run(ctx, on.sid, { id: on.id, decision: 'once' })).code, 'user_only');
+    assert.equal(answerAgyPermission(ctx, on.id, { optionId: 'deny' }).ok, true);
+    await on.done;
+    const off = await cardAfterFlip(true, false);
+    assert.equal((await agyCollabDriver.pending(ctx, off.sid)).length, 1);
+    assert.equal((await agyCollabDriver.actions.answer.run(ctx, off.sid, { id: off.id, decision: 'deny' })).ok, true);
+    await off.done;
+  } finally { setClaudeSettings(ctx, { userOnlyCards: null }); }
+});
+
+test('不在一轮里弹的删除卡（后台唤醒、收轮后的子代理）同样看这个开关：关着助手列得出、答得了，开着都不行', async () => {
+  const { setClaudeSettings } = await import('@bridge/core/runtime/claude-settings.mjs');
+  const { stopSubagentMonitor } = await import('../subagent-monitor.mjs');
+  const s = await agyChat('第一轮');
+  await s.done;
+  assert.equal(testClient.turns.has(s.sid), false);
+  const sent = [];
+  const send = testClient._send;
+  testClient._send = function (msg) { if (msg?.result?.outcome) sent.push([msg.id, msg.result.outcome.optionId]); else send.call(this, msg); };
+  const show = (key) => testClient._routePermission(key, {
+    type: 'permission', requestId: key, sessionId: s.sid, sourceSessionId: s.sid,
+    toolCall: { toolCallId: 'call-' + key, name: 'mcp_bridge_sessions', args: { action: 'manage', op: 'delete', to: 'kid' } },
+    options: [{ optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }],
+  }, { rawSid: s.sid, rootSid: s.sid, key, verdict: null });
+  try {
+    setClaudeSettings(ctx, { userOnlyCards: false });
+    show('bg-off');
+    assert.deepEqual((await agyCollabDriver.pending(ctx, s.sid)).map((c) => c.id), ['bg-off']);
+    assert.equal((await agyCollabDriver.actions.answer.run(ctx, s.sid, { id: 'bg-off', decision: 'once' })).ok, true);
+    assert.deepEqual(sent, [['bg-off', 'allow']]);
+    setClaudeSettings(ctx, { userOnlyCards: true });
+    show('bg-on');
+    assert.ok(testClient.pendingPermissions.has('bg-on'));
+    assert.deepEqual(await agyCollabDriver.pending(ctx, s.sid), []);
+    assert.equal((await agyCollabDriver.actions.answer.run(ctx, s.sid, { id: 'bg-on', decision: 'once' })).code, 'user_only');
+    assert.equal(answerAgyPermission(ctx, 'bg-on', { optionId: 'deny' }).ok, true);
+  } finally {
+    testClient._send = send;
+    setClaudeSettings(ctx, { userOnlyCards: null });
+    stopSubagentMonitor(ctx.key, s.sid);
+    _resetConsentApprovalsForTest();
+  }
 });
 
 test('同意绑定到真点过的卡：用户允许一张删除卡 → 工具里的确认认一次；没卡、第二次、参数不同、别的会话、别的进程都不认', async () => {
@@ -430,4 +504,202 @@ test('工具中枢：sessions 合并工具多一个 manage，manage 自己的 ac
 
   assert.deepEqual(agyStepMeta({ name: 'mcp_bridge_sessions', args: { action: 'manage', to: 'kid' } }), { act: 'read', obj: 'kid' });
   assert.deepEqual(agyStepMeta({ name: 'mcp_bridge_sessions', args: { action: 'manage', op: 'delete', to: 'kid' } }), { act: 'plan', obj: 'kid' });
+});
+
+test('插件标了 userOnly 的卡：助手四条路都答不了、不列给助手；本人（主令牌、登录、残留 agent 密钥 cookie）照常能答；普通卡谁都能答', async () => {
+  const U = await import('@bridge/core/runtime/user-only.mjs');
+  const { kernel } = await import('@bridge/core/plugins/state.mjs');
+  const { installMixins } = await import('@bridge/core/plugins/host.mjs');
+  const { setInternalRouter, internalRequest, routeError } = await import('@bridge/core/agent-api/internal.mjs');
+  const { OpError } = await import('@bridge/core/agent-api/registry.mjs');
+  U.setEffectiveToken(auth.effectiveToken);
+  setInternalRouter(router);
+  installMixins();
+  await kernel.start();
+  let policy = null;
+  await kernel.register({
+    id: 'perm-only', name: 'perm-only', source: 'local', dir: tmp, pluginApi: 3,
+    load: async () => ({ apply: (c) => { c.claude.permission((v) => (v.tool === 'mcp_bridge_call' ? policy : undefined), { agents: ['agy'] }); } }),
+  });
+  await kernel.setEnabled('perm-only', true);
+
+  const adminLogin = users.createAdminSession({ gen: auth.gen, label: 'phone' });
+  const agentKey = users.createAgentKey({ admin: true, gen: auth.gen }, { label: 'bot' }).token;
+  const json = { 'content-type': 'application/json', connection: 'close' };
+  const post = async (headers, body) => {
+    const r = await fetch(`${BASE}/api/agy/permission`, { method: 'POST', headers: { ...json, ...headers }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  const kit = { OpError, internalRequest, routeError };
+  const env = { identity: { kind: 'admin', user: null } };
+  const openCard = async () => {
+    const p = await agyChat('[PERM] [PERM_BRIDGE] 让 Claude 干活');
+    const card = await waitFor(() => findGenBySession(genKey, p.sid)?.pendingPermissions?.[0] || null);
+    return { ...p, card, id: String(card.requestId) };
+  };
+
+  policy = { ask: true, message: '本人过目', userOnly: true };
+  const c = await openCard();
+  assert.deepEqual([c.card.userOnly, c.card.note, c.card.by], [true, '本人过目', 'perm-only']);
+  assert.deepEqual(await agyCollabDriver.pending(ctx, c.sid), []);
+  assert.deepEqual((await agyAgentOps.pending(ctx, { sessionId: c.sid }, env, kit)).pending, []);
+  // 不列卡，但说清有一张要用户自己去答——否则助手只会一直等
+  const told = [
+    await agyAgentOps.wait(ctx, { sessionId: c.sid, timeout: 0 }, env, kit),
+    await agyAgentOps.pending(ctx, {}, env, kit),
+    await agyAgentOps.pending(ctx, { sessionId: c.sid }, env, kit),
+    agyAgentOps.overview(ctx),
+  ];
+  assert.deepEqual([told[0].status, told[0].userOnlyPending], ['running', true]);
+  assert.ok(told[0].next.includes(U.USER_ONLY_WAITING));
+  for (const r of told.slice(1)) assert.deepEqual([r.userOnlySessions, r.note], [[c.sid], U.USER_ONLY_WAITING]);
+  assert.doesNotMatch(JSON.stringify(told), /本人过目|mcp_bridge_call|requestId/);
+  assert.equal(await agyCollabDriver.userOnlyPending(ctx, c.sid), true);
+  for (const decision of ['once', 'always', 'deny', 'cancel']) {
+    const m = await agyCollabDriver.actions.answer.run(ctx, c.sid, { id: c.id, decision });
+    assert.deepEqual([m.ok, m.code, m.reason], [false, 'user_only', U.USER_ONLY_REASON], decision);
+    await assert.rejects(agyAgentOps.answer(ctx, { id: c.id, decision }, env, kit), (e) => e.code === 'forbidden' && e.message === U.USER_ONLY_REASON, decision);
+  }
+  // 绕过上面两处直接打接口：进程内请求与 agent 密钥都拦在路由这一层
+  for (const body of [{ requestId: c.id, optionId: 'allow' }, { requestId: c.id, allow: true }, { requestId: c.id, outcome: 'cancelled' }]) {
+    const inner = await internalRequest(env.identity, 'POST', '/api/agy/permission', body);
+    assert.deepEqual([inner.status, inner.json?.code, inner.json?.error], [403, 'user_only', U.USER_ONLY_REASON]);
+    for (const h of [{ authorization: `Bearer ${agentKey}` }, { cookie: `bridge_auth=${encodeURIComponent(agentKey)}` }]) {
+      const r = await post(h, body);
+      assert.deepEqual([r.status, r.body.ok, r.body.code, r.body.error], [403, false, 'user_only', U.USER_ONLY_KEY_REASON]);
+    }
+  }
+  assert.deepEqual([(await post({ authorization: `Bearer ${MASTER}` }, { requestId: c.id, optionId: 'allow_always' })).status], [409], '卡上没有的选项');
+  assert.ok(findGenBySession(genKey, c.sid)?.pendingPermissions?.length, '卡还在');
+  assert.equal((await post({ authorization: `Bearer ${adminLogin}`, cookie: `bridge_auth=${encodeURIComponent(agentKey)}` }, { requestId: c.id, optionId: 'allow' })).status, 200);
+  await c.done;
+  assert.match(lastText(c.frames), /perm=allow/);
+  const c2 = await openCard();
+  assert.equal((await post({ authorization: `Bearer ${MASTER}` }, { requestId: c2.id, optionId: 'deny' })).status, 200);
+  await c2.done;
+
+  // 对照：没标 userOnly 的卡，助手照样看得到、答得了
+  policy = 'ask';
+  const plain = [
+    (x) => agyCollabDriver.actions.answer.run(ctx, x.sid, { id: x.id, decision: 'once' }).then((r) => r.ok),
+    (x) => agyAgentOps.answer(ctx, { id: x.id, decision: 'once' }, env, kit).then((r) => r.answered),
+    (x) => post({ authorization: `Bearer ${agentKey}` }, { requestId: x.id, optionId: 'allow' }).then((r) => r.status === 200),
+  ];
+  for (const answer of plain) {
+    const x = await openCard();
+    assert.equal(x.card.userOnly, undefined);
+    assert.equal((await agyCollabDriver.pending(ctx, x.sid)).length, 1);
+    assert.equal(await agyCollabDriver.userOnlyPending(ctx, x.sid), false);
+    assert.deepEqual(Object.keys(await agyAgentOps.pending(ctx, { sessionId: x.sid }, env, kit)), ['pending']);
+    assert.equal((await agyAgentOps.wait(ctx, { sessionId: x.sid, timeout: 0 }, env, kit)).status, 'needs_input');
+    assert.equal(await answer(x), true);
+    await x.done;
+    assert.match(lastText(x.frames), /perm=allow/);
+  }
+
+  // agy 没给单次批准项：没弹过卡就拒了，重开会话时这一步上还写着已拒绝和原因；插件直接拒的那种没有原因可写，照旧不记
+  const reopened = async (text) => {
+    const x = await agyChat(text);
+    await x.done;
+    assert.match(lastText(x.frames), /perm=deny/);
+    const d = await (await fetch(`${BASE}/api/agy/session/${x.sid}`, { headers: HEADERS })).json();
+    const step = d.messages.flatMap((m) => m.blocks || []).find((b) => b.tool?.toolCallId === 'call_cmd_1').tool;
+    return [step.approvalState, step.approvalNote];
+  };
+  policy = { ask: true, userOnly: true };
+  assert.deepEqual(await reopened('[PERM] [PERM_BRIDGE] [PERM_ONLY_ALWAYS] 没有单次批准项'), ['denied', 'Antigravity 未提供单次批准选项，此操作无法执行。']);
+  policy = 'deny';
+  assert.equal((await reopened('[PERM] [PERM_BRIDGE] 插件直接拒'))[1], undefined);
+
+  // 管会话的同意卡本来就只能用户答：直接打接口同样拦
+  const k = await agyChat('[PERM] [PERM_MANAGE] 删掉子会话');
+  const kc = await waitFor(() => findGenBySession(genKey, k.sid)?.pendingPermissions?.[0] || null);
+  assert.equal((await post({ authorization: `Bearer ${agentKey}` }, { requestId: String(kc.requestId), optionId: 'allow' })).body.code, 'user_only');
+  assert.equal((await post({ authorization: `Bearer ${adminLogin}` }, { requestId: String(kc.requestId), optionId: 'deny' })).status, 200);
+  await k.done;
+});
+
+test('两个 agy 进程挂着同号的卡：带会话就只答那个会话的，助手拒在「仅限本人」上时不落到别的会话；不带会话照旧', async () => {
+  const { setDesktopClientForTest } = await import('../acp/index.mjs');
+  const { answerAgyQuestion } = await import('../session-actions.mjs');
+  const { setInternalRouter, internalRequest, routeError } = await import('@bridge/core/agent-api/internal.mjs');
+  const { OpError } = await import('@bridge/core/agent-api/registry.mjs');
+  const { setCurrentGen, genFinish } = await import('@bridge/core/runtime/gen.mjs');
+  setInternalRouter(router);
+  const [ONLY, PLAIN, A, B] = Array.from({ length: 4 }, () => randomUUID());
+  // 编号是每个进程各自从 1 数的：直接往两个客户端里各放一张「1」，收到的答复记在各自的 sent 里
+  const other = new AcpClient({ daemonCwd: path.join(tmp, 'other-daemon'), logFile: null, env: { ...process.env, AGY_HOME_DIR: agyHome } });
+  setDesktopClientForTest(other);
+  const sends = new Map([[testClient, testClient._send], [other, other._send]]);
+  const sent = new Map();
+  for (const c of sends.keys()) { sent.set(c, []); c._send = (m) => { sent.get(c).push(m); }; }
+  const gens = [];
+  const kit = { OpError, internalRequest, routeError };
+  const env = { identity: { kind: 'admin', user: null } };
+  const plant = (c, sessionId, { userOnly = false, fields = null } = {}) => {
+    const payload = fields
+      ? { type: 'question', requestId: '1', sessionId, fields }
+      : { type: 'permission', requestId: '1', sessionId, toolCall: { toolCallId: `tc-${sessionId}`, name: 'run_command' }, options: [{ optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }], ...(userOnly ? { userOnly: true } : {}) };
+    const entry = { rpcId: 1, requestId: '1', sessionId, rootSessionId: sessionId, sourceSessionId: `${sessionId}-sub`, payload, onResolved: null, consent: null, timer: null };
+    (fields ? c.pendingQuestions : c.pendingPermissions).set('1', entry);
+    const g = { sessionId, done: false, events: [], subscribers: new Set(), abort: new AbortController(), startedAt: Date.now(), pendingPermissions: fields ? [] : [payload], pendingQuestion: fields ? payload : null };
+    gens.push(g);
+    setCurrentGen(genKey, g);
+  };
+  const reset = () => {
+    for (const g of gens.splice(0)) genFinish(g);
+    for (const c of sends.keys()) { c.pendingPermissions.delete('1'); c.pendingQuestions.delete('1'); sent.get(c).length = 0; }
+  };
+  const held = () => [testClient, other].map((c) => c.pendingPermissions.has('1') || c.pendingQuestions.has('1'));
+  const post = async (url, body) => (await fetch(`${BASE}${url}`, { method: 'POST', headers: HEADERS, body: JSON.stringify(body) })).status;
+  try {
+    // 本人点另一个会话那张普通卡：主进程那张「仅限本人」的不动
+    plant(testClient, ONLY, { userOnly: true }); plant(other, PLAIN);
+    assert.equal(await post('/api/agy/permission', { requestId: '1', sessionId: PLAIN, optionId: 'allow' }), 200);
+    assert.deepEqual(held(), [true, false]);
+    assert.equal(await post('/api/agy/permission', { requestId: '1', sessionId: PLAIN, optionId: 'allow' }), 409, '答过了就是没有，不去答别人的');
+    assert.deepEqual(held(), [true, false]);
+    // 子代理的会话 id 也认得是同一张
+    assert.equal(await post('/api/agy/permission', { requestId: '1', sessionId: `${ONLY}-sub`, optionId: 'deny' }), 200);
+    reset();
+
+    // 助手答「仅限本人」那张：拒，另一个会话的普通卡没有被顺手批掉
+    plant(testClient, ONLY, { userOnly: true }); plant(other, PLAIN);
+    const inner = await internalRequest(env.identity, 'POST', '/api/agy/permission', { requestId: '1', sessionId: ONLY, optionId: 'allow' });
+    assert.deepEqual([inner.status, inner.json?.code], [403, 'user_only']);
+    await assert.rejects(agyAgentOps.answer(ctx, { id: `${ONLY}:1`, decision: 'once' }, env, kit), (e) => e.code === 'forbidden');
+    assert.equal((await agyCollabDriver.actions.answer.run(ctx, ONLY, { id: '1', decision: 'once' })).code, 'user_only');
+    assert.deepEqual(held(), [true, true]);
+    // 助手答普通那张：带会话、只有编号都答得到；没有别的卡了才说只能本人答
+    assert.equal((await agyAgentOps.answer(ctx, { id: '1', decision: 'once' }, env, kit)).sessionId, PLAIN);
+    assert.deepEqual(held(), [true, false]);
+    gens[1].pendingPermissions = [];
+    await assert.rejects(agyAgentOps.answer(ctx, { id: '1', decision: 'once' }, env, kit), (e) => e.code === 'forbidden');
+    reset();
+
+    // 两张都是普通卡：各答各的
+    for (const [first, second] of [[testClient, other], [other, testClient]]) {
+      plant(first, A); plant(second, B);
+      assert.equal((await agyAgentOps.answer(ctx, { id: `${B}:1`, decision: 'once' }, env, kit)).sessionId, B);
+      assert.deepEqual([first, second].map((c) => c.pendingPermissions.has('1')), [true, false]);
+      assert.equal((await agyCollabDriver.actions.answer.run(ctx, A, { id: '1', decision: 'deny' })).ok, true);
+      assert.deepEqual([first, second].map((c) => sent.get(c)[0]?.result?.outcome?.optionId), ['deny', 'allow']);
+      reset();
+    }
+
+    // 提问卡同理；不带会话（老前端、旧 apk）照旧：第一个认得的算数
+    const fields = [{ key: 'q', kind: 'text' }];
+    plant(testClient, A, { fields }); plant(other, B, { fields });
+    assert.equal(await post('/api/agy/question', { requestId: '1', sessionId: B, action: 'cancel' }), 200);
+    assert.deepEqual(held(), [true, false]);
+    assert.equal(answerAgyQuestion(ctx, '1', { action: 'cancel' }).ok, true);
+    reset();
+    plant(testClient, A); plant(other, B);
+    assert.equal(await post('/api/agy/permission', { requestId: '1', optionId: 'allow' }), 200);
+    assert.deepEqual(held(), [false, true]);
+  } finally {
+    reset();
+    for (const [c, send] of sends) c._send = send;
+    setDesktopClientForTest(null);
+  }
 });

@@ -29,6 +29,9 @@ import { sessionPaths } from './paths.mjs';
 const MARK = 'bridge_interrupted';
 const NOTE = '⚠️ 这一轮没跑完：服务器在它执行到一半时退出了（崩溃或重启），本轮被中断。'
   + '已经落盘的文件和已经写进记录的内容都还在——说一句「继续」就能从这里接着往下做。';
+// 死在启动准备阶段（见 notePrep）：CLI 还没起来，用户刚发的那条既没交给 Claude、也不在会话记录里。
+// 让人说「继续」的话，Claude 会接着更早的内容做，所以要说明得重新发送。
+const UNDELIVERED = '⚠️ 这一轮没跑完：服务器在启动准备阶段退出（崩溃或重启），最后一条消息没有送达 Claude。此前的对话内容都还在，请重新发送这条消息。';
 // 尾部读多少字节够找到最后一条记录。单条记录再大（含大段 tool_result）也远不到这个量级。
 const TAIL_BYTES = 512 * 1024;
 // 心跳间隔：有轮在跑时每分钟把台账重写一次（只是一个时间戳），下次启动据此估出上一条命大概死在什么时候。
@@ -41,7 +44,7 @@ let INT_FILE = '';
 const _live = new Map();          // composite(key, sessionId) -> rec
 // 中断标记同样按 caller 分区：和 findGenBySession 一样，一个身份只看得见自己的轮。
 // 不分区的话，拿到别人的会话 id 就能从 /api/attach 探出「那一轮在跑什么」（userText）。
-const _interrupted = new Map();   // composite(key, sessionId) -> { key, sessionId, at, startedAt, userText }
+const _interrupted = new Map();   // composite(key, sessionId) -> { key, sessionId, at, startedAt, userText, undelivered? }
 
 // 长度前缀的复合键：key 里带冒号（'u:名字'、'c:token'），拼接必须无歧义。
 const idOf = (key, sessionId) => {
@@ -109,6 +112,7 @@ export function beginInflight(rec) {
     dataDir: rec.dataDir || '',
     replay: slimReplay(rec.replay),
     resume: Math.max(0, Number(rec.resume) || 0),
+    ...(rec.auto ? { auto: true } : {}),
     beat: Date.now(),
     pid: process.pid,
   });
@@ -135,6 +139,15 @@ export function endInflight(key, sessionId) {
   if (_live.delete(id)) persist();
 }
 
+// 这一轮在不在「启动准备」里（起 CLI 之前清理大会话的那一步，agents/claude/prepare-resume.mjs）。
+// 进程死在这一步，下一条命就不自动续：再发一次还是先过这一步，多半又死在同一处。
+export function notePrep(key, sessionId, on) {
+  const r = _live.get(idOf(key, sessionId));
+  if (!r || ('prep' in r) === !!on) return;
+  if (on) r.prep = Date.now(); else delete r.prep;
+  persist();
+}
+
 // /api/attach 用：这个 caller 的这个会话，上一轮是不是被【进程中途退出】掐掉的
 //（没有 gen 可挂时才问）。
 export function interruptedRun(key, sessionId) {
@@ -148,6 +161,7 @@ export function interruptedRunsOf(key) {
   return [..._interrupted.values()].filter((r) => r && r.key === k && (r.resuming || (r.at || 0) >= since)).map((r) => ({ ...r }));
 }
 export const INTERRUPT_NOTE = NOTE;
+export const UNDELIVERED_NOTE = UNDELIVERED;
 // 排上了重启后自动续跑（restart-resume.mjs）时 attach 回的那句：别让人以为还得自己说「继续」。
 export const RESUMING_NOTE = '⚠️ 这一轮没跑完：服务器在它执行到一半时退出了（崩溃或重启）。'
   + '服务器已经恢复，马上会自动让 Claude 从中断的地方接着做。';
@@ -196,15 +210,18 @@ export function initInflight(root) {
 }
 
 function markInterrupted(rec) {
+  // 服务端自动发的那几种（beginInflight 的 auto）没送达不算：那不是用户的话，说一句「继续」就是重新发送
+  const undelivered = !!rec.prep && !rec.auto;
   _interrupted.set(idOf(rec.key, rec.sessionId), {
     key: String(rec.key || ''),
     sessionId: String(rec.sessionId),
     at: Date.now(),
     startedAt: rec.startedAt || 0,
     userText: String(rec.userText || '').slice(0, 300),
+    ...(undelivered ? { undelivered } : {}),
   });
   persistInt();
-  appendTranscriptMarker(rec);
+  appendTranscriptMarker(rec, undelivered ? UNDELIVERED : NOTE);
 }
 
 // ---- transcript 留痕 -------------------------------------------------------------
@@ -228,7 +245,7 @@ function readTail(file, bytes = TAIL_BYTES) {
 // 「API Error: 529 Overloaded」那类本地错误气泡用的形状，CLI 自己 resume 时按错误气泡
 // 处理，bridge 的历史渲染则原样当成一条 assistant 文本显示出来。链上挂在文件最后一条
 // 带 uuid 的记录后面（CLI 注入 "Continue from where you left off." 时挂的也是 attachment）。
-function appendTranscriptMarker(rec) {
+function appendTranscriptMarker(rec, note) {
   const p = sessionPaths(rec.sessionId, rec.cwd, rec.configDir || null);
   if (!p || !existsSync(p.file)) return;
 
@@ -238,7 +255,8 @@ function appendTranscriptMarker(rec) {
     const s = lines[i].trim();
     if (!s) continue;
     let o; try { o = JSON.parse(s); } catch { continue; }   // 尾部截断的半行：跳过
-    if (o && o.error === MARK) return;                      // 已经标过了，幂等退出
+    // 已经标过了，幂等退出；上一条让人说「继续」、这次是接着发的消息没送达，还得再说一次
+    if (o && o.error === MARK && (note === NOTE || o.message?.content?.[0]?.text === note)) return;
     if (o && o.uuid && (o.type === 'assistant' || o.type === 'user' || o.type === 'attachment')) { last = o; break; }
   }
   if (!last) return;   // 找不到可挂的父记录就不硬写，宁可不留痕也不写坏这份 transcript
@@ -265,7 +283,7 @@ function appendTranscriptMarker(rec) {
         cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 0 },
         inference_geo: null, iterations: null, speed: null,
       },
-      content: [{ type: 'text', text: NOTE }],
+      content: [{ type: 'text', text: note }],
       context_management: null,
     },
     isApiErrorMessage: true,

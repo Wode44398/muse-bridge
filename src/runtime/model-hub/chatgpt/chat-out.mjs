@@ -6,12 +6,12 @@ const now = () => Math.floor(Date.now() / 1000);
 
 export function chatUsage(u) {
   if (!u || typeof u !== 'object') return null;
-  const cached = u.input_tokens_details?.cached_tokens || 0;
+  const cached = u.input_tokens_details?.cached_tokens || 0, written = u.input_tokens_details?.cache_write_tokens || 0;
   const reasoning = u.output_tokens_details?.reasoning_tokens || 0;
   return {
     prompt_tokens: u.input_tokens || 0, completion_tokens: u.output_tokens || 0,
     total_tokens: u.total_tokens || (u.input_tokens || 0) + (u.output_tokens || 0),
-    ...(cached ? { prompt_tokens_details: { cached_tokens: cached } } : {}),
+    ...(cached || written ? { prompt_tokens_details: { cached_tokens: cached, ...(written ? { cache_write_tokens: written } : {}) } } : {}),
     ...(reasoning ? { completion_tokens_details: { reasoning_tokens: reasoning } } : {}),
   };
 }

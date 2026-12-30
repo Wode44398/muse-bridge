@@ -104,6 +104,16 @@
    "studio.agentSpeech：toggle",
    "studio.agentMusic：toggle"
   ],
+  "agents/studio/concurrency ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "studio.maxActive：number",
+   "studio.memberMaxActive：number",
+   "studio.maxImage：number",
+   "studio.maxVideo：number",
+   "studio.maxSpeech：number",
+   "studio.maxMusic：number",
+   "studio.maxQueued：number"
+  ],
   "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
    "[main]",
    "studio.safetyHarassment：choice",
@@ -161,6 +171,16 @@
    "studio.agentVideoMaxRes：choice ? studio.agentVideo",
    "studio.agentSpeech：toggle",
    "studio.agentMusic：toggle"
+  ],
+  "agents/studio/concurrency ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "studio.maxActive：number",
+   "studio.memberMaxActive：number",
+   "studio.maxImage：number",
+   "studio.maxVideo：number",
+   "studio.maxSpeech：number",
+   "studio.maxMusic：number",
+   "studio.maxQueued：number"
   ],
   "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
    "[main]",
@@ -220,6 +240,16 @@
    "studio.agentSpeech：toggle",
    "studio.agentMusic：toggle"
   ],
+  "agents/studio/concurrency ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "studio.maxActive：number",
+   "studio.memberMaxActive：number",
+   "studio.maxImage：number",
+   "studio.maxVideo：number",
+   "studio.maxSpeech：number",
+   "studio.maxMusic：number",
+   "studio.maxQueued：number"
+  ],
   "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
    "[main]",
    "studio.safetyHarassment：choice",
@@ -278,6 +308,16 @@
    "studio.agentSpeech：toggle",
    "studio.agentMusic：toggle"
   ],
+  "agents/studio/concurrency ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "studio.maxActive：number",
+   "studio.memberMaxActive：number",
+   "studio.maxImage：number",
+   "studio.maxVideo：number",
+   "studio.maxSpeech：number",
+   "studio.maxMusic：number",
+   "studio.maxQueued：number"
+  ],
   "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
    "[main]",
    "studio.safetyHarassment：choice",
@@ -335,6 +375,16 @@
    "studio.agentVideoMaxRes：choice ? studio.agentVideo",
    "studio.agentSpeech：toggle",
    "studio.agentMusic：toggle"
+  ],
+  "agents/studio/concurrency ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin": [
+   "[main]",
+   "studio.maxActive：number",
+   "studio.memberMaxActive：number",
+   "studio.maxImage：number",
+   "studio.maxVideo：number",
+   "studio.maxSpeech：number",
+   "studio.maxMusic：number",
+   "studio.maxQueued：number"
   ],
   "agents/studio/safety ? agent:studio 且 agents.need.studio 属于 [\"\",\"login\"] 且 who:admin 且 studio.google": [
    "[main]",

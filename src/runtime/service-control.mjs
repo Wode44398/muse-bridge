@@ -76,9 +76,9 @@ export function updateAvailability(platform = process.platform) {
   if (hint) return hint;
   // 桌面客户端托管的本机服务端（壳设 BRIDGE_SUPERVISED=desktop）：程序随客户端安装包一起换，不在这里拉代码。
   // 控制台可能是从手机远程打开的：说清是「那台电脑上的桌面客户端」，路径同桌面设置（SettingsDesktop）的「连接与更新」页。
-  if (supervisor() === 'desktop') return '由桌面客户端托管：请在服务器所在电脑的桌面客户端中，通过「设置 › 连接与更新 › 软件更新」更新（服务器随客户端安装包一同更新）';
+  if (supervisor() === 'desktop') return '由桌面客户端托管：请在服务器所在电脑的桌面客户端中，通过「设置 › 软件更新（旧版为『连接与更新 › 软件更新』）」更新（服务器随客户端安装包一同更新）';
   if (platform === 'win32') {
-    if (supervisor() !== 'windows') return '未由 Windows 启动器托管（旧版计划任务部署通过 git 与 admin.ps1 更新，不在此处更新）。如需在「服务器管理」中更新，请使用 scripts/server/install-windows.ps1 安装为计划任务。';
+    if (supervisor() !== 'windows') return '未由 Windows 启动器托管（旧版计划任务部署通过 git 与 admin.ps1 更新，不在此处更新）。如需在「设置 › 服务器（旧版为『服务器管理』）」中更新，请使用 scripts/server/install-windows.ps1 安装为计划任务。';
     if (!existsSync(path.join(PROGRAM_ROOT, '.git'))) return '非 git 部署（未找到 .git）';
     if (!existsSync(UPDATE_PS1)) return '缺少 scripts/server/update.ps1';
     return '';

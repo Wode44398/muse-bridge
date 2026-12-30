@@ -5,7 +5,7 @@ import { untrack } from 'svelte';
 import { inAndroidApp } from '../../lib/pluginPanels.svelte.js';
 import { extensionsNav } from '../../lib/extensionsNav.svelte.js';
 import { pageGrantsNav } from '../../lib/pageGrantsNav.svelte.js';
-import { openServerAdmin } from '../../lib/serverAdmin.svelte.js';
+import { showServerAdmin } from '../../lib/serverAdmin.svelte.js';
 import { openExternalUrl } from '../../lib/pluginUi.svelte.js';
 import { formatLoc, parseLoc, samePage } from '../core/loc.js';
 import { aliasOf, land, locState, pageState, toOld } from '../core/target.js';
@@ -35,7 +35,7 @@ export const isAdminPlace = (old) => !!old && old.startsWith('admin:');
 /** 服务器管理是不透明的整页，自己登记返回层：直接叠在上面，关掉就回到底下原来那一页 @param {string} old */
 export function openAdminPlace(old) {
   const [page, section] = old.slice('admin:'.length).split('/');
-  openServerAdmin(page, section);
+  showServerAdmin(page, section);
 }
 
 /**

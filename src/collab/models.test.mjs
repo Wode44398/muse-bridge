@@ -71,7 +71,7 @@ test('resolveAutoFor 没有阶梯：不给型号（= 默认模型），思考档
   assert.equal(top.model, undefined);
   assert.equal(top.effort, 'high', 'xhigh 夹到 agy 有的最强档');
   assert.deepEqual(top.auto, { tier: 'top', mode: 'default' });
-  assert.match(top.note, /Antigravity 没有配档位阶梯，auto:top 按它的默认模型开的（思考档 high）/);
+  assert.match(top.note, /Antigravity 没有生效的档位阶梯，auto:top 按它的默认模型开的（思考档 high）/);
   assert.equal(M.resolveAutoFor(ctx, 'agy', { model: 'auto:normal' }, plainDriver).effort, 'medium');
   assert.equal(M.resolveAutoFor(ctx, 'agy', { model: 'auto:light', effort: 'high' }, plainDriver).effort, 'high', '调用方写的压过');
   // 没有 models 钩子、没有驱动、钩子抛错：一样按默认模型开
@@ -164,7 +164,7 @@ test('openForeign：没有阶梯的一家写 auto:<档> 照开——不给型号
   const r = await F.openSessionFor(ctx, null, { agent: 'claude', sid: A, cwd: dir }, { agent: 'agy', title: '看图', prompt: 'p', model: 'auto:normal' });
   assert.equal(r.ok, true);
   assert.deepEqual([agy.log[0].model, agy.log[0].effort], [undefined, 'medium']);
-  assert.match(r.note, /^Antigravity 没有配档位阶梯，auto:normal 按它的默认模型开的（思考档 medium）。 （normalize 的说明）$/);
+  assert.match(r.note, /^Antigravity 没有生效的档位阶梯，auto:normal 按它的默认模型开的（思考档 medium）。 （normalize 的说明）$/);
   const r2 = await F.openSessionFor(ctx, null, { agent: 'claude', sid: A, cwd: dir }, { agent: 'agy', title: '看图2', prompt: 'p', model: 'gemini-4-neon', effort: 'low' });
   assert.equal(r2.ok, true);
   assert.deepEqual([agy.log[1].model, agy.log[1].effort], ['gemini-4-neon', 'low']);
@@ -175,7 +175,7 @@ test('Claude 驱动的 normalize（别家给 Claude 开会话）：调用策略�
   const n = claudeDriver.normalize(ctx, { model: 'auto:hard' });
   assert.equal(n.model, undefined);
   assert.equal(n.effort, 'high');
-  assert.match(n.note, /Claude 没有配档位阶梯，auto:hard 按它的默认模型开的（思考档 high）/);
+  assert.match(n.note, /Claude 没有生效的档位阶梯，auto:hard 按它的默认模型开的（思考档 high）/);
   assert.doesNotMatch(n.note, /不认 model/);
   // 照旧：认得的原样、认不出的丢掉
   assert.deepEqual(claudeDriver.normalize(ctx, { model: 'claude-opus-5-5', effort: 'xhigh' }), { model: 'claude-opus-5-5', effort: 'xhigh' });

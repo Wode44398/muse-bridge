@@ -5,9 +5,10 @@ import { genWrite } from '../../runtime/gen.mjs';
 import { noteNativeWindow, customCompactPlan, compactPlan } from '../../runtime/ctx-usage.mjs';
 // Claude 设置（设置页 › Claude）→ 每轮启动参数：输出风格 / 回复语言 / 署名 / 动态工作流 / 安全栅门 / 输入建议 / 压缩点
 import { turnSettings, dispatchScopes, dispatchNudge } from '../../runtime/claude-turn-settings.mjs';
-import { policyFor, notePolicyOwner } from '../../runtime/dispatch-policy.mjs';   // 子 agent 调用策略（设置 › Claude › 对话）
+import { policyFor, notePolicyOwner } from '../../runtime/dispatch-policy.mjs';   // 子 agent 调用策略（设置 › Claude Code › 对话）
 import { VAULT, PHONE_FS, PHONE_CONTROL, CLAUDE_IN_CHROME } from '../../config/index.mjs';
 import { CAPABILITIES, ULTRACODE, splitUltracode, CLAUDE_MODELS, CLAUDE_EFFORTS, to1M, claudeEffortOptions, claudeSupportsFast } from '../../config/capabilities.mjs';
+import { CLAUDE_SETTING_BY_KEY } from '../../config/claude-settings.mjs';
 import { claudeEngineEnv, activeAccountId, accountIdForToken } from '../../runtime/claude-account.mjs';
 import { memberRules, billingUser } from '../../runtime/quota.mjs';
 import { noteTurnStart as noteLimitTurnStart } from '../../runtime/limit-resume.mjs';
@@ -23,12 +24,12 @@ import { sessionsNudge, childNudge, sessionPolicy } from '../../mcp/session-tool
 import { isProjectSession, projectSettings, threadNudge, projectContextFor, projectNudge, coordinatorTools } from '../../runtime/project-mode.mjs';
 import { debugNudge, BRIDGE_NUDGE } from '../../mcp/bridge-tools.mjs';
 import { HARNESS_FEEDBACK_DIR } from '../../agent-api/ops/feedback.mjs';
-import { familyLink, rememberReplay, familyTurnStart } from '../../runtime/session-family.mjs';
+import { familyLink, rememberReplay, familyTurnStart, watchTurn } from '../../runtime/session-family.mjs';
 import { collabBrief } from '../../collab/instructions.mjs';
 import { spawnTargets } from '../../collab/drivers.mjs';
 import { collabPolicy } from '../../collab/spaces.mjs';
 import { hintOf } from '../../collab/strengths.mjs';
-import { claudeMemoryPlan, startClaudeMemory } from './collab-memory.mjs';
+import { autoMemoryOff, claudeMemoryPlan, startClaudeMemory } from './collab-memory.mjs';
 import { cancelClaudeIdleCompact } from '../../runtime/claude-cache.mjs';
 import { peersOn, peerInbound } from '../../runtime/session-peers.mjs';
 import { vizOnFor, VIZ_ALLOWED_TOOLS } from '../../mcp/visualize.mjs';
@@ -57,6 +58,7 @@ import { notePrTurnStart, prCapable } from '../../runtime/pr-monitor.mjs';
 import { pluginOn, pluginOr, pluginConfig } from '../../plugins/state.mjs';
 import { pluginOptions, pluginInput, pluginClaudeTurn } from '../../plugins/claude-tools.mjs';
 import { isModeShape, resolveModeTurn } from '../../runtime/claude-modes.mjs';
+import { applyPreset, expandAttachments, filterParts, presetClean, resolvePresetTurn } from '../../runtime/claude-prompt.mjs';
 import { prNudge } from '../../mcp/pr-tools.mjs';
 import { SEARCH_NUDGE } from '../../mcp/search-tools.mjs';
 import { claudeSearchPolicy } from '../../runtime/model-hub/search/index.mjs';
@@ -65,6 +67,7 @@ import { customIdentityNudge, identityNudge, USER_NUDGE, REGULAR_NUDGE, hostNudg
 import { chromeSplitServer, CHROME_MCP_NAME } from './chrome.mjs';
 import { composeTurnPrompt, makeTurnInput } from './turn-input.mjs';
 import { SPARE_MS } from './warm.mjs';
+import { presetRef } from '../../runtime/draft-context.mjs';
 import { joinParts, partsDigest, partsDiff } from './append-parts.mjs';
 
 // 一轮开跑前把「这一轮怎么起」算清楚：入参归一、各项工具开不开、追加的系统提示、CLI 的环境变量与 settings、
@@ -72,7 +75,7 @@ import { joinParts, partsDigest, partsDiff } from './append-parts.mjs';
 // 返回 null = 这一轮不必往下走（预热不适用，或自定义模型已经不在了、错误帧已回）。
 // originDevice（发自哪台手机）请求里还带着，但这里不再收：手机操控工具每次调用按 run.turnOrigin 现取，
 // 以前把它放进停放签名，同一会话换一台设备发就冷起（12-04）。
-export async function planTurn(req, res, { message, sessionId, model, effort, ultracode, fast, speed, chatPrefs, attachments, research, suggest, compactFrac, source, fromPhone, narrow, plain, fromComputer, origin, autoRetry, limitReplay, limitResume, restartResume = 0, netResume = 0, ctx, prewarm, family, permissionMode, permissionPolicy, shape, pluginOrigin, viaAgent }) {
+export async function planTurn(req, res, { message, sessionId, model, effort, ultracode, fast, speed, chatPrefs, attachments, research, suggest, source, fromPhone, narrow, plain, fromComputer, origin, autoRetry, limitReplay, limitResume, restartResume = 0, netResume = 0, ctx, prewarm, family, permissionMode, permissionPolicy, shape, promptPreset, pluginOrigin, background, viaAgent, partsOnly = false }) {
   ctx = ctx || { kind: 'admin', sandbox: false, cwd: VAULT, configDir: null, key: 'admin' };
   // 插件沙箱身份。它的轮走 runtime/headless-turn.mjs，/api/chat 在门口就拒；下面按它收紧的地方照留——
   // 真有一轮带着它进来，拿到的也只会更少
@@ -94,7 +97,12 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     res.end();
     return null;
   }
-  const clean = cm ? cm.clean : null;
+  // 系统提示词预设（runtime/claude-prompt/turn.mjs）：主机账号自己的对话才有。工具收窄的预设也走净室这一套，
+  // 提示词要等下面各段算好才拼得出来，先占位；预热不备。partsOnly = 设置页预览：按默认预设把各段都算出来
+  const pr = partsOnly || (cm && cm.clean) ? null : resolvePresetTurn(ctx, { sessionId, shape, requested: promptPreset, auto: !!(family && family.origin) });
+  if (pr && !sessionId && pr.record) chatPrefs = { ...chatPrefs, promptPreset: pr.record };
+  const preset = pr && !pr.plain ? pr.preset : null;
+  const clean = cm ? cm.clean : pr && pr.narrow ? presetClean(pr) : null;
   if (clean && isSpare) return null;
   const live = !clean;
   // 插件的每轮参数（ctx.claude.options，plugins/claude-tools.mjs）：模型 / 档位在这里就换（后面按换过的解析自定义模型），
@@ -109,7 +117,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     else console.warn('[plugins] ' + pOpts.by.join(',') + ' 给的档位「' + pOpts.effort + '」不认识，忽略');
   }
   markTurn(req, 'pre');
-  if (isSpare && (snap || ctx.sandbox || ctx.kind !== 'admin' || sessionId || !SPARE_MS)) return null;
+  if (isSpare && !partsOnly && (snap || ctx.sandbox || ctx.kind !== 'admin' || sessionId || !SPARE_MS)) return null;
   // 自定义 API（runtime/claude-providers*.mjs）：主机管理员与成员各用各的注册表（成员自带 Key，2026-10-27）；插件沙箱不给。
   // 服务 / 模型被删或停用就直说，不悄悄换成别的模型。
   const cpOwner = snap ? null : customOwner(ctx);
@@ -212,11 +220,12 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
       const held = familyTurnStart(ctx, sessionId, family, limitReplay, { auto: !!limitResume });
       if (held) message = message ? message + '\n\n' + held : held;
     }
+    watchTurn(ctx, 'claude', ownSid);
     // 拉取请求：真人发话 → Auto-fix 连续唤醒计数清零、刷新唤醒用的身份（新会话也记一份身份：它可能接管预热的 CLI）
     notePrTurnStart(ctx, sessionId, { auto: !!family || !!limitResume, replay: limitReplay });
   }
   // 设置项（runtime/claude-turn-settings.mjs）：输入建议 / 压缩点以服务端设置为准，老客户端请求体兜底
-  const ts = turnSettings(ctx, { suggest, compactFrac, sessionId: ownSid, outputStyle: chatPrefs && chatPrefs.outputStyle });
+  const ts = turnSettings(ctx, { suggest, sessionId: ownSid, outputStyle: chatPrefs && chatPrefs.outputStyle });
   const wantSuggest = ts.suggest;
   // Ultracode = 常驻动态工作流编排（Workflow 工具会派一群子 agent，成本倍增器）。插件沙箱 /
   // 无 shell 的沙箱用户不给：只关 Ultracode，档位照旧。
@@ -305,7 +314,8 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     : '';
   // 插件的消息改写（ctx.claude.input）：只改发给 Claude 的那份，界面与转录前的用户原话不变
   // 净室轮只问模式所属插件（它可以把附件里的文本展开进消息——净室里多半没有 Read 工具）
-  const pIn = isSpare || snap ? null : await pluginInput({ kind: 'chat', ctx, snap: null, sessionId: sessionId || null, source, ...(viaAgent ? { via: viaAgent } : {}), ...(clean ? { mode: clean.shape, pluginScope: clean.owner } : {}) }, { message, attachments });
+  let pIn = isSpare || snap ? null : await pluginInput({ kind: 'chat', ctx, snap: null, sessionId: sessionId || null, source, ...(viaAgent ? { via: viaAgent } : {}), ...(clean ? { mode: clean.shape, pluginScope: clean.owner } : {}) }, { message, attachments });
+  if (preset && preset.attach && !isSpare) pIn = await expandAttachments(ctx.cwd, pIn ? pIn.message : message, pIn ? pIn.attachments : attachments);
   const { prompt, imageBlocks } = composeTurnPrompt(pIn ? pIn.message : message, pIn ? pIn.attachments : attachments);
   // 恒流式输入 + gate 挂流（见 makeTurnInput 注释）：release 在读循环收轮/finally 时调。
   // 真人发起的这一轮（不是服务端替别的会话 / 定时任务 / 自动续跑开的）第一条标 origin human，见 turn-input.mjs 的 whoFields
@@ -376,7 +386,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 空间外 / 没钉住 / 净室 / 插件沙箱：OFF，这三样都和以前逐字相同。开工（不是预热）时在旁路建目录与骨架索引
   // 子会话的规矩段是组员版指针（MEMORY.md 照旧只由 CLI 的自动记忆加载一次，bridge 不另注）
   const mem = claudeMemoryPlan(ctx, { cwd: ctx.cwd, snap, clean, member: !!ownLink });
-  if (mem.on && !isSpare) startClaudeMemory(ctx, mem.info);
+  if (mem.on && !isSpare && !partsOnly) startClaudeMemory(ctx, mem.info);
   const memPart = mem.brief ? '\n\n' + mem.brief : '';
   // 调试模式（设置 › Claude › 调试）：排在系统提示最末，压过前面「专心做任务」的倾向
   const debugText = ts.debug && live ? debugNudge({ bridgeOn, dir: HARNESS_FEEDBACK_DIR }) : '';
@@ -387,7 +397,14 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   const identity = custom ? customIdentityNudge(custom) : identityNudge(model);
   const pluginAppend = pOpts?.append.length ? '\n\n' + pOpts.append.join('\n\n') : '';
   const familyNudge = family && typeof family.nudge === 'string' ? family.nudge : '';
-  const appendParts = clean ? [] : projectShape
+  // 主机自己的「怎么用这台 bridge」拆成几段：预设逐段开关靠段名，连起来和一整段时逐字相同
+  const hostParts = ctx.sandbox ? [['host', USER_NUDGE + (ctx.shell ? '' : REGULAR_NUDGE) + mediaNudge(ctx)]] : [
+    ['host', hostNudge(ctx)],
+    ['media', mediaNudge(ctx)],
+    ['hostTools', HOST_TOOLS_NUDGE + (phoneFsOn ? HOST_PHONE_PULL_NUDGE : '')],
+    ['proc', HOST_PROC_NUDGE],
+  ];
+  let appendParts = clean ? (preset ? [['identity', identity], ['host', hostNudge(ctx)], ['deliver', deliverNudge(false)], ['family', familyNudge]] : []) : projectShape
     // 协调者的工具只剩看、问、派活：浏览器 / 终端 / 手机 / 设备这些工具的说明一概不拼（说了它也调不到），
     // 子 agent 调度说明也不拼——讨论串的模型、档位在【项目模式】段里按调用策略「发起新会话」范围讲（12-04 起不再定死）
     ? [
@@ -403,7 +420,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     ]
     : [
       ['identity', identity],
-      ['host', ctx.sandbox ? (USER_NUDGE + (ctx.shell ? '' : REGULAR_NUDGE) + mediaNudge(ctx)) : (hostNudge(ctx) + mediaNudge(ctx) + HOST_TOOLS_NUDGE + (phoneFsOn ? HOST_PHONE_PULL_NUDGE : '') + HOST_PROC_NUDGE)],
+      ...hostParts,
       ['browser', browserOn ? BROWSER_NUDGE : ''],
       ['chrome', chromeOn ? chromeNudge(chromeSplit ? CHROME_MCP_NAME : 'claude-in-chrome') : ''],
       ['terminal', termOn ? TERMINAL_NUDGE : ''],
@@ -412,7 +429,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
       ['search', searchMcpOn ? SEARCH_NUDGE : ''],
       ['device', deviceOn ? deviceNudge() : ''],
       ['autoMode', autoModeNudge({ ctx, snap, custom })],
-      ['deliver', deliverNudge(!snap && !!mediaNudge(ctx))],
+      ['deliver', deliverNudge(partsOnly !== 'narrow' && !snap && !!mediaNudge(ctx))],
       ['phoneFs', phoneFsOn ? PHONE_NUDGE : ''],
       // 经验库摘要只在 phone_learn 记了新 app / 新任务时变，不随消息变
       ['phoneControl', phoneControlOn ? PHONE_CONTROL_NUDGE + playbookSummary() : ''],
@@ -428,6 +445,22 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
       ['family', familyNudge],
       ['debug', debugText],
     ];
+  if (partsOnly) return { appendParts, effModel, custom, memoryOff: autoMemoryOff(ctx, ctx.cwd) };
+  // 预设落到这一轮：说明按段筛、正文与附加内容拼好。工具收窄的整段进净室的系统提示词，其余接在说明后面或换成自定义提示词（options.mjs）
+  let applied = null;
+  if (preset) {
+    applied = await applyPreset(ctx, { pr, parts: appendParts, cwd: ctx.cwd, model: effModel, memoryOff: autoMemoryOff(ctx, ctx.cwd) });
+    if (applied.error) {
+      if (isSpare || !res) return null;
+      writeSseHeaders(res);
+      genWrite(res, { type: 'error', kind: 'mode', title: '系统提示词准备失败', message: applied.error });
+      res.end();
+      return null;
+    }
+    if (clean) clean.systemPrompt = applied.systemPrompt;
+    appendParts = clean || applied.systemPrompt !== null ? [] : [...filterParts(appendParts, preset), ...(applied.append ? [['preset', '\n\n' + applied.append]] : [])];
+    if (!applied.kit) ext.plugins = [];
+  }
   const appendText = joinParts(appendParts);
   const appendDigest = partsDigest(appendParts);
   // 号池智能路由（可选，默认关）：激活号已知用尽就先换号再开跑——必须在取 token / 算 warmSig 之前，
@@ -469,14 +502,14 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   // 插件沙箱维持 CLI 默认的自动切换。设置「消息被拦时自动换模型」开着时也走自动切换（ts.pauseOnFlag=false）。
   const pauseOnFlag = ts.pauseOnFlag;
   // 自动压缩点（用量弹层滑块）→ 官方设置项 autoCompactWindow；没拖过也注整窗（CLI 新版的「自动」会砍到约 400K，见
-  // ctx-usage.mjs compactPlan）。改了下一条消息 warmSig 不同 → 冷起生效（窗口只在 spawn 时定）。
+  // ctx-usage.mjs compactPlan）。改了：活着的进程当场换（retune.mjs retuneCompact），停放 / 预热的那个另有 warmSig 不同 → 冷起。
   // 自定义模型：按它真实的上下文窗口算（CLI 不认识这个型号），设了压缩点就按比例。插件沙箱没有滑块，照样注整窗。
-  const compact = custom ? customCompactPlan(snap ? undefined : ts.compactFrac, custom.model.contextWindow) : compactPlan(snap ? undefined : ts.compactFrac, effModel);
-  const compactWindow = compact.window;
+  const frac = snap ? undefined : ts.compactFrac;
+  const compact = custom ? customCompactPlan(frac, custom.model.contextWindow) : compactPlan(frac, effModel);
   const sdkSettings = {
     // 自动模式安全检查看的 bridge 环境说明（agents/claude/auto-mode-rules.mjs）；排最前，插件与设置页的同名键照样说了算
     ...autoModeRules({ ctx, snap, custom, browserOn, deviceOn, phoneControlOn, termOn }),
-    ...(compactWindow ? { autoCompactWindow: compactWindow } : {}),
+    ...(compact.window ? { autoCompactWindow: compact.window } : {}),
     ...(fast && !custom && claudeSupportsFast(model) ? { fastMode: true } : {}),   // SDK 0.3.220 起 settings.fastMode 可点亮；仅支持的模型注入
     ...(pOpts ? pOpts.settings : {}),            // 插件的每轮 settings（排在设置页偏好之前：用户的设置、Ultracode 强制项照样说了算）
     ...ts.sdk,                                  // 设置页的偏好（含 switchModelsOnFlag:false）；排在 effort 之前——ultracode 仍强制开工作流
@@ -489,6 +522,7 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     ...(peerInbound(ctx, snap) ? { crossSessionInbound: peerInbound(ctx, snap) } : {}),
     // 共用记忆（协作空间里才有）：flag 层的 autoMemoryDirectory，压过用户自己的 local / project / user 设置；排最后，插件的每轮 settings 也盖不掉
     ...mem.settings,
+    ...(applied ? applied.settings : {}),
   };
   // 停放 CLI 的复用判据：凡是只在 spawn 时定下、进程里改不了的东西都进来（插件沙箱不停放）。
   // ext 里有连接器凭据，只进哈希。
@@ -523,6 +557,10 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
     ...(sessionTargets.length ? { sessionTargets } : {}),
     // 运行模式（净室）：系统提示词与工具清单都是 spawn 时定的，变了（比如记忆改了）就冷起；普通会话不加这一段
     ...(clean ? { clean: [clean.shape, clean.systemPrompt, clean.tools, clean.ownTools] } : {}),
+    // 手机操作员的步数上限写在子 agent 定义里，也是 spawn 时定的；默认值不加这一段
+    ...(phoneControlOn && ts.operatorSteps !== CLAUDE_SETTING_BY_KEY.phoneOperatorMaxTurns.default ? { phoneOperator: ts.operatorSteps } : {}),
+    // 系统提示词预设：与默认一样时不加这一段
+    ...(applied ? { preset: applied.sig } : {}),
   };
   const warmDigest = warmParts && Object.fromEntries(Object.entries(warmParts).map(([k, v]) => [k, createHash('sha256').update(JSON.stringify(v ?? null)).digest('hex').slice(0, 16)]));
   const warmSig = snap ? '' : createHash('sha256').update(JSON.stringify(warmDigest)).digest('hex');
@@ -532,14 +570,17 @@ export async function planTurn(req, res, { message, sessionId, model, effort, ul
   return {
     message, sessionId, model, effort, fast, speed, customSpeed, chatPrefs, attachments, source, origin, autoRetry, limitReplay, limitResume, restartResume, netResume, ctx,
     family, snap, isSpare, pOpts, cpOwner, custom, ownKey, pick, selfPaid, customEffort, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, searchMcpOn, vizOn, turnClient, ownSid,
-    permPolicy, turnPerm, allowSkip, wantSuggest, memberCaps, modelFor, billTo, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn,
-    turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, pIn, turnInput, effModel, compactAuto: compact.auto, plug, projPolicy, appendText, appendDigest, routed, customFast, engineEnv, seamless,
-    servedAcct, usageAcct, engineAcct, effortOpts, pauseOnFlag, sdkSettings, coordTools, warmDigest, warmSig, sigDiff, lateGen, clean,
+    permPolicy, turnPerm, allowSkip, wantSuggest, memberCaps, modelFor, billTo, wantUltracode, phoneFsOn, phoneControlOn, operatorSteps: ts.operatorSteps, browserOn, termOn, wsToolsOn,
+    turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, pIn, turnInput, effModel, compact, plug, projPolicy, appendText, appendDigest, routed, customFast, engineEnv, seamless,
+    servedAcct, usageAcct, engineAcct, effortOpts, pauseOnFlag, sdkSettings, coordTools, warmDigest, warmSig, sigDiff, lateGen, clean, applied,
     // 协作空间里（协作说明非空）：options.mjs 据此挂严格模式钩子；sessionHints 给 start_session 的 agent 参数说明（空间外 null）
     collabOn: !!collabPart, sessionHints,
+    // 这一轮用的哪套提示词预设（id@改动时间；不归预设管为空）：新对话的预计占用按它分开记（context-usage.mjs draftKeyOf）
+    presetRef: presetRef(pr && pr.preset),
     // 共用记忆的安排（options.mjs 据 mem.on 挂写入回执钩子、据 mem.addDirs 补附加目录）
     mem,
     pageChat: !!pluginOrigin,
+    background: !!background,
     viaAgent: viaAgent || '',
   };
 }

@@ -228,3 +228,15 @@ test('删会话：中间层组员被删 → 它的子会话改挂到它的父会
   assert.deepEqual({ agent: reparents[0][2].agent, sid: reparents[0][2].sid }, { agent: 'claude', sid: Pm });
   assert.equal(store.recordById(ctx, store.groupIdFor('claude', Pm)), null, '改挂成了就不用写记录');
 });
+
+test('长目标保留段落，规划者首条和看板一致，超长不开会话', async () => {
+  const goal = '甲'.repeat(31995) + '\n  乙末';
+  const sent = [];
+  const deps = { callOp: async (_, name, args) => { sent.push(args.message); return { sessionId: 'agy-sess-0032' }; }, env: {} };
+  const input = { path: space, goal, agent: 'agy' };
+  assert.equal(await status(G.createGroup(ctx, { ...input, goal: goal + '超' }, deps)), 400);
+  const r = await G.createGroup(ctx, input, deps);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].startsWith(goal + '\n\n'));
+  assert.equal(G.boardOf(ctx, r.group.id).board.goal, goal);
+});

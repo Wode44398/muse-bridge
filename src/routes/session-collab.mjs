@@ -45,7 +45,7 @@ export async function startFromCard(ctx, req, id, { useWorktree, client } = {}) 
     title: p.title, prompt: p.prompt, background: p.background, context: p.context,
     model: p.model && CLAUDE_MODELS.has(p.model) ? p.model : undefined, effort: p.effort || undefined, name: p.name || undefined,
     worktree: pctx.worktree || null, useWorktree: p.context === 'fork' ? undefined : wt, branchName: p.branchName || undefined,
-    task: p.id, toolUseId: p.toolUseId, project,
+    task: p.id, toolUseId: p.toolUseId, project, byUser: true,
   });
   if (!r.ok) {
     const why = r.userReason || r.reason;   // 卡片上给用户看的（session-family.mjs spawnChild）

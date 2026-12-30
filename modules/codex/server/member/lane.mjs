@@ -9,7 +9,7 @@ import { noteTurnStart } from '@bridge/core/users.mjs';
 import { readThreadMeta } from '../codex-history.mjs';
 import { setThreadAccount } from '../ownership.mjs';
 import { routerSettings } from '../pool/accounts.mjs';
-import { cooling, isLimitError, markLimited, noteHealthy } from '../pool/limits.mjs';
+import { cooling, isAuthError, isLimitError, markLimited, noteHealthy } from '../pool/limits.mjs';
 import { migrateThread } from '../pool/migrate.mjs';
 import { pickCodex, sayWhy, settlePick } from './pick.mjs';
 import { keepAuth } from './creds.mjs';
@@ -66,7 +66,7 @@ export function openLane(ctx, gen, { billed = false } = {}) {
         if (r?.status === 'completed' && !r.isError) noteHealthy(seat.key);
         if (!failed(r)) return { r, hit: '' };
         if (isLimitError(r.errorMsg, r.errorInfo)) { markLimited(seat.key); return { r, hit: 'limit' }; }
-        if (r.errorInfo === 'unauthorized') { markLimited(seat.key, { until: Date.now() + AUTH_HOLD_MS, reason: 'auth' }); return { r: { ...r, errorMsg: '此账号的登录已失效，请在设置 › Codex › 账号中重新登录。', said: true }, hit: 'auth' }; }
+        if (isAuthError(r.errorMsg, r.errorInfo)) { markLimited(seat.key, { until: Date.now() + AUTH_HOLD_MS, reason: 'auth' }); return { r: { ...r, errorMsg: '此账号的登录已失效，请在设置 › Codex › 账号中重新登录。', said: true }, hit: 'auth' }; }
         return { r, hit: '' };
       }
       // 门上记的原因只认一次：换过一次号以后又没跑成，可能是别的事，不能拿上一个号的原因来说

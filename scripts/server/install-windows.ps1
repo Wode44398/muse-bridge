@@ -125,7 +125,7 @@ if ($Uninstall) {
   Remove-Item -LiteralPath (Join-Path $data 'bridge-service.stop') -Force -ErrorAction SilentlyContinue
   Say '已卸载'
   Note "数据（config.json、账号、会话、日志）都还在 $data，要彻底清掉自己删。"
-  Note '「服务器管理」里开的公网访问随服务器一起停；隧道如果另用 cloudflared service install 装过，另行在管理员 PowerShell 里 cloudflared service uninstall。'
+  Note '在设置里开的公网访问随服务器一起停；隧道如果另用 cloudflared service install 装过，另行在管理员 PowerShell 里 cloudflared service uninstall。'
   exit 0
 }
 
@@ -299,11 +299,11 @@ Write-Host ' 日常'
 Write-Host "   启动      Start-ScheduledTask -TaskName $TaskName"
 Write-Host "   停止      New-Item -ItemType File -Force '$stopFile'   （优雅：收掉服务器整棵进程树再退出）"
 Write-Host "             Stop-ScheduledTask -TaskName $TaskName   （硬停：服务器跟着没，detached 的孙进程可能留下）"
-Write-Host "   重启      「服务器管理 › 运行与网络」的「立即重启」或「空闲时重启」，或 New-Item -ItemType File -Force '$restartFile'"
-Write-Host "   更新      powershell -ExecutionPolicy Bypass -File '$Root\scripts\server\update.ps1'，或「服务器管理 › 运行与网络 › 检查并更新」"
+Write-Host "   重启      「设置 › 服务器 › 运行状况」的「重新启动」，或 New-Item -ItemType File -Force '$restartFile'"
+Write-Host "   更新      powershell -ExecutionPolicy Bypass -File '$Root\scripts\server\update.ps1'，或「设置 › 服务器 › 更新与分发」"
 Write-Host "   卸载      powershell -ExecutionPolicy Bypass -File '$Root\scripts\server\install-windows.ps1' -Uninstall"
 Write-Host ' 还要自己做的'
-Write-Host '   公网访问  登录后在设置里打开「服务器管理 › 运行与网络 › 公网访问」：临时地址（免注册）/ Cloudflare 隧道（贴令牌）/ 自己的域名'
+Write-Host '   公网访问  登录后打开「设置 › 服务器 › 网络 › 公网访问」：临时地址（免注册）/ Cloudflare 隧道（贴令牌）/ 自己的域名'
 Write-Host '             服务器自己托管 cloudflared（没有就自动下载）、断了自愈；不用另装 cloudflared 服务'
 Write-Host '   系统更新  Windows Update 会自动重启：设好「活动时间」，或用组策略关掉自动重启（VPS 建议改成只下载、自己挑时间装）'
 Write-Host '             重启之后服务会自己起来（开机触发器），但在跑的对话会被打断'

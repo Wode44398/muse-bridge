@@ -102,7 +102,7 @@ test('未声明反馈去向：feedback.* 的说明与 note 逐字保持「bridge
   assert.equal(shareInfo({ mode: 'push' }, false).note, '上报会同时发给 bridge 开发者（经反馈中继，不带用户名）。');
   assert.equal(shareInfo({ mode: 'inbox' }, false).note, '这台就是 bridge 开发者自己的服务器：上报只进本机反馈库。');
   assert.equal(shareInfo({ mode: 'off', reason: 'instance' }, false).note, '这是测试 / 开发实例，不跟反馈中继说话：上报只进本机反馈库。');
-  assert.equal(shareInfo({ mode: 'off' }, true).note, '「把用户反馈同时发给 bridge 开发者」现在关着。你是管理员：用户明确同意的话，report 带 enableSharing=true 会顺手打开它（之后在设置 › 反馈里随时能关）。');
+  assert.equal(shareInfo({ mode: 'off' }, true).note, '「把用户反馈同时发给 bridge 开发者」现在关着。你是管理员：用户明确同意的话，report 带 enableSharing=true 会顺手打开它（之后在设置 › 服务器 › 反馈里随时能关）。');
   assert.equal(shareInfo({ mode: 'off' }, false).note, '这台服务器的管理员没打开「发给 bridge 开发者」：上报只进本机反馈库，管理员能看到。');
   assert.equal(getOp('feedback.status').desc, '这台服务器上报 bug 的去向：只进本机反馈库，还是也会发给 bridge 开发者；不能发的原因。report 之前先看它，跟用户确认时照实说去向。');
   assert.ok(getOp('feedback.report').desc.startsWith('把确认过的 bug 报上去：本机反馈库总是落一份；share=true 且这台服务器开着「发给 bridge 开发者」时，再经反馈中继发给 bridge 开发者（发出去收不回）。\n调用前必须先跟用户确认'));

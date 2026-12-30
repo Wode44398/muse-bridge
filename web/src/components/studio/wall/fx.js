@@ -5,6 +5,7 @@
 //   ③ 留着最后一帧的收起类动画，下次打开前先 cancel（anim() 回的句柄由调用方收着）。
 import { reducedMotion, springEasing, SPRING_SOFT, SPRING, SPRING_POP, SPRING_SNAP } from '../../../modules/studio/motion.js';
 import { progressAt } from '../../../modules/studio/ink.js';
+import { isWaiting, ranSeconds } from '../../../modules/studio/jobs.js';
 
 export { SPRING_SOFT, SPRING, SPRING_POP, SPRING_SNAP };
 export const EIN = 'cubic-bezier(.5,0,.75,0)';
@@ -87,14 +88,14 @@ export function glyph(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${G[name] || ''}</svg>`;
 }
 
-const tsOf = (x) => (typeof x === 'number' ? x : Date.parse(x) || 0);
 /**
  * 墨该晕到多少（0–0.93）：服务端的 progress（0–1）优先；没有就按已跑 / 预计时长估（ink.progressAt 永远到不了 1：
  * 等结果，不假装知道还要多久）。调用方每帧追着它走（指数逼近），别一跳一跳。
  */
 export function inkTarget(job) {
+  if (isWaiting(job)) return 0;      // 还没提交给服务商，墨不动
   const p = Number(job?.progress);
-  const ran = Math.max(Number(job?.elapsed || 0) * 1000, Date.now() - tsOf(job?.createdAt));
+  const ran = ranSeconds(job, Date.now()) * 1000;
   const eta = (Number(job?.elapsed || 0) + Number(job?.eta || 0)) * 1000 || 30000;
   const est = progressAt(ran, eta);
   return p > 0 ? Math.max(0.93 * Math.min(1, p), est * 0.6) : est;

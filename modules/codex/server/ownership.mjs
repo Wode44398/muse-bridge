@@ -9,7 +9,7 @@ import { mkdirSync } from 'node:fs';
 import { ID_RE } from '@bridge/core/jsonfile.mjs';
 import { readGuarded, writeGuarded } from './pool/guarded-json.mjs';
 import * as codexHist from './codex-history.mjs';
-import { registryDir } from './pool/accounts.mjs';
+import { LOCAL_ID, registryDir } from './pool/accounts.mjs';
 
 let cache = null;
 let cacheFile = '';
@@ -46,7 +46,7 @@ export function claimThread(ctx, id, accountId = null) {
   const t = load().threads;
   const cur = t[id];
   if (cur && cur.owner !== ctx.key) return false;
-  t[id] = { owner: ctx.key, accountId: accountId || cur?.accountId || null, at: cur?.at || Date.now() };
+  t[id] = { ...(cur || {}), owner: ctx.key, accountId: accountId || cur?.accountId || null, at: cur?.at || Date.now() };
   save();
   return true;
 }
@@ -64,6 +64,16 @@ export function ownsThread(ctx, id) {
   return true;
 }
 
+/**
+ * 归属查不到（ownsThread 回 false）时：能不能断定是删了。经 bridge 删的，台账与侧车两样都会清掉；
+ * 台账读不出来、台账还记着是他的、侧车还在，任一样都说明只是此刻认不出。
+ */
+export function threadTraces(ctx, id) {
+  const sid = String(id || '');
+  const rec = load().threads[sid];
+  return broken || rec?.owner === ctx.key || codexHist.owns(sid, ctx.codexHist);
+}
+
 /** 台账里有没有这个线程，不管是谁的。 */
 export const threadKnown = (id) => Object.hasOwn(load().threads, String(id || ''));
 
@@ -75,8 +85,14 @@ export function threadAccount(id) {
 /** 换号后改所属号（台账与 sidecar 一起改）。 */
 export function setThreadAccount(ctx, id, accountId) {
   const t = load().threads;
-  if (t[id]) { t[id].accountId = accountId; save(); }
+  if (t[id]) { t[id].accountId = accountId; t[id].movedAt = Date.now(); save(); }
   codexHist.updateThreadMeta(id, ctx?.codexHist, { accountId });
+}
+
+/** 这个会话是什么时候落到现在这个号上的（建会话或最近一次换号）；没有记录 = 0。 */
+export function threadPlacedAt(id) {
+  const rec = load().threads[String(id || '')];
+  return Number(rec?.movedAt) || Number(rec?.at) || 0;
 }
 
 export function forgetThread(id) {
@@ -85,6 +101,13 @@ export function forgetThread(id) {
 }
 
 export function _resetOwnershipForTest() { cache = null; cacheFile = ''; broken = false; }
+
+/** 每个号上钉着多少线程（不分是谁的）：Map<accountId, 个数>。没记号的老会话算在本机账号上。 */
+export function threadCounts() {
+  const out = new Map();
+  for (const rec of Object.values(load().threads)) { const id = rec?.accountId || LOCAL_ID; out.set(id, (out.get(id) || 0) + 1); }
+  return out;
+}
 
 /** 某个身份名下的全部线程：[{ id, accountId }]（账号收尾时用）。 */
 export function threadsOwnedBy(key) {

@@ -8,7 +8,7 @@
   import { renderMarkdown, renderStreamingMarkdown, streamBlocks } from '../../lib/md.js';
   import { streamFade } from '../../lib/codex/thread/streamFade.js';
   import { reduced } from '../../lib/codex/motion.js';
-  import { codexMdClick } from '../../lib/codex/thread/links.js';
+  import { codexImages, codexMdClick } from '../../lib/codex/thread/links.js';
 
   let { turn, sid = '' } = $props();
 
@@ -46,7 +46,7 @@
 
 {#if text && !dup}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="md answer sel-text" class:streaming={turn.live} class:wait={turn.live && (idle || turn.status !== 'write')} class:tail-out={tail} use:streamFade={{ live: turn.live }} onclick={(e) => codexMdClick(e, sid)}>
+  <div class="md answer sel-text" class:streaming={turn.live} class:wait={turn.live && (idle || turn.status !== 'write')} class:tail-out={tail} use:streamFade={{ live: turn.live }} use:codexImages={sid} onclick={(e) => codexMdClick(e, sid)}>
     {#if blocks}{#each blocks as b, i (i)}{@html i === blocks.length - 1 ? renderStreamingMarkdown(b) : renderMarkdown(b)}{/each}{:else}{@html renderMarkdown(text)}{/if}
   </div>
 {/if}
@@ -65,4 +65,5 @@
   .answer :global(th), .answer :global(td) { padding: 5px 10px; border-bottom: 1px solid var(--line2); text-align: left; }
   .answer :global(th) { font-weight: 500; color: var(--fg2); }
   .answer :global(img) { max-width: 100%; border-radius: 10px; }
+  .answer :global(img[data-lpath]) { cursor: zoom-in; }
 </style>

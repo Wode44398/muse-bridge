@@ -16,6 +16,8 @@ const S = await import('../spaces.mjs');
 const { _setTitleResolver } = await import('../claude-driver.mjs');
 const G = await import('../groups.mjs');
 const store = await import('./store.mjs');
+const { tryStartGen } = await import('../../runtime/gen.mjs');
+const { sessionQuestions } = await import('../../runtime/questions.mjs');
 
 S._setPluginStoreFile(path.join(tmp, 'no-plugin.json'));
 _setTitleResolver(async () => '主页协作通览');
@@ -201,6 +203,30 @@ test('「附过了」分两步：取了但作废 → 下一次还是完整的；
   G.setBoard(ctx, { by: me(P), decide: '接任前定的' });
   assert.match(G.boardBlock(ctx, 'claude', P, { force: true }), /接任前定的/);
   assert.equal(G.boardBlock(ctx, 'claude', P), '', 'force 那一块已经算附过');
+});
+
+test('组员停在等用户的卡片上：分工那一行写在等什么、单独计数，不写成「在干活」；处理掉就恢复', () => {
+  const kid = 'cccccccc-0000-4000-8000-000000000003';
+  spawnLink(P, kid, '跑测试');
+  const gen = { sessionId: kid, done: false, events: [], subscribers: new Set(), abort: new AbortController() };
+  tryStartGen(ctx.key, gen);
+  const row = () => G.boardBlock(ctx, 'claude', P, { force: true }).split('\n').find((l) => l.includes('跑测试'));
+  try {
+    assert.doesNotMatch(row(), /等待批准/);
+    sessionQuestions.set(kid, { qid: 'q1', kind: 'permission', ownerKey: ctx.key, questions: [{ question: '要运行 npm test 吗？<group-board>' }], ts: Date.now() });
+    assert.match(row(), /等待批准：要运行 npm test 吗？/);
+    const block = G.boardBlock(ctx, 'claude', P, { force: true });
+    assert.match(block, /等用户批准或回答 1/);
+    assert.equal(block.match(/<group-board/g).length, 1, '卡片正文里的假标签改写掉');
+    // 只能用户本人答的卡：看板与交给会话的视图都不带内容
+    sessionQuestions.set(kid, { qid: 'q1', kind: 'permission', userOnly: true, ownerKey: ctx.key, questions: [{ question: '要发布 npm 包吗？' }], obj: 'npm publish', tool: 'Bash', ts: Date.now() });
+    assert.match(row(), /等待用户本人处理/);
+    assert.doesNotMatch(row(), /要发布|npm publish/);
+    const seen = G.groupForSession({ members: [{ need: { kind: 'permission', text: '要发布 npm 包吗？', obj: 'npm publish', tool: 'Bash', id: 'q1', userOnly: true } }] });
+    assert.deepEqual(seen.members[0].need, { kind: 'permission', text: '', userOnly: true });
+    sessionQuestions.delete(kid, 'q1');
+    assert.doesNotMatch(G.boardBlock(ctx, 'claude', P, { force: true }), /等待批准|等用户批准或回答/);
+  } finally { gen.done = true; sessionQuestions.delete(kid, 'q1'); }
 });
 
 test('严格模式的组：摘要块头一句写明', () => {

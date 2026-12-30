@@ -1,12 +1,15 @@
 <script>
   // 工具调用（11-18 翻新为单行步骤）：语义图标 + 动词 + 对象，点开看命令输出、文件位置与行级 diff。
-  import { classifyToolKind, computeDiffLines } from '../../lib/agy/logic.js';
+  import { classifyToolKind, clippedOutput, diffStatOf, toolDiffLines } from '../../lib/agy/logic.js';
   import { relativeToWorkspace } from '../../lib/agy/workspace-logic.js';
   import { agy, locateAgyFileInWorkspace } from '../../lib/agy/store.svelte.js';
+  import { loadAgyToolFull } from '../../lib/agy/history.svelte.js';
   import { openPreview } from '../../lib/preview.svelte.js';
+  import { showToast } from '../../lib/toast.svelte.js';
   import { t, tr } from '../../lib/i18n.js';
 
-  const { tool, sessionId = '' } = $props();
+  // msg：所属消息，取完整内容时要用它在整条会话里的位置
+  const { tool, msg = null, sessionId = '' } = $props();
 
   let expanded = $state(false);
 
@@ -22,24 +25,26 @@
     )
   );
 
+  const rawDiffs = $derived(Array.isArray(tool.diffs) ? tool.diffs : []);
+  const diffTotals = $derived(diffStatOf(tool));
+  // 逐行对比只在展开时算；用户主动取回的完整内容多画一些行
   const computedDiffs = $derived.by(() => {
-    const raw = Array.isArray(tool.diffs) ? tool.diffs : [];
+    if (!expanded) return [];
     const fallbackPath = tool.locations?.length ? locPathOf(tool.locations[0]) : '';
-    return raw.map((d) => ({
+    return rawDiffs.map((d) => ({
       path: d.path || fallbackPath,
-      ...computeDiffLines(d.oldText ?? '', d.newText ?? ''),
+      ...toolDiffLines(d, tool.whole ? 3000 : undefined),
     }));
   });
 
-  const diffTotals = $derived.by(() => {
-    let added = 0;
-    let removed = 0;
-    for (const d of computedDiffs) {
-      added += d.added;
-      removed += d.removed;
-    }
-    return { added, removed };
-  });
+  let loadingFull = $state(false);
+  async function loadFull() {
+    if (loadingFull) return;
+    loadingFull = true;
+    try { await loadAgyToolFull(msg, tool); }
+    catch (err) { showToast(tr(err?.body?.error || '') || t('加载完整内容失败'), 'err'); }
+    finally { loadingFull = false; }
+  }
 
   // 入参：没有命令行可看的工具（bridge 工具、扩展连接器……）展开时列出来；agy 自己加的 toolSummary 不算参数。
   // 有返回内容时入参在上、返回在下（以前一有返回就不显示入参了）。
@@ -54,7 +59,8 @@
   const hasDetail = $derived(Boolean(
     tool.command
     || tool.output
-    || computedDiffs.length > 0
+    || tool.clipped
+    || rawDiffs.length > 0
     || (Array.isArray(tool.locations) && tool.locations.length > 0)
     || (tool.args && Object.keys(tool.args).length > 0)
   ));
@@ -127,7 +133,7 @@
       <span class="agy-cancel-badge">{t('已取消')}</span>
     {/if}
 
-    {#if computedDiffs.length > 0 && (diffTotals.added > 0 || diffTotals.removed > 0)}
+    {#if rawDiffs.length > 0 && (diffTotals.added > 0 || diffTotals.removed > 0)}
       <span class="agy-diff-stat">
         {#if diffTotals.added > 0}<b class="add">+{diffTotals.added}</b>{/if}
         {#if diffTotals.removed > 0}<b class="del">-{diffTotals.removed}</b>{/if}
@@ -145,9 +151,13 @@
     {/if}
   </button>
 
+  {#if tool.approvalNote}
+    <div class="agy-tool-note sel-text">{tr(tool.approvalNote)}</div>
+  {/if}
+
   {#if expanded && hasDetail}
     <div class="agy-tool-body">
-      {#if Array.isArray(tool.locations) && tool.locations.length > 0 && computedDiffs.length === 0}
+      {#if Array.isArray(tool.locations) && tool.locations.length > 0 && rawDiffs.length === 0}
         <div class="agy-tool-locs">
           {#each tool.locations as loc, li (locPathOf(loc) || li)}
             {@const lp = locPathOf(loc)}
@@ -189,11 +199,11 @@
       {/if}
 
       {#if tool.output}
-        <pre class="agy-tool-out sel-text" class:err={isFailed}>{tool.output}</pre>
+        <pre class="agy-tool-out sel-text" class:err={isFailed}>{clippedOutput(tool)}</pre>
       {/if}
 
       {#if computedDiffs.length > 0}
-        {#each computedDiffs as d, idx (d.path || idx)}
+        {#each computedDiffs as d, idx (idx)}
           <div class="agy-diff-card">
             {#if d.path}
               <div class="agy-diff-file">
@@ -231,6 +241,15 @@
         {/each}
       {:else if showArgs && !tool.output}
         <pre class="agy-tool-out sel-text">{argsText}</pre>
+      {/if}
+
+      {#if tool.clipped}
+        <button type="button" class="agy-tool-full" disabled={loadingFull} onclick={loadFull}>
+          {#if loadingFull}<span class="agy-spin"></span>{:else}<span class="msr">expand_more</span>{/if}
+          <span>{loadingFull ? t('正在加载完整内容…') : t('加载完整内容')}</span>
+        </button>
+      {:else if tool.partial}
+        <div class="agy-tool-part">{t('内容较长，仅显示部分')}</div>
       {/if}
     </div>
   {/if}
@@ -301,6 +320,14 @@
     color: var(--ag-on-faint);
   }
   .agy-approval-badge.denied { color: var(--ag-err); }
+
+  .agy-tool-note {
+    padding: 0 10px 6px 34px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ag-on-dim);
+    overflow-wrap: anywhere;
+  }
 
   .agy-diff-stat {
     flex: none;
@@ -484,10 +511,28 @@
     font-family: var(--ag-sans);
   }
 
+  .agy-tool-full {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 0 10px 0 7px;
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--ag-on-dim);
+  }
+  .agy-tool-full:not(:disabled):hover { background: var(--ag-hover); color: var(--ag-on); }
+  .agy-tool-full:disabled { color: var(--ag-on-faint); }
+  .agy-tool-full .msr { font-size: 16px; }
+  .agy-tool-part { padding: 0 2px; font-size: 11.5px; color: var(--ag-on-faint); }
+
   @media (max-width: 599px) {
     .agy-tool-body { padding-left: 10px; }
+    .agy-tool-note { padding-left: 10px; }
   }
   :global(.agy-root.ag-touch) .agy-tool-head { height: 40px; font-size: 15px; }
+  :global(.agy-root.ag-touch) .agy-tool-full { min-height: 40px; font-size: 13px; }
   :global(.agy-root.ag-touch) .agy-tool-status .msr4 { font-size: 19px; }
   :global(.agy-root.ag-touch) .agy-tool-sum { font-size: 13.5px; }
   :global(.agy-root.ag-touch) .agy-diff-stat,

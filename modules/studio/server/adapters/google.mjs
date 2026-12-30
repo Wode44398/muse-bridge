@@ -20,8 +20,8 @@ export function vertexTarget(provider, secret) {
   const g = provider.google || {};
   let credentials;
   if (g.credMode === 'json') {
-    if (!secret.sa) throw new AdapterError('此 Vertex 服务尚未上传服务账号 JSON');
-    try { credentials = JSON.parse(secret.sa); } catch { throw new AdapterError('服务账号 JSON 无效，请重新上传'); }
+    if (!secret.sa) throw new AdapterError('此 Vertex 服务尚未上传服务账号 JSON', { code: 'no_key' });
+    try { credentials = JSON.parse(secret.sa); } catch { throw new AdapterError('服务账号 JSON 无效，请重新上传', { code: 'no_key' }); }
   }
   const project = g.project || (credentials ? credentials.project_id : VERTEX_PROJECT) || '';
   if (!project) throw new AdapterError('此 Vertex 服务尚未填写 Google 项目 ID');
@@ -112,8 +112,30 @@ function videoTask(model, inputs) {
   throw new AdapterError('此模型不支持当前视频素材组合，请检查首尾帧、参考图或源视频');
 }
 
+// 测试时调小的轮询间隔与上限；平时不给，用驱动自己的默认值
+const pace = (ctx) => ({ pollMs: ctx.pollMs || undefined, timeoutMs: ctx.pollTimeoutMs ?? undefined });
+const omniAssets = (r, task) => ({ assets: [{ bytes: r.bytes, mime: r.mime, meta: { task, omniInteractionId: r.interactionId } }] });
+// 多条（count > 1）：每条都是一件作品
+async function veoAssets(veo, vids, t, task) {
+  if (!vids.length) throw new AdapterError('Veo 未返回视频');
+  const assets = [];
+  for (const v of vids) assets.push({ bytes: await veo.fetchBytes(v, t.project, t.mediaLocation, t.credentials), mime: 'video/mp4', meta: { task } });
+  return { assets };
+}
+
 export function googleAdapter(dialect) {
   const dev = dialect === 'gemini';
+  const target = (provider, secret) => {
+    if (!dev) return { t: vertexTarget(provider, secret), apiKey: '' };
+    if (!secret.key) throw new AdapterError('此 Gemini API 服务尚未配置 API Key', { code: 'no_key' });
+    return { t: null, apiKey: secret.key };
+  };
+  // 任务只在提交时的项目与区域里查得到，一并记下：之后改了服务设置，也不会拿着编号去别处问出个「查无此号」
+  const submitted = (ctx, id, state) => {
+    ctx.submitted?.();
+    // Veo 的编号是完整的 operation 名，带着 Google Cloud 项目号；upstreamId 会给用共享服务的成员看到，只露最后一段
+    if (id) ctx.checkpoint?.({ upstreamId: id.split('/').pop(), state: { via: dialect, id, ...state } });
+  };
   return {
     dialect,
     kinds: ['image', 'video', 'speech', 'music'],
@@ -161,9 +183,7 @@ export function googleAdapter(dialect) {
       const { secret, signal } = ctx;
       const kind = req.kind;
       const model = req.model;   // 手填的未知 Google 模型按种类走同一条路（参数只认通用卡给的）
-      const t = dev ? null : vertexTarget(provider, secret);
-      const apiKey = dev ? secret.key : '';
-      if (dev && !apiKey) throw new AdapterError('此 Gemini API 服务尚未配置 API Key');
+      const { t, apiKey } = target(provider, secret);
       const p = req.params || {};
 
       if (kind === 'image') {
@@ -204,9 +224,10 @@ export function googleAdapter(dialect) {
             referenceImages: task === 'ref' && refs.length ? refs.map(img) : undefined,
             aspectRatio: p.aspectRatio, durationSeconds: p.durationSeconds, resolution: p.resolution, maxDuration: maxOption(req.card, 'durationSeconds'),
             seed: p.seed, apiKey, vertex: t ? { project: t.project, location: t.location, credentials: t.credentials } : undefined,
-            onProgress, onSubmit: () => ctx.submitted(), signal,
+            onProgress, onSubmit: (out) => submitted(ctx, out.id, { engine: 'omni', task, ...(t ? { project: t.project, location: t.location } : {}) }),
+            signal, ...pace(ctx),
           });
-          return { assets: [{ bytes: r.bytes, mime: r.mime, meta: { task, omniInteractionId: r.interactionId } }] };
+          return omniAssets(r, task);
         }
         if (source) throw new AdapterError('此模型不支持编辑视频');
         if (dev) throw new AdapterError('Veo 走 Vertex，请用 Google Vertex AI 服务');
@@ -223,13 +244,10 @@ export function googleAdapter(dialect) {
           // 首帧适配只对图生视频有意义（卡按素材已经夹过，这里再按实际任务兜一层）
           resizeMode: task === 'i2v' || task === 'interp' ? p.resizeMode : undefined,
           project: t.project, location: t.mediaLocation, credentials: t.credentials,
-          onProgress, onSubmit: () => ctx.submitted(), signal,
+          onProgress, onSubmit: (op) => submitted(ctx, op.name, { engine: 'veo', task, project: t.project, location: t.mediaLocation }),
+          signal, ...pace(ctx),
         });
-        if (!vids.length) throw new AdapterError('Veo 未返回视频');
-        // 多条（count > 1）：每条都是一件作品
-        const assets = [];
-        for (const v of vids) assets.push({ bytes: await veo.fetchBytes(v, t.project, t.mediaLocation, t.credentials), mime: 'video/mp4', meta: { task } });
-        return { assets };
+        return veoAssets(veo, vids, t, task);
       }
 
       if (kind === 'speech') {
@@ -273,6 +291,19 @@ export function googleAdapter(dialect) {
         return { assets: r.clips.map((c) => ({ bytes: c.bytes, mime: c.mime, ...(c.signature ? { signature: c.signature } : {}), ...(r.lyrics ? { meta: { lyrics: r.lyrics } } : {}) })) };
       }
       throw new AdapterError('这个方言做不了「' + kind + '」');
+    },
+
+    // 只查询已提交的视频任务并取回结果；图像、配音、音乐是同步接口，没有任务编号可查
+    async resume(state, provider, ctx) {
+      const { id, engine, task, project, location } = state;
+      const { t, apiKey } = target(dev ? provider : { ...provider, google: { ...provider.google, project, location, mediaLocation: location } }, ctx.secret);
+      const common = { onProgress: (s) => ctx.progress({ elapsed: s }), signal: ctx.signal, ...pace(ctx) };
+      if (engine === 'veo') {
+        const veo = await import('./veo.mjs');
+        return veoAssets(veo, await veo.finish({ name: id, project, location, credentials: t.credentials, ...common }), t, task);
+      }
+      const omni = await import('./omni.mjs');
+      return omniAssets(await omni.finish({ interactionId: id, apiKey, vertex: t ? { project, location, credentials: t.credentials } : undefined, ...common }), task);
     },
   };
 }

@@ -6,7 +6,8 @@
   //           点别的段＝animateToValue（按下 → 滑过去 → 到位松开）；按下 / 滑动途中胶囊化成液态玻璃透镜（lens.js 'indicator'，
   //           kit 没有分段按下态，借开关 / 滑块按下态的玻璃配方），放大 78/56、速度拉伸 /10。
   import { getContext, onMount, untrack } from 'svelte';
-  import { Damped, register, wake, clamp, stretch } from '../../lib/liquid/core.js';
+  import { Damped, register, wake, clamp, stretch, parseColor } from '../../lib/liquid/core.js';
+  import { LIQUID } from '../../lib/liquid/glass.js';
   import { PressedLens } from '../../lib/liquid/lens.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
 
@@ -18,7 +19,19 @@
   const dark = $derived(!!ios?.dark);
 
   const K = 78 / 56, GAP = 4, PAD = 2;
-  let host = $state(), pill;
+  let host = $state(), pill, bgEl = $state();
+  // 画布版透镜（bead.js）盖住的地方要把底挖掉，可底画在宿主自己身上、挖了会连字一起挖掉：按住的那一段把底挪到 bgEl 上，松手还回去。
+  // 颜色和圆角现读：有几处在外面改过这条底（工具栏上不要底、模型中心换了颜色）
+  let base = null;
+  const under = (put, first) => {
+    if (first) {
+      const cs = getComputedStyle(host), c = parseColor(cs.backgroundColor, [0, 0, 0, 0]);
+      base = bgEl && c[3] > 0 && cs.backgroundImage === 'none' ? { c, r: Math.min(parseFloat(cs.borderTopLeftRadius) || 0, ctl.H / 2) } : null;
+      if (base) { Object.assign(bgEl.style, { background: cs.backgroundColor, borderRadius: base.r + 'px', display: '' }); host.style.background = 'none'; }
+    }
+    if (base) put(bgEl, 0, 0, ctl.W, ctl.H, base.r, base.c);
+  };
+  const done = () => { if (!base) return; base = null; if (host) host.style.background = ''; if (bgEl) bgEl.style.display = 'none'; };
   const ctl = {
     d: new Damped(untrack(() => idx), Math.max(1, untrack(() => n) - 1), [K, K]),
     lens: null, W: 0, H: 0, pw: 0, ph: 0, index: untrack(() => idx),
@@ -44,7 +57,7 @@
     pill.style.width = ctl.pw + 'px';
     if ((Math.abs(ow - ctl.pw) > .5 || Math.abs(oh - ctl.ph) > .5) && ctl.pw > 0) {
       ctl.lens?.destroy();
-      ctl.lens = new PressedLens(host, 'indicator', [ctl.pw * K, ctl.ph * K], { solid: false, dark });
+      ctl.lens = new PressedLens(host, 'indicator', [ctl.pw * K, ctl.ph * K], { solid: false, dark, under, done });
     }
     wake(ctl);
   }
@@ -106,6 +119,7 @@
 <!-- svelte-ignore a11y_interactive_supports_focus -->
 <div class="seg {size}" class:dis={disabled} role="radiogroup" aria-label={label} style:--n={n} bind:this={host}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+  {#if !LIQUID}<span class="bg" bind:this={bgEl} style="display:none"></span>{/if}
   <span class="pill" bind:this={pill}></span>
   {#each options as o, i (o.value)}
     <button type="button" class="opt" class:on={o.value === value} role="radio" aria-checked={o.value === value} aria-label={o.aria || undefined}
@@ -122,6 +136,7 @@
   .seg.large { height: 50px; }
   .seg.small { height: 32px; }
   .seg.dis { opacity: .45; pointer-events: none; }
+  .bg { position: absolute; inset: 0; pointer-events: none; }
   .pill {
     position: absolute; left: 0; top: 2px; bottom: 2px; width: calc((100% - 4px - (var(--n) - 1) * 4px) / var(--n));
     border-radius: 999px; background: var(--i-seg-sel); box-shadow: 0 2px 16.9px rgba(0, 0, 0, .06);

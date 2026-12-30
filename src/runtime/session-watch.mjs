@@ -11,6 +11,7 @@ import { watch as fsWatch, promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { busPublish } from './bus.mjs';
 import { sessionsDir } from './paths.mjs';
+import { inBackground } from './background-session.mjs';
 import { findGenBySession } from './gen.mjs';
 import { invalidateSessionFiles } from './session-list.mjs';
 import * as claudeProjects from '../claude-projects.mjs';
@@ -90,8 +91,11 @@ async function flush(group, sessionId) {
   // live=true 表示这个会话此刻正由本机的一轮在写：客户端据此知道「正文有直播流在覆盖，
   // 不要再去重载 transcript」，只更新列表排序即可。
   const live = !!findGenBySession(group.key, sessionId);
-  busPublish(group.key, { type: 'session.touch', sessionId, mtime, live });
+  busPublish(group.key, { type: 'session.touch', sessionId, mtime, live, ...backgroundTag(group.ctx, sessionId) });
 }
+
+// 后台会话不在主列表里：说明一声，客户端才不会每次写盘都当成「没见过的会话」整表重拉
+const backgroundTag = (ctx, id) => (inBackground(ctx, id) ? { background: true } : {});
 
 function onDirEvent(group, dir, filename) {
   if (!filename) return;
@@ -156,7 +160,7 @@ const STAGE = process.env.BRIDGE_STAGE === '1';
 /** 不经目录监视、直接播一条 session.touch（演出台的 transcript 写手用）。 */
 export function publishTouch(key, sessionId, mtime) {
   invalidateSessionFiles();
-  busPublish(key, { type: 'session.touch', sessionId, mtime, live: !!findGenBySession(key, sessionId) });
+  busPublish(key, { type: 'session.touch', sessionId, mtime, live: !!findGenBySession(key, sessionId), ...backgroundTag(_groups.get(key)?.ctx, sessionId) });
 }
 
 // 订阅总线时调用。同一个 key 多条连接共用一组 watcher，引用计数。

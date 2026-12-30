@@ -15,6 +15,7 @@
 //   {type:'question',    sessionId, pending}
 //   {type:'suggestion',  sessionId, text, at}  ← 定局后 CLI 预测的下一句（输入建议，见 runtime/suggestions.mjs）
 //   {type:'archive',     archive}             ← 会话归档 / 取消归档（runtime/session-archive*.mjs）
+//   {type:'session.background', sessionId, background} ← 后台会话的标记变了（runtime/claude-background.mjs）；run.start 与 session.touch 也带 background。拨动设置「允许后台会话」时发的是 {all:true}，不带 sessionId：整表重拉
 //   {type:'session.gone', sessionId}          ← 会话被删（侧栏翻页拿回来的老行、已归档列表就地摘掉）
 // 客户端据此就地增量更新会话列表，并把「正在看的这个会话在别处开跑了」变成 0 延迟挂载。
 //

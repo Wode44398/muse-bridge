@@ -9,7 +9,7 @@
   // steps（≥2 = 分档，iOS 26 带刻度的滑块）：轨道上画刻度点，拖动照样连续跟手、跨过档位轻震一下，松手由同一根弹簧吸到最近一档
   //           （透镜等吸到位才收，和原版松手一样），落定后 onchange 报那一档的值；键盘一次走一档。
   import { getContext, onMount, untrack } from 'svelte';
-  import { Damped, register, wake, clamp, stretch } from '../../lib/liquid/core.js';
+  import { Damped, register, wake, clamp, stretch, parseColor } from '../../lib/liquid/core.js';
   import { KIT } from '../../lib/liquid/kit.js';
   import { cssShadow } from '../../lib/liquid/glass.js';
   import { PressedLens } from '../../lib/liquid/lens.js';
@@ -25,7 +25,7 @@
 
   const S = KIT.slider, KW = S.knob[0], KH = S.knob[1], CY = 22;
   let host = $state();
-  let fill, shadow;
+  let trackEl, fill, shadow;
   let W = 0;
   const v0 = clamp(untrack(() => value) || 0, 0, 1);
   const ctl = {
@@ -48,7 +48,16 @@
 
   onMount(() => {
     shadow.style.boxShadow = KIT.sliderKnobShadows.map(cssShadow).join(', ');
-    ctl.lens = new PressedLens(host, 'slider', S.pressed, { dark, surface: '#fff' });
+    // 画布版透镜折射的是轨道、填充和透镜附近的刻度；颜色每次按下重读一遍（换过明暗、调用方改过强调色）
+    const bg = (el) => parseColor(getComputedStyle(el).backgroundColor, [0, 0, 0, 0]);
+    let cT, cF;
+    const under = (put, first) => {
+      if (first) { cT = bg(trackEl); cF = bg(fill); }
+      const v = clamp(ctl.d.value.x, 0, 1), cx = KW / 2 + v * Math.max(0, W - KW);
+      put(trackEl, 0, 19, W, 6, 3, cT); put(fill, 0, 19, cx, 6, 3, cF);
+      for (let i = 0; i < n; i++) { const x = KW / 2 + (W - KW) * i / (n - 1); if (tickEls[i] && Math.abs(x - cx) < 40) put(tickEls[i], x - 2, 20, 4, 4, 2, bg(tickEls[i])); }
+    };
+    ctl.lens = new PressedLens(host, 'slider', S.pressed, { dark, surface: '#fff', under });
     W = host.clientWidth;
     const ro = new ResizeObserver(() => { W = host.clientWidth; wake(ctl); });
     ro.observe(host);
@@ -132,7 +141,7 @@
 <div class="sl" class:dis={disabled} bind:this={host} role="slider" tabindex={disabled ? -1 : 0}
   aria-label={label} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(clamp(value || 0, 0, 1) * 100)} aria-disabled={disabled}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onkeydown={key}>
-  <span class="track"></span>
+  <span class="track" bind:this={trackEl}></span>
   <span class="fill" bind:this={fill}></span>
   {#each { length: n } as _, i (i)}
     <span class="tick" style:left="calc({KW / 2}px + (100% - {KW}px) * {n > 1 ? i / (n - 1) : 0})" bind:this={tickEls[i]}></span>

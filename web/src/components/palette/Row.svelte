@@ -13,6 +13,7 @@
   import { agentName } from '../../lib/collab/agents.js';
   import { t } from '../../lib/i18n.js';
   import { KIND_ICON, ICONS } from './icons.js';
+  import { canApprove } from '../../lib/palette/approve.js';
 
   let { it, m, dark = false, phone = false, wide = false, sel = false, mutate } = $props();
 
@@ -23,7 +24,7 @@
     : s.st === 'need' ? [s.need?.kind === 'approve' ? t('待批准') : s.need?.kind === 'question' ? t('待回复') : t('待处理'), 'need']
     : s.st === 'done' ? [t('已完成'), 'done'] : s.st === 'err' ? [t('失败'), 'err'] : null);
   // 待批准的那一行：选中时（手机上一直）右边换成两枚键，原地处理
-  const quick = $derived(!!s && s.st === 'need' && s.need?.kind === 'approve' && (sel || phone));
+  const quick = $derived(canApprove(s) && (sel || phone));
   const actIcon = (k) => (ICONS[k] ? k : 'think');
   const go = (e, act) => { e.stopPropagation(); mutate(() => m.run(it, act)); };
 </script>

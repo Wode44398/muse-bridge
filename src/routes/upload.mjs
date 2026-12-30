@@ -98,6 +98,7 @@ export function registerUploadRoutes(router, { authOk, identify }) {
         cacheControl: 'private, max-age=31536000, immutable',
         downloadName: name.replace(/^\d{10,}-/, '') || name,
         download: dl,
+        validators: true,       // 同 media-file.mjs：下载中断后凭它从断点接着下
         // 上传目录里的 svg 也是 image/svg+xml 直出：直接打开链接时里面的脚本会在 bridge 源执行——同媒体库，带上 CSP sandbox（<img> 照常显示）
         headers: { 'X-Content-Type-Options': 'nosniff', ...mediaSafetyHeaders(file) },
       });

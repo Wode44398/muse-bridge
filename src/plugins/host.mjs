@@ -13,7 +13,7 @@
 //              ctx.bus.{ publish, publishAll }         往前端实时总线推事件
 //              ctx.dataDir                            插件自己的数据目录（<数据根>/plugin-data/<id>/，用到时才建）
 //              ctx.runtime                            { production, noAuth, port, dataRoot, programRoot, multiUser }
-//   运行环境   ctx.chat.{ run, history, usage, reset, sessionOf, configure }   以授权账号 / 沙箱跑一轮无人值守的 Claude（plugins/chat.mjs）
+//   运行环境   ctx.chat.{ run, history, usage, reset, sessionOf, archive, configure }   以授权账号 / 沙箱跑一轮无人值守的 Claude 或 Antigravity（plugins/chat.mjs）
 //              ctx.sandbox(key, { web })                    插件自管的隔离工作区（不用建账号），句柄能当 as 用
 //              ctx.files.{ put, write, append, read, list, remove, root, path } / ctx.share.{ space, file, revoke, files, chat, chats, chatLog }
 //              ctx.process.{ spawn, get, list }              托管子进程：按进程树收尸、退避重启、健康检查、日志（plugins/process.mjs）
@@ -190,7 +190,8 @@ function installMixins() {
       const agents = opts.agents == null ? ['claude'] : (Array.isArray(opts.agents) ? opts.agents : [opts.agents]);
       const bad = agents.filter((a) => !['claude', 'agy'].includes(a));
       if (bad.length || !agents.length) throw new Error(`ctx.claude.permission 的 agents 只认 claude / agy（给了「${bad.join('、')}」）`);
-      return ctx.contribute(CLAUDE_SLOT, { kind: 'permission', fn, who: opts.who || 'host', timeout: opts.timeout, agents: [...new Set(agents)] });
+      // userOnly: true = 声明「我会要求用户本人批」：计划模式只问声明过的，别的策略不必白等一趟
+      return ctx.contribute(CLAUDE_SLOT, { kind: 'permission', fn, who: opts.who || 'host', timeout: opts.timeout, agents: [...new Set(agents)], ...(opts.userOnly === true ? { userOnly: true } : {}) });
     },
     // 消息改写：fn({ message, attachments }, turn) 回 { message?, prepend?, append?, attachments?（追加）, dropAttachments?（拿掉）, hint? }
     input: (fn, opts = {}) => { if (typeof fn !== 'function') throw new Error('ctx.claude.input 要一个函数'); checkWho(opts.who); return ctx.contribute(CLAUDE_SLOT, { kind: 'input', fn, who: opts.who || 'host', timeout: opts.timeout }); },

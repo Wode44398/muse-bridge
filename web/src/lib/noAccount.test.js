@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { noAccountView } from './noAccount.js';
 
-const b = (o = {}) => ({ title: '服务器未提供 Claude 账号', message: '可在设置 › Claude › 账号中添加自己的账号，或改用模型服务中的模型。', go: 'add', key: true, ...o });
+const b = (o = {}) => ({ title: '服务器未提供 Claude 账号', message: '可在设置 › Claude Code › 账号中添加自己的账号，或改用模型服务中的模型。', go: 'add', key: true, ...o });
 const look = (v) => [v.title, v.message, v.acts.map((a) => a.label)];
 
 test('还没有自己的账号：只说一句，按钮直接带他去登录；允许填自己的 Key 才给模型中心', () => {

@@ -33,7 +33,7 @@ export function shareInfo(st, admin, dest = DEST) {
   if (st.reason === 'instance') return { canShare: false, note: '这是测试 / 开发实例，不跟反馈中继说话：上报只进本机反馈库。' };
   if (st.reason === 'no-relay') return { canShare: false, note: '这台服务器没配反馈中继（自己编译 / fork 的版本没有这条通道）：上报只进本机反馈库，由管理员处理。' };
   return admin
-    ? { canShare: false, canEnable: true, note: `「把用户反馈同时发给 ${TO}」现在关着。你是管理员：用户明确同意的话，report 带 enableSharing=true 会顺手打开它（之后在设置 › 反馈里随时能关）。` + pub }
+    ? { canShare: false, canEnable: true, note: `「把用户反馈同时发给 ${TO}」现在关着。你是管理员：用户明确同意的话，report 带 enableSharing=true 会顺手打开它（之后在设置 › 服务器 › 反馈里随时能关）。` + pub }
     : { canShare: false, note: `这台服务器的管理员没打开「发给 ${TO}」：上报只进本机反馈库，管理员能看到。` };
 }
 

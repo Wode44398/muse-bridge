@@ -83,7 +83,7 @@ function spawnLimitPlain(ctx, parentSid, maxLiveAll = globalCaps(ctx).maxLive) {
   if (isProjectSession(ctx, parentSid)) {
     if (isPaused(ctx, parentSid)) return { code: 'children', reason: '这个项目已暂停，用户恢复之前不开新讨论串' };
     if (kids.length + launchingKids >= PROJECT_MAX_THREADS) return { code: 'children', reason: `此项目的讨论串已达上限（${PROJECT_MAX_THREADS} 条），请新建项目对话继续` };
-    if (dailyThreadsLeft(ctx) <= 0) return { code: 'children', reason: `今日新建讨论串已达上限（${projectSettings(ctx).daily} 条），可在「设置 › Claude › 项目对话」中调整` };
+    if (dailyThreadsLeft(ctx) <= 0) return { code: 'children', reason: `今日新建讨论串已达上限（${projectSettings(ctx).daily} 条），可在「设置 › Claude Code › 会话 › 项目对话」中调整` };
     const { maxLive } = projectSettings(ctx);
     if (kids.filter((c) => stateOf(ctx, c.id) === 'working').length + launchingKids >= maxLive) return { code: 'live', reason: `此项目运行中的讨论串已达上限（${maxLive} 条），请在其中一条结束后重试` };
   } else {

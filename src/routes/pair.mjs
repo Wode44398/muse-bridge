@@ -343,7 +343,7 @@ export function registerPairRoutes(router, {
     const body = await parse(req);
     const ok = connect.revoke(String(body.id || ''), owner, revokeSession);
     // 过了 10 分钟（票已清掉）：告诉他去哪收回——管理员会话在控制台逐个吊销；账号会话改一次密码，别的设备全部下线
-    if (!ok) return json(res, 409, { error: owner.kind === 'admin' ? '本次配对已无法撤销。请在「服务器管理」的「管理员登录」或「全部成员设备」中吊销该设备。' : '本次配对已无法撤销。请在「设置 › 账户」中修改密码，其他设备上的登录将全部失效。' });
+    if (!ok) return json(res, 409, { error: owner.kind === 'admin' ? '本次配对已无法撤销。请在「设置 › 账户 › 已登录的设备（旧版为『服务器管理 › 用户 › 管理员登录』）」或「全部成员设备」中吊销该设备。' : '本次配对已无法撤销。请在「设置 › 账户」中修改密码，其他设备上的登录将全部失效。' });
     console.log('[pair] connect session revoked by ' + (owner.kind === 'admin' ? 'admin' : owner.user));
     json(res, 200, { ok: true });
   });

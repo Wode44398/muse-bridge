@@ -61,6 +61,7 @@ function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Bridge-Key');
+  res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
   res.setHeader('Access-Control-Max-Age', '86400');
   res.setHeader('Referrer-Policy', 'no-referrer');
 }
@@ -264,6 +265,8 @@ async function runOp(req, res, url, { name, caller, origin }) {
     const err = e instanceof OpError ? e : new OpError('failed', String(e?.message || e));
     if (!(e instanceof OpError)) console.error('[agent-api] ' + name + ' 出错：', e);
     status = err.status; code = err.code;
+    // 慢操作可能已经先回了 200，头改不了：同样的秒数在正文 error.data 里
+    if (!res.headersSent && err.data?.retryAfter) res.setHeader('Retry-After', String(err.data.retryAfter));
     sendJson(res, err.status, errBody(err));
   } finally {
     clearTimeout(grace); clearInterval(hb);

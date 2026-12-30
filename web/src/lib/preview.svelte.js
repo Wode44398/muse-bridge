@@ -41,8 +41,9 @@ function tokenSuffix(sep) { const tok = getToken && getToken(); return tok ? sep
 export function vertexMediaUrl(id, variant) {
   return mediaUrl('/api/vertex/media?id=' + encodeURIComponent(id) + (variant ? '&v=' + variant : '') + tokenSuffix('&'));
 }
-export function codexArtifactUrl(id, filePath, { dl = false, name = '', thumb = '' } = {}) {
-  return (thumb ? mediaUrl : apiUrl)('/api/codex/artifact?path=' + encodeURIComponent(filePath)
+// media=true：给 <img> / <video> / <audio> 的 src 用（走 mediaUrl），缩略图一律算；理由见下面 agyArtifactUrl
+export function codexArtifactUrl(id, filePath, { dl = false, name = '', thumb = '', media = false } = {}) {
+  return (thumb || media ? mediaUrl : apiUrl)('/api/codex/artifact?path=' + encodeURIComponent(filePath)
     + (id ? '&id=' + encodeURIComponent(id) : '')
     + (name ? '&name=' + encodeURIComponent(name) : '')
     + (thumb ? '&thumb=' + encodeURIComponent(thumb) : '')
@@ -63,8 +64,8 @@ export function claudeArtifactUrl(id, filePath, { dl = false, name = '', media =
     + (name ? '&name=' + encodeURIComponent(name) : '')
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));
 }
-export function harnessArtifactUrl(id, filePath, { dl = false } = {}) {
-  return apiUrl('/api/harness/api/sessions/' + encodeURIComponent(id) + '/artifact?path=' + encodeURIComponent(filePath)
+export function harnessArtifactUrl(id, filePath, { dl = false, media = false } = {}) {
+  return (media ? mediaUrl : apiUrl)('/api/harness/api/sessions/' + encodeURIComponent(id) + '/artifact?path=' + encodeURIComponent(filePath)
     + (dl ? '&dl=1' : '') + tokenSuffix('&'));
 }
 // 视频的抽帧衍生档（列表缩略 / 大图标 / 海报）带 &fv=2（服务端忽略）：服务端给 HDR 视频抽帧改成做色调映射后，
@@ -179,6 +180,9 @@ function normalize(raw) {
   if (raw.originRect && Number.isFinite(raw.originRect.w)) out.originRect = raw.originRect;
   if (raw.width > 0 && raw.height > 0) { out.width = raw.width; out.height = raw.height; }
   if (raw.duration > 0) out.duration = raw.duration;
+  // 会话产物（codex / agy / claude）：媒体元素用的地址走媒体线；静态图另有 1280 档，gif 出衍生图会丢动画、svg 是矢量
+  const isMedia = kind === 'image' || kind === 'video' || kind === 'audio';
+  const derive = kind === 'image' && out.ext !== 'gif' && out.ext !== 'svg';
   if (raw.origin === 'vertex') {
     out.url = vertexMediaUrl(raw.id);
     out.lowUrl = vertexMediaUrl(raw.id, 'preview');
@@ -247,23 +251,32 @@ function normalize(raw) {
     }
     out.saveTarget = { origin: 'local', rel: raw.rel };
   } else if (raw.origin === 'codex') {
-    out.url = codexArtifactUrl(raw.id, raw.path, { name });
+    out.url = codexArtifactUrl(raw.id, raw.path, { name, media: isMedia });
     if (kind === 'video') out.poster = codexArtifactUrl(raw.id, raw.path, { thumb: 'grid' });
     out.previewUrl = out.url;
+    if (derive) {
+      out.lowUrl = codexArtifactUrl(raw.id, raw.path, { thumb: 'preview' });
+      out.previewUrl = out.fullRes ? out.url : out.lowUrl;
+      out.thumbUrl = codexArtifactUrl(raw.id, raw.path, { thumb: 'grid' });   // 与对话里的小图同一地址
+    }
     out.downloadHref = codexArtifactUrl(raw.id, raw.path, { dl: true, name });
     out.absPath = raw.path || '';   // 桌面壳原生另存为：本机绝对路径直拷（bridge 三形态都跑在本机）
   } else if (raw.origin === 'agy') {
-    out.url = agyArtifactUrl(raw.id, raw.path, { name });
+    out.url = agyArtifactUrl(raw.id, raw.path, { name, media: isMedia });
     out.previewUrl = out.url;
     out.downloadHref = agyArtifactUrl(raw.id, raw.path, { dl: true, name });
     out.absPath = raw.path || '';
   } else if (raw.origin === 'claude') {
-    out.url = claudeArtifactUrl(raw.id, raw.path, { name });
+    out.url = claudeArtifactUrl(raw.id, raw.path, { name, media: isMedia });
     out.previewUrl = out.url;
+    if (derive) {
+      out.lowUrl = claudeArtifactUrl(raw.id, raw.path, { media: true }) + '&thumb=preview';
+      out.previewUrl = out.fullRes ? out.url : out.lowUrl;
+    }
     out.downloadHref = claudeArtifactUrl(raw.id, raw.path, { dl: true, name });
     out.absPath = raw.path || '';
   } else if (raw.origin === 'harness') {
-    out.url = harnessArtifactUrl(raw.id, raw.path);
+    out.url = harnessArtifactUrl(raw.id, raw.path, { media: isMedia });
     out.previewUrl = out.url;
     out.downloadHref = harnessArtifactUrl(raw.id, raw.path, { dl: true });
     out.absPath = raw.path || '';
@@ -271,7 +284,6 @@ function normalize(raw) {
     // 聊天里上传的附件（本人 uploads 目录）：服务端 Range 流式 + 图片 320/1280 衍生档（gif 衍生会丢动画，走原图）
     const q = (extra, media) => (media ? mediaUrl : apiUrl)('/api/upload/raw?name=' + encodeURIComponent(raw.file) + extra + tokenSuffix('&'));
     out.url = q('', kind === 'image' || kind === 'video' || kind === 'audio');
-    const derive = kind === 'image' && out.ext !== 'gif' && out.ext !== 'svg';
     if (derive) out.lowUrl = q('&thumb=preview', true);
     out.previewUrl = derive && !out.fullRes ? out.lowUrl : out.url;
     out.thumbUrl = derive ? q('&thumb=1', true) : null;

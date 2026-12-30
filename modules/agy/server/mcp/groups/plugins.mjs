@@ -8,13 +8,14 @@
 import { createHash } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { kernel } from '@bridge/core/plugins/state.mjs';
-import { agentContributions, shapeOf, withDefaults, toResult, CARD_MARK } from '@bridge/core/plugins/claude-tools.mjs';
+import { CLAUDE_SLOT, agentContributions, shapeOf, withDefaults, toResult, CARD_MARK } from '@bridge/core/plugins/claude-tools.mjs';
 import { setReadOnlyTools } from '../auto-allow.mjs';
 
 const PREFIX = 'plugin_';
 const nameOf = (owner, name) => (PREFIX + `${owner}_${name}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/_+/g, '_')).slice(0, 60).replace(/_+$/, '');
 
-const turnOf = (ctx, gen) => ({ kind: 'chat', agent: 'agy', ctx, snap: null, sessionId: gen?.sessionId || null, cwd: gen?.cwd || '', getGen: () => gen || null });
+// 没人看着的轮带上是哪个插件发起的：别的插件写的 when: (t) => t.kind === 'chat'（只在有人的对话里给）才挡得住
+const turnOf = (ctx, gen) => ({ ...(gen?.unattended ? { kind: 'plugin', plugin: gen.plugin || '' } : { kind: 'chat' }), agent: 'agy', ctx, snap: null, sessionId: gen?.sessionId || null, cwd: gen?.cwd || '', getGen: () => gen || null });
 
 function entries(ctx, gen) {
   const { tools } = agentContributions('agy', turnOf(ctx, gen));
@@ -27,6 +28,18 @@ function entries(ctx, gen) {
     out.push({ name, owner, spec });
   }
   return out;
+}
+
+// 免审批名单：登记给 agy 的全部只读工具，不看这一轮的 when——名单是全局一份，按某一轮筛过再登记，别的会话就会多出审批。
+// 撞名时每一个都是只读才算，归属对不上的不记归属
+function readOnlyTools() {
+  const byName = new Map();
+  for (const { item, owner } of kernel.started ? kernel.slot(CLAUDE_SLOT).entries() : []) {
+    if (item.kind !== 'tool' || !Array.isArray(item.spec?.agents) || !item.spec.agents.includes('agy')) continue;
+    const name = nameOf(owner, String(item.spec.name || '')), had = byName.get(name);
+    byName.set(name, { read: item.spec.access === 'read' && had?.read !== false, owner: had && had.owner !== owner ? '' : owner });
+  }
+  return [...byName].filter(([, x]) => x.read).map(([name, x]) => [name, x.owner]);
 }
 
 /**
@@ -52,7 +65,7 @@ export function pluginPromptSig(ctx) {
 export function makeAgyPluginsMcp({ ctx, getGen }) {
   const gen = getGen && getGen();
   const list = entries(ctx, gen);
-  setReadOnlyTools('plugins', list.filter((x) => x.spec.access === 'read').map((x) => x.name));
+  setReadOnlyTools('plugins', readOnlyTools());
   const server = new McpServer({ name: 'agy-plugins', version: '1.0.0' }, { capabilities: { tools: {} } });
   for (const { name, owner, spec } of list) {
     server.registerTool(name, {

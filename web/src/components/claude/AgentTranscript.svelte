@@ -23,8 +23,9 @@
   import { onMdClick } from '../../lib/linkNav.js';
   import { toolTaskStatus } from '../../lib/taskModel.js';
   import { mcpDisplayName, fmtCompact, fmtDurPanel } from '../../lib/toolVerbs.js';
-  import { cp, ensureCustomModels, agentModelName, agentEffortName } from '../../lib/claudeProviders.svelte.js';
-  import { mergeEntries } from '../../lib/agentTranscript.js';
+  import { cp, isCustomModel, ensureCustomModels, agentModelParts, agentModelTip, agentAutoTier, agentEffortName } from '../../lib/claudeProviders.svelte.js';
+  import ModelName from './ModelName.svelte';
+  import { agentEnding, mergeEntries, dropEchoedError, withFinal } from '../../lib/agentTranscript.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import { t } from '../../lib/i18n.js';
   import { agentTps, fmtTps } from '../../lib/tokRate.js';
@@ -57,7 +58,7 @@
   const liveEntries = $derived(!isWf && task && Array.isArray(task.entries) ? task.entries : []);
 
   // —— 磁盘转录（懒同步）——
-  const EMPTY = { key: '', state: 'idle', entries: [], model: '', effort: '', prompt: '', offset: 0 };
+  const EMPTY = { key: '', state: 'idle', entries: [], model: '', servedModel: '', effort: '', prompt: '', offset: 0 };
   let fetched = $state(EMPTY);
   let reqSeq = 0, inflight = false;
   const fkey = $derived(agentId && session.id ? session.id + ':' + agentId : '');
@@ -82,15 +83,17 @@
         // 增量：没新行就什么都不换（免得列表白重渲染、滚动位置跳）
         const more = Array.isArray(r.entries) ? r.entries : [];
         const nextModel = cur.model || r.model || '';
+        const nextServed = cur.servedModel || r.servedModel || '';
         const nextEffort = cur.effort || r.effort || '';
-        if (more.length) fetched = { ...cur, entries: mergeEntries(cur.entries, more), model: nextModel, effort: nextEffort, offset };
-        else if (offset !== cur.offset || nextModel !== cur.model || nextEffort !== cur.effort) fetched = { ...cur, model: nextModel, effort: nextEffort, offset };
+        if (more.length) fetched = { ...cur, entries: mergeEntries(cur.entries, more), model: nextModel, servedModel: nextServed, effort: nextEffort, offset };
+        else if (offset !== cur.offset || nextModel !== cur.model || nextServed !== cur.servedModel || nextEffort !== cur.effort) fetched = { ...cur, model: nextModel, servedModel: nextServed, effort: nextEffort, offset };
         return;
       }
       fetched = {
         key, state: 'ok',
         entries: Array.isArray(r && r.entries) ? r.entries : [],
         model: (r && (r.model || (r.meta && r.meta.model))) || '',
+        servedModel: (r && r.servedModel) || '',
         effort: (r && (r.effort || (r.meta && r.meta.effort))) || '',
         prompt: (r && r.prompt) || '',
         offset,
@@ -127,9 +130,12 @@
     if (fxModel && !/^(?:default|inherit)$/i.test(fxModel)) return fxModel;
     return taskModel && !/^(?:default|inherit)$/i.test(taskModel) ? taskModel : '';
   });
-  const servedModel = $derived(isWf ? (agent.servedModel || fxModel) : fxModel);
-  $effect(() => { if (!cp.modelsReady && (String(model || '').startsWith('custom:') || String(servedModel || '').startsWith('custom:'))) ensureCustomModels(); });
-  const modelText = $derived(model ? agentModelName(model, servedModel) : '');
+  // fx.model 在还没答话时是请求里写的名字，不能当成实际型号去比对；auto:<档> 没点名具体型号，拿它显示没有误导
+  const servedModel = $derived((isWf ? agent.servedModel : task && task.servedModel) || (fx && fx.servedModel) || (agentAutoTier(model) ? fxModel : ''));
+  $effect(() => { if (!cp.modelsReady && (isCustomModel(model) || isCustomModel(servedModel))) ensureCustomModels(); });
+  const modelParts = $derived(agentModelParts(model, servedModel));
+  // 失败、又没有任何回答：名字只表示点名的是它
+  const unserved = $derived(status === 'failed' && !servedModel && !(isWf ? agent.tokens : task && task.usage && task.usage.tokens));
   const effort = $derived(isWf ? (agent.effort || (fx ? fx.effort : '')) : (task ? (task.effort || (fx ? fx.effort : '')) : ''));
   const effortText = $derived(effort ? agentEffortName(effort) : '');
   const diskPrompt = $derived(fx && fx.state === 'ok' ? fx.prompt : '');
@@ -168,25 +174,11 @@
   }
 
   // 最终回复：Agent = task.result（历史同步 Agent 的 tool_result）或完成通知的 summary；工作流 agent = resultPreview。
-  // 官方 Sr：若转录最后一段正文是它的前缀就替换、它是最后一段的前缀（截断版）就不重复。
-  const finalText = $derived.by(() => {
-    if (isWf) return agent.state === 'done' ? String(agent.resultPreview || '').trim() : '';
-    if (!task) return '';
-    return String(task.result || (status === 'completed' ? task.summary : '') || '').trim();
-  });
-  const shown = $derived.by(() => {
-    const list = entries.slice();
-    if (!finalText) return list;
-    const last = list[list.length - 1];
-    if (last && last.kind === 'text') {
-      const lt = String(last.text || '').trim();
-      if (lt.startsWith(finalText.replace(/…$/, ''))) return list;
-      if (finalText.startsWith(lt)) { list[list.length - 1] = { kind: 'text', text: finalText }; return list; }
-    }
-    list.push({ kind: 'text', text: finalText });
-    return list;
-  });
-  const errorText = $derived(isWf ? String(agent.error || '') : (task && status === 'failed' ? String(task.error || '') : ''));
+  const ending = $derived(isWf
+    ? { error: String(agent.error || ''), final: agent.state === 'done' ? String(agent.resultPreview || '').trim() : '' }
+    : agentEnding(task && { status, result: task.result, summary: task.summary, error: task.error }));
+  const errorText = $derived(ending.error);
+  const shown = $derived(withFinal(dropEchoedError(entries, errorText), ending.final));
   const noResultText = $derived(status === 'failed' ? 'No result — task failed' : status === 'stopped' ? 'No result — task stopped' : 'No result — task ended');
   // 运行中那一行：工作流 agent 的 progress 帧自带「最近一次工具」（lastToolName/lastToolSummary），不用等磁盘
   const liveLine = $derived.by(() => {
@@ -244,7 +236,7 @@
 </script>
 
 <div class="tr" bind:this={rootEl}>
-  {#if modelText || effortText}<p class="tr-model">Model {#if modelText}<span class="t7">{modelText}</span>{/if}{#if modelText && effortText}&nbsp;·&nbsp;{/if}{#if effortText}<span class="t7">{effortText}</span>{/if}</p>{/if}
+  {#if modelParts.name || effortText}<p class="tr-model" title={agentModelTip(model, servedModel, { failed: unserved }) || undefined}>Model {#if modelParts.name}<span class="t7"><ModelName {...modelParts} dim={unserved} wrap /></span>{/if}{#if modelParts.name && effortText}&nbsp;·&nbsp;{/if}{#if effortText}<span class="t7">{effortText}</span>{/if}</p>{/if}
   {#if prompt}
     <section class="pv" aria-label={t('提示词')}>
       <div class="pv-head">
@@ -283,7 +275,7 @@
     <div class="tr-star" role="status">{#if prefs.claudeMark === 'classic'}<ClaudeLogo anim="thinking" size={18} />{:else if prefs.claudeMark === 'sprite'}<ClaudeSpriteMark phase={status === 'pending' ? 'pending' : 'working'} box={18} />{:else}<ClaudeWorkingMark standalone size={18} activity={status === 'pending' ? 'default' : isWf && agent.lastToolName ? toolActivity(agent.lastToolName, null, true) : 'think'} />{/if}<span class="tr-live">{liveLine}</span></div>
   {:else if fx && fx.state === 'loading'}
     <div class="tr-note">Loading transcript…</div>
-  {:else if !shown.length}
+  {:else if !shown.length && !errorText}
     <!-- 官方 DH：有 prompt 却没正文/结果 → "No result — task {failed|stopped|ended}"；什么都没有（含转录 404）→ 空态 "No activity yet" -->
     <div class="tr-note">{(fx && fx.state === 'none') || !prompt ? 'No activity yet' : noResultText}</div>
   {/if}

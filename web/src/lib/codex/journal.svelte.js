@@ -61,7 +61,7 @@ export function visit(row) {
 
 export function preview(files, index, e) {
   const rect = e.currentTarget.getBoundingClientRect();
-  const items = files.map(({ sid, file }) => ({ origin:'codex', id:sid, path:file.path, name:file.name, kind:file.kind || kindOf(file.name) }));
+  const items = files.map(({ sid, file }) => ({ origin:'codex', id:sid, path:file.path, name:file.name, kind:file.kind && file.kind !== 'file' ? file.kind : kindOf(file.name) })); // 服务端认不出的一律记 'file'，那就按文件名再认一次（epub）
   items[index].originRect = { x: rect.left, y: rect.top, w: rect.width, h: rect.height };
   openPreview(items, index);
 }

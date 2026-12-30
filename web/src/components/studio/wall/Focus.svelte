@@ -7,8 +7,9 @@
   import { t, tc, tr } from '../../../lib/i18n.js';
   import { layout } from '../../../lib/layout.svelte.js';
   import { openPreview, previewIsOpen, vertexAssetItem as vxItem } from '../../../lib/preview.svelte.js';
-  import { studio, mediaSrc, closeFocus, rerun, continueActions, modelLabelOf, isActive, jobTiming, jobStateText } from '../../../modules/studio/media.svelte.js';
+  import { studio, mediaSrc, assetDragSrc, closeFocus, rerun, continueActions, modelLabelOf, isActive, jobTiming, jobStateText } from '../../../modules/studio/media.svelte.js';
   import { layerCount } from '../../../modules/studio/layers.js';
+  import { saveInPage } from '../../../lib/save.js';
   import { showToast } from '../../../lib/toast.svelte.js';
   import { edgeFade } from '../../../modules/studio/edge.js';
   import { heal } from '../../../modules/studio/heal.js';
@@ -183,6 +184,7 @@
   const pending = $derived(studio.focus?.pendingId && studio.focus.asset.id === shown?.id ? studio.jobs.find((j) => j.id === studio.focus.pendingId) : null);
   const conts = $derived(shown ? continueActions(shown) : []);
   function download() {
+    if (saveInPage(assetDragSrc(shown))) return;
     const el = document.createElement('a');
     el.href = mediaSrc(shown); el.download = String(shown.prompt || 'studio').slice(0, 40);
     document.body.appendChild(el); el.click(); el.remove();
@@ -231,7 +233,7 @@
           <div class="sf-meta mono">{#each bits as b, i (i)}<span>{b}</span>{/each}</div>
           {#if pending}
             <div class="sf-meta" role="status"><span>{jobStateText(pending)}</span>
-              {#if isActive(pending)}<span>{jobTiming(pending)}</span>{:else if pending.error}<span>{tr(pending.error)}</span>{/if}
+              {#if isActive(pending)}{#if jobTiming(pending)}<span>{jobTiming(pending)}</span>{/if}{:else if pending.error}<span>{tr(pending.error)}</span>{/if}
             </div>
           {/if}
           <div class="sf-acts">

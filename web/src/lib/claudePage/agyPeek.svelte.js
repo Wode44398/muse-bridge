@@ -80,7 +80,8 @@ async function load(my, { quiet = false } = {}) {
     const sid = agyPeek.sid;
     const [act, detail] = await Promise.all([
       api.get('/api/agy/active?session=' + encodeURIComponent(sid)).catch(() => null),
-      api.get('/api/agy/session/' + encodeURIComponent(sid) + (agyPeek.cwd ? '?cwd=' + encodeURIComponent(agyPeek.cwd) : '')).catch((e) => {
+      // 速览只看最近的往来，不拉整条会话
+      api.get('/api/agy/session/' + encodeURIComponent(sid) + '?limit=80' + (agyPeek.cwd ? '&cwd=' + encodeURIComponent(agyPeek.cwd) : '')).catch((e) => {
         // 旧服务端对在跑的会话回 409：没有历史，只挂直播
         if (e?.status === 409) return null;
         throw e;

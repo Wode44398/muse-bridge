@@ -29,7 +29,7 @@ bridge 自己画界面——网页、桌面、手机 App 一个样，手机 App 
 
 ## 装上试试
 
-- **本机开发**（改完点「重新加载」即生效）：设置 › 扩展 › 功能扩展 › 添加 › 本机目录，填这个目录的绝对路径。
+- **本机开发**（改完点「重新加载」即生效）：设置 › 管理插件 › 登记本机目录，填这个目录的绝对路径。
 - **从它起步**：让 bridge 里的 Claude 调 plugins.scaffold（from 填 hello-view），或者命令行 `npm run plugin:new -- my-app --from hello-view`；
   要一个更干净的起点用模板：template 填 app-view（命令行 `--template app-view`）。
 - 装好后回主页就能看到「记一笔」。也可以让 bridge 里的 Claude 用 ui.open 的 app 参数（hello-view:ledger）直接带你过去。

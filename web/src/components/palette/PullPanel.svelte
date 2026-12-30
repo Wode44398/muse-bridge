@@ -452,6 +452,7 @@
   function oninput(e) { m.setText(e.currentTarget.value); if (e.currentTarget.value !== m.text) e.currentTarget.value = m.text; }
   function onkey(e) {
     if (m.leaving) { if (e.key === 'Escape') m.close(); if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); } return; }   // 正等着那一页：只认叫停
+    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }   // 同 Palette.svelte：按住不放只算一下
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); pickedEl = elOf(m.hi); m.origin = () => pickedEl; mutate(() => m.enter(e.ctrlKey || e.metaKey)); return; }
     if (m.key(e)) { e.preventDefault(); e.stopPropagation(); }
   }

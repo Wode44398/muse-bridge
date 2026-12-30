@@ -1,11 +1,15 @@
 <script>
   // 开口仪表弹层的下半：上下文窗口（仪表中间的数字）+ 当前所选模型所属分组的额度桶（周限 = 环的填充段、
   // 5 小时 = 指示点；这两行标题前各带一枚小图例，对得上仪表上的哪一笔；选 Gemini 不显 Claude 限额，反之同理，外接模型不显）。
-  // 上半是运行模式五档（ModelSheet kind=mode），这里只出数据、不放按钮。
+  // 还没发第一条消息时占用条上是预计值；条上的竖条是自动压缩点，主机账号可以拖（lib/agy/context.svelte.js）。
+  // 上半是运行模式五档（ModelSheet kind=mode），这里不放按钮。
   import { agy, fallbackAgyCaps, refreshAgyQuota } from '../../lib/agy/store.svelte.js';
   import { groupModels } from '../../lib/agy/logic.js';
   import { agyContextPct, quotaGroupOfModel, quotaBuckets, gaugeQuota, fmtTokens, fmtResetIn, usageLevel } from '../../lib/agy/usage.js';
   import { agyAccLabel, agyPlanPill } from '../../lib/agy/pool-logic.js';
+  import { compactPref, loadCompactPref, refreshDraftContext, saveCompactPref, shownContext } from '../../lib/agy/context.svelte.js';
+  import { compactHint, knobView, lowestAt } from '../../lib/compactPoint.js';
+  import CompactKnob from '../CompactKnob.svelte';
   import { t } from '../../lib/i18n.js';
 
   const activeModelId = $derived.by(() => {
@@ -13,7 +17,14 @@
     return agy.model || groupModels(agy.configOptions, fb.models).current;
   });
   const targetGroup = $derived(quotaGroupOfModel(activeModelId));
-  const ctxPct = $derived(agyContextPct(agy.contextUsage));
+  const ctx = $derived(shownContext());
+  const ctxPct = $derived(agyContextPct(ctx));
+  let drag = $state(null);
+  const basis = $derived(ctx?.size ? { max: ctx.size, at: ctx.size, on: true } : null);
+  const knob = $derived(knobView(basis, compactPref.frac, drag, lowestAt(basis?.max || 0)));
+  const hint = $derived(compactHint(basis, knob, { used: ctx?.used, dragging: drag != null, fresh: !!ctx?.draft }));
+  // 弹层打开时挂载：新对话取预计占用（换目标、型号、预设时跟着重取），已有对话只取压缩点
+  $effect(() => { if (agy.sessionId) loadCompactPref(); else refreshDraftContext(true); });
   const buckets = $derived(quotaBuckets(agy.quota, activeModelId));
   const gq = $derived(gaugeQuota(agy.quota, activeModelId));
   const acct = $derived(agy.quota?.account || null);
@@ -36,14 +47,18 @@
     <div class="us-head">
       <span class="us-name">{t('上下文窗口')}</span>
       {#if ctxPct != null}
-        <span class="us-val {usageLevel(ctxPct)}">{ctxPct}%</span>
+        <span class="us-val {usageLevel(ctxPct)}">{ctx.draft ? t('预计 {v}', { v: ctxPct + '%' }) : ctxPct + '%'}</span>
       {/if}
     </div>
     {#if ctxPct != null}
-      <div class="us-bar {usageLevel(ctxPct)}"><span style:width="{Math.max(ctxPct, 1.5)}%"></span></div>
-      <div class="us-sub">{fmtTokens(agy.contextUsage.used)} / {fmtTokens(agy.contextUsage.size)} tokens</div>
+      <div class="us-meter">
+        <div class="us-bar {usageLevel(ctxPct)}"><span style:width="{Math.max(ctxPct, 1.5)}%"></span></div>
+        {#if knob.on && compactPref.can}<CompactKnob view={knob} dragging={drag != null} ondrag={(f) => (drag = f)} oncommit={(f) => { drag = null; saveCompactPref(f); }} />{/if}
+      </div>
+      <div class="us-sub">{fmtTokens(ctx.used)} / {fmtTokens(ctx.size)} tokens</div>
+      {#if hint}<div class="us-sub">{hint}</div>{/if}
     {:else}
-      <div class="us-sub">{t('发送消息后显示')}</div>
+      <div class="us-sub">{t('暂时无法获取上下文占用。')}</div>
     {/if}
   </div>
 
@@ -142,6 +157,9 @@
   .us-row { margin-top: 6px; }
   .us-reset { color: var(--ag-on-faint); margin-left: 2px; }
   .us-sec > .us-head + .us-bar { margin-top: 7px; }
+  /* 压缩点滑块压在条上，上下多留一点给手柄 */
+  .us-meter { position: relative; margin: 10px 0 8px; --ck-bar: 4px; --ck-card: var(--ag-pop-bg); --ck-dim: var(--ag-on-faint); --ck-on: var(--ag-on); }
+  .us-meter .us-bar { margin-top: 0; }
   .us-bar {
     height: 4px;
     border-radius: 2px;

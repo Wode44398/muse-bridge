@@ -34,7 +34,7 @@
   import { relTime } from '../../lib/format.js';
   import { t } from '../../lib/i18n.js';
   import {
-    GOAL_MAX, normGoal, goalProblem, isVacant, strictState, canHandover, handoverCandidates, memberState, byName, sortSuggestions, groupErrorText,
+    GOAL_MAX, clipTitle, normGoal, goalProblem, isVacant, strictState, canHandover, handoverCandidates, memberState, byName, sortSuggestions, groupErrorText,
   } from './sheetsCore.js';
 
   let { group: gid = '', page: startPage = 'main', to = '', dark = false, onclose } = $props();
@@ -161,7 +161,7 @@
   }
   async function archive() {
     if (busy || !G) return;
-    const ok = await uiConfirm(t('归档工作组「{goal}」？', { goal: G.goal || '' }), {
+    const ok = await uiConfirm(t('归档工作组「{goal}」？', { goal: clipTitle(G.goal, 60) }), {
       detail: t('归档后不再显示在主页，组内会话保留。'), okLabel: t('归档'), danger: true,
     });
     if (!ok) return;
@@ -218,10 +218,14 @@
     {:else}
       <p class="ghead">{t('目标')}</p>
       <div class="gp-goal">
-        <TextField value={goalShown} multiline rows={3} maxlength={GOAL_MAX} readonly={busy === 'goal'} aria-label={t('目标')}
+        <TextField value={goalShown} multiline rows={3} readonly={busy === 'goal'} aria-label={t('目标')}
           oninput={(e) => { edited = e.currentTarget.value; if (err && err.at === 'goal') err = null; }} />
       </div>
-      {@render errAt('goal')}
+      {#if goalProblem(goalShown) === 'long'}
+        <p class="gfoot err" role="alert">{t('目标需为 1–{n} 字', { n: GOAL_MAX })}</p>
+      {:else}
+        {@render errAt('goal')}
+      {/if}
 
       <p class="ghead">{t('规划者')}</p>
       <div class="ig">

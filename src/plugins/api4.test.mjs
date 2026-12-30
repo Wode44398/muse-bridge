@@ -153,6 +153,184 @@ test('审批策略：第一个表态的说了算；没表态回 null；who 过�
   await kernel.setEnabled(id, false);
 });
 
+test('审批策略合并：第一个表态的定结果，之后只认「要用户本人批」；先拒的立即返回', async () => {
+  const asked = [];
+  let plan = [];
+  const id = await addPlugin((ctx) => {
+    for (const i of [0, 1, 2]) ctx.claude.permission(() => { asked.push(i); return plan[i]; }, { userOnly: true });
+  });
+  const run = async (...p) => { plan = p; asked.length = 0; return CT.pluginPermission(turnOf(HOST), { tool: 'Bash', input: { command: 'a' } }); };
+  const uo = { ask: true, message: '本人来', userOnly: true };
+  let r = await run('allow', uo);
+  assert.deepEqual([r.behavior, r.userOnly, r.message], ['ask', true, '本人来'], '先放行也压不过 userOnly');
+  r = await run('ask', undefined, uo);
+  assert.deepEqual([r.behavior, r.userOnly], ['ask', true]);
+  r = await run({ allow: true, input: { command: 'b' } }, 'ask', 'deny');
+  assert.deepEqual([r.behavior, r.updatedInput], ['allow', { command: 'b' }], '后来的普通 ask 与 deny 不改结果');
+  r = await run({ ask: true, message: '一' }, 'allow', 'deny');
+  assert.deepEqual([r.behavior, r.message, 'userOnly' in r], ['ask', '一', false]);
+  r = await run('deny', uo);
+  assert.equal(r.behavior, 'deny');
+  assert.deepEqual(asked, [0], '先拒就不再往下问');
+  r = await run(uo, 'deny');
+  assert.equal(r.userOnly, true);
+  assert.deepEqual(asked, [0], '已经是最严的一档');
+  r = await run({ behavior: 'allow', userOnly: true }, { deny: true, userOnly: true });
+  assert.deepEqual([r.behavior, 'userOnly' in r], ['allow', false], 'userOnly 只配 ask');
+  r = await run({ ask: true, userOnly: 'yes' });
+  assert.equal('userOnly' in r, false, '只认布尔 true');
+  assert.equal(await run(undefined, undefined, undefined), null);
+  await kernel.setEnabled(id, false);
+});
+
+test('审批策略 · 计划模式：只问声明过 userOnly 的，先拒的压不过「要用户本人批」；别的回值不算', async () => {
+  const asked = [];
+  let slow = 0;
+  const plain = await addPlugin((ctx) => {
+    ctx.claude.permission(async () => { asked.push('plain'); if (slow) await sleep(slow); return 'deny'; });
+  });
+  let first, second;
+  const strict = await addPlugin((ctx) => {
+    ctx.claude.permission(() => { asked.push('a'); return first; }, { userOnly: true });
+    ctx.claude.permission(() => { asked.push('b'); return second; }, { userOnly: true });
+  });
+  const uo = { ask: true, message: '本人来', userOnly: true };
+  const run = (planMode) => { asked.length = 0; return CT.pluginPermission(turnOf(HOST), { tool: 'Write', input: {}, planMode }); };
+  for (const v of ['deny', 'allow', 'ask', undefined]) {
+    first = v; second = uo;
+    const r = await run(true);
+    assert.deepEqual([r?.behavior, r?.userOnly, r?.message], ['ask', true, '本人来'], String(v));
+    assert.deepEqual(asked, ['a', 'b'], '没声明的策略不问');
+    second = undefined;
+    assert.equal(await run(true), null, `${v} 在计划模式里不算表态`);
+  }
+  slow = 1500;
+  await kernel.setEnabled(strict, false);
+  const t0 = Date.now();
+  assert.equal(await run(true), null);
+  assert.ok(Date.now() - t0 < 500, '不等没声明的慢策略');
+  assert.deepEqual(asked, []);
+  slow = 0;
+  assert.equal((await run(false)).behavior, 'deny', '平常模式照问');
+  await kernel.setEnabled(plain, false);
+});
+
+test('审批策略 × Claude 一轮真接的闸门 × 计划模式：先登记的回 deny，后面的 userOnly 仍然生效，助手答不了；普通策略不拖慢出卡', async () => {
+  const { armPermGate } = await import('../agents/claude/permission.mjs');
+  const Q = await import('../runtime/questions.mjs');
+  let hit = 0;
+  let strictOn = true;
+  const id = await addPlugin((ctx) => {
+    ctx.claude.permission(async () => { hit++; await sleep(1500); return 'allow'; });
+    ctx.claude.permission(() => 'deny', { userOnly: true });
+    ctx.claude.permission(() => (strictOn ? { ask: true, message: '涉及客户资料', userOnly: true } : undefined), { userOnly: true });
+  });
+  const card = async () => {
+    const events = [];
+    const run = { plan: { ctx: HOST }, gen: { sessionId: 's-plan' }, runPermMode: 'plan', send: (e) => events.push(e) };
+    armPermGate(run);
+    const t0 = Date.now();
+    const p = run.permGate.canUseTool('Write', { file_path: 'a.txt', content: 'x' }, { signal: new AbortController().signal, toolUseID: 'tu', decisionReason: 'plan mode', decisionReasonType: 'mode' });
+    let req;
+    while (!(req = events.find((e) => e.type === 'perm_request'))) { assert.ok(Date.now() - t0 < 1000, '卡没有及时出来'); await sleep(5); }
+    const locked = Q.pendingQuestions.get(req.qid).userOnly === true;
+    Q.pendingQuestions.get(req.qid).settle({ decision: 'once' });
+    await p;
+    return { req, locked };
+  };
+  let r = await card();
+  assert.deepEqual([r.req.planMode, r.req.userOnly, r.req.canAlways, r.locked], [true, true, false, true]);
+  strictOn = false;
+  r = await card();
+  assert.deepEqual([r.req.planMode, 'userOnly' in r.req, r.locked], [true, false, false]);
+  assert.equal(hit, 0, '普通策略在计划模式里一次都不问');
+  await kernel.setEnabled(id, false);
+});
+
+test('审批策略：前面已经表态，只接着问声明过 userOnly 的——没声明的（可能正转去别处等人点）不再等', async () => {
+  const asked = [];
+  let first, own;
+  const reg = { agents: ['claude', 'agy'] };
+  const id = await addPlugin((ctx) => {
+    ctx.claude.permission(() => { asked.push('first'); return first; }, reg);
+    ctx.claude.permission(() => { asked.push('slow'); return first ? new Promise(() => {}) : 'deny'; }, reg);
+    ctx.claude.permission(() => { asked.push('own'); return own; }, { ...reg, userOnly: true });
+  });
+  const claude = () => CT.pluginPermission(turnOf(HOST), { tool: 'Bash', input: {} });
+  const agy = () => CT.agyPluginPermission(turnOf(HOST), { tool: 'run_command', input: {} });
+  for (const run of [claude, agy]) {
+    for (const v of ['allow', 'ask']) {
+      first = v; own = undefined; asked.length = 0;
+      assert.equal((await run()).behavior, v);
+      assert.deepEqual(asked, ['first', 'own']);
+      own = { ask: true, userOnly: true };
+      assert.equal((await run()).userOnly, true, '先表态的压不过「要用户本人批」');
+    }
+    first = undefined; asked.length = 0;
+    assert.equal((await run()).behavior, 'deny');
+    assert.deepEqual(asked, ['first', 'slow'], '前面没人表态时照旧逐个问');
+  }
+  await kernel.setEnabled(id, false);
+});
+
+test('审批策略 × 设置里关着「敏感操作须本人批准」：不区分——userOnly 当普通 ask、第一个表态的定结果、计划模式不来问', async () => {
+  const { setClaudeSettings } = await import('../runtime/claude-settings.mjs');
+  const open = { ...HOST, dataDir: mkdtempSync(path.join(tmp, 'sw-')) };
+  setClaudeSettings(open, { userOnlyCards: false });
+  const asked = [];
+  let plan = [];
+  const id = await addPlugin((ctx) => {
+    for (const i of [0, 1]) ctx.claude.permission(() => { asked.push(i); return plan[i]; }, { agents: ['claude', 'agy'], userOnly: true });
+  });
+  const uo = { ask: true, message: '本人来', userOnly: true };
+  for (const run of [(x) => CT.pluginPermission(turnOf(open), { tool: 'Bash', input: {}, ...x }), () => CT.agyPluginPermission(turnOf(open), { tool: 'run_command', input: {} })]) {
+    plan = [uo]; asked.length = 0;
+    const r = await run();
+    assert.deepEqual([r.behavior, r.message, 'userOnly' in r, asked], ['ask', '本人来', false, [0]]);
+    plan = ['allow', uo];
+    assert.equal((await run()).behavior, 'allow');
+  }
+  asked.length = 0;
+  assert.equal(await CT.pluginPermission(turnOf(open), { tool: 'Bash', input: {}, planMode: true }), null);
+  assert.deepEqual(asked, []);
+  await kernel.setEnabled(id, false);
+});
+
+test('审批策略：没声明 userOnly 却回了它，平常模式照样生效并提醒一次作者；声明写错类型不算', async () => {
+  const warned = [];
+  const id = await addPlugin((ctx) => {
+    ctx.warn = (m) => warned.push(m);
+    ctx.claude.permission(() => ({ ask: true, userOnly: true }));
+    ctx.claude.permission(() => ({ ask: true, userOnly: true }), { userOnly: 'yes' });
+  });
+  const old = console.error, oldWarn = console.warn;
+  console.error = (...a) => warned.push(a.join(' ')); console.warn = (...a) => warned.push(a.join(' '));
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await CT.pluginPermission(turnOf(HOST), { tool: 'Bash', input: {} })).userOnly, true);
+    assert.equal(await CT.pluginPermission(turnOf(HOST), { tool: 'Bash', input: {}, planMode: true }), null);
+  } finally { console.error = old; console.warn = oldWarn; }
+  assert.equal(warned.filter((m) => /userOnly: true/.test(m)).length, 1);
+  await kernel.setEnabled(id, false);
+});
+
+test('审批策略：用户停止之后不再问后面的策略，按取消收', async () => {
+  const asked = [];
+  const ac = new AbortController();
+  const id = await addPlugin((ctx) => {
+    ctx.claude.permission(async () => { asked.push(1); await sleep(300); return 'allow'; });
+    ctx.claude.permission(async () => { asked.push(2); await sleep(300); return 'allow'; });
+  });
+  setTimeout(() => ac.abort(), 30);
+  const t0 = Date.now();
+  const r = await CT.pluginPermission(turnOf(HOST), { tool: 'Bash', input: {}, signal: ac.signal });
+  assert.ok(Date.now() - t0 < 250);
+  assert.deepEqual(asked, [1]);
+  assert.equal(r.behavior, 'deny');
+  assert.equal((await CT.pluginPermission(turnOf(HOST), { tool: 'Bash', input: {}, signal: ac.signal })).behavior, 'deny');
+  assert.deepEqual(asked, [1], '已经停了就一条都不问');
+  await kernel.setEnabled(id, false);
+});
+
 test('消息改写：依次叠、附件追加；每轮参数：合并、坏 env 跳过、子 agent 校验', async () => {
   const id = await addPlugin((ctx) => {
     ctx.claude.input(({ message }) => ({ message: message.replace('机密', '***') }));

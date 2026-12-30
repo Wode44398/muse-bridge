@@ -9,7 +9,8 @@
 // for inputs the CLI's card-answer admitter would refuse (and for cancel/timeout).
 
 import { readBody } from './body.mjs';
-import { contextFor, INTERNAL_IDENTITY } from './identity.mjs';
+import { contextFor } from './identity.mjs';
+import { assistantCaller, refuseUserOnly } from './user-only.mjs';
 import { claudeSetting } from './claude-settings.mjs';
 
 // 「Claude 提问无人回答时」（设置 questionTimeout，2026-10-20）：多久没人答就让 Claude 自己接着做
@@ -86,7 +87,8 @@ export function pendingFor(sid, key) {
 }
 
 // timeoutMs：0 / null = 不设超时（一直等到有人答 / 这一轮被停掉：逐次权限审批、计划审批、提问超时设为「一直等」）；不传 = 10 分钟。
-export function waitForAnswer(qid, signal, timeoutMs = 600_000, ownerKey = null) {
+// userOnly：只能用户本人答。记在待答条目自己身上——会话表在没有会话 id 时登记不上、收轮时会整个清掉，不能只靠它。
+export function waitForAnswer(qid, signal, timeoutMs = 600_000, ownerKey = null, { userOnly = false } = {}) {
   return new Promise((resolve, reject) => {
     let done = false;
     const cleanup = () => {
@@ -101,6 +103,7 @@ export function waitForAnswer(qid, signal, timeoutMs = 600_000, ownerKey = null)
       // ownerKey = the identity (admin / u:<name>) whose turn raised this question.
       // Only that identity may answer it (see handleAnswer).
       ownerKey,
+      ...(userOnly ? { userOnly: true } : {}),
       settle: (value) => { if (!done) { cleanup(); resolve(value); } },
     });
     if (signal) {
@@ -109,6 +112,9 @@ export function waitForAnswer(qid, signal, timeoutMs = 600_000, ownerKey = null)
     }
   });
 }
+
+/** 这张卡是不是只能用户本人答。先看条目自己，再看会话表（有的页只把标记登记在那里）。 */
+export const onlyUserMayAnswer = (qid, entry) => !!(entry?.userOnly || sessionQuestions.findByQid(qid)?.userOnly);
 
 export function formatAnswer(questions, ans) {
   if (ans && ans.cancelled) {
@@ -241,12 +247,8 @@ export async function handleAnswer(req, res, { identify }) {
     return;
   }
   // 只能用户本人在界面上答的卡（登记时带 userOnly：放宽权限、删除会话之类的同意卡，见 runtime/confirm-card.mjs 与 Codex 的同意卡）：
-  // agent 经内部请求（bridge 操作 chat.answer / api.call、会话工具 manage_session 的 answer）来答一律拒，不然一个会话能替用户点头
-  if (req[INTERNAL_IDENTITY] && sessionQuestions.findByQid(qid)?.userOnly) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('这张卡只能用户本人在界面上答');
-    return;
-  }
+  // 助手来答一律拒，不然一个会话能替用户点头
+  if (onlyUserMayAnswer(qid, entry) && assistantCaller(req)) return refuseUserOnly(res, req);
   // Bind the answer to the identity whose turn raised the question. The qid is only
   // ever sent over that caller's own SSE stream; this is defense-in-depth so a
   // leaked qid can't be used by another account to answer (or hijack) the question.

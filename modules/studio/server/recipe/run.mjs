@@ -3,9 +3,9 @@
 
 import { AdapterError, authHeaders, joinUrl, http, download, poll, isTransient, longWaitMs, guessMime } from '../adapters/http.mjs';
 import { previewBody, scrubSecrets } from '../adapters/trace.mjs';
-import { renderString, renderValue, DROP } from './template.mjs';
+import { renderString, renderValue, answerRefs, DROP } from './template.mjs';
 import { getPath } from './path.mjs';
-import { resumeState, upstreamIdOf } from './resume.mjs';
+import { resumeState, upstreamIdOf, strings } from './resume.mjs';
 
 const FALLBACK_MIME = { image: 'image/png', video: 'video/mp4', speech: 'audio/mpeg', music: 'audio/mpeg' };
 const MAX_RESULTS = 16;
@@ -128,18 +128,28 @@ export async function runRecipe(recipe, req, provider, ctx) {
   return finishRecipe(recipe, tctx, req.kind, provider, ctx, key);
 }
 
-/** 继续查询：按 resume.mjs 存的现场只轮询 + 取结果，不重新提交。Key 用服务配置里现在的。 */
+// 两份配方查进度发的是同一个请求：只是怎么读答复不同，换着用问到的还是这个任务
+const asks = ({ method, path, url, query, headers, body } = {}) => JSON.stringify([method, path, url, query, headers, body]);
+/**
+ * 继续查询：按 resume.mjs 存的现场只轮询 + 取结果，不重新提交。Key 用服务配置里现在的。
+ * ctx.recipe = 提交之后又保存过的配方（没有就不给）：提交时那份可能写错了，改对之后要取得回来。
+ * 查进度的请求变了，多半是换了一套接口：查进度仍用提交时的，取结果也先照提交时的，免得拿这个任务号去问别的接口，
+ * 被答「查无此任务」，或把对方回的别的东西当成结果。
+ */
 export async function resumeRecipe(state, provider, ctx) {
   if (!state || state.via !== 'recipe' || !state.recipe?.poll || state.submit === undefined) throw new AdapterError('任务记录缺少继续查询所需的信息');
   const tctx = { prompt: '', negative: '', model: state.model, kind: state.kind, params: state.params || {}, inputs: [], submit: state.submit };
-  return finishRecipe(state.recipe, tctx, state.kind, provider, ctx, ctx.secret?.key || '');
+  const now = ctx.recipe, was = state.recipe;
+  const moved = !now?.poll || asks(now.poll) !== asks(was.poll);
+  const recipe = moved ? was : { ...was, poll: now.poll };
+  const same = JSON.stringify([now?.result, now?.auth]) === JSON.stringify([was.result, was.auth]);
+  return finishRecipe(recipe, tctx, state.kind, provider, ctx, ctx.secret?.key || '', !now?.result || same ? [was] : moved ? [was, now] : [now, was]);
 }
 
-// 轮询 + 取结果：首次跑与继续查询共用；recipe 只用到 poll / result / auth
-async function finishRecipe(recipe, tctx, kind, provider, ctx, key) {
+// 轮询 + 取结果：首次跑与继续查询共用；recipe 只用到 poll / result / auth。takes：可以照哪几份配方取结果，在前的优先
+async function finishRecipe(recipe, tctx, kind, provider, ctx, key, takes = [recipe]) {
   const signal = ctx.signal;
   const dispatcher = ctx.dispatcher;
-  const base = String(provider.baseUrl || '');
   if (recipe.poll) {
     const p = recipe.poll;
     const hasDone = (st) => p.done.some((d) => String(d) === String(st));
@@ -164,8 +174,29 @@ async function finishRecipe(recipe, tctx, kind, provider, ctx, key) {
     });
   }
 
+  // 只看答复里有没有这份配方要的东西来选，不看取没取成：地址认对了、只是这一刻下载不了的，换成写错的那份
+  // 会把封面之类的当成片存下，任务标成完成，付过费的结果就再也取不回来了。都不合适时报头一份的错
+  return takeResult(takes.find((r) => fits(r, tctx)) || takes[0], tctx, kind, provider, ctx, key);
+}
+
+const responseOf = ({ from }, tctx) => (from === 'poll' ? tctx.poll : tctx.submit);
+const urlsOf = (res, tctx) => asList(getPath(responseOf(res, tctx), res.url)).filter((u) => typeof u === 'string' && u).slice(0, MAX_RESULTS);
+const b64sOf = (res, tctx) => asList(getPath(responseOf(res, tctx), res.b64)).filter((x) => typeof x === 'string' && x).slice(0, MAX_RESULTS);
+function fits({ result: res }, tctx) {
+  if (res.url) return urlsOf(res, tctx).length > 0;
+  if (res.b64) return b64sOf(res, tctx).length > 0;
+  // 响应本身就是文件的配方没有「查询」这一步，用不到已经提交过的任务上
+  if (!res.download) return false;
+  // 地址里缺一个编号就拼不出来；其余地方可能带着可有可无的字段，一个都取不到才算对不上
+  const { path, url, query, headers, body } = res.download;
+  const at = answerRefs([path, url], tctx), all = [...at, ...answerRefs(strings([query, headers, body]), tctx)];
+  return at.every(Boolean) && (!all.length || all.some(Boolean));
+}
+
+async function takeResult(recipe, tctx, kind, provider, { signal, dispatcher }, key) {
+  const base = String(provider.baseUrl || '');
   const res = recipe.result;
-  const src = res.from === 'poll' ? tctx.poll : tctx.submit;
+  const src = responseOf(res, tctx);
   const fallbackMime = res.mime || FALLBACK_MIME[kind];
   const assets = [];
   if (res.download) {
@@ -175,7 +206,7 @@ async function finishRecipe(recipe, tctx, kind, provider, ctx, key) {
     const type = (r.headers.get('content-type') || '').split(';')[0].trim();
     assets.push({ bytes, mime: type && !/octet-stream|json/.test(type) ? type : fallbackMime });
   } else if (res.url) {
-    const urls = asList(getPath(src, res.url)).filter((u) => typeof u === 'string' && u).slice(0, MAX_RESULTS);
+    const urls = urlsOf(res, tctx);
     if (!urls.length) throw new AdapterError(`结果里没找到 ${res.url}（${res.from === 'poll' ? '轮询' : '提交'}的响应：${brief(src)}）`);
     for (const u of urls) {
       if (!/^(https?:|data:)/i.test(u)) throw new AdapterError(`结果地址不是 http(s) 或 data URL：${u.slice(0, 120)}`);
@@ -185,7 +216,7 @@ async function finishRecipe(recipe, tctx, kind, provider, ctx, key) {
       assets.push({ bytes: got.bytes, mime: got.mime && !/octet-stream/.test(got.mime) ? got.mime : (guessMime(u) !== 'application/octet-stream' ? guessMime(u) : fallbackMime) });
     }
   } else if (res.b64) {
-    const list = asList(getPath(src, res.b64)).filter((x) => typeof x === 'string' && x).slice(0, MAX_RESULTS);
+    const list = b64sOf(res, tctx);
     if (!list.length) throw new AdapterError(`结果里没找到 ${res.b64}（${res.from === 'poll' ? '轮询' : '提交'}的响应：${brief(src)}）`);
     for (const x of list) {
       const m = /^data:([^;,]+)?;base64,(.*)$/s.exec(x);

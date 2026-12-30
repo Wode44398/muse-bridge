@@ -324,6 +324,7 @@
   function onKey(e) {
     if (phase !== 'open') return;
     if (m.leaving) { if (e.key === 'Escape') m.close(); if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopPropagation(); } return; }   // 正等着那一页：只认叫停
+    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }   // 按住不放只算一下，不然确认那一步会被重复按键答应掉
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); aimAt(m.hi); mutate(() => m.enter(e.ctrlKey || e.metaKey)); return; }
     if (m.key(e)) { e.preventDefault(); e.stopPropagation(); }
   }

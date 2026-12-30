@@ -3,6 +3,7 @@
 // 注册表 src/config/claude-settings.mjs，数据面 lib/claudeSettings.svelte.js。
 // 外壳只管排版：哪一项出现、叫什么、当前值怎么念、改了往哪写，都从这里拿，两处不会各写各的又写歪。
 import { cs, setClaudeSetting, setClaudeDeviceSetting, isClaudeSettingChanged } from './claudeSettings.svelte.js';
+import { pluginOn } from './state.svelte.js';
 import { outputStyleLabel, outputStyleDesc } from './outputStyle.svelte.js';
 import { t, tr } from './i18n.js';
 import { CLAUDE_SETTING_BY_KEY, BUILTIN_OUTPUT_STYLES, PERMISSION_MODES, PERMISSION_MODES_SANDBOX, claudeSettingVisible } from '../../../src/config/claude-settings.mjs';
@@ -23,10 +24,10 @@ export function val(key) {
 /**
  * 这个身份看不看得到这一项：管理员项 / 主机项只给管理员，shell 项只给能跑命令的身份，
  * 服务端快照说这台机器做不到的（cs.unsupported：非 Windows 没有保持唤醒、找不到 Claude Desktop 就没有跟随归档）不出，
- * 依赖项主项关着时不出。规则本体在注册表模块的 claudeSettingVisible（node 单测覆盖）。
+ * 依赖项主项关着时不出，所属的自带功能关着的不出。规则本体在注册表模块的 claudeSettingVisible（node 单测覆盖）。
  */
 export function visible(key) {
-  return claudeSettingVisible(key, { admin: cs.admin, shell: cs.shell, unsupported: cs.unsupported, val });
+  return claudeSettingVisible(key, { admin: cs.admin, shell: cs.shell, unsupported: cs.unsupported, val, pluginOn });
 }
 
 /** 写一项（null = 恢复默认）。失败时乐观值已回滚、错误在 cs.err；这里吞掉异常，外壳读 errText() 显示。 */
@@ -73,6 +74,7 @@ export function options(key) {
   if (!Array.isArray(s.options)) return [];
   // 归档天数：英文要分单复数（字典里「7 天」已被别处译成缩写 7d），按数字走一个带 {n} 的键
   if (key === 'autoArchiveDays') return s.options.map((v) => ({ value: v, label: v ? t('{n} 天', { n: v }) : t('从不'), desc: '' }));
+  if (key === 'phoneOperatorMaxTurns') return s.options.map((v) => ({ value: v, label: v ? t('{n} 步', { n: v }) : t('不限'), desc: '' }));
   return s.options.map((v, i) => ({
     value: v,
     label: s.optionLabels && s.optionLabels[i] ? t(s.optionLabels[i]) : String(v),

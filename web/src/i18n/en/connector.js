@@ -10,7 +10,6 @@ export default {
   '在 Claude 的「添加自定义连接器」中填写此地址。': 'Paste this URL into “Add custom connector” in Claude.',
   '在 Bridge 中批准': 'Approve in The Bridge',
   '仅在客户端确认': 'Confirm in client only',
-  '完全放行': 'Allow everything',
   '同类调用免确认时长': 'Allow similar calls for',
   '不提供': 'Not offered',
   '允许完全访问': 'Allow full access',

@@ -34,7 +34,7 @@
         </div>
       {:else}
         {@const fk = kindOf(baseName(o.path))}
-        {@const src = codexArtifactUrl(sid, o.path, { name: baseName(o.path) })}
+        {@const src = codexArtifactUrl(sid, o.path, fk === 'image' ? { thumb: 'preview' } : { name: baseName(o.path), media: true })}
         {#if fk === 'video'}
           <!-- svelte-ignore a11y_media_has_caption -->
           <video class="t-av sq" {src} poster={codexArtifactUrl(sid, o.path, { thumb: 'grid' })} controls preload="none"></video>

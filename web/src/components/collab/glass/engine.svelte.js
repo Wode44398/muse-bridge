@@ -36,7 +36,7 @@
 //      有驱动在跑时（drive(true)…drive(false)）引擎自己的循环不画，免得用到半新半旧的位置——否则透出来的内容会跟着块挪一下再弹回（「颤抖」）；
 //   ③ 每帧按块的准确位置与尺寸画，不许按凑整的尺寸画了再拉伸（背景会被压扁、错开）。
 // 开销：壁纸每换一帧只做一次共用的模糊金字塔，每块一次绘制，形变不建纹理；什么都没变就不画，闲着就停。
-import { figmaRenderer, loadFigmaGlass, loadImage, homeGlass } from '../../../lib/figmaHomeGlass.svelte.js';
+import { figmaRenderer, loadFigmaGlass, loadImage, homeGlass, GLASS_OK, GL_OK } from '../../../lib/figmaHomeGlass.svelte.js';
 import { nhGlass, onNhActive, onNhResync } from '../../../lib/nativeHome.svelte.js';
 import { trackMotion } from '../../../lib/trackMotion.js';
 import { materialOf, CARD, buildScene } from './materials.js';
@@ -44,10 +44,10 @@ import { squirclePath } from './squircle.js';
 import { staticRim } from './rim.js';
 import { nextFrame } from './frame.js';
 import { surround } from './clip.js';
-import { jellyStart, jellyStop, jellyWall, jellyLive, jellyAttach, jellyDetach, jellyFrame, jellyStep, jellyRest, jellyPad, jellyData, jellyNative, jellyDrop, jellyDropReset, jellyReady } from './jelly/path.js';
+import { jellyStart, jellyUse, jellyConfigure, jellyStop, jellyWall, jellyLive, jellyAttach, jellyDetach, jellyFrame, jellyStep, jellyRest, jellyPad, jellyData, jellyNative, jellyDrop, jellyDropReset, jellyReady } from './jelly/path.js';
 import { MATERIAL } from './jelly/wgsl.js';
 
-/** on：玻璃画得出来（有 WebGPU、设备在，而且主页给了壁纸来源；或原生接管）。为假时各处退回 CSS 磨砂（样式里认元素上的 data-glass="1"）。
+/** on：玻璃画得出来（有 WebGPU 或 WebGL2、设备在，而且主页给了壁纸来源；或原生接管）。为假时各处退回 CSS 磨砂（样式里认元素上的 data-glass="1"）。
  *  native：玻璃由原生画（墨层、投影、整屏虚化也是），网页这边的画布、墨层、投影都不画 */
 export const glassState = $state({ on: false, native: false });
 /** 原生画玻璃时主页交过来的壁纸来源（同一个对象，免得每次都当成换了来源） */
@@ -70,34 +70,48 @@ let RC = null, SCENE = null, starting = null;
 let light = false, veil = { from: 0.52, a: 0.38 }, ver = 0;
 const mat = () => materialOf(!light);
 
+// 用 WebGL2 画（jelly/gl.js，同一份着色器）：没有 WebGPU 的 WebKit 一开始就是，有 WebGPU 却起不来的中途换过来（见 fail）
+let viaGL = GL_OK && !navigator.gpu;
+async function startGPU() {
+  const mod = await loadFigmaGlass();
+  const { r, SCENE: S } = await figmaRenderer();
+  SCENE = S; M = S.margin;
+  // 命令面板那几块用的渲染器实例（和别处共用设备、着色器模块与管线，中间纹理各管各的）
+  RC = new mod.FigmaGlassRenderer(r.device, null, { maxSizes: 12, maxStatic: 16 });
+  RC.modules = r.modules; RC.pipelines = r.pipelines;
+  // 着色器、管线不合法时 WebGPU 不抛异常，只在错误域里报：不查的话标记照挂、画布却是空的
+  r.device.pushErrorScope('validation');
+  jellyStart(r.device);
+  const bad = await r.device.popErrorScope();
+  if (bad) throw new Error(bad.message);
+  return { lost: r.device.lost };
+}
+async function startGL() {
+  const r = await (await import('./jelly/gl.js')).JellyGL.create();
+  jellyUse(r);
+  return { lost: r.lost };
+}
+let current = null;
 function start() {
   if (starting) return starting;
   starting = (async () => {
-    if (typeof navigator === 'undefined' || !navigator.gpu) return false;
-    const mod = await loadFigmaGlass();
-    const { r, SCENE: S } = await figmaRenderer();
-    SCENE = S; M = S.margin;
-    // 命令面板那几块用的渲染器实例（和别处共用设备、着色器模块与管线，中间纹理各管各的）
-    RC = new mod.FigmaGlassRenderer(r.device, null, { maxSizes: 12, maxStatic: 16 });
-    RC.modules = r.modules; RC.pipelines = r.pipelines;
-    // 着色器、管线不合法时 WebGPU 不抛异常，只在错误域里报：不查的话标记照挂、画布却是空的
-    r.device.pushErrorScope('validation');
-    jellyStart(r.device);
-    const bad = await r.device.popErrorScope();
-    if (bad) throw new Error(bad.message);
-    r.device.lost.then(() => { shutdown(); heal(); });
+    if (!GLASS_OK) return false;
+    const { lost } = await (viaGL ? startGL() : startGPU());
+    // 只认眼下用着的这一个：已经换掉的旧设备之后才报丢失，不能把正在画的拆了
+    current = lost;
+    lost.then(() => { if (current === lost) { shutdown(); heal(); } });
     ready = true;
     sync();
     for (const it of items) attach(it);
     bgDef?.request?.();   // 空间视差只在要的时候画：要一帧
     wake();
     return true;
-  })().catch((e) => { starting = null; if (lostLog.length) heal(); else fail(e); return false; });
+  })().catch((e) => { starting = null; if (lostLog.length || e?.lost) heal(); else fail(e); return false; });
   return starting;
 }
 // 设备丢了 / 壁纸来源撤了：玻璃全部撤掉，样式退回 CSS 磨砂
 function shutdown() {
-  RC = null; starting = null;
+  RC = null; starting = null; current = null;
   jellyStop();
   ready = false;
   sync();
@@ -106,11 +120,14 @@ function shutdown() {
 }
 /** 再起一次（壁纸来源还在、玻璃却没起来时）。桌面主页的壁纸层重挂之后也调（见 DesktopHome 的 gpuEpoch） */
 export function glassRetry() { if (!ready && items.size) feed(); }
-// 画不了了：玻璃全撤，两个主页都换到没有 WebGPU 的退路（homeGlass.failed；重新打开页面才再试）
+// 画不了了：WebKit 上先从 WebGPU 换到 WebGL2（画出来是同一块玻璃）；再不行，玻璃全撤，
+// 两个主页都换到各自的退路（homeGlass.failed；重新打开页面才再试）
 function fail(e) {
   console.warn('[homeGlass] 玻璃画不了，换退路：', e?.message || e);   // i18n-ignore 只进控制台
-  homeGlass.failed = true;
+  const next = GL_OK && !viaGL;
+  if (next) { viaGL = true; lostLog = []; } else homeGlass.failed = true;
   shutdown();
+  if (next) setTimeout(glassRetry, 0);
 }
 // 画的途中抛错：偶尔一次不管，连着几帧都这样就换退路，不留一块空的在那
 let errN = 0;
@@ -122,6 +139,8 @@ function guard(f) {
 // 一分钟内到第 5 次就不再试，换退路
 let lostLog = [];
 function heal() {
+  // iPhone 切到后台时系统常把 WebGL 的上下文收走，这时重建多半也起不来：等回到前台再说（见下面的 visibilitychange），不耗次数
+  if (viaGL && document.hidden) return;
   const now = Date.now();
   lostLog = lostLog.filter((t) => now - t < 60000);
   lostLog.push(now);
@@ -224,6 +243,7 @@ function extend(g, cv, P, w, h) {
   g.drawImage(cv, P, P + h - 1, 1, 1, 0, P + h, P, P);
   g.drawImage(cv, P + w - 1, P + h - 1, 1, 1, P + w, P + h, P, P);
 }
+let lateT = 0;
 // 动态壁纸（流光 / 月尘这类 iframe、空间视差）：每画完一帧同步回调，源画布（WebGL / WebGPU）只在这个任务里有效——当场拷进自己的 2D 画布
 function onLive(src, box) {
   if (!glassState.on || !items.size) return;
@@ -233,9 +253,13 @@ function onLive(src, box) {
   const bw = box.width || window.innerWidth, bh = box.height || window.innerHeight;
   if (!(src.width > 0) || !(src.height > 0) || !(bw > 0) || !(bh > 0)) return;
   // 这里是壁纸页的回调，抛出去会被它吞掉
-  let got = false;
-  guard(() => { jellyLive(src, { left: box.left, top: box.top, width: bw, height: bh }); got = true; });
-  if (!got) return;
+  let got = null;
+  guard(() => { got = jellyLive(src, { left: box.left, top: box.top, width: bw, height: bh }); });
+  if (!got) {
+    // 这一帧没收（false；抛了错是 null，不追）：只在要的时候才画的来源（空间视差）过一会儿再要一帧，不然它停下来的那一帧玻璃里永远看不到
+    if (got === false && bgDef.request && !lateT) lateT = setTimeout(() => { lateT = 0; bgDef?.request?.(); }, 60);
+    return;
+  }
   // 命令面板那几块还走原来的渲染器：只有它们在场时才另拷一份 2D 的
   if (![...items].some((it) => !it.jel) && ![...drops].some((d) => d.opts.jelly === false)) { live = { bare: true }; wallVer++; wake(); return; }
   const kx = src.width / bw, ky = src.height / bh;
@@ -462,7 +486,7 @@ function loop() {
 }
 function runFrame() {
   if (isNative()) return runNative();
-  if (!RC || document.hidden || ![...items].some((it) => it.node.offsetWidth)) return false;   // 主页整页藏着：露面时 io 再叫醒
+  if (!jellyReady() || document.hidden || ![...items].some((it) => it.node.offsetWidth)) return false;   // 主页整页藏着：露面时 io 再叫醒
   const isLive = bgDef.kind !== 'image', Wj = wallNow();
   if (!Wj) return false;
   // 果冻玻璃：自己的循环；下面剩下的是命令面板那几块
@@ -546,6 +570,7 @@ if (typeof document !== 'undefined') {
     for (const d of drops) d.key = d.jkey = '';
     if (raf) { raf(); raf = 0; }
     nativeLast = '';
+    if (viaGL && !homeGlass.failed) glassRetry();
     wake();
   });
   // 有动静就起：DOM / 样式变了（过渡、换位都会改 style 或 class）、点按、动画开始、窗口变了。循环本身很轻（闲着 30 帧就停）
@@ -573,9 +598,25 @@ function unwatch(it) {
 }
 
 function attach(it) {
-  if (isNative()) return;
-  if (!RC || it.ctx || (it.jel && !jellyReady())) return;
-  try { it.ctx = RC.configure(it.canvas); } catch (e) { fail(e); }
+  if (isNative() || it.ctx || !(it.jel ? jellyReady() : RC)) return;
+  try { it.ctx = viaGL ? glContext(it) : RC.configure(it.canvas); } catch (e) { fail(e); }
+}
+// 画布配过 WebGPU 就再也拿不到 2D 上下文：中途换成 WebGL2 的，给它换一张新画布
+function glContext(it) {
+  const c = jellyConfigure(it.canvas);
+  if (c) return c;
+  const cv = newCanvas();
+  cv.style.display = 'none';
+  it.canvas.replaceWith(cv);
+  it.canvas = cv; it.jcss = '';
+  return jellyConfigure(cv);
+}
+function newCanvas() {
+  const c = document.createElement('canvas');
+  c.className = 'gl-fg';
+  c.setAttribute('aria-hidden', 'true');
+  Object.assign(c.style, { position: 'absolute', zIndex: '-1', display: 'block', pointerEvents: 'none' });
+  return c;
 }
 // 最后一块玻璃卸下一阵子之后：壁纸的订阅、拷下来的画面、虚化缓存、盯 DOM 的观察器都放掉（设备与渲染器留着，再有块时接着用）
 function release() {
@@ -586,11 +627,8 @@ function release() {
 }
 /** Svelte action：把这个元素变成一块玻璃 */
 export function glass(node, opts = {}) {
-  const canvas = document.createElement('canvas');
-  canvas.className = 'gl-fg';
+  const canvas = newCanvas();
   it_seq++;
-  canvas.setAttribute('aria-hidden', 'true');
-  Object.assign(canvas.style, { position: 'absolute', zIndex: '-1', display: 'block', pointerEvents: 'none' });
   node.prepend(canvas);
   const it = { id: 'g' + it_seq, node, canvas, ctx: null, opts: opts || {}, tex: new Map(), shown: false, hard: '', soft: '', wall: -1, dirty: 0, ready: false, low: false, at: 0 };
   if (isNative()) canvas.style.display = 'none';
@@ -615,7 +653,7 @@ export function glass(node, opts = {}) {
       items.delete(it);
       offTouch?.(); offTrack?.(); if (it.jel) jellyDetach(it);
       for (const t of it.tex.values()) { try { t.destroy(); } catch {} }
-      canvas.remove();
+      it.canvas.remove();
       io?.unobserve(node); seen.delete(it); unwatch(it);
       // 命令面板收起了：它用的那份大画布、虚化缓存放掉，下次呼出再做
       if (!it.jel && ![...items].some((x) => !x.jel)) { imgPad = null; work2d = null; blurs.clear(); }

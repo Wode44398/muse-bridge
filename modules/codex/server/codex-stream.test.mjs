@@ -235,3 +235,10 @@ test('只有中途异步消息没有 final_answer 时，轮末用它兜底不误
     { type: 'mid-message', itemId: 'm1', text: '题', delivery: 'async', questions: [{ title: '问题', options: ['A'] }] },
   ]);
 });
+
+test('压缩条目自己不带状态：按开始、完成两次通知标出来', () => {
+  const server = new CodexAppServer(), seen = [];
+  server.turns.set('t', { turnId: 'u', onTool: (e) => seen.push([e.kind, e.status]) });
+  for (const m of ['item/started', 'item/completed']) server._handleNotification(m, { threadId: 't', turnId: 'u', item: { type: 'contextCompaction', id: 'c' } });
+  assert.deepEqual(seen, [['compaction', 'inProgress'], ['compaction', 'completed']]);
+});

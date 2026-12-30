@@ -1,7 +1,8 @@
 // 模型配置层：按「服务 id/模型 id」给单个模型叠一层配置，不动服务记录本身。
-//   <owner 目录>/model-config.json = { v: 1, models: { '<服务 id>/<模型 id>': { over?, recipe?, at, by? } } }
+//   <owner 目录>/model-config.json = { v: 1, models: { '<服务 id>/<模型 id>': { over?, recipe?, at, recipeAt?, by? } } }
 //   over   = 参数覆盖（overlay.mjs）：补选项、改默认值、垫一层额外请求体
 //   recipe = 调用配方（recipe/normalize.mjs）：有它这个模型就照配方发请求，不走服务方言的适配器
+//   recipeAt = 配方是什么时候存的。和 at 分开记：只改参数覆盖不算存过配方（见 recipeSavedAfter）
 // 单独存的原因：模型中心托管的服务每次同步都会整表重写模型清单，写在模型条目上的东西会被冲掉；这里按键存，同步不碰。
 // 叶子模块：只依赖核心的 jsonfile 与 Studio 目录，cards / jobs 都能放心 import。
 
@@ -42,6 +43,14 @@ function save(owner) {
 export function getModelConfig(owner, pid, mid) {
   return load(owner).models[`${pid}/${mid}`] || null;
 }
+/**
+ * 在这个时间之后又存过的配方；没有回 null。继续查询用：试跑提交的是还没保存的草稿，这时存着的那份反而是旧的，
+ * 照它取会把别的文件当成结果。
+ */
+export function recipeSavedAfter(owner, pid, mid, time) {
+  const c = getModelConfig(owner, pid, mid);
+  return c?.recipe && (c.recipeAt ?? c.at) > time ? c.recipe : null;
+}
 /** 这个人的全部配置（键 → 配置）。 */
 export function listModelConfigs(owner) {
   return { ...load(owner).models };
@@ -56,7 +65,7 @@ export function setModelConfig(owner, pid, mid, cfg, { by = '' } = {}) {
   const d = load(owner);
   const k = `${pid}/${mid}`;
   if (!KEY_RE.test(k)) throw Object.assign(new Error('模型键不合法'), { status: 400 });
-  const cur = { ...(d.models[k] || {}) };
+  const was = d.models[k] || {}, cur = { ...was };
   for (const f of ['over', 'recipe']) {
     if (!(f in cfg)) continue;
     if (cfg[f] === null || cfg[f] === undefined) delete cur[f]; else cur[f] = cfg[f];
@@ -64,7 +73,11 @@ export function setModelConfig(owner, pid, mid, cfg, { by = '' } = {}) {
   if (!cur.over && !cur.recipe) delete d.models[k];
   else {
     if (!d.models[k] && Object.keys(d.models).length >= MAX_ENTRIES) throw Object.assign(new Error(`模型配置最多 ${MAX_ENTRIES} 条`), { status: 400 });
-    d.models[k] = { ...cur, at: Date.now(), ...(by ? { by } : {}) };
+    const now = Date.now(), same = (f) => JSON.stringify(cur[f]) === JSON.stringify(was[f]);
+    // 设置页每次把两项一起交上来：配方原样、只动了覆盖的不算又存了一次配方；两项都原样的是特意再存一次，算
+    const recipeAt = 'recipe' in cfg && !(same('recipe') && !same('over')) ? now : was.recipeAt ?? was.at;
+    d.models[k] = { ...cur, at: now, ...(by ? { by } : {}) };
+    if (cur.recipe) d.models[k].recipeAt = recipeAt; else delete d.models[k].recipeAt;
   }
   save(owner);
   return d.models[k] || null;

@@ -11,6 +11,7 @@ export const ERROR_CODES = {
   duplicateRun: "duplicate_run",
   rollingBack: "rolling_back",
   providerKeyMissing: "provider_key_missing",
+  userOnly: "user_only", // 只能用户本人答的卡，助手来答
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { downsampleForModel, fitImageBytes, parseImageByteLimit, planRetirement, type MediaItem } from "./agent/media-budget.ts";
+import { _setImagePoolForTest, downsampleForModel, fitImageBytes, parseImageByteLimit, planRetirement, type MediaItem } from "./agent/media-budget.ts";
 import type { StreamEvent } from "./agent/events.ts";
 import { randomBytes } from "node:crypto";
 import type { Block, Msg } from "./agent/turn.ts";
@@ -209,4 +209,61 @@ test("单张上限：压完还被拒就照常报错（每轮只压一次，不�
   assert.equal(adapter.callCount, 2);
   const err = events.find((e) => e.e === "error") as { message: string } | undefined;
   assert.match(err?.message ?? "", /压缩后仍被拒绝/);
+});
+
+// —— 图片子进程一时用不了（更新依赖的那几秒）——
+type Pool = NonNullable<Parameters<typeof _setImagePoolForTest>[0]>;
+const failing = (code: string, seen: string[] = []): Pool => {
+  const no = () => { seen.push(code); return Promise.reject(Object.assign(new Error("用不了"), { code })); };
+  return { imageMetadata: no, renderImage: no };
+};
+const limited = { image: true, mediaBudget: { maxImages: 20, maxBytes: 24_000_000, maxImageBytes: 200_000 } };
+const picture = async (name: string, w = 900, h = 700): Promise<Block> => ({ t: "image", mime: "image/png", data: (await noisePng(w, h)).toString("base64"), name });
+
+test("单张上限：缩放一时用不了只是这次不带超限的图，恢复后照常发出去，不会永久退役", async (t) => {
+  t.after(() => _setImagePoolForTest(null));
+  const adapter = scripted(t, { capabilities: limited }).next(say("还看不到"), say("看到了"));
+  const { state } = loopState(t, adapter, { memoryAudit: false });
+  const tried: string[] = [];
+  _setImagePoolForTest(failing("IMAGE_UNAVAILABLE", tried));
+  state.addUserMessageBlocks([{ t: "text", text: "看这两张" }, await picture("a.png"), await picture("b.png")], "看这两张");
+  await drive(state, adapter);
+  assert.equal(imagesIn(adapter.inputs[0].messages).length, 0, "超限的原图不发，发了会被拒");
+  assert.match(JSON.stringify(adapter.inputs[0].messages), /a\.png left out of this request.*b\.png left out of this request/);
+  assert.deepEqual(imagesIn(state.messages).map((b) => b.retired), [undefined, undefined], "没写进转录");
+  assert.equal(tried.length, 1, "一张试出来用不了，其余的不逐张试");
+  assert.equal(await state.fitImagesToLimit(), 0, "还是用不了：发出去的内容没变");
+
+  _setImagePoolForTest(null);
+  state.addUserMessageBlocks([{ t: "text", text: "现在呢" }], "现在呢");
+  await drive(state, adapter);
+  const sent = imagesIn(adapter.inputs[1].messages);
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every((b) => bytesOf(b) <= 200_000), "恢复后压好发出去");
+});
+
+test("单张上限：解这张图会崩、会超时的照旧退役，不会每次请求都再等一遍", async (t) => {
+  t.after(() => _setImagePoolForTest(null));
+  for (const code of ["IMAGE_CRASHED", "IMAGE_TIMEOUT", "IMAGE_DECODE"]) {
+    _setImagePoolForTest(failing(code));
+    const adapter = scripted(t, { capabilities: limited }).next(say("看不到"));
+    const { state } = loopState(t, adapter, { memoryAudit: false });
+    state.addUserMessageBlocks([{ t: "text", text: "看这张" }, await picture("a.png")], "看这张");
+    await drive(state, adapter);
+    assert.equal(imagesIn(state.messages)[0].retired, true, code);
+  }
+});
+
+test("单张上限：报错没说上限时按发出去的图学，这次没带的那张不算（不然学不到更小的，每轮都报错）", async (t) => {
+  t.after(() => _setImagePoolForTest(null));
+  _setImagePoolForTest(failing("IMAGE_UNAVAILABLE"));
+  const tooLarge: StreamEvent[] = [{ e: "error", kind: "http_400", retriable: false, class: "image_too_large", compress: false, summary: "图太大", raw: "image is too large" }];
+  const adapter = scripted(t, { capabilities: { image: true } }).next(tooLarge, tooLarge, tooLarge, say("先不看图"));
+  const { state } = loopState(t, adapter, { memoryAudit: false });
+  state.addUserMessageBlocks([{ t: "text", text: "看这两张" }, await picture("大.png"), await picture("小.png", 500, 400)], "看这两张");
+  await drive(state, adapter);
+  state.addUserMessageBlocks([{ t: "text", text: "接着做" }], "接着做");
+  const { events } = await drive(state, adapter);
+  assert.deepEqual(adapter.inputs.map((i) => imagesIn(i.messages).map((b) => b.name)), [["大.png", "小.png"], ["小.png"], ["小.png"], []]);
+  assert.ok(!events.some((e) => e.e === "error"), "第二轮跑通了");
 });

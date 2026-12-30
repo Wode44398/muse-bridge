@@ -85,6 +85,41 @@ const memberSettings = (mine = {}, hostDefaults = {}, host = { autoSave: true, s
   effective: { ...host, ...mine, defaults: { ...hostDefaults, ...(mine.defaults || {}) } },
 });
 
+test('并发与排队：旧外壳也列出数字项，不合格的说明原因', async () => {
+  const caps = { maxActive: 8, memberMaxActive: 8, maxImage: 0, maxVideo: 0, maxSpeech: 0, maxMusic: 0, maxQueued: 20 };
+  stub.routes['GET /api/studio/settings'] = adminSettings(caps);
+  await m.loadSettings();
+  assert.deepEqual(m.groupKeys('concurrency', null), Object.keys(caps));
+  assert.deepEqual(m.readInt('maxActive', ' 30 '), { value: 30 });
+  assert.deepEqual(m.readInt('maxImage', '0'), { value: 0 });
+  assert.deepEqual(m.readInt('maxActive', '0'), { bad: '需在 1 到 64 之间' });
+  assert.deepEqual(m.readInt('maxQueued', '201'), { bad: '需在 0 到 200 之间' });
+  for (const s of ['1.5', '8个', '1e2']) assert.deepEqual(m.readInt('maxActive', s), { bad: '需为整数' });
+  assert.deepEqual(m.readInt('maxActive', ''), { bad: '请填写数字' });
+});
+
+test('连着改几项：前一项还没存完，后面的排队存，一项都不丢；前一项存失败的原因留着', async () => {
+  let values = { maxActive: 8, maxImage: 0, maxVideo: 0 };
+  const gates = [], put = (b) => new Promise((ok, no) => gates.push({ b, ok: () => ok(adminSettings(values = { ...values, ...b.values })), no: () => no(new Error('写不了')) }));
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  stub.routes['GET /api/studio/settings'] = adminSettings(values);
+  stub.routes['POST /api/studio/settings'] = put;
+  await m.loadSettings();
+  const all = [m.setSetting('maxActive', 30), m.setSetting('maxImage', 10), m.setSetting('maxVideo', 20)];
+  assert.equal(await m.setSetting('maxActive', 31), false, '同一项正在存');
+  for (let i = 0; i < 3; i++) { await tick(); assert.equal(gates.length, i + 1, '一次只存一项'); gates[i].ok(); }
+  assert.deepEqual(await Promise.all(all), [true, true, true]);
+  assert.deepEqual([m.valueOf('maxActive'), m.valueOf('maxImage'), m.valueOf('maxVideo')], [30, 10, 20]);
+  const two = [m.setSetting('maxActive', 9), m.setSetting('maxImage', 3)];
+  gates[3].no(); await tick(); gates[4].ok();
+  assert.deepEqual(await Promise.all(two), [false, true]);
+  assert.deepEqual([m.valueOf('maxActive'), m.valueOf('maxImage'), m.ss.err], [30, 3, '写不了']);
+  const last = m.setSetting('maxActive', 12); gates[5].ok(); await last;
+  assert.equal(m.ss.err, '');
+  stub.calls.length = 0;
+  delete stub.routes['POST /api/studio/settings'];
+});
+
 test('① 管理员改主机层；成员只能改个人项，主机项不可改也不出现在组里', async () => {
   stub.routes['GET /api/studio/settings'] = adminSettings();
   await m.loadSettings();
@@ -100,6 +135,7 @@ test('① 管理员改主机层；成员只能改个人项，主机项不可改�
   assert.deepEqual(m.groupKeys('agents', null), []);
   assert.deepEqual(m.groupKeys('safety', null), []);
   assert.deepEqual(m.groupKeys('storage', null), ['autoSave', 'saveDir']);
+  assert.deepEqual(m.groupKeys('concurrency', null), []);
   assert.equal(await m.setSetting('claudeMedia', false), false);   // 成员改主机项：直接拒，不发请求
   assert.equal(posts('/api/studio/settings').length, 0);
 });

@@ -7,8 +7,8 @@ import { settleUsage } from '../runtime/usage-stats.mjs';
 import '../plugins/tool-card.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import { createReadStream, mkdirSync, rmSync, statSync } from 'node:fs';
-import { pipeline } from 'node:stream';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { streamFile } from '../runtime/http-file.mjs';
 import { writeFile } from 'node:fs/promises';
 import 'node:readline';
 import 'node:crypto';
@@ -18,8 +18,11 @@ import * as claudeQuick from '../claude-quick.mjs';
 import { collectDeliverables, deliverAnywhere, deliverNav, deliverRoots, isInside, resolveDeliverPath, streamArtifactFile, streamFolderZip, transcriptCwds } from '../runtime/deliverables.mjs';
 import { isHtmlFile, respondHtmlSite } from '../runtime/html-site.mjs';
 import { sanitizeName } from '../runtime/paths.mjs';
-import { chatRefMarkdown, cleanRefTurns, trimRefTitle, writeChatRef } from '../runtime/chat-ref.mjs';
-import { getLiveGens, findGenBySession, bridgeSessions, routineSessions, pluginSessions } from '../runtime/gen.mjs';
+import { chatRefMarkdown, cleanRefTurns, refCountLine, trimRefTitle, writeChatRef } from '../runtime/chat-ref.mjs';
+import { getLiveGens, findGenBySession, bridgeSessions, routineSessions, pluginSessions, isBackgroundSession, clearBackgroundSession } from '../runtime/gen.mjs';
+import { backgroundOn } from '../runtime/background-session.mjs';
+import { leaveBackground, splitBackground } from '../runtime/claude-background.mjs';
+import { assistantCaller } from '../runtime/user-only.mjs';
 import { findRewindAnchors, rewindClaudeFiles, rewindSkips, pendingRewindAnchor, setPendingRewind } from '../agents/claude-rewind.mjs';
 import { releaseWarmClaude } from '../agents/claude.mjs';
 import { chatPrefsFor, lastChatPrefs, dropChatPrefs, setChatPrefsOutputStyle } from '../runtime/chat-prefs.mjs';
@@ -28,16 +31,18 @@ import { configureClaudeSession as configureSessionSettings } from '../runtime/s
 import { sessionQuestions } from '../runtime/questions.mjs';
 import { getLibrary, applyLibraryOp, dropFromLibrary } from '../runtime/session-library.mjs';
 import { claudeSettingsSnapshot, setClaudeSettings, claudeSetting, onClaudeSettings } from '../runtime/claude-settings.mjs';
+import { settingsConsent } from '../runtime/settings-consent.mjs';
 import { busPublish } from '../runtime/bus.mjs';
 import { lineageFor } from '../runtime/desktop-lineage.mjs';
 import { sessionOutputs } from '../runtime/session-outputs.mjs';
 import { sessionMcp } from '../runtime/session-mcp.mjs';
-import { familyMaps, forgetSession, linkedSessions, lastActiveOf, sessionFileOf } from '../runtime/session-family.mjs';
+import { familyMaps, sessionGone, linkedSessions, lastActiveOf, sessionFileOf } from '../runtime/session-family.mjs';
 import { sessionCostBaseline } from '../runtime/usage-ledger.mjs';
 import { projectState, threadResolved } from '../runtime/project-mode.mjs';
 // 会话列表的扫盘 / 标题链 / 归档态 / 全文搜索（2026-10-20，对齐官方 Desktop 的归档与搜索）
 import { invalidateSessionFiles, listSessionFilesAsync } from '../runtime/session-list.mjs';
 import '../runtime/session-jsonl.mjs';
+import { sweepTemps } from '../runtime/session-sanitize/temp-files.mjs';
 import { sendJson } from './static-compress.mjs';
 import { tagSessions } from '../collab/list-tags.mjs';
 import { resolveTitles, resolveTitle, knownUntitled, scheduleTitleWarm } from '../runtime/session-titles.mjs';
@@ -68,6 +73,8 @@ import { readSessionMessages, sessionMarkdown } from './sessions/history-parse.m
 import { displayTitle, locateSession } from './sessions/lookup.mjs';
 import { readSessionTitle, sessionFingerprint, trimTitle } from './sessions/transcript-text.mjs';
 import { pluginOriginOf } from './sessions/plugin-origin.mjs';
+import { largeFlag } from './sessions/large-record.mjs';
+import { registerSessionBackgroundRoutes } from './session-background.mjs';
 import { isModeShape } from '../runtime/claude-modes.mjs';
 const shapeTag = (v) => v === 'project' || isModeShape(v);   // 侧栏要认的会话形态：项目对话 / 插件运行模式
 export { sessionFingerprint, trimTitle, readSessionTitle } from './sessions/transcript-text.mjs';
@@ -128,7 +135,10 @@ function quickExpiresFor(ctx, quickFiles, rows) {
 function pruneQuickBg(ctx, busy, { force = false, announce = false } = {}) {
   // 「只留最近 N 条」时，跑完还没看过的同在跑的一样先不回收；按时间回收的 30 天足够长，不受影响
   if (claudeQuick.quickRetention(quickRet(ctx)).mode === 'count') busy = new Set([...busy, ...Object.keys(getActivity(ctx).unread)]);
-  claudeQuick.schedulePruneQuick(ctx, { busy, retention: quickRet(ctx), onDrop: (id) => dropChatPrefs(ctx, id) }, {
+  claudeQuick.schedulePruneQuick(ctx, { busy, retention: quickRet(ctx), onDrop: (id, { removed }) => {
+    dropChatPrefs(ctx, id);
+    if (removed) sessionGone(ctx, id, { agent: 'claude' });   // 记录还在的（桶恢复过）不动会话树
+  } }, {
     force,
     onDone: (r) => {
       if (!announce && !r.recycled) return;
@@ -162,17 +172,20 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     //   跟随 Desktop 归档了）——整表刷新只覆盖最新 60 条，这些老行靠它对账，不然会一直挂着幽灵行。
     // 计数（projectCounts / archivedCount / total）不算确定没标题的文件（列表会滤掉它们，见 session-titles.mjs
     // 的 knownUntitled；没解析过的先算上，后台 scheduleTitleWarm 把全集过一遍之后就准了）。
+    //   后台会话（runtime/claude-background.mjs）：各视图都不列，只回 backgroundCount；?background=1&offset=&limit= 单独取，
+    //     按最近活动倒序，临时对话里的也在内，可带 project= 只看一个项目（@quick = 临时对话）。正停在审批 / 提问上的临时回到主列表。已归档的归「已归档」，不算在这里。
+    //     用户关闭了后台会话（设置 › 协作）时它们全在主列表里，不给 backgroundCount，单独取是空的。
     //   临时对话（S1-6）：带 quick=2 的是认得「多条临时对话」的新前端——默认视图回最近 QUICK_HEAD 条 + quickCount /
     //     quickMore / quickCursor（侧栏「显示更多」用 ?project=@quick&before= 翻页）+ quickOrphans（只有文件、
     //     没有对话的桶）；不带的是还没更新的老前端（手机安装包里打包的界面），照旧只给一只桶的最新一条
     //    （claude-quick.mjs 的 legacyQuickSlot）。
     const sp = url ? url.searchParams : new URLSearchParams();
-    const view = sp.get('view') === 'archived' ? 'archived' : 'active';
+    const view = sp.get('view') === 'archived' ? 'archived' : sp.get('background') === '1' ? 'background' : 'active';
     const pageProject = view === 'active' ? sp.get('project') || '' : '';
     const quickV2 = sp.get('quick') === '2';
     const before = Number(sp.get('before')) || 0;
     const offset = Math.max(0, Number(sp.get('offset')) || 0);
-    const limit = Math.max(1, Math.min(200, Number(sp.get('limit')) || (view === 'archived' ? 30 : 60)));
+    const limit = Math.max(1, Math.min(200, Number(sp.get('limit')) || (view === 'active' ? 60 : 30)));
     // 异步扫盘 + 2s 短缓存 + 单飞（10-21：以前每个请求同步扫一遍，开一次 Claude 页首页 + 各项目翻页同时到，整台服务冻 0.7–2.4s）
     const { files: allFiles, quickFiles } = await listSessionFilesAsync(ctx);
     // Which sessions have a generation in flight on THIS server（多对话并发：可能多个）。
@@ -189,27 +202,40 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     // 归档态（bridge 记录优先，其次跟随 Desktop）。在跑 / 在问的会话一律算活跃：在 Desktop 里归档过、
     // 又在 bridge 里接着聊的那条不能从侧栏消失（真人发消息时 claude.mjs 也会顺手取消归档）。
     const arch = archiveView(ctx);
-    const files = [], archived = [];
+    const unarchived = [], archived = [];
     for (const f of allFiles) {
       const busy = liveIds.has(f.id) || sessionQuestions.hasFor(f.id, ctx.key);
       // Desktop 的侧边对话（/btw）：官方侧栏不列，这里也不列——活跃、归档、计数都不算（在跑 / 在问的照旧显示）
       if (!busy && desktop.btw && desktop.btw.has(f.id)) continue;
       const a = busy ? null : arch(f.id, f.mtime, f.size);
-      if (a) archived.push({ ...f, arch: a }); else files.push(f);
+      if (a) archived.push({ ...f, arch: a }); else unarchived.push(f);
     }
+    // 后台会话不占普通会话的名额。算空桶要用没分过的 quickFiles：桶里只剩后台对话不等于「没有对话」
+    const waiting = (id) => sessionQuestions.hasFor(id, ctx.key) || hasPeerHold(ctx.key, id);
+    const { shown: files, background: bgFiles } = splitBackground(ctx, unarchived, waiting);
+    const { shown: quickShown, background: bgQuick } = splitBackground(ctx, quickFiles, waiting);
+    const background = [...bgFiles, ...bgQuick].filter(listable);
     // 跑完还没看过的临时对话（claude-quick-unread.mjs）
     const unreadAt = getActivity(ctx).unread;
-    const quickUnread = new Map(quickFiles.filter((f) => unreadAt[f.id]).map((f) => [f.id, unreadAt[f.id]]));
+    const quickUnread = new Map(quickShown.filter((f) => unreadAt[f.id]).map((f) => [f.id, unreadAt[f.id]]));
     let capped, more = false;
     const extra = {};
+    const bgOn = backgroundOn(ctx);   // 用户关闭了后台会话：不给数量，行上也不带标记，侧栏就没有「后台」分组
+    if (bgOn && view !== 'archived' && !pageProject) extra.backgroundCount = background.length;
     if (view === 'archived') {
       const list = archived.filter(listable).sort((a, b) => (b.arch.at || b.mtime) - (a.arch.at || a.mtime));
       capped = list.slice(offset, offset + limit);
       more = list.length > offset + limit;
       extra.total = list.length;
+    } else if (view === 'background') {
+      const only = sp.get('project') || '';
+      const list = (only === QUICK_PAGE_ID ? bgQuick.filter(listable) : background.filter((f) => !only || f.projectId === only)).sort((a, b) => b.mtime - a.mtime);
+      capped = list.slice(offset, offset + limit);
+      more = list.length > offset + limit;
+      extra.total = list.length;
     } else if (pageProject === QUICK_PAGE_ID) {
       // 临时对话区「显示更多」翻页：比 before 更早的临时对话，带上这些桶的到期时刻
-      const list = quickFiles.filter((f) => !before || f.mtime < before);
+      const list = quickShown.filter((f) => !before || f.mtime < before);
       capped = list.slice(0, limit);
       more = list.length > limit;
       extra.cursor = capped.length ? capped[capped.length - 1].mtime : 0;
@@ -225,7 +251,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       // 与普通会话按 mtime 合并成一列（列表恒按 mtime 倒序，lib/sessionsOrder.js 的不变量；前端预取最新几条也靠它）。
       let quickHead;
       if (quickV2) {
-        const qList = quickFiles.filter(listable);
+        const qList = quickShown.filter(listable);
         const head = qList.slice(0, QUICK_HEAD);
         // 在跑、待处理、跑完还没看过的不管多老都带上：侧栏默认就列它们。翻页游标仍按连续的那一段算
         quickHead = [...head, ...qList.slice(QUICK_HEAD).filter((f) => liveIds.has(f.id) || sessionQuestions.hasFor(f.id, ctx.key) || hasPeerHold(ctx.key, f.id) || quickUnread.has(f.id))];
@@ -235,8 +261,8 @@ export function registerSessionRoutes(router, { authOk, identify }) {
         // 只有文件、没有对话的桶（最近一轮回收扫出来的）：侧栏单独列，不让它们无声地走完两轮 30 天
         extra.quickOrphans = claudeQuick.quickOrphans(ctx).filter((o) => !quickFiles.some((f) => f.projectId === o.id));
       } else {
-        const slot = claudeQuick.legacyQuickSlot(ctx, quickFiles);
-        const head = slot ? quickFiles.find((f) => f.projectId === slot) : null;
+        const slot = claudeQuick.legacyQuickSlot(ctx, quickShown);
+        const head = slot ? quickShown.find((f) => f.projectId === slot) : null;
         quickHead = head ? [head] : [];
       }
       capped = [...quickHead, ...files.slice(0, limit)].sort((a, b) => b.mtime - a.mtime);   // 标题有缓存（session-titles.mjs），但响应体积仍要有上界
@@ -256,7 +282,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       const keep = String(sp.get('keep') || '').split(',').filter((x) => /^[0-9a-fA-F-]{8,64}$/.test(x)).slice(0, 300);
       if (keep.length) {
         // 翻页拿回来的老行也可能是临时对话（侧栏「显示更多」），它们还在就不算 gone
-        const alive = new Set([...files, ...quickFiles].filter(listable).map((f) => f.id));
+        const alive = new Set([...files, ...quickShown].filter(listable).map((f) => f.id));
         extra.gone = keep.filter((id) => !alive.has(id));
       }
       // 全文搜索索引与标题缓存：有人打开 Claude 页就在后台把它们建起来（节流、延后，首个搜索就快、计数就准）
@@ -330,6 +356,8 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       // 项目对话（runtime/project-mode.mjs）：侧栏行换项目图标，它下面的子会话叫讨论串
       // 插件运行模式（runtime/claude-modes.mjs）：shape = 'mode:<插件>/<模式>'，侧栏行带模式的图标
       ...(shapeTag(chatPrefsFor(ctx, f.id)?.shape) ? { shape: chatPrefsFor(ctx, f.id).shape } : {}),
+      // 没按默认提示词预设聊的（runtime/claude-prompt.mjs）：narrow = 工具被收窄，侧栏行带图标
+      ...(chatPrefsFor(ctx, f.id)?.promptPreset ? { promptPreset: { id: chatPrefsFor(ctx, f.id).promptPreset.id, narrow: (chatPrefsFor(ctx, f.id).promptPreset.tools || 'all') !== 'all' } } : {}),
       title: titles.get(f.id)?.title || '',
       ...(f.arch ? { archived: true, archivedReason: f.arch.reason, ...(f.arch.at ? { archivedAt: f.arch.at } : {}) } : {}),
     }));
@@ -345,11 +373,12 @@ export function registerSessionRoutes(router, { authOk, identify }) {
         thinking: workingIds.has(s.id),      // a turn is generating in this conversation
         ...(quickUnread.has(s.id) ? { unread: quickUnread.get(s.id) } : {}),
         pending: sessionQuestions.hasFor(s.id, ctx.key) || hasPeerHold(ctx.key, s.id), // an AskUserQuestion is waiting here（或跨会话消息等你确认）
+        ...(bgOn && isBackgroundSession(s.id) ? { background: true } : {}),
         origin: routineSessions.has(s.id) ? 'routine' : pluginSessions.has(s.id) ? 'plugin' : (bridgeSessions.has(s.id) ? 'phone' : 'desktop'),
         ...(pluginSessions.has(s.id) ? pluginOriginOf(pluginSessions.get(s.id)) : {}),
       }));
     // 工作组标记（12-15，collab/list-tags.mjs）：协作空间里在组里的会话带 collab，侧栏拿到列表就能排出工作组块，不再先显示成父子会话树
-    const listed = view === 'active' ? tagSessions(ctx, 'claude', sessions) : sessions;
+    const listed = view !== 'archived' ? tagSessions(ctx, 'claude', sessions) : sessions;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     // prefsLast：最近一次发送用的 model/effort/fast——前端「新对话」的选择器默认（跨设备）。
     res.end(JSON.stringify({ sessions: listed, active, actives: [...liveIds], pending: [...sessionQuestions.keysFor(ctx.key)], prefsLast: lastChatPrefs(ctx), library: getLibrary(ctx), ...extra, more }));   // library：收藏 + 自定义标题（按身份落服务端，换设备照样在）
@@ -395,7 +424,7 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     const quickV2 = !!url && url.searchParams.get('quick') === '2';
     let slot = null;
     if (!quickV2) {
-      try { slot = claudeQuick.legacyQuickSlot(ctx, (await listSessionFilesAsync(ctx)).quickFiles); } catch {}
+      try { slot = claudeQuick.legacyQuickSlot(ctx, splitBackground(ctx, (await listSessionFilesAsync(ctx)).quickFiles, (id) => sessionQuestions.hasFor(id, ctx.key) || hasPeerHold(ctx.key, id)).shown); } catch {}
     }
     projJson(res, () => {
       let projects = claudeProjects.listProjects(ctx.claudeProjects, ctx);
@@ -511,12 +540,15 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     projJson(res, () => {
       const { library, changed } = applyLibraryOp(ctx, body);
       if (changed) busPublish(ctx.key, { type: 'library', library });
+      // 收藏区只收普通会话：本人收藏一条带后台标记的（关闭了后台会话时它就在列表里），转为普通会话，不然重新打开后它会从收藏区消失
+      if (body?.op === 'star' && body.on && !assistantCaller(req)) leaveBackground(ctx, String(body.id));
       return { ok: true, library };
     });
   });
 
   // Claude 分页设置（注册表 src/config/claude-settings.mjs；按身份存服务端，主机级仅管理员）。
   // GET → { settings }；POST { patch:{key:value|null} } → 校验后落盘、推总线 {type:'claude.settings'}。
+  // 助手要关「敏感操作须本人批准」时先问用户本人（runtime/settings-consent.mjs）：没同意、没处问回 403 { code, error }。
   router.on('GET', '/api/claude/settings', async (req, res) => {
     const ctx = projCtx(req, res); if (!ctx) return;
     projJson(res, () => ({ ok: true, settings: claudeSettingsSnapshot(ctx) }));
@@ -525,6 +557,9 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     const ctx = projCtx(req, res); if (!ctx) return;
     if (ctx.snap) { res.writeHead(403, { 'Content-Type': 'text/plain' }); res.end('forbidden'); return; }
     let body; try { body = JSON.parse(await readBody(req, 64 * 1024)); } catch { res.writeHead(400); res.end('bad json'); return; }
+    let no = null;
+    try { no = await settingsConsent(ctx, req, body && body.patch); } catch (e) { projJson(res, () => { throw e; }); return; }
+    if (no) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, ...no })); return; }
     projJson(res, () => {
       const followBefore = claudeSetting(ctx, 'followDesktopArchive');
       const { settings, changed, hostChanged } = setClaudeSettings(ctx, body && body.patch);
@@ -677,9 +712,10 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     // wt：worktree 会话的 cwd 与分支（工作台/归属芯片据此指向 worktree 而不是主检出）。
     // archived / archivedReason：与侧栏列表同一口径（含跟随 Desktop）——冷启动恢复、直接打开
     // 一条已归档的会话时，前端靠它亮「此会话已归档」横条（lib/sessionArchive.svelte.js）
-    let arc = {}; try { const st = statSync(p.file); arc = sessionArchiveFlag(ctx, id, st.mtimeMs, st.size); } catch {}
+    // largeBytes：记录过大时的体积，前端提示新建会话（unchanged 短响应不带，前端沿用上一次的）
+    let arc = {}, big = {}; try { const st = statSync(p.file); big = largeFlag(st.size); arc = sessionArchiveFlag(ctx, id, st.mtimeMs, st.size); } catch {}
     // 长会话的响应能有 ~1MB：超过 64KB 且客户端收 gzip 就压（LAN 直连收益最大）。消息对象与解析缓存共用，sendJson 当场序列化。
-    await sendJson(req, res, { id, projectId: p.project.id, ...(p.project.worktree ? { wt: { cwd: p.project.path, branch: p.project.worktree.branch } } : {}), messages, truncated: all.length > messages.length, prefs: chatPrefsFor(ctx, id), fp, ...arc, ...(sessionMcp(ctx.key, id) ? { mcp: sessionMcp(ctx.key, id).servers } : {}) });
+    await sendJson(req, res, { id, projectId: p.project.id, ...(p.project.worktree ? { wt: { cwd: p.project.path, branch: p.project.worktree.branch } } : {}), messages, truncated: all.length > messages.length, prefs: chatPrefsFor(ctx, id), fp, ...arc, ...big, ...(sessionMcp(ctx.key, id) ? { mcp: sessionMcp(ctx.key, id).servers } : {}) });
   });
 
   // —— 检查点回滚：文件恢复到某条用户消息发出前的状态（可选把对话也截回同一处）——
@@ -702,9 +738,11 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     if (!/^[0-9a-fA-F-]{8,}$/.test(id) || !/^[0-9a-fA-F-]{8,}$/.test(uuid)) return json(400, { error: '参数无效' });
     const p = claudeProjects.locateSessionPaths(ctx.claudeProjects, ctx, id);
     if (!p) return json(404, { error: '会话不存在' });
-    const live = findGenBySession(ctx.key, id);
-    if (live && !live.done) return json(409, { error: '此会话正在生成回复，请先停止再回滚。' });
-    const anchors = findRewindAnchors(p.file, uuid);
+    const running = () => { const g = findGenBySession(ctx.key, id); return !!g && !g.done; };
+    const busy = () => json(409, { error: '此会话正在生成回复，请先停止再回滚。' });
+    if (running()) return busy();
+    const anchors = await findRewindAnchors(p.file, uuid);
+    if (running()) return busy();   // 读转录期间又发了一条
     if (!anchors) return json(400, { error: '未找到此消息的回滚点，会话记录可能已变更。请重新打开会话后重试。' });
     // 上一轮停放着的 CLI（agents/claude.mjs 的会话常驻）内存里还是回滚前的历史，文件回滚还要另起一个
     // resume 进程——先关掉它（一份 transcript 一个写入者），下一轮按锚点冷起分叉。
@@ -789,8 +827,8 @@ export function registerSessionRoutes(router, { authOk, identify }) {
         try {
           const thumb = await imageThumb(file, statSync(file), THUMB_VIDEO_EXT.has(ext), tier);
           if (thumb) {
-            res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=86400' });
-            pipeline(createReadStream(thumb), res, () => {});
+            // 地址里没有版本号，产物会被同名覆盖：和原图一样每次按 ETag 回源校验
+            streamFile(req, res, thumb, { contentType: 'image/webp', cacheControl: 'private, no-cache', validators: true });
             return;
           }
         } catch {}
@@ -803,6 +841,8 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       res.end(error?.status === 403 ? 'forbidden' : 'not found');
     }
   });
+
+  registerSessionBackgroundRoutes(router, { identify });
 
   router.on('POST', '/api/session/delete', async (req, res) => {
     const who = identify(req);
@@ -819,14 +859,16 @@ export function registerSessionRoutes(router, { authOk, identify }) {
       // Thorough local removal: main transcript + subagent-transcript subdir.
       rmSync(p.file, { force: true });
       rmSync(p.subdir, { recursive: true, force: true });
+      await sweepTemps(p.file, { all: true });   // 续聊前的清理被中途杀掉时留下的原文副本
       invalidateSessionFiles();   // 会话列表的扫盘缓存（session-list.mjs）与这条的增量解析缓存一起作废
       forgetHistory(p.file);
       dropChatPrefs(ctx, String(parsed.id));   // 选择器记忆 sidecar 同步清
       { const lib = dropFromLibrary(ctx, String(parsed.id)); if (lib) busPublish(ctx.key, { type: 'library', library: lib }); }   // 收藏 / 自定义标题同步清
       { const a = forgetArchived(ctx, String(parsed.id)); if (a) busPublish(ctx.key, { type: 'archive', archive: a }); }   // 归档记录同步清
       forgetDetached(ctx, String(parsed.id));   // 「移到顶层」记录同步清
+      clearBackgroundSession(String(parsed.id));
       forgetActivity(ctx, String(parsed.id));   // bridge 轮次时刻 / 自动归档时的大小同步清
-      forgetSession(ctx, String(parsed.id));   // 父子关系同步清：它派生的子会话升为顶层
+      sessionGone(ctx, String(parsed.id), { agent: 'claude' });   // 父子关系同步清：它派生的子会话升为顶层
       // 别的设备：侧栏翻页拿回来的老会话、已归档列表里的这一行就地摘掉（整表刷新只管最新那 60 条）
       busPublish(ctx.key, { type: 'session.gone', sessionId: String(parsed.id) });
       forgetPrSession(ctx, String(parsed.id));   // 拉取请求台账同步清：后台别再为它读 GitHub、唤醒不存在的会话
@@ -855,10 +897,10 @@ export function registerSessionRoutes(router, { authOk, identify }) {
     try {
       const msgs = await readSessionMessages(p.file, { cutAfterUuid: pendingRewindAnchor(id) });
       if (!msgs.length) { res.writeHead(422, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: '此对话暂无内容' })); return; }
-      const given = trimTitle(String(parsed.title || '').replace(/\s+/g, ' ').trim());
-      const title = given || trimTitle(await readSessionTitle(p.file)) || ('会话 ' + id.slice(0, 8));
+      // 先过 trimTitle：首条消息原文里的附件注入段（带绝对路径）和会话信封不能进标题
+      const title = trimRefTitle(trimTitle(parsed.title)) || trimRefTitle(trimTitle(await readSessionTitle(p.file))) || ('会话 ' + id.slice(0, 8));
       const lines = sessionMarkdown(msgs, {
-        id, title, at: new Date(), source: 'claude-bridge 引用对话',
+        id, title, at: new Date(), source: 'claude-bridge 引用对话', meta: [refCountLine(msgs.length)],
         note: '这是用户从另一段对话里拖过来的【引用】，下面是那段对话的完整记录（只含双方正文，工具调用过程已略去）。'
           + '把它当作这次对话的背景材料，结合用户这条消息作答；用户没问到的部分不必复述。',
       });

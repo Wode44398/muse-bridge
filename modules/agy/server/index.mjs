@@ -4,9 +4,10 @@ import { agentEnabled } from '@bridge/core/runtime/agent-status.mjs';
 import { getLiveGens, listGens } from '@bridge/core/runtime/gen.mjs';
 import { setAgyHubProbe } from '@bridge/core/runtime/model-hub/overview.mjs';
 import {
-  agyInstalled, warmupAgy, restartAgy, shutdownAgy, getAgyDaemonStatus, getAcpClient, allAcpClients,
+  agyAgentsDir, agyInstalled, warmupAgy, restartAgy, shutdownAgy, getAgyDaemonStatus, getAcpClient, allAcpClients,
 } from './acp/index.mjs';
 import { startByokWatch } from './byok/index.mjs';
+import { onSubagentModels } from './subagent-models.mjs';
 import { handleAgyChat } from './agents/agy.mjs';
 import { registerAgyRoutes } from './routes/agy.mjs';
 import { agyLive } from './presence.mjs';
@@ -29,7 +30,10 @@ import { sweepLogins } from './member/creds.mjs';
 import { keepOf } from './member/launch.mjs';
 import { settleData } from './member/records.mjs';
 import { agyGenKey } from './presence.mjs';
+import { sweepAgentDirs } from './prompt/agent-file.mjs';
+import { DATA_ROOT } from '@bridge/core/runtime/paths.mjs';
 import { stopAllMonitorsForKey, stopAllSubagentMonitors, countBackgroundBusySessions, hasPlannedTasks } from './subagent-monitor.mjs';
+import { agyPluginTurn } from './plugin-turn.mjs';
 
 export { warmupAgy, restartAgy, shutdownAgy, getAgyDaemonStatus };
 
@@ -112,8 +116,11 @@ export function register(router, { authOk, identify }) {
 }
 
 export function startup() {
+  sweepAgentDirs(agyAgentsDir(), { root: DATA_ROOT });
   // 外接模型变了让 agy 进程空闲时重拉模型目录（它只在启动时拉一次）
-  startByokWatch({ clientsOf: (scope) => (scope === 'member' ? allTenantClients().filter((c) => !c.launch) : allAcpClients()) });
+  const clientsOf = (scope) => (scope === 'member' ? allTenantClients().filter((c) => !c.launch) : allAcpClients());
+  startByokWatch({ clientsOf });
+  onSubagentModels((scope) => { for (const c of clientsOf(scope)) c?.notePromptChanged(); });
   if (FEATURES.multiUser) {
     sweepLogins();
     // 服主关了沙箱（重启才生效）：成员在沙箱里聊的搬回服务端的目录，没进沙箱的进程才看得到
@@ -149,7 +156,11 @@ export const notices = true;
 // 跨 agent 协作的驱动：读侧（在跑表与工作空间表据此并进 agy）+ 写侧（开会话、送消息、停；轮边界钩子在 collab.mjs 导入时登记），见核心 src/collab/drivers.mjs。
 // ops = bridge 的 agent 操作（sessions.* / chat.* 带 agent:'agy'）落到这里（第 3 期起从顶层 agentOps 收进来，见 src/modules/registry.mjs）
 export const collab = { agy: { ...agyCollabDriver, ops: agyAgentOps } };
+// 设置 › Antigravity › 子代理调用策略：四档预览，与策略改动后的通知（核心 src/routes/dispatch.mjs）
+export { dispatchPreview, dispatchChanged } from './dispatch.mjs';
 // 设置 › 用量（核心 src/runtime/usage-stats/）：这个身份的 agy 数据目录与会话侧车里记的模型
 export const usage = { agy: agyUsageSource };
 // 设置 › Antigravity › 运行组件（核心 src/runtime/harness-version/）：agy 版本、官方最新版、agy update
 export const harness = { agy: agyHarness };
+// 插件的 ctx.chat.run({ agent:'agy' }) 与归档（核心 src/plugins/chat-engine.mjs）
+export const pluginTurn = { agy: agyPluginTurn };

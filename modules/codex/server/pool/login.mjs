@@ -46,7 +46,7 @@ onAccountEvent((id, method, params) => {
 async function discardNew(flow) {
   if (!flow.isNew) return;
   const home = homeOf(getAccount(flow.accountId) || flow.accountId);
-  try { await dropHost(flow.accountId, { force: true }); } catch {}
+  try { await dropHost(flow.accountId, { force: true, forGood: true }); } catch {}
   removeAccount(flow.accountId);
   try { removeHome(home); } catch {}
 }
@@ -171,7 +171,7 @@ export async function addApiKeyAccount({ apiKey, label = '' } = {}, { fetchImpl 
     noteAccountInfo(id, { lastLoginAt: Date.now(), authMode: 'apikey' });
     return getAccount(id);
   } catch (e) {
-    try { await dropHost(id, { force: true }); } catch {}
+    try { await dropHost(id, { force: true, forGood: true }); } catch {}
     removeAccount(id);
     try { removeHome(home); } catch {}
     throw err(502, '登录失败：' + String(e?.message || e).slice(0, 300));
@@ -191,7 +191,7 @@ export async function deleteAccount(id) {
   const wasDisabled = !!a.disabled;
   updateAccount(id, { disabled: true });
   try { await (await ensureHost(id)).request('account/logout', {}, 15_000); } catch {}
-  if (!(await dropHost(id, { force: false }))) {
+  if (!(await dropHost(id, { force: false, forGood: true }))) {
     if (!wasDisabled) updateAccount(id, { disabled: false });
     throw err(409, '这个账号还有任务在跑，先停掉再删');
   }

@@ -11,7 +11,7 @@ import { sanitizeName, sweepStaleParts } from '../runtime/paths.mjs';
 import { safeJoin, isPathInside, withinRoot } from '../runtime/http-file.mjs';
 import { recyclePaths } from '../runtime/recycle.mjs';
 import { authorizeProjectPath } from '../project-paths.mjs';
-import { INTERNAL_IDENTITY } from '../runtime/identity.mjs';
+import { INTERNAL_IDENTITY, requestActor } from '../runtime/identity.mjs';
 import { noteWrites, noteUserWrite, noteUnknownWrite } from '../collab/memory/index.mjs';
 import { guardedTarget, systemWriteViolation } from '../runtime/member-boundary.mjs';
 
@@ -26,15 +26,14 @@ import { guardedTarget, systemWriteViolation } from '../runtime/member-boundary.
 // 回执一律用换 cwd 之前的身份 ctx（scopeCtx 把它挂在 MEMORY_ID_CTX 上）：成员带 ws=<记忆目录> 保存时（记忆卡就这么存），
 // 换过的 ctx 边界就是记忆目录自己，会被记忆内核判成「整个工作空间」而拒掉、记成认不出是谁
 const MEMORY_ID_CTX = Symbol('memory.identityCtx');
-const ACTOR_RE = /^([a-z][a-z0-9-]{1,15}):([A-Za-z0-9_-]{8,100})$/;
 export function memoryReceipt(req, scopedCtx, paths) {
   try {
     const ctx = (scopedCtx && scopedCtx[MEMORY_ID_CTX]) || scopedCtx;
     const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => typeof p === 'string' && p);
     if (!list.length || !ctx || !ctx.dataDir) return;
     if (!req || !req[INTERNAL_IDENTITY]) { noteUserWrite(ctx, list); return; }
-    const m = ACTOR_RE.exec(String(req.headers?.['x-bridge-actor'] || '').trim());
-    if (m && m[1] !== 'user') noteWrites(ctx, { agent: m[1], sid: m[2], files: list, via: 'op' });
+    const by = requestActor(req);
+    if (by && by.agent !== 'user') noteWrites(ctx, { agent: by.agent, sid: by.sid, files: list, via: 'op' });
     else noteUnknownWrite(ctx, list, { via: 'op' });
   } catch (e) { console.warn('[collab] 记忆回执出错（不影响这次保存）：', e?.message || e); }
 }

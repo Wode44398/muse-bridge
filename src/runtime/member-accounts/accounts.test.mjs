@@ -433,6 +433,42 @@ test('共享的第三方服务，流式回答中途断开：照样入账，上�
   } finally { release(); P.deleteProvider(p.id); third.closeAllConnections(); third.close(); }
 });
 
+test('共享的 OpenAI 协议服务，上游半路断流或会话停止：按收到的正文入账，不记成 0；一个字没给就报错的不入账', async () => {
+  const { users, id, ctx } = await realMember('jude');
+  const { providerRouteToken } = await import('../claude-providers-proxy.mjs');
+  let how = '';
+  const third = http.createServer(async (q, s) => {
+    for await (const _ of q);
+    s.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (how === 'refused') { s.end('data: {"error":{"message":"boom"}}\n\n'); return; }
+    if (how === 'mute') { s.write(': loading\n\n'); return; }
+    for (let i = 0; i < 20; i++) s.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'y'.repeat(4000) } }] })}\n\n`);
+    if (how !== 'stop') setTimeout(() => (how === 'drop' ? s.destroy() : s.end('data: {"error":{"message":"boom"}}\n\n')), 40);
+  });
+  await new Promise((r) => third.listen(0, '127.0.0.1', r));
+  const p = P.createProvider({ name: '共享的', protocol: 'openai', baseUrl: `http://127.0.0.1:${third.address().port}/v1`, apiKey: 'HOST-THIRD', shared: true, compat: { useProxy: false }, retries: 0, models: [{ id: 'big-1' }] });
+  const release = holdShared(id), env = claudeEngineEnv(ctx, { route: providerRouteToken('u:' + id) });
+  const today = () => users.usageWindow(id).today.tokens;
+  const ask = (signal) => fetch(env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: creds(env), signal, body: JSON.stringify({ model: P.customModelId(p.id, 'big-1'), stream: true, max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] }) });
+  try {
+    for (how of ['drop', 'error', 'stop']) {
+      const was = today(), ac = new AbortController(), r = await ask(ac.signal);
+      if (how === 'stop') { const rd = r.body.getReader(); let got = 0; while (got < 80_000) got += (await rd.read()).value.length; ac.abort(); } else await r.text();
+      assert.ok(await until(() => today() > was), how);
+      const used = today() - was;
+      assert.ok(used > 19_000 && used < 22_000, `${how}: ${used}`);
+    }
+    how = 'refused';
+    const was = today();
+    assert.match(await (await ask()).text(), /event: error/);
+    assert.equal(today(), was, '上游没有受理，输入不收');
+    how = 'mute';
+    const ac = new AbortController(), rd = (await ask(ac.signal)).body.getReader();
+    await rd.read(); ac.abort();
+    assert.ok(await until(() => today() > was), '还没出字就停下：输入照收');
+  } finally { release(); P.deleteProvider(p.id); third.closeAllConnections(); third.close(); }
+});
+
 test('子 agent 派给服主共享的第三方服务：按请求入账；用自己账号跑的轮里，额度用完了也派不动', async () => {
   const { users, id, ctx } = await realMember('gus');
   const { providerRouteToken } = await import('../claude-providers-proxy.mjs');

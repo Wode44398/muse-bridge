@@ -5,12 +5,13 @@ import { me, ui } from '../../lib/state.svelte.js';
 import { openSettings } from '../../lib/settingsNav.svelte.js';
 import { openPluginDetail } from '../../lib/extensionsNav.svelte.js';
 import { openPageGrants } from '../../lib/pageGrantsNav.svelte.js';
-import { sa } from '../../lib/serverAdmin.svelte.js';
+import { openServerAdmin, sa } from '../../lib/serverAdmin.svelte.js';
 import { chooseShell } from '../flag.svelte.js';
-import { host, requestCloseSettings } from '../host.svelte.js';
+import { host, knowsPlace, requestCloseSettings, whereLanded } from '../host.svelte.js';
 
 window.__settingsQa = {
   ui, me, sa, host, open: openSettings, close: requestCloseSettings, choose: chooseShell,
+  admin: openServerAdmin, landed: whereLanded, knows: knowsPlace,
   grants: openPageGrants, detail: openPluginDetail,   // 应用页里那两个入口调的就是它们
   /** 清单、条件、写入口的那一半：引了整个新外壳，用到才取，免得一打开开发页就把它下载下来 */
   plan: () => import('./plan.js'),

@@ -20,13 +20,16 @@
 //     它就是普通项目里的会话，全量那路照常登记（存的当下 force 跑一遍）。
 //   · 关掉：环境变量 BRIDGE_DESKTOP_MIRROR=0。
 //
-// 状态落 <dataDir>/desktop-mirror.json：{ v, items: { "<orgDir>|<cli>": { local, fm, tm, ts, gone?, owned? } } }
+// 状态落 <dataDir>/desktop-mirror.json：{ v, items: { "<orgDir>|<cli>": { local, fm, tm, ts, gone?, owned? } }, background: { "<orgDir>|<cli>": true } }
 //   fm = 写完后文件的 mtimeMs；tm / ts = 写的时候 transcript 的 mtime / size（没变就不重写）。
+//   background = 因为是后台会话而没登记的：以后转为普通会话时，补登记不按「漏登记的老会话」归档。
 
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { promises as fsp, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { inBackground } from './background-session.mjs';
+import { isBackgroundSession } from './gen.mjs';
 import { desktopSessionsDirs, desktopLineageScanned, desktopCliIdsUnder } from './desktop-lineage.mjs';
 import { inQuickRoots } from '../claude-quick.mjs';
 import { CLAUDE_MODEL_DEFAULT } from '../config/capabilities.mjs';
@@ -158,14 +161,16 @@ async function writeAtomic(file, obj) {
 /**
  * 一轮同步。files：bridge 会话列表（非临时对话）{ id, file, mtime, size }；
  * titleOf(f) → 标题；archivedOf(f) → bool。orgDir 不给就按当前账号探测。
- * excludeCwd(cwd) → true 的不登记（临时对话桶）；retract：临时对话的会话行，以前登记过的撤回。
+ * excludeCwd(cwd) → true 的不登记（临时对话桶）；isBackground(id) → true 的也不登记（后台会话），以前登记过的撤回，没有缺省值，
+ * 漏传就报错；retract：临时对话的会话行，以前登记过的撤回。
  * → { wrote, updated, skipped, retracted }
  */
-export async function mirrorOnce({ files, titleOf, archivedOf, stateFile, orgDir, knownIds, excludeCwd, retract = [], now = Date.now() }) {
+export async function mirrorOnce({ files, titleOf, archivedOf, stateFile, orgDir, knownIds, excludeCwd, isBackground, retract = [], now = Date.now() }) {
   const od = orgDir || await targetOrgDir();
   const res = { wrote: 0, updated: 0, skipped: 0, retracted: 0, dir: od };
   if (!od) return res;
   const st = loadState(stateFile);
+  const wasBackground = (st.background ||= {});
   const known = knownIds || desktopCliIdsUnder(od);
   let dirty = false;
   // 撤回自己写的那份：文件还是自己写时的样子才删；Desktop 动过的归 Desktop，已经不在的记 gone
@@ -183,6 +188,12 @@ export async function mirrorOnce({ files, titleOf, archivedOf, stateFile, orgDir
   for (const f of files) {
     if (!f || !f.id || (!f.file && !f.hint)) continue;
     const key = od + '|' + f.id;
+    // 后台会话不进官方侧栏，以前登记过的（用户关闭后台会话期间）撤回。不记进 items：转为普通会话之后，定时那趟按漏登记的补上
+    if (isBackground(f.id)) {
+      await retractItem(key);
+      if (!wasBackground[key]) { wasBackground[key] = true; dirty = true; }
+      continue;
+    }
     const it = st.items[key];
     if (it && (it.gone || it.owned || it.skip)) continue;   // skip：不是 bridge 开的，entrypoint 不会变
     if (it && !f.hint && it.tm === f.mtime && it.ts === f.size) continue;   // transcript 没变
@@ -214,15 +225,19 @@ export async function mirrorOnce({ files, titleOf, archivedOf, stateFile, orgDir
     const title = String((await titleOf(f)) || (f.hint && f.hint.title) || '').trim();   // transcript 还没落盘时用 init 那条提示词
     if (!title) { res.skipped++; continue; }   // bridge 列表也不列没标题的
     const local = it ? it.local : 'local_' + randomUUID();
+    // 补登记时太久没动的直接归档，只对漏登记的老会话。后台会话是有意没登记的，转为普通会话后和一直登记着的一样；
+    // 归档了的话，bridge 跟随官方客户端的归档，会把它从列表里收走
+    const stale = !it && !f.hint && now - (Number(f.mtime) || 0) > STALE_MS && !wasBackground[key] && !isBackgroundSession(f.id);
     const rec = buildRecord({
       local, cli: f.id, cwd: head.cwd, title, model: head.model, permissionMode: head.permissionMode,
       createdAt: (it && it.ca) || head.createdAt || Math.round(f.mtime) || now,
       lastActivityAt: Math.max(Math.round(f.mtime) || 0, f.hint ? now : 0) || now,
-      archived: !!archivedOf(f) || (!it && !f.hint && now - (Number(f.mtime) || 0) > STALE_MS),
+      archived: !!archivedOf(f) || stale,
     });
     try {
       const fm = await writeAtomic(path.join(od, local + '.json'), rec);
       st.items[key] = { local, fm, tm: f.mtime, ts: f.size, ca: rec.createdAt };
+      delete wasBackground[key];
       dirty = true;
       if (it) res.updated++; else res.wrote++;
     } catch { res.skipped++; }
@@ -231,6 +246,7 @@ export async function mirrorOnce({ files, titleOf, archivedOf, stateFile, orgDir
   if (files.length === 1 && files[0].hint) { if (dirty) saveState(stateFile, st); return res; }
   const live = new Set(files.map((f) => od + '|' + f.id));
   for (const k of Object.keys(st.items)) if (st.items[k].skip && k.startsWith(od + '|') && !live.has(k)) { delete st.items[k]; dirty = true; }
+  for (const k of Object.keys(wasBackground)) if (k.startsWith(od + '|') && !live.has(k)) { delete wasBackground[k]; dirty = true; }
   if (dirty) saveState(stateFile, st);
   return res;
 }
@@ -269,7 +285,7 @@ export function mirrorSessionNow(ctx, id, { file, hint } = {}) {
     let mtime = 0, size = 0;
     if (file) { try { const st = await fsp.stat(file); mtime = st.mtimeMs; size = st.size; } catch {} }
     const f = { id, file: mtime ? file : undefined, mtime, size, hint: hint || {}, ctx };
-    return mirrorOnce({ files: [f], titleOf: titleResolver || (async () => ''), archivedOf: (x) => (archivedResolver ? archivedResolver(ctx, x) : false), stateFile: stateFileOf(ctx), excludeCwd: quickCwd(ctx) });
+    return mirrorOnce({ files: [f], titleOf: titleResolver || (async () => ''), archivedOf: (x) => (archivedResolver ? archivedResolver(ctx, x) : false), stateFile: stateFileOf(ctx), excludeCwd: quickCwd(ctx), isBackground: (sid) => inBackground(ctx, sid) });
   }).then((r) => { logRes(r); return r; }).catch((e) => { console.warn('[desktop-mirror]', e && e.message); return null; });
 }
 
@@ -285,7 +301,7 @@ export function scheduleDesktopMirror(ctx, opts, now = Date.now()) {
     const got = await opts.filesFn();
     const files = Array.isArray(got) ? got : (got && got.files) || [];
     const retract = Array.isArray(got) ? [] : (got && got.retract) || [];
-    return mirrorOnce({ files, retract, titleOf: opts.titleOf, archivedOf: opts.archivedOf, stateFile: stateFileOf(ctx), excludeCwd: quickCwd(ctx) });
+    return mirrorOnce({ files, retract, titleOf: opts.titleOf, archivedOf: opts.archivedOf, stateFile: stateFileOf(ctx), excludeCwd: quickCwd(ctx), isBackground: (sid) => inBackground(ctx, sid) });
   }).then(logRes).catch((e) => console.warn('[desktop-mirror]', e && e.message)).finally(() => { sweeping = false; });
 }
 

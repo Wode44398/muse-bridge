@@ -102,7 +102,7 @@ test("没有插件接管时旧会话发消息：报那一句，会话配置不�
   const cfg = cfgOf("qwen3.8-27b");
   assert.throws(() => buildState(cfg), (e: Error) => e.message === LEGACY_LOCAL_MESSAGE);
   assert.equal(cfg.provider, "local");
-  assert.equal(LEGACY_LOCAL_MESSAGE, "本机模型已改为插件。请在「设置 › 扩展」中安装并启用「本机模型」后重试。");
+  assert.equal(LEGACY_LOCAL_MESSAGE, "本机模型已改为插件。请在「设置 › 管理插件（旧版为『扩展 › 功能扩展』）」中安装并启用「本机模型」后重试。");
 });
 
 // 截下适配器发出去的请求（不出网）

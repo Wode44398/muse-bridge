@@ -763,7 +763,11 @@
       }
       // initialOpen：列表就位后自动打开指定文件（文件产物卡 / 正文链接「在工作区里打开」走它）。找不到就安静停在目录。
       // 同一个定位目标只开一次：文件卡重挂时重放会把人正开着的预览抢走（见 claimInitialOpen）
-      if (initialOpen && claimInitialOpen(sessKey)) { const it = P.items.find((f) => !f.isDir && f.name === initialOpen); if (it) P.openFile(it); }
+      // 目录太大、列表只给了前一批时，不在这一批里的按路径直接开
+      if (initialOpen && claimInitialOpen(sessKey)) {
+        const it = P.items.find((f) => f.name === initialOpen) || (P.listMeta?.truncated ? { name: initialOpen, isDir: false } : null);
+        if (it && !it.isDir) P.openFile(it);
+      }
     }).catch(() => {});
     // 「这台电脑」是挂载后才切进去的：壳能列本机文件就先订上，事件来了再看此刻是不是原生通道
     if (!desktopNative && !(isNativeDesktop() && hasPcLocalFs())) return;

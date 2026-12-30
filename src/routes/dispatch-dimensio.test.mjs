@@ -122,7 +122,7 @@ test('写：带 scope 的改动落进 dimensio 那份；推 { rev, scope:dimensi
   assert.equal((await POST(ADMIN, '/api/claude/dispatch/update', { scope: 'dimensio', patch: { follow: 'x' } })).status, 400);
   // dimensio 那份没有「调用非 Claude 模型」（11-15 去掉）
   assert.equal((await POST(ADMIN, '/api/claude/dispatch/update', { scope: 'dimensio', patch: { allowThirdParty: false } })).status, 400);
-  assert.equal((await POST(ADMIN, '/api/claude/dispatch/update', { scope: 'codex', patch: {} })).status, 400);
+  assert.equal((await POST(ADMIN, '/api/claude/dispatch/update', { scope: 'kimi', patch: {} })).status, 400);
 });
 
 test('跟随：给实例的策略是 Claude 生效那套，档位自定义映射成可携写法（别名 → 型号 id；发布给 dimensio 的服务带上它在 dimensio 的厂商 id）', async () => {
@@ -219,4 +219,27 @@ test('可携写法：认不出的写法 → null；Claude 自己加的服务（�
   assert.equal(portableStrategy(null, 'claude'), null);
   const e = dimensioEffective(contextFor(ADMIN), { strategy: { id: 'draft', name: 'd', floors: { top: 50 }, overrides: {}, note: 'n' } });
   assert.deepEqual([e.strategy.floors.top, e.strategy.note, e.strategy.from], [50, 'n', 'dimensio']);
+});
+
+test('scope=codex / agy：读写带作用域，预览由扩展按当前可用模型排；扩展没装或排不出时给原因；改共用预设两家都收到', async (t) => {
+  const { _setAgentHooksForTests } = await import('./dispatch.mjs');
+  t.after(() => _setAgentHooksForTests(null));
+  const asked = [];
+  let remounts = 0;
+  _setAgentHooksForTests({ codex: { dispatchPreview: (_c, o) => { asked.push(o); return { basis: 'codex', tiers: [], candidates: [] }; } }, agy: { dispatchPreview() { throw new Error('尚未启动'); }, dispatchChanged() { remounts++; } } });
+  const { seen, off } = listen('admin');
+  const got = (await GET(ADMIN, '/api/claude/dispatch?scope=codex')).json;
+  assert.deepEqual([got.scope, got.policy.pool, got.preview.basis, got.canEdit], ['codex', 'flagship', 'codex', true]);
+  const up = await POST(ADMIN, '/api/claude/dispatch/update', { scope: 'codex', patch: { pool: 'all' } });
+  assert.deepEqual([up.json.policy.pool, asked.at(-1).pool, asked.at(-1).strategy.id], ['all', 'all', 's-00000000']);
+  assert.deepEqual([seen.at(-1).scope, remounts], ['codex', 0]);
+  const made = await POST(ADMIN, '/api/claude/dispatch/strategy/save', { scope: 'agy', strategy: { name: '共用的' } });
+  assert.deepEqual([made.json.strategy.shared, made.json.preview, made.json.previewError], [true, null, '尚未启动']);
+  assert.deepEqual([seen.at(-1).scope, remounts], [undefined, 1], '改的是 Claude 那份里的记录');
+  await POST(ADMIN, '/api/claude/dispatch/preview', { scope: 'codex', strategy: { floors: { hard: 33 }, overrides: { hard: { model: 'gpt-6-luna', effort: 'low' } } } });
+  assert.deepEqual([asked.at(-1).strategy.floors.hard, asked.at(-1).strategy.overrides.hard.model], [33, 'gpt-6-luna']);
+  _setAgentHooksForTests({});
+  assert.equal((await GET(ADMIN, '/api/claude/dispatch?scope=agy')).json.previewError, 'Antigravity 未加载');
+  await POST(ADMIN, '/api/claude/dispatch/strategy/delete', { id: made.json.strategy.id });
+  off();
 });

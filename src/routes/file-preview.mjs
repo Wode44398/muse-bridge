@@ -11,6 +11,7 @@ import { requireReadCtx } from '../runtime/identity.mjs';
 import { boxed, imageSource, plainOutput, toolSpawn, withToolOutput } from '../runtime/member-box.mjs';
 import { DATA_ROOT } from '../runtime/paths.mjs';
 import { mimeType, safeJoin, streamFile } from '../runtime/http-file.mjs';
+import { imageMetadata, maybeTransient, renderImage } from '../runtime/image-pool.mjs';
 import { bad, scopeCtx } from './file-core.mjs';
 import { isHtmlFile, respondHtmlSite } from '../runtime/html-site.mjs';
 import {
@@ -40,13 +41,14 @@ export const THUMB_TIERS = {
 // 生成不了一律 404，前端回落类型图标；preview 档保持原样（失败回原图，图片查看器靠它兜底）
 const LIST_TIERS = new Set(['1', 'grid']);
 const thumbing = new Map();
-const thumbFailures = new Set();
+const thumbFailures = new Map();   // key → 到什么时候再试
 const MAX_THUMB_FAILURES = 512;
 
-function rememberThumbFailure(key) {
-  thumbFailures.add(key);
+// 图本身做不出缩略图的一直记着；超时、解码不可用过几分钟再试
+function rememberThumbFailure(key, error) {
+  thumbFailures.set(key, maybeTransient(error) ? Date.now() + 5 * 60_000 : Infinity);
   while (thumbFailures.size > MAX_THUMB_FAILURES) {
-    thumbFailures.delete(thumbFailures.values().next().value);
+    thumbFailures.delete(thumbFailures.keys().next().value);
   }
 }
 
@@ -74,14 +76,13 @@ export async function imageThumb(file, stat, isVideo = false, tier = THUMB_TIERS
     .digest('hex') + tier.tag;
   const output = path.join(THUMB_CACHE, key + '.webp');
   if (existsSync(output)) return output;
-  if (thumbFailures.has(key)) return null;
+  if (thumbFailures.get(key) > Date.now()) return null;
   if (thumbing.has(output)) return thumbing.get(output);
   const job = (async () => {
     const frameTmp = isVideo ? output + '.frame.png' : null;
     const ext = path.extname(file).slice(1).toLowerCase();
     let work = null;
     try {
-      const sharp = (await import('sharp')).default;
       let input = null;
       if (isVideo) {
         await extractFrame(file, frameTmp, stat);
@@ -93,17 +94,17 @@ export async function imageThumb(file, stat, isVideo = false, tier = THUMB_TIERS
       let options;
       if (/\.svg$/i.test(file)) {
         try {
-          const metadata = await sharp(input).metadata();
+          const metadata = await imageMetadata(input);
           const side = Math.max(metadata.width || tier.size, metadata.height || tier.size);
           if (side < tier.size) options = { density: Math.min(2400, Math.ceil(72 * tier.size / side)) };
         } catch {}
       }
       // sharp 对 gif / 动 webp 默认只解第一帧 → 首帧静态图
-      const encode = (src) => sharp(src, options)
-        .rotate()
-        .resize(tier.size, tier.size, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: tier.q })
-        .toFile(output + '.tmp');
+      const encode = (src) => renderImage(src, [
+        ['rotate'],
+        ['resize', tier.size, tier.size, { fit: 'inside', withoutEnlargement: true }],
+        ['webp', { quality: tier.q }],
+      ], { options, file: output + '.tmp' });
       try {
         await encode(input);
       } catch (error) {
@@ -114,9 +115,9 @@ export async function imageThumb(file, stat, isVideo = false, tier = THUMB_TIERS
       }
       renameSync(output + '.tmp', output);
       return output;
-    } catch {
+    } catch (e) {
       try { rmSync(output + '.tmp', { force: true }); } catch {}
-      rememberThumbFailure(key);
+      rememberThumbFailure(key, e);
       return null;
     } finally {
       if (frameTmp) { try { rmSync(frameTmp, { force: true }); } catch {} }
@@ -141,11 +142,12 @@ function zoomJob(key, make) {
   const job = (async () => {
     let tmp = '';
     try {
-      const { pipe, alpha } = await make();
-      if (!pipe) return null;
+      const { input, steps, alpha } = await make();
+      if (!steps) return null;
       const out = path.join(THUMB_CACHE, key + (alpha ? '.webp' : '.jpg'));
       tmp = out + '.tmp';
-      await (alpha ? pipe.webp({ quality: 84 }) : pipe.jpeg({ quality: 86 })).toFile(tmp);
+      const encode = alpha ? ['webp', { quality: 84 }] : ['jpeg', { quality: 86 }];
+      await renderImage(input, [...steps, encode], { options: { animated: false }, file: tmp });
       renameSync(tmp, out);
       return out;
     } catch {
@@ -160,15 +162,14 @@ const zoomKey = (file, stat, id) => crypto.createHash('sha1').update(`${file}|${
 /** max 档：null = 用原图（不超上限 / 读不了）；否则 { file, downscaled } */
 async function imageMax(file, stat, ext) {
   if (!ZOOM_EXT.has(ext)) return null;
-  const sharp = (await import('sharp')).default;
   let m;
   let source;
-  try { source = await imageSource(file); m = await sharp(source).metadata(); } catch { return null; }
+  try { source = await imageSource(file); m = await imageMetadata(source); } catch { return null; }
   const W = m.width || 0, H = m.height || 0;
   if (!W || !H || W * H <= SAFE_PIXELS) return null;
   const L = Math.max(1, Math.floor(Math.max(W, H) * Math.sqrt(SAFE_PIXELS / (W * H))));
   const out = await zoomJob(zoomKey(file, stat, 'max'), async () => ({
-    pipe: sharp(source, { animated: false }).rotate().resize(L, L, { fit: 'inside', withoutEnlargement: true }), alpha: !!m.hasAlpha,
+    input: source, steps: [['rotate'], ['resize', L, L, { fit: 'inside', withoutEnlargement: true }]], alpha: !!m.hasAlpha,
   }));
   return out ? { file: out, downscaled: W + 'x' + H } : null;
 }
@@ -189,19 +190,18 @@ async function imageRegion(file, stat, ext, q, wq) {
   let tw = Number.parseInt(wq, 10);
   if (!(tw > 0) || tw > w) tw = w;
   if (tw > 2048) return null;   // 一块输出宽上限（前端一块 1024 设备像素）
-  const sharp = (await import('sharp')).default;
   return zoomJob(zoomKey(file, stat, `r${x}_${y}_${w}_${h}_${tw}`), async () => {
     const source = await imageSource(file);
-    const m = await sharp(source).metadata();
+    const m = await imageMetadata(source);
     const o = m.orientation || 1, W = m.width || 0, H = m.height || 0;
     const dW = o >= 5 ? H : W, dH = o >= 5 ? W : H;
     const x0 = Math.min(x, dW), y0 = Math.min(y, dH), x1 = Math.min(x + w, dW), y1 = Math.min(y + h, dH);
-    if (x1 - x0 < 1 || y1 - y0 < 1) return { pipe: null };
+    if (x1 - x0 < 1 || y1 - y0 < 1) return {};
     const outW = Math.max(1, Math.round((tw * (x1 - x0)) / w));
     // extract 写在 rotate 前 = 先在原始坐标上裁、再按 EXIF 转正（与「整图转正后再裁」逐像素一致）
-    let pipe = sharp(source, { animated: false }).extract(rawRect(o, W, H, x0, y0, x1, y1)).rotate();
-    if (outW < x1 - x0) pipe = pipe.resize({ width: outW });
-    return { pipe, alpha: !!m.hasAlpha };
+    const steps = [['extract', rawRect(o, W, H, x0, y0, x1, y1)], ['rotate']];
+    if (outW < x1 - x0) steps.push(['resize', { width: outW }]);
+    return { input: source, steps, alpha: !!m.hasAlpha };
   });
 }
 const zoomType = (f) => (f.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
@@ -268,6 +268,7 @@ export async function handleFile(req, res, url, identify) {
     contentType,
     cacheControl: 'private, max-age=30',
     highWaterMark: 1 << 20,
+    validators: true,         // 下载器续传前要核对还是不是同一份文件；没有校验头时 Chromium 断线只能从零重下
     wavPlayable: !download,   // wav 预览不发 data 块后的尾块（Lyria 的 C2PA 会让安卓 WebView 卡住，见 http-file.mjs）
     ...(download ? { downloadName: path.basename(file), download: true } : {}),
   });

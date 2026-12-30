@@ -4,6 +4,17 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { upstreamRequest } from './harness.mjs';
 
+test('助手标记只由反代认定：请求自己带的不算数，认出是助手才加上', () => {
+  const url = new URL('http://127.0.0.1:8787/api/harness/api/sessions/s1/answer');
+  const forged = { 'x-bridge-assistant': '1' };
+  assert.equal('x-bridge-assistant' in upstreamRequest(forged, url).headers, false);
+  assert.equal(upstreamRequest({ 'x-bridge-assistant': '0' }, url, 'T', { assistant: true }).headers['x-bridge-assistant'], '1');
+  // 拿 agent 密钥登录的界面同样按助手拦，另带一个头让拒绝文案能说清怎么换登录；这个头也不认请求自己带的
+  const keyed = upstreamRequest({ 'x-bridge-assistant-login': '0' }, url, 'T', { assistant: true, keyLogin: true }).headers;
+  assert.deepEqual([keyed['x-bridge-assistant'], keyed['x-bridge-assistant-login']], ['1', '1']);
+  assert.equal('x-bridge-assistant-login' in upstreamRequest({ 'x-bridge-assistant-login': '1' }, url, 'T', { assistant: true }).headers, false);
+});
+
 test('反代剥掉远端凭证头，换上进程内能力令牌；其余头照转', () => {
   const url = new URL('http://127.0.0.1:8787/api/harness/api/sessions?offset=0&limit=20');
   const { path, headers } = upstreamRequest(

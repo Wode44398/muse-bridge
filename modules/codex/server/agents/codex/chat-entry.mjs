@@ -7,7 +7,7 @@ import path from 'node:path';
 import * as codexProjects from '../../codex-projects.mjs';
 import * as codexHist from '../../codex-history.mjs';
 import { runCodexChat } from '../codex.mjs';
-import { resolveHubModel } from '../../hub/provider.mjs';
+import { hubNamed, resolveHubModel } from '../../hub/provider.mjs';
 import { paysSelfAt } from '../../member/place.mjs';
 import { voiceFieldsOf } from './voice.mjs';
 import { quoteFieldsOf } from './chat-quote.mjs';
@@ -17,10 +17,11 @@ const replyJson = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'a
 const idish = (v) => (typeof v === 'string' && /^[\w.:\-]{1,80}$/.test(v) ? v : undefined);
 const pick = (v, max = 80) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
 
-// 模型名：号池模型是普通 id；模型中心的是「<服务>/<模型>」（模型 id 自己也可能带 /），只认这个身份解析得出来的
+// 模型名：号池模型是普通 id；模型中心的是「<服务>/<模型>」（模型 id 自己也可能带 /），解析不出来的照样往下传，
+// 由编排报「已没有这个模型」；在这里丢掉就成了没点名，会换成别的模型跑
 // 没给 = undefined：续聊时编排沿用这个会话上一轮的模型，新会话用默认
 function modelOf(v, ctx) {
-  if (typeof v === 'string' && v.length <= 300 && v.includes('/') && resolveHubModel(v, ctx)) return v;
+  if (typeof v === 'string' && v.length <= 300 && v.includes('/') && (hubNamed(v) || resolveHubModel(v, ctx))) return v;
   return idish(v);
 }
 
@@ -105,6 +106,8 @@ export function codexChatEntry(req, res, { parsed, message, sessionId, ctx, atta
     codexSandbox: pick(parsed.codexSandbox, 30),
     ...(ctx?.kind === 'admin' && parsed.codexMemory ? { codexMemory: draftMemory(parsed.codexMemory) } : {}),
     codexMode: parsed.codexMode === 'plan' ? 'plan' : undefined,
+    continues: sessionId ? idish(parsed.codexContinue) : undefined,   // 接着跑没跑成的那一轮（它的编号）；这时 message 只是给不认识这个字段的服务端看的
+    codexPromptPreset: pick(parsed.codexPromptPreset, 48),   // 新对话点名的系统提示词预设；没选过不带，按文件夹指派
     // 这条消息从哪台客户端发来：设备工具的默认目标、手机工具能不能用、图表按手机版还是桌面版出
     turnOrigin: client?.origin || null,
     vizPlatform: vizPlatform({ phone: client?.fromPhone === true, narrow: client?.narrow === true }),

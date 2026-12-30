@@ -75,6 +75,10 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
+   "[main]",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
+  ],
   "agents/claude/sessions | agent:claude 且 非（who:guest）": [
    "[main]",
    "claude.autoResumeOnRestart：toggle",
@@ -152,11 +156,12 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
-  "agents/claude/subagent | agent:claude 且 who:trusted": [
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
    "[main]",
-   "claude.enableWorkflows：toggle",
-   "claudeDispatch.on：toggle",
-   "claudeDispatch.open：link → agents/claude/dispatch"
+   "claude.enableWorkflows：toggle | who:trusted",
+   "claudeDispatch.on：toggle | who:trusted",
+   "claudeDispatch.open：link → agents/claude/dispatch | who:trusted",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
   ],
   "agents/claude/dispatch | agent:claude 且 who:trusted": [
    "[main]",
@@ -260,11 +265,25 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
-  "agents/claude/subagent | agent:claude 且 who:trusted": [
+  "agents/claude/prompt | agent:claude 且 who:admin": [
    "[main]",
-   "claude.enableWorkflows：toggle",
-   "claudeDispatch.on：toggle",
-   "claudeDispatch.open：link → agents/claude/dispatch"
+   "claudePrompt.presets：panel PromptPresets",
+   "claudePrompt.presets › prompt.source",
+   "claudePrompt.presets › prompt.g-base",
+   "claudePrompt.presets › prompt.append",
+   "claudePrompt.presets › prompt.md",
+   "claudePrompt.presets › prompt.mem",
+   "claudePrompt.presets › prompt.files",
+   "claudePrompt.presets › prompt.attach",
+   "claudePrompt.presets › prompt.tools",
+   "claudePrompt.presets › prompt.assign"
+  ],
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
+   "[main]",
+   "claude.enableWorkflows：toggle | who:trusted",
+   "claudeDispatch.on：toggle | who:trusted",
+   "claudeDispatch.open：link → agents/claude/dispatch | who:trusted",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
   ],
   "agents/claude/dispatch | agent:claude 且 who:trusted": [
    "[main]",
@@ -384,11 +403,25 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
-  "agents/claude/subagent | agent:claude 且 who:trusted": [
+  "agents/claude/prompt | agent:claude 且 who:admin": [
    "[main]",
-   "claude.enableWorkflows：toggle",
-   "claudeDispatch.on：toggle",
-   "claudeDispatch.open：link → agents/claude/dispatch"
+   "claudePrompt.presets：panel PromptPresets",
+   "claudePrompt.presets › prompt.source",
+   "claudePrompt.presets › prompt.g-base",
+   "claudePrompt.presets › prompt.append",
+   "claudePrompt.presets › prompt.md",
+   "claudePrompt.presets › prompt.mem",
+   "claudePrompt.presets › prompt.files",
+   "claudePrompt.presets › prompt.attach",
+   "claudePrompt.presets › prompt.tools",
+   "claudePrompt.presets › prompt.assign"
+  ],
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
+   "[main]",
+   "claude.enableWorkflows：toggle | who:trusted",
+   "claudeDispatch.on：toggle | who:trusted",
+   "claudeDispatch.open：link → agents/claude/dispatch | who:trusted",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
   ],
   "agents/claude/dispatch | agent:claude 且 who:trusted": [
    "[main]",
@@ -508,11 +541,25 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
-  "agents/claude/subagent | agent:claude 且 who:trusted": [
+  "agents/claude/prompt | agent:claude 且 who:admin": [
    "[main]",
-   "claude.enableWorkflows：toggle",
-   "claudeDispatch.on：toggle",
-   "claudeDispatch.open：link → agents/claude/dispatch"
+   "claudePrompt.presets：panel PromptPresets",
+   "claudePrompt.presets › prompt.source",
+   "claudePrompt.presets › prompt.g-base",
+   "claudePrompt.presets › prompt.append",
+   "claudePrompt.presets › prompt.md",
+   "claudePrompt.presets › prompt.mem",
+   "claudePrompt.presets › prompt.files",
+   "claudePrompt.presets › prompt.attach",
+   "claudePrompt.presets › prompt.tools",
+   "claudePrompt.presets › prompt.assign"
+  ],
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
+   "[main]",
+   "claude.enableWorkflows：toggle | who:trusted",
+   "claudeDispatch.on：toggle | who:trusted",
+   "claudeDispatch.open：link → agents/claude/dispatch | who:trusted",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
   ],
   "agents/claude/dispatch | agent:claude 且 who:trusted": [
    "[main]",
@@ -632,11 +679,25 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
-  "agents/claude/subagent | agent:claude 且 who:trusted": [
+  "agents/claude/prompt | agent:claude 且 who:admin": [
    "[main]",
-   "claude.enableWorkflows：toggle",
-   "claudeDispatch.on：toggle",
-   "claudeDispatch.open：link → agents/claude/dispatch"
+   "claudePrompt.presets：panel PromptPresets",
+   "claudePrompt.presets › prompt.source",
+   "claudePrompt.presets › prompt.g-base",
+   "claudePrompt.presets › prompt.append",
+   "claudePrompt.presets › prompt.md",
+   "claudePrompt.presets › prompt.mem",
+   "claudePrompt.presets › prompt.files",
+   "claudePrompt.presets › prompt.attach",
+   "claudePrompt.presets › prompt.tools",
+   "claudePrompt.presets › prompt.assign"
+  ],
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
+   "[main]",
+   "claude.enableWorkflows：toggle | who:trusted",
+   "claudeDispatch.on：toggle | who:trusted",
+   "claudeDispatch.open：link → agents/claude/dispatch | who:trusted",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
   ],
   "agents/claude/dispatch | agent:claude 且 who:trusted": [
    "[main]",
@@ -756,11 +817,25 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
-  "agents/claude/subagent | agent:claude 且 who:trusted": [
+  "agents/claude/prompt | agent:claude 且 who:admin": [
    "[main]",
-   "claude.enableWorkflows：toggle",
-   "claudeDispatch.on：toggle",
-   "claudeDispatch.open：link → agents/claude/dispatch"
+   "claudePrompt.presets：panel PromptPresets",
+   "claudePrompt.presets › prompt.source",
+   "claudePrompt.presets › prompt.g-base",
+   "claudePrompt.presets › prompt.append",
+   "claudePrompt.presets › prompt.md",
+   "claudePrompt.presets › prompt.mem",
+   "claudePrompt.presets › prompt.files",
+   "claudePrompt.presets › prompt.attach",
+   "claudePrompt.presets › prompt.tools",
+   "claudePrompt.presets › prompt.assign"
+  ],
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
+   "[main]",
+   "claude.enableWorkflows：toggle | who:trusted",
+   "claudeDispatch.on：toggle | who:trusted",
+   "claudeDispatch.open：link → agents/claude/dispatch | who:trusted",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
   ],
   "agents/claude/dispatch | agent:claude 且 who:trusted": [
    "[main]",
@@ -880,11 +955,25 @@
    "claude.cacheExpiry：choice",
    "claude.compactFrac：number"
   ],
-  "agents/claude/subagent | agent:claude 且 who:trusted": [
+  "agents/claude/prompt | agent:claude 且 who:admin": [
    "[main]",
-   "claude.enableWorkflows：toggle",
-   "claudeDispatch.on：toggle",
-   "claudeDispatch.open：link → agents/claude/dispatch"
+   "claudePrompt.presets：panel PromptPresets",
+   "claudePrompt.presets › prompt.source",
+   "claudePrompt.presets › prompt.g-base",
+   "claudePrompt.presets › prompt.append",
+   "claudePrompt.presets › prompt.md",
+   "claudePrompt.presets › prompt.mem",
+   "claudePrompt.presets › prompt.files",
+   "claudePrompt.presets › prompt.attach",
+   "claudePrompt.presets › prompt.tools",
+   "claudePrompt.presets › prompt.assign"
+  ],
+  "agents/claude/subagent | agent:claude 且 （who:trusted 或 非（who:guest） 且 plugin:phone-control）": [
+   "[main]",
+   "claude.enableWorkflows：toggle | who:trusted",
+   "claudeDispatch.on：toggle | who:trusted",
+   "claudeDispatch.open：link → agents/claude/dispatch | who:trusted",
+   "claude.phoneOperatorMaxTurns：choice | 非（who:guest） 且 plugin:phone-control"
   ],
   "agents/claude/dispatch | agent:claude 且 who:trusted": [
    "[main]",

@@ -39,6 +39,9 @@ async function run(p) {
 }
 const src = makeMember(path.join(tmp, 'old'), { name: 'linshen' }), out = path.join(tmp, 'out'), pack = (target, name = 'out') => exportMember({ user: src.id, target, out: path.join(tmp, name), dataRoot: src.D, codexHome: path.join(tmp, 'none') });
 const tree = dir => readdirSync(dir, { recursive: true }).map(String).sort();
+// 搬走那一刻有一条在排队、一条在等上游：都不能在那边自己跑起来
+const queuedJobs = path.join(src.D, 'studio-providers/users/lin-a1b2/jobs.json'); mkdirSync(path.dirname(queuedJobs), { recursive: true });
+writeFileSync(queuedJobs, JSON.stringify({ jobs: [{ id: 'j-queued', state: 'queued', prompt: '排着', by: 'p1', spec: { v: 1, autoSave: true }, charge: { user: 'lin-a1b2', kind: 'media', n: 1, day: '2026-01-01' } }, { id: 'j-running', state: 'running', by: 'p1', resume: { via: 'ark', id: 'cgt-1' } }] }));
 
 test('搬过去以后：本人用设置码进得来、旧对话附件都在；另一个成员什么都看不到', async () => {
   const p = await place('new'); let s = await run(p);
@@ -46,6 +49,7 @@ test('搬过去以后：本人用设置码进得来、旧对话附件都在；�
   const made = await pack(p.target); await assert.rejects(importMember({ ...p.where, pack: made.target }), { code: 'RUNNING' }, '服务端开着不许导');
   await s.stop();
   const users = readFileSync(path.join(p.S, 'users.json')), r = await importMember({ ...p.where, pack: made.target });
+  assert.deepEqual(JSON.parse(readFileSync(path.join(p.data, 'studio-providers/users/lin-a1b2/jobs.json'))).jobs, [{ id: 'j-queued', state: 'queued', prompt: '排着' }, { id: 'j-running', state: 'running' }]);
   assert.deepEqual([r.id, r.name, r.tier, r.agents], ['lin-a1b2', 'linshen', 'user', newAccountAgents(process.platform)], '档位和分页不沿用原来的，和这台上新建的成员一样');
   s = await run(p);
 

@@ -160,10 +160,10 @@ test('清单预算：六组都挂上后中枢总量仍压在 8000 以内，大�
   for (const n of ['sessions', 'start_session', 'phone_control', 'pr', 'project_memory']) assert.equal(off.includes(n), false, n);
   assert.equal(await hub.resolveHubTool(ctx, { bridgeTools: { pr: false } }, 'pr'), null);
   assert.equal(await hub.resolveHubTool(ctx, { bridgeTools: { sessions: false } }, 'sessions'), null);
-  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { phoneControl: false } }, 'phone_control'), /Bridge 工具协同 里打开/);
-  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { pr: false } }, 'pr'), /Bridge 工具协同 里打开/);
-  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { projectMemory: false } }, 'project_memory'), /Bridge 工具协同 里打开/);
-  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { sessions: false } }, 'sessions'), /Bridge 工具协同 里打开/);
+  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { phoneControl: false } }, 'phone_control'), /设置 › Antigravity › 工具 里打开/);
+  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { pr: false } }, 'pr'), /设置 › Antigravity › 工具 里打开/);
+  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { projectMemory: false } }, 'project_memory'), /设置 › Antigravity › 工具 里打开/);
+  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { sessions: false } }, 'sessions'), /设置 › Antigravity › 工具 里打开/);
 });
 
 test('整份清单：本地工具与中枢工具一起精简、合并、夹进份额；本地合成 media / ui / phone_files，tool_docs 也查得到', async () => {

@@ -68,7 +68,7 @@ test('说明里列出可选的运行模式、有 mode 参数；files 参数常�
   assert.ok('mode' in shape && 'files' in shape, Object.keys(shape).join(','));
   // 参数怎么填只写在参数自己的 describe 里（正文常驻、有长度上限），运行模式清单也在 mode 的 describe 里
   assert.match(shape.mode.description, /^"fresh" only/);
-  assert.match(shape.mode.description, /"blank" \(空白：只有记忆\)/);
+  assert.match(shape.mode.description, /"mode:mode-probe\/blank" \(空白：只有记忆\)/);
   assert.match(shape.files.description, /^Text files/);
   assert.doesNotMatch(t.description, /"blank" \(/);
 });
@@ -78,9 +78,9 @@ test('user_asked + mode + files：首轮请求体带形态，GBK 与超过 2 万
   // GB18030 的「第一章 风起」+ 一个 3 万字的 md
   writeFileSync(path.join(ctx.cwd, 'vol1.txt'), Buffer.from([0xb5, 0xda, 0xd2, 0xbb, 0xd5, 0xc2, 0x20, 0xb7, 0xe7, 0xc6, 0xf0]));
   writeFileSync(path.join(ctx.cwd, '设定集.md'), '设'.repeat(30_000));
-  const r = await call(srv, { initiation: 'user_asked', title: '精读第一卷', prompt: '精读附带的章节，列出伏笔。', background: BG, mode: 'blank', files: ['vol1.txt', path.join(ctx.cwd, '设定集.md')] });
+  const r = await call(srv, { initiation: 'user_asked', title: '精读第一卷', prompt: '精读附带的章节，列出伏笔。', background: BG, mode: SHAPE, files: ['vol1.txt', path.join(ctx.cwd, '设定集.md')] });
   assert.equal(r.isError, undefined, text(r));
-  assert.match(text(r), /「空白」运行模式的会话/);
+  assert.match(text(r), /「空白」会话/);
   assert.match(text(r), /附带的 2 个文件/);
   assert.equal(replays.length, 1);
   const { body, family } = replays[0];
@@ -94,10 +94,12 @@ test('user_asked + mode + files：首轮请求体带形态，GBK 与超过 2 万
 
 test('mode 只配 fresh；认不出的模式 / 读不了的文件 → 不开、照实说', async () => {
   const srv = setup();
-  let r = await call(srv, { initiation: 'user_asked', title: 'x', prompt: 'p', context: 'fork', mode: 'blank' });
+  let r = await call(srv, { initiation: 'user_asked', title: 'x', prompt: 'p', context: 'fork', mode: SHAPE });
   assert.equal(r.isError, true); assert.match(text(r), /mode 只能配 context:"fresh"/);
+  r = await call(srv, { initiation: 'user_asked', title: 'x', prompt: 'p', background: BG, mode: 'blank' });
+  assert.match(JSON.stringify(r), /mode:mode-probe\/blank 或 preset:blank/, '和内置预设重名：给出两个完整写法，不替人挑');
   r = await call(srv, { initiation: 'user_asked', title: 'x', prompt: 'p', background: BG, mode: 'nope' });
-  assert.equal(r.isError, true); assert.match(text(r), /没有叫「nope」的运行模式，可选：blank/);
+  assert.equal(r.isError, true); assert.match(text(r), /没有叫「nope」的运行模式或提示词预设，可选：mode:mode-probe\/blank/);
   r = await call(srv, { initiation: 'user_asked', title: 'x', prompt: 'p', background: BG, files: ['没有这个.txt', ctx.cwd] });
   assert.equal(r.isError, true); assert.match(text(r), /找不到.*是文件夹/s);
   assert.equal(replays.length, 0);
@@ -113,7 +115,7 @@ test('mode 只配 fresh；认不出的模式 / 读不了的文件 → 不开、�
 test('提议卡记下 mode 与 files（路径），点开始时才读全文；插件停了点开始 → 开不成、照实说', async () => {
   const srv = setup();
   writeFileSync(path.join(ctx.cwd, 'b.md'), '乙-旧');
-  let r = await call(srv, { initiation: 'own_initiative', title: '精读第二卷', prompt: 'p', background: BG, mode: 'blank', files: ['b.md'] });
+  let r = await call(srv, { initiation: 'own_initiative', title: '精读第二卷', prompt: 'p', background: BG, mode: SHAPE, files: ['b.md'] });
   const id = /task_[0-9a-z]{8}/.exec(text(r))[0];
   const p = P.getProposal(ctx, id);
   assert.equal(p.mode, SHAPE);
@@ -124,7 +126,7 @@ test('提议卡记下 mode 与 files（路径），点开始时才读全文；�
   assert.equal(replays.at(-1).body.shape, SHAPE);
   assert.match(replays.at(-1).body.message, /乙-新/);
 
-  r = await call(srv, { initiation: 'own_initiative', title: '精读第三卷', prompt: 'p', background: BG, mode: 'blank' });
+  r = await call(srv, { initiation: 'own_initiative', title: '精读第三卷', prompt: 'p', background: BG, mode: SHAPE });
   const id2 = /task_[0-9a-z]{8}/.exec(text(r))[0];
   await kernel.setEnabled(PLUGIN, false);
   try {

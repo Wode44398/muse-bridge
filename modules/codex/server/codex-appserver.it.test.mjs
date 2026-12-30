@@ -120,6 +120,19 @@ test('Plan 模式：request_user_input 没有处理器时回空答，这一轮�
   });
 });
 
+test('刚开跑就停：打断早于 Codex 真正开轮也照样停得下来', { skip, timeout: TIMEOUT }, () => withHarness({
+  script: () => ({ items: [mockText('做完了')], delayMs: 3_000 }),
+}, async ({ client, workDir }) => {
+  const ends = [];
+  for (let i = 0; i < 4; i++) {
+    const ac = new AbortController(), at = Date.now();
+    // 请求已经写出去、还没有回音的那一刻
+    const r = await client.runTurn({ message: '慢慢来', cwd: workDir, sandbox: 'read-only', model: MODEL, signal: ac.signal, onSession: () => setImmediate(() => ac.abort()) });
+    ends.push([r.status, Date.now() - at < 2_500]);
+  }
+  assert.deepEqual(ends, Array(4).fill(['interrupted', true]));
+}));
+
 test('杀掉子进程后，下一次请求自动重启', { skip, timeout: TIMEOUT }, () => withHarness({}, async ({ client }) => {
   await client.ensureStarted();
   const proc = client.proc;

@@ -12,6 +12,7 @@
   import { codex, current, projectOf, permOf } from '../../lib/codex/store.svelte.js';
   import { cxPop, togglePop } from '../../lib/codex/ui.svelte.js';
   import { rolled } from '../../lib/codex/motion.js';
+  import { shownContext } from '../../lib/codex/context.svelte.js';
   import { openCodexDock } from '../../lib/dock.svelte.js';
   import { ui } from '../../lib/state.svelte.js';
   import CollabChip from '../collab/inpage/CollabChip.svelte';
@@ -28,7 +29,8 @@
   const host = $derived(codex.host || proj?.host || '');
   const perm = $derived(permOf());
   const permLabel = $derived(perm === 'ask' ? t('每次询问') : perm === 'full' ? t('完全访问') : t('工作区内自动'));
-  const pct = $derived(Math.round(thread.ctx?.pct || 0));
+  const ctx = $derived(shownContext());   // 新对话还没发消息时是预计占用
+  const pct = $derived(Math.round(ctx?.pct || 0));
   const hot = $derived(pct >= 85);
 
   let wrap = $state(null);
@@ -99,7 +101,7 @@
       class="tchip ring-btn"
       class:hot
       id="usage"
-      title={hot ? t('上下文已用 {p}%，即将用尽，点击可压缩', { p: pct }) : t('上下文已用 {p}%', { p: pct })}
+      title={ctx?.draft ? t('预计上下文占用 {p}%', { p: pct }) : hot ? t('上下文已用 {p}%，即将用尽，点击可压缩', { p: pct }) : t('上下文已用 {p}%', { p: pct })}
       aria-label={t('上下文与额度')}
       aria-expanded={cxPop.id === 'usage' ? 'true' : undefined}
       onclick={onRing}

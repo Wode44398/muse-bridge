@@ -4,6 +4,7 @@ import { ID_RE } from '../../jsonfile.mjs';
 import { findGenBySession } from '../gen.mjs';
 import { driverAvailable, labelOf } from '../../collab/drivers.mjs';
 import { newCall, updateCall, setCollecting } from '../../collab/calls.mjs';
+import { needOf, needLine } from '../../collab/need.mjs';
 import { crossAgent, messageBlock, hintFor } from './envelopes.mjs';
 import { resolveProject } from './projects.mjs';
 import { MAX_MSG, replayFor, enabled } from './state.mjs';
@@ -75,7 +76,9 @@ export async function sendFor(ctx, caller = {}, { to, text, ifBusy, direct = fal
   const relationToMe = relationOf(ctx, fromSid, target);
   const settle = (r) => {
     try { if (callId) updateCall(ctx, callId, r.ok ? (r.how === 'held' ? { state: 'held' } : {}) : { state: 'failed', result: r.reason || '' }); } catch {}
-    return { ...r, ...(callId ? { callId } : {}), agent: toAgent, relation: relationToMe, receipt: wantReceipt };
+    // 对方停在卡片上时，插进去的消息要等卡片处理完才会被读到
+    const need = r.ok && (r.how === 'inserted' || r.how === 'queued') ? needOf(ctx, toAgent, target) : null;
+    return { ...r, ...(need ? { need } : {}), ...(callId ? { callId } : {}), agent: toAgent, relation: relationToMe, receipt: wantReceipt };
   };
   // E5：chat.send 直接点名、对方又解析不到发起方（不在一棵树里、不在同一个协作空间、也不是跨 agent 的往来）时，
   // 信封后面的提示别叫它「用 send_message 回复」——它找不到你；写清回执会自动来、真要回话用 chat.send 点名回来
@@ -147,7 +150,7 @@ async function multicast(ctx, caller, grp, { text, ifBusy } = {}) {
   }
   const sent = results.filter((r) => r.ok);
   const name = (r) => { const l = familyLink(ctx, r.target || ''); return l && l.name ? l.name : r.to; };
-  const lines = results.map((r) => `- ${name(r)}：${r.ok ? (r.paused ? '先存着（工作组已暂停，恢复时送）' : HOW_SHORT[r.how] || '已送到') + (r.callId ? `（调用号 ${r.callId}）` : '') : '没送到：' + (r.reason || '原因不明')}`);
+  const lines = results.map((r) => `- ${name(r)}：${r.ok ? (r.paused ? '先存着（工作组已暂停，恢复时送）' : r.need ? `已送到，但它停在卡片上，处理后才会读到（${needLine(r.need)}）` : HOW_SHORT[r.how] || '已送到') + (r.callId ? `（调用号 ${r.callId}）` : '') : '没送到：' + (r.reason || '原因不明')}`);
   const summary = `组播给工作组 ${m.id} 的 ${results.length} 位直属组员，送到 ${sent.length} 位：\n${lines.join('\n')}\n各组员这一轮结束时的汇报会自动回到你这里，不用轮询。`;
   return { ok: sent.length > 0, multicast: true, group: m.id, results, summary, ...(sent.length ? {} : { reason: summary }) };
 }

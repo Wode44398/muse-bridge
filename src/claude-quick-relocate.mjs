@@ -16,6 +16,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from '
 import { readFile, writeFile } from 'node:fs/promises';
 import { inQuickRoots, savedQuickRoot } from './claude-quick.mjs';
 import { projectsBase } from './runtime/paths.mjs';
+import { sessionStartCwd } from './runtime/session-cwd.mjs';
 import { encodeCwd, makeRewriter, rewriteJsonlText } from './users-migrate.mjs';
 
 function inGitRepo(dir) {
@@ -40,6 +41,14 @@ function* jsonlFiles(dir) {
   }
 }
 
+// slug 以 from 的为前缀的 transcript 目录，是不是真在 from 里面：report 与同级的 report-plan 光看 slug 分不出来，
+// 按记录里的起始 cwd 认。from 名字是桶的 UUID 时不用认——它不会是别的目录名的前缀。
+function under(dir, from) {
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path.basename(from))) return true;
+  const cwds = listDir(dir).filter((e) => e.isFile() && e.name.endsWith('.jsonl')).map((e) => sessionStartCwd(path.join(dir, e.name))).filter(Boolean);
+  return cwds.some((c) => { const r = path.relative(from, c); return !r.startsWith('..') && !path.isAbsolute(r); });
+}
+
 // 目录 rename；跨盘（EXDEV）退回复制 + 删除。
 function moveDir(from, to) {
   try { renameSync(from, to); }
@@ -57,11 +66,14 @@ export async function relocateSavedQuick(ctx, dir, { name, busy = new Set(), rel
   const from = path.resolve(String(dir || ''));
   if (!inQuickRoots(ctx, from) || !existsSync(from)) return null;
   const root = savedQuickRoot(ctx);
+  // 没认领共用根的实例，固定位置（i-<哈希>/saved）本身就在桶的地盘里：已经在那儿的不能再挪，不然每一轮都换个名字
+  const rel = path.relative(root, from);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return null;
   if (inGitRepo(root)) return null;
 
   const base = projectsBase(ctx.configDir);
   const oldSlug = encodeCwd(from);
-  const slugs = listDir(base).filter((e) => e.isDirectory() && (e.name === oldSlug || e.name.startsWith(oldSlug + '-'))).map((e) => e.name);
+  const slugs = listDir(base).filter((e) => e.isDirectory() && (e.name === oldSlug || (e.name.startsWith(oldSlug + '-') && under(path.join(base, e.name), from)))).map((e) => e.name);
   const ids = slugs.flatMap((s) => listDir(path.join(base, s)).filter((e) => e.isFile() && e.name.endsWith('.jsonl')).map((e) => e.name.slice(0, -6)));
   if (ids.some((id) => busy.has(id))) return null;
   for (const id of ids) { try { await release(id); } catch {} }

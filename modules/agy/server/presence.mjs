@@ -7,8 +7,10 @@
 
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { postNotice, plainSummary } from '@bridge/core/runtime/notices.mjs';
+import { backgroundOn } from '@bridge/core/runtime/background-session.mjs';
 import { getLiveGens } from '@bridge/core/runtime/gen.mjs';
 import { getSessionMeta } from './sessions.mjs';
+import { quietTurn } from './plugin-origin.mjs';
 import { memberToolName } from './mcp/catalog.mjs';
 import { RELAY_NOTE } from './mcp/relay-note.mjs';
 import { sourceOfEnvelope } from '@bridge/core/runtime/session-family/envelopes.mjs';
@@ -86,6 +88,9 @@ export function runView(gen) {
   };
 }
 
+// 用户关闭了后台会话（设置 › 协作）时一律不算，照普通会话通知
+const isBackground = (ctx, gen) => !!(gen?.sessionId && getSessionMeta(ctx?.agyDir, gen.sessionId)?.background) && backgroundOn(ctx);
+
 // 模块钩子 live(ctx)：这个身份眼下在跑的 agy 轮与在等人的卡
 export function agyLive(ctx) {
   const live = getLiveGens(agyGenKey(ctx?.key || 'admin'));
@@ -93,7 +98,7 @@ export function agyLive(ctx) {
   const asks = [];
   for (const g of live) {
     const v = runView(g);
-    runs.push({ sessionId: v.sessionId, userText: v.userText, startedAt: v.startedAt, pending: v.pending });
+    runs.push({ sessionId: v.sessionId, userText: v.userText, startedAt: v.startedAt, pending: v.pending, ...(isBackground(ctx, g) ? { background: true } : {}) });
     if (!g.sessionId) continue;
     const perms = Array.isArray(g.pendingPermissions) && g.pendingPermissions.length
       ? g.pendingPermissions
@@ -135,7 +140,7 @@ export function agyRelaySource(gen) {
 export function publishAgyRun(ctx, gen, { live = !gen?.done } = {}) {
   if (!ctx?.key || !gen?.sessionId) return;
   const src = agyRelaySource(gen);
-  busPublish(ctx.key, { type: 'agy.run', ...runView(gen), live: !!live, turn: gen.startedAt || 0, ...(src ? { relaySource: src } : {}) });
+  busPublish(ctx.key, { type: 'agy.run', ...runView(gen), live: !!live, turn: gen.startedAt || 0, ...(isBackground(ctx, gen) ? { background: true } : {}), ...(src ? { relaySource: src } : {}) });
 }
 
 export function publishAgySessions(ctx, { sessionId = '', why = '' } = {}) {
@@ -148,7 +153,7 @@ export function publishAgyProjects(ctx, { projectId = '', why = '' } = {}) {
   busPublish(ctx.key, { type: 'agy.projects', ...(projectId ? { projectId } : {}), ...(why ? { why } : {}) });
 }
 
-// 在等你：审批 / 提问（自动放行的不会走到这里）
+// 在等你：审批 / 提问（自动放行的不会走到这里）。没人看着的轮根本不出卡，出了卡就是要人来答的，一律通知
 export function noticeAgyPending(ctx, gen) {
   const pend = pendingOf(gen);
   if (!ctx?.key || !gen?.sessionId || !pend) return;
@@ -158,8 +163,9 @@ export function noticeAgyPending(ctx, gen) {
   });
 }
 
-// 一轮收尾：完成 / 出错才通知（人自己按的停止、后面还排着话要接着跑的不算）
+// 一轮收尾：完成 / 出错才通知（人自己按的停止、后面还排着话要接着跑的不算）；后台会话不通知，它在等人处理时才通知
 export function noticeAgyEnd(ctx, gen, { kind, text = '' } = {}) {
+  if (quietTurn(ctx, gen) || isBackground(ctx, gen)) return;
   if (!ctx?.key || !gen?.sessionId) return;
   if (kind !== 'done' && kind !== 'error') return;
   postNotice(ctx.key, {

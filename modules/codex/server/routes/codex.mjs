@@ -13,6 +13,8 @@ import { readLimits } from '../pool/limits.mjs';
 import { codexCtxOf, readJsonBody, replyJson } from './common.mjs';
 import { preloadThread } from '../threads/ops.mjs';
 import { prewarmNewThread } from '../agents/codex/spare.mjs';
+import { stopEntering } from '../agents/codex/switch.mjs';
+import { codexDraftContext, compactView } from '../draft-context.mjs';
 import { projectOf as chatProjectOf } from '../agents/codex/chat-entry.mjs';
 import { ownsThread, threadAccount } from '../ownership.mjs';
 import { movedHome } from '../pool/homes.mjs';
@@ -25,7 +27,7 @@ import { writeSseHeaders } from '@bridge/core/runtime/sse.mjs';
 import { getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe } from '@bridge/core/runtime/gen.mjs';
 import { realpathSync, statSync } from 'node:fs';
 import { isPathInside, streamFile } from '@bridge/core/runtime/http-file.mjs';
-import { deliverAnywhere, resolveDeliverPath } from '@bridge/core/runtime/deliverables.mjs';
+import { deliverAnywhere, deliverNav, resolveDeliverPath } from '@bridge/core/runtime/deliverables.mjs';
 import { isHtmlFile, respondHtmlSite } from '@bridge/core/runtime/html-site.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -141,10 +143,27 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
         model: typeof body.codexModel === 'string' && body.codexModel.length <= 300 ? body.codexModel : null,
         approval: pick(body.codexApproval, 20), sandbox: pick(body.codexSandbox, 30),
         account: ctx.kind === 'admin' ? pick(body.codexAccount) : null,
+        promptPreset: pick(body.codexPromptPreset, 48),
       });
     }
     job.catch((e) => console.log('[codex] 预热没做成：', e?.message || e));
     replyJson(res, 202, { ok: true });
+  });
+
+  // 新对话的预计上下文占用（发第一条消息之前的用量卡）与自动压缩点。请求体同预热；不进项目的对话 projectId 不给
+  router.on('POST', '/api/codex/draft-context', async (req, res) => {
+    const ctx = codexCtx(req, res); if (!ctx) return;
+    const body = await readJsonBody(req, res); if (!body) return;
+    const text = (v, max) => (typeof v === 'string' && v && v.length <= max ? v : null);
+    if (body.sessionId) return replyJson(res, 200, compactView(ctx));
+    let cwd = null;
+    if (body.projectId && body.projectId !== PROJECTLESS) {
+      const p = chatProjectOf(ctx, null, body.projectId);
+      if (p.error) return replyJson(res, p.status || 400, { error: p.error });
+      cwd = p.project.path;
+    }
+    try { replyJson(res, 200, await codexDraftContext(ctx, { cwd, model: text(body.codexModel, 300), promptPreset: text(body.codexPromptPreset, 48), account: ctx.kind === 'admin' ? text(body.codexAccount, 80) : null, peek: body.peek === true })); }
+    catch (e) { replyJson(res, e?.status || 500, { error: String(e?.message || e) }); }
   });
 
   router.on('POST', '/api/codex/stop', async (req, res) => {
@@ -154,6 +173,7 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
     if (!sid) { try { sid = String(JSON.parse(await readBody(req) || '{}').sessionId || ''); } catch {} }
     const gen = genFor(ctx, sid);
     if (gen && !gen.done) { try { gen.abort.abort(); } catch {} }
+    else if (sid && ownsThread(ctx, sid)) stopEntering(sid);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   });
@@ -248,6 +268,8 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
           }
         }
       }
+      // 网络共享路径光是查一下存在就会去连那台主机、带出本机登录凭据：没有整机权限的，不在自己根目录里就先拒掉，别碰文件系统
+      if (/^[\\/]{2}/.test(requested) && !deliverAnywhere(ctx) && !roots.some((root) => isPathInside(requested, root, { resolveLinks: false }))) throw Object.assign(new Error('forbidden'), { status: 403 });
       // 回答正文里的 Markdown 链接常写相对路径：按项目根 → 交付根解析，不靠服务进程 cwd 碰运气
       const file = path.isAbsolute(requested)
         ? realpathSync(requested)
@@ -257,18 +279,29 @@ export function registerCodexHistoryRoutes(router, { authOk, identify }) {
       // 要带自己线程的编号，且只认绝对路径，相对路径照旧不许翻出根目录。
       const anywhere = !!id && path.isAbsolute(requested) && deliverAnywhere(ctx);
       if (!anywhere && !roots.some((root) => isPathInside(file, root))) throw Object.assign(new Error('forbidden'), { status: 403 });
+      // 点开对话里的文件：先问它落在工作区文件卡的哪里（与 Claude 分页同一套 deliverNav）。项目里的以项目为根，
+      // 工作空间里的以工作空间为根，再外面的以所在文件夹为根。文件接口不让这个身份看的根不给，前端就改用查看器打开
+      if (url.searchParams.get('locate') === '1') {
+        const folder = statSync(file).isDirectory();
+        const ws = projectRoot && isPathInside(file, projectRoot) ? projectRoot : ctx.cwd;
+        let nav = deliverNav(folder ? file : path.dirname(file), { ws, shell: !!ctx.shell });
+        try { if (nav) codexProjects.authorizeProjectPath(ctx, nav.ws); } catch { nav = null; }
+        const name = path.basename(file);
+        return replyJson(res, 200, { path: file, name, kind: folder ? 'folder' : 'file', nav: nav && !folder ? { ...nav, open: name } : nav });
+      }
       // 缩略图沿用原件的路径授权。同名视频可能重新渲染，浏览器也要重新验证。
       if (url.searchParams.has('thumb') && url.searchParams.get('dl') !== '1') {
-        const { imageThumb, THUMB_VIDEO_EXT, THUMB_TIERS } = await import('@bridge/core/routes/file-preview.mjs');
+        const { imageThumb, THUMB_EXT, THUMB_VIDEO_EXT, THUMB_TIERS } = await import('@bridge/core/routes/file-preview.mjs');
         const tier = url.searchParams.get('thumb');
         const stat = statSync(file);
-        if (!stat.isFile() || !THUMB_VIDEO_EXT.has(path.extname(file).slice(1).toLowerCase())
-          || !['1', 'grid'].includes(tier)) throw new Error('no thumbnail');
-        const poster = await imageThumb(file, stat, true, THUMB_TIERS[tier]);
+        const ext = path.extname(file).slice(1).toLowerCase();
+        const isVideo = THUMB_VIDEO_EXT.has(ext);
+        if (!stat.isFile() || !(isVideo ? ['1', 'grid'] : ['grid', 'preview']).includes(tier)) throw new Error('no thumbnail');
+        const poster = isVideo || THUMB_EXT.has(ext) ? await imageThumb(file, stat, isVideo, THUMB_TIERS[tier]) : null;
         if (res.destroyed) return;
-        // 抽帧失败不能把整个视频发给 img。
-        if (!poster) throw new Error('no thumbnail');
-        return streamFile(req, res, poster, { contentType: 'image/webp', cacheControl: 'private, no-cache', validators: true });
+        if (poster) return streamFile(req, res, poster, { contentType: 'image/webp', cacheControl: 'private, no-cache', validators: true });
+        // 抽帧失败不能把整个视频发给 img；图片（含 gif）做不出缩略档就照常回原图。
+        if (isVideo) throw new Error('no thumbnail');
       }
       if (url.searchParams.get('site') === '1' && isHtmlFile(file)) {
         // 根外的网页只挂它所在的目录：不给上界的话，页面里写几层 ../ 就能把挂载根抬到整个盘

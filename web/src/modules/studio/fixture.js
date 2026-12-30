@@ -251,25 +251,35 @@ export function createFixture() {
     }
     return { w: w0, h: h0 };
   }
+  // 并发与等待：和服务端同一套说法（queue.position 从 1 起；补位时 queue 变 null、带上 startedAt）
+  const CAP = 8, WAIT = 20;
+  const busy = () => jobs.filter((j) => j.state === 'running' || (j.state === 'queued' && !j.queue)).length;
+  const waiting = () => jobs.filter((j) => j.state === 'queued' && j.queue).reverse();
+  function tell(job) {
+    emit({ type: 'studio.job', ...pub(job) });
+    if (!['done', 'error', 'canceled'].includes(job.state)) return;
+    const next = waiting()[0];
+    if (next && busy() < CAP) { next.queue = null; run(next); }
+  }
   function run(job) {
     const dur = job.kind === 'image' ? (job.params?.task === 'upscale' ? 5200 : 3500) : job.kind === 'speech' ? 2500 : 9000;
     job.state = 'queued';
-    emit({ type: 'studio.job', ...pub(job) });
+    tell(job);
     setTimeout(() => {
       if (job.state === 'canceled') return;
-      job.state = 'running';
       const t0 = Date.now();
+      job.state = 'running'; job.startedAt = t0;
       const iv = setInterval(() => {
         if (job.state !== 'running') { clearInterval(iv); return; }
         const p = Math.min(1, (Date.now() - t0) / dur);
-        job.progress = p; job.elapsed = (Date.now() - job.createdAt) / 1000; job.eta = Math.max(0, (dur - (Date.now() - t0)) / 1000);
-        if (p < 1) { emit({ type: 'studio.job', ...pub(job) }); return; }
+        job.progress = p; job.elapsed = (Date.now() - t0) / 1000; job.eta = Math.max(0, (dur - (Date.now() - t0)) / 1000);
+        if (p < 1) { tell(job); return; }
         clearInterval(iv);
         // 提示词里带「失败」：模拟上游报错；带「超时」：模拟上游受理过、等结果超时（能继续查询）
-        if (!job.noFail && /失败|error/i.test(job.prompt)) { job.state = 'error'; job.error = '模拟失败：提示词里带了「失败」'; job.finishedAt = Date.now(); emit({ type: 'studio.job', ...pub(job) }); return; }
+        if (!job.noFail && /失败|error/i.test(job.prompt)) { job.state = 'error'; job.error = '模拟失败：提示词里带了「失败」'; job.finishedAt = Date.now(); tell(job); return; }
         if (!job.noFail && /超时/.test(job.prompt)) {
           Object.assign(job, { state: 'error', error: '等待上游结果超时；上游可能仍在生成，可以继续查询（只查结果，不重新提交）', resumable: true, upstreamId: 'op-' + uid(), finishedAt: Date.now() });
-          emit({ type: 'studio.job', ...pub(job) }); return;
+          tell(job); return;
         }
         const kind = ASSET_KIND[job.kind];
         const { model } = { model: job.key.split('/').slice(1).join('/') };
@@ -278,7 +288,7 @@ export function createFixture() {
         if (kind !== 'image') {
           const a = mk(kind, job.prompt || '（无提示词）', 0, common);
           job.state = 'done'; job.progress = 1; job.result = [a]; job.finishedAt = Date.now();
-          emit({ type: 'studio.job', ...pub(job) });
+          tell(job);
           return;
         }
         // 改的是哪张：显式「改这张图」，否则续改链上最新那张（同后端：链上接着改按上一张的尺寸出）
@@ -294,11 +304,11 @@ export function createFixture() {
         // SVG 分层：一份 SVG + 一张 PNG 预览（同一个任务）
         const result = job.params?.task === 'svg' ? [one({ mime: 'image/svg+xml' }), one()] : [one()];
         job.state = 'done'; job.progress = 1; job.result = result; job.finishedAt = Date.now();
-        emit({ type: 'studio.job', ...pub(job) });
+        tell(job);
       }, 400);
     }, 600);
   }
-  const pub = (j) => JSON.parse(JSON.stringify({ ...j, result: j.result || [] }));
+  const pub = ({ idem, ...j }) => JSON.parse(JSON.stringify({ ...j, result: j.result || [] }));
 
   async function handle(method, path, body) {
     await new Promise((r) => setTimeout(r, 120));
@@ -315,17 +325,28 @@ export function createFixture() {
       throw Object.assign(new Error('没有这个模型'), { status: 404 });
     }
     if (method === 'GET' && p === '/api/studio/settings') return { autoSave: true, saveDir: 'Media Studio' };
+    if (method === 'GET' && p === '/api/studio/jobs' && u.searchParams.has('idempotencyKey')) {
+      const j = jobs.find((x) => x.idem === u.searchParams.get('idempotencyKey'));
+      return { ok: true, job: j ? pub(j) : null };
+    }
     if (method === 'GET' && p === '/api/studio/jobs') return { jobs: jobs.slice(0, 50).map(pub) };
     if (method === 'POST' && p === '/api/studio/jobs') {
-      const job = { id: uid(), kind: body.kind, key: body.key, prompt: body.prompt || '', params: body.params || {}, inputs: body.inputs || [], thread: body.thread, parent: body.parent, state: 'queued', progress: 0, createdAt: Date.now(), finishedAt: null, result: [], error: null };
+      const old = body.idempotencyKey && jobs.find((x) => x.idem === body.idempotencyKey);
+      if (old) return { ok: true, accepted: true, replayed: true, job: pub(old) };
+      const full = busy() >= CAP, ahead = waiting().length;
+      if (full && ahead >= WAIT) {
+        const said = { error: '等待队列已满，本次未受理、未扣费', code: 'queue_full', accepted: false, retryAfter: 5, capacity: { total: { limit: CAP, running: busy(), available: 0 }, queue: { limit: WAIT, queued: ahead, available: 0 } } };
+        throw Object.assign(new Error(said.error), { status: 429, body: said });
+      }
+      const job = { id: uid(), idem: body.idempotencyKey, queue: full ? { position: ahead + 1 } : null, kind: body.kind, key: body.key, prompt: body.prompt || '', params: body.params || {}, inputs: body.inputs || [], thread: body.thread, parent: body.parent, state: 'queued', progress: 0, createdAt: Date.now(), finishedAt: null, result: [], error: null };
       jobs.unshift(job);
-      run(job);
-      return { job: pub(job) };
+      if (full) tell(job); else run(job);
+      return { ok: true, accepted: true, job: pub(job) };
     }
     let m = p.match(/^\/api\/studio\/jobs\/([^/]+)\/cancel$/);
     if (m) {
       const j = jobs.find((x) => x.id === m[1]);
-      if (j && (j.state === 'queued' || j.state === 'running')) { j.state = 'canceled'; j.abandoned = j.kind === 'video'; j.finishedAt = Date.now(); emit({ type: 'studio.job', ...pub(j) }); }
+      if (j && (j.state === 'queued' || j.state === 'running')) { j.state = 'canceled'; j.abandoned = j.kind === 'video'; j.finishedAt = Date.now(); tell(j); }
       return { ok: true };
     }
     m = p.match(/^\/api\/studio\/jobs\/([^/]+)\/resume$/);

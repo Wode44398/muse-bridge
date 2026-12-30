@@ -54,9 +54,11 @@ export default {
   "本机模型路由连不上：插件可能没开（{error}）。在 设置 › 扩展 里打开「本机模型」，或换一个模型":
     "Can’t reach the local model router. The plugin may be disabled ({error}). Enable “Local models” in Settings → Extensions, or switch models.",
   "无法连接本机模型路由，插件可能未启用（{error}）。请在「设置 › 扩展」中启用「本机模型」，或切换模型。": "Can’t reach the local model router. The plugin may be disabled ({error}). Enable “Local models” in Settings → Extensions, or switch models.",
+  "无法连接本机模型路由，插件可能未启用（{error}）。请在「设置 › 管理插件（旧版为『扩展 › 功能扩展』）」中启用「本机模型」，或切换模型。": "Can’t reach the local model router. The plugin may be disabled ({error}). Enable “Local models” in Settings → Manage plugins (“Extensions → Modules” in the old settings), or switch models.",
   "本机模型改成了插件：在 设置 › 扩展 里装上并打开「本机模型」后再试。":
     "Local models are now a plugin. Install and enable “Local models” in Settings → Extensions, then try again.",
   "本机模型已改为插件。请在「设置 › 扩展」中安装并启用「本机模型」后重试。": "Local models are now a plugin. Install and enable “Local models” in Settings → Extensions, then try again.",
+  "本机模型已改为插件。请在「设置 › 管理插件（旧版为『扩展 › 功能扩展』）」中安装并启用「本机模型」后重试。": "Local models are now a plugin. Install and enable “Local models” in Settings → Manage plugins (“Extensions → Modules” in the old settings), then try again.",
   "本机模型 {n} 秒还没加载好（{error}）": "The local model still isn’t loaded after {n} sec ({error})",
   "本机模型 {n} 秒后仍未加载完成（{error}）": "The local model still isn’t loaded after {n} sec ({error})",
   "网络 {n} 分钟未恢复（最后一次：{error}）": "The network hasn’t recovered after {n} min (last error: {error})",
@@ -640,6 +642,7 @@ export default {
   "第四代": "4th generation",
   "旗舰 · 第四代": "Flagship · 4th generation",
   "此服务由 bridge 插件「{name}」提供，请在 bridge 的「设置 › 扩展 › 功能扩展」中修改": "This provider comes from the bridge plugin “{name}”. Change it in bridge under Settings → Extensions → Modules.",
+  "此服务由 bridge 插件「{name}」提供，请在 bridge 的「设置 › 管理插件（旧版为『扩展 › 功能扩展』）」中修改": "This provider comes from the bridge plugin “{name}”. Change it in bridge under Settings → Manage plugins (“Extensions → Modules” in the old settings).",
   "此服务由 bridge 插件「{name}」提供，请在 bridge 的「设置 › 功能扩展」中修改": "This provider comes from the bridge plugin “{name}”. Change it in bridge under Settings → Extensions.",
   "临时对话无法重命名": "Temporary chats can’t be renamed",
   "临时对话不支持置顶或隐藏": "Temporary chats can’t be pinned or hidden",
@@ -651,4 +654,14 @@ export default {
   "为「{title}」新建会话，还是在当前会话中处理？": "Start a new session for “{title}”, or handle it here?",
   "图片超过模型的单张大小上限，将压缩后自动重发": "An image exceeds the model’s per-image size limit. It will be compressed and resent automatically.",
   "图片超过模型的单张大小上限，压缩后仍被拒绝。请更换支持大图的模型，或删除该图片后重试。": "An image exceeds the model’s per-image size limit and was still rejected after compression. Switch to a model that accepts larger images, or remove the image and try again.",
+  // 官方 OpenAI 改道 Responses 与 ChatGPT 订阅通道的报错（主仓 src/runtime/model-hub/）
+  "此模型不支持音频输入": "This model doesn’t accept audio input",
+  "OpenAI 的回复流断了：{msg}": "The response stream from OpenAI was interrupted: {msg}",
+  "OpenAI 的回复流没说完就断了": "The response stream from OpenAI ended before it was complete",
+  "OpenAI 没有回任何内容": "OpenAI returned no content",
+  "ChatGPT 的回复流断了：{msg}": "The response stream from ChatGPT was interrupted: {msg}",
+  "ChatGPT 的回复流没说完就断了": "The response stream from ChatGPT ended before it was complete",
+  "ChatGPT 没有回任何内容": "ChatGPT returned no content",
+  "这张卡只能用户本人在界面上答，助手无法代答。请提醒用户打开该会话处理，不要用其他方式代答。": "Only the user can answer this card in the interface; assistants can’t answer it for them. Ask the user to open the session, and don’t try to answer it another way.",
+  "这张卡只能用户本人在界面上答。当前界面以 agent 密钥登录，按助手处理；请改用扫码或访问令牌登录后再答。": "Only the user can answer this card in the interface. This interface is signed in with an agent key, so it’s treated as an assistant. Sign in by scanning the code or with the access token, then answer.",
 };

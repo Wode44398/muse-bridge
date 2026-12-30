@@ -16,6 +16,7 @@
 import { busTap, busPublish, busSubscribers } from '../runtime/bus.mjs';
 import { recentNotices } from '../runtime/notices.mjs';
 import { collabDrivers } from './drivers.mjs';
+import { normNeed } from './need.mjs';
 import { cachedWorkspaces, refreshWorkspaces, assignWorkspaces, pathRoots } from './workspaces.mjs';
 import { readSpaces } from './spaces.mjs';
 import { setStepNotifier, STEP_KINDS, stepMeta } from './step.mjs';
@@ -39,7 +40,6 @@ export const STEP_MIN_MS = 1000;
 export const RECENT_KEEP_MS = 30 * 60_000;
 
 const STATES = new Set(['running', 'needs-you', 'background']);
-const NEED_KINDS = new Set(['permission', 'question', 'plan', 'offer', 'peer']);
 const SOURCES = new Set(['capsule', 'routine', 'wake']);
 
 const clip = (s, n) => {
@@ -47,18 +47,6 @@ const clip = (s, n) => {
   return v.length > n ? v.slice(0, n - 1) + '…' : v;
 };
 const count = (v) => Math.max(0, Math.floor(Number(v) || 0));
-
-// need 的结构化字段（前端落地方案 S3；四家驱动 live() 的 need 上可选带）：obj = 待批准的命令或路径原文（≤120 字），
-// tool = 工具名（≤80 字）。驱动没给就不带这两个字段。
-function normNeed(n) {
-  if (!n || typeof n !== 'object') return null;
-  const out = { kind: NEED_KINDS.has(n.kind) ? n.kind : 'question', text: clip(n.text, 200) };
-  const obj = clip(n.obj, 120);
-  const tool = clip(n.tool, 80);
-  if (obj) out.obj = obj;
-  if (tool) out.tool = tool;
-  return out;
-}
 
 /** 驱动给的一条原始记录 → 契约形状（ws 先留空，汇总时补）。认不出的字段按缺省填，不抛。 */
 export function normRun(agent, raw = {}) {

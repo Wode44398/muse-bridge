@@ -101,11 +101,11 @@ function collect(register, opts) {
   register(router, opts);
   return h;
 }
-function call(h, method, url, { body = null, id = { kind: 'admin' } } = {}) {
+function call(h, method, url, { body = null, id = { kind: 'admin' }, mark = null } = {}) {
   return new Promise((resolve) => {
     const u = new URL(url, 'http://x');
     const req = Readable.from(body != null ? [Buffer.from(JSON.stringify(body))] : []);
-    Object.assign(req, { method, url, headers: {}, socket: { remoteAddress: '127.0.0.1' } });
+    Object.assign(req, { method, url, headers: {}, socket: { remoteAddress: '127.0.0.1' } }, mark);
     let status = 0, chunks = '';
     const res = {
       headersSent: false, writableEnded: false,
@@ -168,6 +168,32 @@ test('控制台：代聊 / 代答要成员允许「协助」；定时任务没�
   assert.equal(r.body.routines[0].name, '晨报');
   assert.equal(r.body.routines[0].prompt, '');
   assert.equal(r.body.routines[0].hidden, true);
+});
+
+test('控制台代答 userOnly 卡：管理员本人照旧能答，助手经同一接口来答被拒；普通卡助手照旧', async () => {
+  const { INTERNAL_IDENTITY } = await import('./runtime/identity.mjs');
+  const { setEffectiveToken } = await import('./runtime/user-only.mjs');
+  acc.setConsents('nina', { assist: true });
+  const key = users.createAgentKey({ admin: true, gen: 'g' }, { label: 'bot' }).token;
+  const post = (qid, { internal = false, token = '' } = {}) => {
+    setEffectiveToken(() => token);
+    return call(admin, 'POST', '/api/admin/user/answer', { body: { qid, decision: 'once' }, ...(internal ? { mark: { [INTERNAL_IDENTITY]: { kind: 'admin' } } } : {}) });
+  };
+  let settled = 0;
+  const put = (extra) => pendingQuestions.set('q-uo', { ownerKey: 'u:' + ninaId, settle: () => { settled++; }, ...extra });
+  try {
+    put({ userOnly: true });
+    for (const who of [{ internal: true }, { token: key }]) {
+      const r = await post('q-uo', who);
+      assert.deepEqual([r.status, r.body.code], [403, 'user_only']);
+    }
+    assert.equal(settled, 0);
+    assert.equal((await post('q-uo')).status, 200, '管理员本人');
+    put({});
+    assert.equal((await post('q-uo', { internal: true })).status, 200);
+    assert.equal((await post('q-uo', { token: key })).status, 200);
+    assert.equal(settled, 3);
+  } finally { pendingQuestions.delete('q-uo'); setEffectiveToken(null); }
 });
 
 test('控制台代聊：接着聊成员说过话的会话还要「查看」；整段都是管理员代发的只要「协助」；空消息不收；额度先查、挡下的不记', async () => {

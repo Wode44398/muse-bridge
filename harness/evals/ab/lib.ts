@@ -201,7 +201,7 @@ export async function resolveArmModel(arm: Arm, provider: string, model: string)
   try {
     cfg = (await (await api(arm, "POST", "/api/config", { provider, model })).json()) as { provider?: string; model?: string };
   } catch (e) {
-    throw new Error(`${arm.name}：local/${model} 要本机模型插件（bridge 设置 › 扩展 里打开「本机模型」，再用 --providers-dir 指到有它那份 plugin-providers.json 的目录）——${(e as Error).message}`);
+    throw new Error(`${arm.name}：local/${model} 要本机模型插件（bridge 设置 › 管理插件 里打开「本机模型」，再用 --providers-dir 指到有它那份 plugin-providers.json 的目录）——${(e as Error).message}`);
   }
   if (!cfg.provider || !cfg.model) throw new Error(`${arm.name}：local/${model} 换算不出这一臂的服务与型号`);
   return { provider: cfg.provider, model: cfg.model };

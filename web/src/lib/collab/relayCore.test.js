@@ -161,7 +161,7 @@ test('转来卡：派来的任务——来源、正文、详情；信封里 agen
 });
 
 test('阶段通知在完整信封、截断摘要与结构化来源中都保留后台状态', () => {
-  for (const status of ['background', 'stalled']) {
+  for (const status of ['background', 'stalled', 'waiting']) {
     const full = event(note({ status }));
     const cut = relayed(full.slice(0, full.indexOf('</note>')));
     const source = { agent: 'codex', sessionId: 'cx-9', kind: 'report', status };

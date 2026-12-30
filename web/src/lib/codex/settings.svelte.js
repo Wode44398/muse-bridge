@@ -10,6 +10,7 @@ import { me } from '../state.svelte.js';
 import { t, tr } from '../i18n.js';
 import { recall, remember, forget } from '../lastKnown.js';
 import { visibleCodexAccounts } from './settings-logic.js';
+import { spendResetCard } from './reset-cards.js';
 
 // 上次看到的设置、号池（带额度）与已归档列表（lib/lastKnown）：冷开设置推进 Codex 页时第一帧就是完整的各组，
 // 不先出「读取中…」再整页换掉。只记拉到的数据，忙闲、报错与登录流程不记。要声明在 $state 之前（下面展开时就要用）
@@ -217,8 +218,7 @@ export function moveAccount(id, delta) {
 }
 /** 用掉一张重置卡（不可撤回：调用方先确认）。 */
 export async function useResetCredit(id) {
-  const key = (globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random().toString(36).slice(2));
-  const r = await run('acct:' + id + ':reset', 'acct:' + id, () => api.post('/api/codex/pool/reset-credit', { id, confirm: true, idempotencyKey: key }), t('使用重置卡失败'));
+  const r = await run('acct:' + id + ':reset', 'acct:' + id, () => spendResetCard(id), t('使用重置卡失败'));
   if (r) await loadCodexPool({ usage: true, force: true });
   return r;
 }

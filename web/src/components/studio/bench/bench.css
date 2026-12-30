@@ -242,6 +242,7 @@
 /* —— 手机：版本条、工具面板（最高 30vh）、工具条 —— */
 .studio-root .bw-vstrip { flex: none; height: 62px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; }
 .studio-root .bw-vstrip .bw-vs { min-width: 0; max-width: calc(100% - 44px); padding: 6px 4px 2px; }
+.studio-root .bw-vq { flex: none; font-size: var(--sd-fs-xs); color: var(--sd-text3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .studio-root .bw-vstrip .bw-ver .fr { width: 30px; height: 37px; }
 .studio-root .bw-vstrip .bw-ver.wide .fr { width: 48px; }
 .studio-root .bw-tray { max-height: 30vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 0 14px 4px; }

@@ -220,12 +220,12 @@ EOF
 管理员令牌  ${token:-（用户已经用它登录过了，这里不再显示；忘了就跑 reset-token）}$( [ -n "$token" ] && echo '（交给用户存好；他用它登录成功后，这里就不再显示）')
 agent       $(agents_label "${AGENTS:-claude,dimensio}")（服务端报告：${served:-还没起来}）$(codex_runtime_note)
 使用方式    $( [ "$USERS_MODE" = solo ] && echo '只自己用（注册关闭）' || echo '多人用（可发邀请码）')
-安卓 app    $( has_apk "${run:-$cur}" && echo '手机浏览器打开公网地址 → 设置 → 插件 → 安卓 App 下载安装' || echo "从 GitHub 下载：$APK_GITHUB")（记得告诉用户有这个）
+安卓 app    $( has_apk "${run:-$cur}" && echo '手机浏览器打开公网地址 → 设置 → 「插件」一组里的「安卓 App」下载安装' || echo "从 GitHub 下载：$APK_GITHUB")（记得告诉用户有这个）
 运行版本    $( [ -n "$run" ] && version_of "$run" || echo 未运行)$( [ -n "$run" ] && [ -n "$cur" ] && [ "$run" != "$cur" ] && echo "（已装好 $(version_of "$cur")，等没人在聊时切换）")
 服务        $(svc_states)
 本地健康    $lc
 公网健康    $pc
-Claude 令牌 $( [ "$claude_ok" = 1 ] && echo 已配置 || echo '未配置（也可能已在控制台「Claude 账号」里加过）')
+Claude 令牌 $( [ "$claude_ok" = 1 ] && echo 已配置 || echo '未配置（也可能已在网页「设置 → Claude Code → 账号」里加过）')
 网站放行    $( [ -f "$SITES_STATUS" ] || echo '还没检查过（用户在场时跑一次 allow-sites）')$( [ -f "$SITES_STATUS" ] && echo "${sites:-全部已放行}")$( [ -n "$sites" ] && echo '（还没放行：告诉用户这些网站做什么用；他愿意的话，在他在场时跑 allow-sites，见 MUSE.md 2.0）')
 更新频道    ${CHANNEL:-未设置（只能手动给地址更新）}；自动更新 $( [ "$AUTO_UPDATE" = 1 ] && echo 开 || echo 关)
 问题反馈    $(feedback_auto_label)
@@ -344,7 +344,7 @@ apply_bridge_declarations() {
   # 问题反馈的中继：bridge 的反馈推送（网页「提交反馈」、Claude 诊断后上报）发到 Muse 的 Worker，带 distro=muse，
   # Worker 转成 muse-bridge 仓库的 Issue。只写地址；推送开关 feedbackUpstream 由管理员在网页设置里自己打开（默认关，不在这里写）
   if [ -n "$FEEDBACK_HOST_DEFAULT" ]; then edit_config ".feedbackRelay = \"https://$FEEDBACK_HOST_DEFAULT\""; fi
-  # 多人 / 单人由 set-users 管：控制台里的开关只读，提示用户在 Muse 里说
+  # 多人 / 单人由 set-users 管：网页设置里的开关只读，提示用户在 Muse 里说
   if [ "$UI_LANG" = en ]; then hint='Managed by Muse: say “make bridge multi-user” or “make bridge just for me” in Muse'
   else hint='由 Muse 管理：在 Muse 里说「把 bridge 改成多人用」或「改成只自己用」'; fi
   set_bridge_env BRIDGE_AUDIENCE_HINT "$hint"
@@ -361,7 +361,7 @@ apply_bridge_declarations() {
   # 而自检不过时成员的进程一律不启动。写成停用：界面上的开关变成不可更改，成员照旧按逻辑隔离用
   set_bridge_env BRIDGE_MEMBER_BOX 0
   # Antigravity（agy）和 Codex 是可选的、默认不开：没选时不列（install.sh 同时写 BRIDGE_MODULES_SKIP 让服务端当它没装），
-  # 免得扩展中心里出现一个打开了才发现没装的入口。选了（--agents …,agy,codex / set-agents …）才列
+  # 免得网页设置里出现一个打开了才发现没装的入口。选了（--agents …,agy,codex / set-agents …）才列
   set_bridge_env BRIDGE_MODULES_HIDE "$(modules_hide_for "$AGENTS")"
   # Codex 的运行组件 install.sh 已经从 GitHub 下好；没下成时 bridge 每次启动会自己再下。它默认先走 releases.openai.com，
   # 那个站没放行时后台下载会停在审核卡上；把 GitHub（github.com 和 release-assets 安装时就放行了）排到最前
@@ -371,7 +371,7 @@ apply_bridge_declarations() {
     set_bridge_env BRIDGE_CODEX_CLI_SOURCES ""
   fi
   # Media Studio（接替了以前的 Gemini · Vertex 扩展）随代码带着，但模型和 Key 要用户自己接：第一次带上它时先关着
-  # （主页、成员那里都不出现），管理员在 设置 → 扩展 → 功能扩展 打开、在 设置 → 模型中心 接模型。之后尊重用户的开关，不再写。
+  # （主页、成员那里都不出现），管理员在 设置 → 管理插件 → 分页 打开、在 设置 → 模型中心 接模型。之后尊重用户的开关，不再写。
   # 早期写的 agents.gemini 由服务端读的时候换成 studio（src/config/agents.mjs 的 RETIRED_AGENTS），已经写过的不用动
   if [ ! -f "$OPS/vertex-offered" ]; then
     edit_config 'if (.agents.studio | type) == "boolean" or (.agents.gemini | type) == "boolean" then .
@@ -1066,14 +1066,14 @@ cmd_auto_update() {
 cmd_set_claude_token() {
   local t="${1:-}"; [ -n "$t" ] || die "用法：bootstrap.sh set-claude-token <claude setup-token 生成的令牌>"
   set_bridge_env CLAUDE_CODE_OAUTH_TOKEN "$t"
-  # 控制台「Claude 账号」里的当前账号要是存了令牌，它会盖过上面这个环境变量（每次对话都按当前账号注入）——
+  # 网页「设置 → Claude Code → 账号」里的当前账号要是存了令牌，它会盖过上面这个环境变量（每次对话都按当前账号注入）——
   # 比如装的时候带过 --claude-token，那个令牌就被存进了默认账号。一并换成新令牌，免得这条命令白跑
   local f="$DATA/config.json"
   if [ -f "$f" ] && jq -e '[(.claudeAccounts // [])[] | select((.token // "") != "")] | length > 0' "$f" >/dev/null 2>&1; then
     jq --arg t "$t" '(.claudeActiveAccount // .claudeAccounts[0].id) as $a
       | .claudeAccounts |= map(if .id == $a and (.token // "") != "" then .token = $t else . end)' "$f" > "$f.new" \
       && chown "$SVC_USER:$SVC_USER" "$f.new" && chmod 600 "$f.new" && mv "$f.new" "$f" \
-      && echo "控制台「Claude 账号」里的当前账号也换成了这个令牌"
+      && echo "网页「设置 → Claude Code → 账号」里的当前账号也换成了这个令牌"
   fi
   echo "已写入（令牌末 4 位 …${t: -4}）"
   restart_bridge now

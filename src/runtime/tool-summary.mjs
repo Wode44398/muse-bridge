@@ -8,6 +8,7 @@ import { readFileSync, statSync, openSync, readSync, closeSync, readdirSync } fr
 import os from 'node:os';
 import path from 'node:path';
 import { boxed, boxTmp } from './member-box.mjs';
+import { isClaudeName } from './claude-names.mjs';
 
 export const clip = (s, n) => {
   const t = s == null ? '' : String(s);
@@ -347,12 +348,15 @@ function readAgentMetaFile(file) {
 /**
  * 补齐普通子 agent（<subagentsDir>/agent-<id>.{meta.json,jsonl}）的模型与推理强度：
  *   · .meta.json 起步即落盘，含 model（可能是短别名如 fable/opus）与 effort；
- *   · 已有精确模型且已有 effort 时不再打开 .jsonl（历史重建几十条子 agent 只读 .meta.json）；
+ *   · 已有精确模型且已有 effort、又不用查实际型号时不再打开 .jsonl（历史重建几十条子 agent 只读 .meta.json）；
  *   · 缺精确模型或缺 effort 时读一次 .jsonl 文件头（assistant message.model → api-request params.model 与 output_config.effort）；
  *   · auto:<档> 的 effort 优先取 autoServed(name)（bridge 改写请求时的阶梯落点，转录里 CLI 发的不作数）。
- * 直播传 cache（与 annotateWorkflowEfforts 共用 Map，键前缀 'sa:'）：精确模型与 effort 都拿齐后不再读盘，否则隔 MISS_RETRY_MS 重试。
+ * servedModel = 实际答话的型号，点名了才给，可能与 model（点名的）不同，由界面比对。点 Claude 名字的只在自定义服务会话里给
+ *（thirdParty：名字会落到那个服务的型号上）；官方会话里它就是它自己，不值得为此逐个打开 .jsonl。
+ * 直播传 cache（与 annotateWorkflowEfforts 共用 Map，键前缀 'sa:'）：该拿的都拿齐后不再读盘，否则隔 MISS_RETRY_MS 重试；
+ * final（任务收尾的那一帧）不等这个间隔：几秒就跑完的 agent 之后没有别的帧再补。
  */
-export function resolveSubagentRuntime(subagentsDir, agentId, { model = '', effort = '', autoServed = null, cache = null } = {}) {
+export function resolveSubagentRuntime(subagentsDir, agentId, { model = '', effort = '', autoServed = null, cache = null, thirdParty = false, final = false } = {}) {
   const rawM = typeof model === 'string' ? model.trim().slice(0, 120) : '';
   const rawE0 = typeof effort === 'string' ? effort.trim() : '';
   const rawE = rawE0 && EFFORT_VAL_RE.test(rawE0) ? rawE0.toLowerCase() : '';
@@ -363,13 +367,15 @@ export function resolveSubagentRuntime(subagentsDir, agentId, { model = '', effo
   const key = 'sa:' + agentId;
   const now = Date.now();
   const hitCache = cache ? cache.get(key) : null;
-  if (hitCache && (hitCache.done || now - hitCache.at < MISS_RETRY_MS)) {
-    return { model: clean(preferModel(hitCache.model, rawM)), effort: hitCache.effort || rawE };
+  const withServed = (o, servedModel) => (servedModel ? { ...o, servedModel } : o);
+  if (hitCache && (hitCache.done || (!final && now - hitCache.at < MISS_RETRY_MS))) {
+    return withServed({ model: clean(preferModel(hitCache.model, rawM)), effort: hitCache.effort || rawE }, hitCache.servedModel);
   }
   const meta = subagentsDir ? readAgentMetaFile(path.join(subagentsDir, 'agent-' + agentId + '.meta.json')) : { model: '', effort: '' };
   const autoName = AUTO_RE.test(rawM) ? rawM : (AUTO_RE.test(meta.model) ? meta.model : '');
   let outM = '';
   let outE = '';
+  let served = '';
   let done = false;
   if (autoName) {
     let tier = null;
@@ -377,39 +383,43 @@ export function resolveSubagentRuntime(subagentsDir, agentId, { model = '', effo
     const tr = subagentsDir ? readTranscriptRuntime(path.join(subagentsDir, 'agent-' + agentId + '.jsonl')) : { servedModel: '', reqModel: '', effort: '' };
     outM = tr.servedModel || (tier && tier.model) || (isResolvedModel(rawM) ? rawM : '') || autoName;
     outE = (tier && tier.effort) || rawE || meta.effort || tr.effort;
+    served = tr.servedModel;
     done = !!(tr.servedModel && outE);
   } else {
     outM = preferModel(rawM, meta.model);
     outE = rawE || meta.effort;
-    if (subagentsDir && (!isResolvedModel(outM) || !outE)) {
+    const wantServed = !!clean(outM) && (thirdParty || !isClaudeName(outM));
+    if (subagentsDir && (!isResolvedModel(outM) || !outE || wantServed)) {
       const tr = readTranscriptRuntime(path.join(subagentsDir, 'agent-' + agentId + '.jsonl'));
-      if (!outM.startsWith('custom:')) {
+      if (!isResolvedModel(outM)) {   // 点名的精确名字留着：换成实际答话的那个，就看不出两者不同了
         if (tr.servedModel && !AUTO_RE.test(tr.servedModel)) outM = tr.servedModel;
-        else if (!isResolvedModel(outM) && tr.reqModel && !AUTO_RE.test(tr.reqModel)) outM = tr.reqModel;
+        else if (tr.reqModel && !AUTO_RE.test(tr.reqModel)) outM = tr.reqModel;
       }
       if (!outE && tr.effort) outE = tr.effort;
+      if (wantServed) served = tr.servedModel;
     }
     outM = clean(outM);
-    done = !!(isResolvedModel(outM) && outE);
+    done = !!(isResolvedModel(outM) && outE && (served || !wantServed));
   }
-  if (cache) cache.set(key, { model: outM, effort: outE, done, at: now });
-  return { model: outM, effort: outE };
+  if (cache) cache.set(key, { model: outM, effort: outE, servedModel: served, done, at: now });
+  return withServed({ model: outM, effort: outE }, served);
 }
 /**
  * 给 progress 里的 workflow_agent 补 effort（subagentsDir = <会话>/subagents）；读不到的原样，返回新数组。
- * auto:<档> 的 agent 改补 servedModel（实际落到的模型）与 effort——它的档位由 bridge 按阶梯定，转录里 CLI 发的那个不作数；
+ * 写了型号的再补 servedModel（实际答话的模型，还没答话就没有）；点名的 e.model 不动，两者不一致由界面标出来。
+ * auto:<档> 的 agent 没答话前先用阶梯落点当 servedModel，effort 也取落点的——它的档位由 bridge 按阶梯定，转录里 CLI 发的那个不作数；
  * autoServed(name) → { model, effort } | null（model-ratings.autoServed，bridge 改写请求时记的落点）。
  * 直播路径每个进度帧都会调：传 cache（一轮一个 Map）——读到的值记住不再读盘，没读到的（agent 刚起、还没发请求）
- * 隔 MISS_RETRY_MS 才重读，免得每帧把每个 agent 的转录头读一遍。历史重建只调一次，不用传。
+ * 隔 MISS_RETRY_MS 才重读，免得每帧把每个 agent 的转录头读一遍；final（收尾那一帧）不等间隔。历史重建只调一次，不用传。
  */
 const MISS_RETRY_MS = 3000;
-export function annotateWorkflowEfforts(progress, subagentsDir, autoServed, cache) {
+export function annotateWorkflowEfforts(progress, subagentsDir, autoServed, cache, { final = false } = {}) {
   if (!Array.isArray(progress) || (!subagentsDir && !autoServed)) return progress;
   let wfDirs = null;
   const memo = (key, read) => {
     if (!cache) return read();
     const hit = cache.get(key);
-    if (hit && (hit.v || Date.now() - hit.at < MISS_RETRY_MS)) return hit.v;
+    if (hit && (hit.v || (!final && Date.now() - hit.at < MISS_RETRY_MS))) return hit.v;
     const v = read();
     cache.set(key, { v, at: Date.now() });
     return v;
@@ -429,18 +439,19 @@ export function annotateWorkflowEfforts(progress, subagentsDir, autoServed, cach
     }
     return '';
   };
+  const servedOf = (e) => e.servedModel || memo('m:' + e.agentId, () => { const f = locate(e.agentId); return f ? agentServedModel(f) : ''; });
   return progress.map((e) => {
     if (!e || e.type !== 'workflow_agent' || typeof e.agentId !== 'string' || !/^[\w-]{1,64}$/.test(e.agentId)) return e;
     if (AUTO_RE.test(String(e.model || ''))) {
       const hit = tierOf(String(e.model).trim());
-      let served = e.servedModel || '';
-      if (!served) served = memo('m:' + e.agentId, () => { const f = locate(e.agentId); return f ? agentServedModel(f) : ''; });
+      let served = servedOf(e);
       if (!served && hit) served = hit.model;
       const effort = hit && hit.effort ? hit.effort : '';
       return served || effort ? { ...e, ...(served ? { servedModel: served } : {}), ...(effort ? { effort } : {}) } : e;
     }
-    if (!subagentsDir || e.effort) return e;
-    const effort = memo('e:' + e.agentId, () => { const f = locate(e.agentId); return f ? agentEffortFromTranscript(f) : ''; });
-    return effort ? { ...e, effort } : e;
+    if (!subagentsDir) return e;
+    const effort = e.effort || memo('e:' + e.agentId, () => { const f = locate(e.agentId); return f ? agentEffortFromTranscript(f) : ''; });
+    const served = e.model ? servedOf(e) : '';
+    return effort || served ? { ...e, ...(effort ? { effort } : {}), ...(served ? { servedModel: served } : {}) } : e;
   });
 }

@@ -142,9 +142,9 @@
   S.menu = createPickMenu();
   // 子页正文的代码块（模型中心、各扩展的设置）空闲时先取上：点进去那一下页面推进来就是完整的，不再先空着等下载
   warmSettingsBodies();
-  // 弹层总闸（左缘右滑 guard / 外壳 class:modal 都读它）：Claude 页的绕过权限确认、分支前缀编辑也登记在这里。
+  // 弹层总闸（左缘右滑 guard / 外壳 class:modal 都读它）：设置项放宽前的确认、分支前缀编辑也登记在这里。
   // 模型中心的浮层（添加 / 服务详情，挂在 App 根上）开着也算弹层：设置别响应左缘右滑、顶栏去掉磨砂；调用策略子页里的浮层（dpModal）同理
-  const anyAgModal = $derived(!!S.menu.menu || !!S.srv.folderEdit || S.srv.folderPicking || S.srv.restart === 'ask' || S.ov.restartAsk || !!S.pool.acctForm || !!S.pool.acctDel || !!S.pol.numEdit || !!S.ag.agLast || S.cl.bypassAsk || !!S.cl.prefixEdit || !!hubUi.sheet || !!S.dm.dmEdit || S.dm.dmPicking || S.st.stModal || S.agy.agyModal || S.codex.cxModal || S.dp.dpModal);
+  const anyAgModal = $derived(!!S.menu.menu || !!S.srv.folderEdit || S.srv.folderPicking || S.srv.restart === 'ask' || S.ov.restartAsk || !!S.pool.acctForm || !!S.pool.acctDel || !!S.pol.numEdit || !!S.ag.agLast || !!S.cl.csAsk || !!S.cl.prefixEdit || !!hubUi.sheet || !!S.dm.dmEdit || S.dm.dmPicking || S.st.stModal || S.agy.agyModal || S.codex.cxModal || S.dp.dpModal);
   S.acc = createAccount(S);
   S.prof = createProfileEditor();
   S.wpc = createWallpaper(S);
@@ -453,7 +453,7 @@
     if (pool.acctDel) { pool.acctDel = null; return; }
     if (pol.numEdit) { if (!pol.numEdit.busy) pol.numEdit = null; return; }
     if (ag.agLast) { ag.agLast = false; return; }
-    if (cl.bypassAsk) { cl.bypassAsk = false; return; }
+    if (cl.csAsk) { cl.csAsk = null; return; }
     if (cl.prefixEdit) { if (!cl.prefixEdit.busy) cl.prefixEdit = null; return; }
     if (dm.dmEdit) { if (!dm.dmEdit.busy) dm.dmEdit = null; return; }
     if (wpc.wpMenu) { wpc.wpMenu = null; return; }

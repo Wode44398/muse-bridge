@@ -154,6 +154,12 @@ export default {
   '网络中断': 'Connection lost',   // 与 dimensio 字典（hx-state.ts）同键同译
   '文件较大，已改由浏览器下载': 'Large file. Downloading with your browser instead.',
   '已下载 {name}': 'Downloaded {name}',
+  '正在下载 {name}（{pct}%）': 'Downloading {name} ({pct}%)',
+  '文件较大，已改由客户端直接下载，完成后请核对文件大小': 'Large file. The desktop app is downloading it directly. Check the file size when it finishes.',
+  '无法获取文件大小，已改由客户端直接下载，完成后请核对内容是否完整': 'File size unavailable. The desktop app is downloading it directly. Check that the content is complete when it finishes.',
+  '连接中断，已接收 {got} / {total}': 'The connection was lost after {got} of {total}',
+  '下载过程中文件已被修改，请重试': 'The file changed during the download. Try again.',
+  '存储空间不足': 'Not enough storage space',
   '清除已完成': 'Clear completed',
   '暂无传输任务': 'No transfers',
   '失败': 'Failed',

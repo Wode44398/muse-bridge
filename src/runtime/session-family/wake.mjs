@@ -11,6 +11,7 @@ import { isProjectSession, isPaused } from '../project-mode.mjs';
 import { WAKE_DELAY_MS, BATCH_MAX, K, inbox, streak, wakeTimers, wakeTimer, waking, inFlight, setStreak, ensureFamilyLoaded, persistSoon, started, launching, startedForeign } from './state.mjs';
 import { childrenOf, agentOf, anySpace, dirOf, driverFor, inSpace, ownInboxOf, isEachReport } from './links.mjs';
 import { stateOf } from './status.mjs';
+import { reminderLive } from './needs.mjs';
 import { startTurn } from './launch.mjs';
 import { limitsFor, maxStreakFor } from './limits.mjs';
 import { withAddenda, groupAttached, reportingOf, groupWakeSettled, groupPaused } from './group-hooks.mjs';
@@ -21,13 +22,14 @@ import { withAddenda, groupAttached, reportingOf, groupWakeSettled, groupPaused 
 // 插进 Claude 当前这一轮之后 CLI 没来得及读、这一轮就答完了：steer 记在 run.awaitingUser 里，读循环把那次 result 当中间结果
 //（bg-hold.mjs interimResult）接着读，CLI 读到插话后的那一轮仍是同一个 gen——不会变成 CLI 自己起的一轮、绕过连续计数；
 // 这一轮已在收尾（heldResult / doneEmitted / turnClosed …）时 steer 直接返回 null，条目留在收件箱。同 deliverLocal 的插话。
-export function insertRunning(ctx, sid) {
+// only(条目) = 这次只插认得的那几条，其余留在收件箱照原来的规矩送
+export function insertRunning(ctx, sid, { only = null } = {}) {
   try {
     const k = K(ctx.key, sid);
-    const all = currentInbox(ctx, k);
+    const all = currentInbox(ctx, sid);
     const a = agentOf(ctx, sid), g = a === 'claude' ? findGenBySession(ctx.key, sid) : null;
     // 要排在这一轮之后的（queue，审查 S1）不插：留在收件箱，等对方这一轮收尾再送。管理员代发的也不插进他本人的这一轮（principal.mjs crossLane）
-    const later = (i) => i.queue || (i.lent && !!g && !g.lent);
+    const later = (i) => i.queue || (!!only && !only(i)) || (i.lent && !!g && !g.lent);
     const items = all ? all.filter((i) => !later(i)) : [];
     if (!items.length || waking.has(k) || items.every((i) => i.quiet)) return false;
     if (a === 'claude') {
@@ -74,13 +76,12 @@ export function haltInbox(ctx, sid) {
 export const msgCalls = (items) => [...new Set(items.filter((i) => i.kind === 'message' && i.call && CALL_RE.test(i.call)).map((i) => i.call))];
 
 // 规划者可能暂停了很久；恢复投递时，不再拿已失效的提醒唤醒它。
-export function currentInbox(ctx, k) {
-  const all = inbox.get(k);
+export function currentInbox(ctx, sid) {
+  const k = K(ctx.key, sid), all = inbox.get(k);
   if (!all?.some(i => i.waitId)) return all;
   const items = all.filter(i => {
     if (!i.waitId || i.status === 'background') return true;   // 阶段答复是正文，组员接着往下干了也照送；提醒过了时就不送
-    const g = findGenBySession(ctx.key, i.from);
-    return g && !g.done && !g.userTouched && g.bgWait?.id === i.waitId;
+    return reminderLive(ctx, i, sid);
   });
   if (items.length !== all.length) {
     if (items.length) inbox.set(k, items); else inbox.delete(k);
@@ -114,7 +115,7 @@ export function push(ctx, sid, item) {
   // 续跑接上来的汇报（同一个子会话）、后续回执（同一次调用）：各只留最新一条（审查 K6）
   if (item && item.followUp) list = list.filter((x) => !(x.followUp && x.kind === item.kind && x.from === item.from && (item.kind !== 'receipt' || (x.calls || [x.call]).every((c) => (item.calls || [item.call]).includes(c)))));
   // 同一个组员又有新的答复：过了时的停滞提醒、只报进展的旧阶段不用再送。旧的正式答复留着——可能是另一件事，信封里会折成开头几句
-  if (item?.kind === 'note') list = list.filter(x => !(x.from === item.from && (x.status === 'stalled' || (x.status === 'background' && ((x.quiet && item.status !== 'stalled') || sameBody(x, item))))));
+  if (item?.kind === 'note') list = list.filter(x => !(x.from === item.from && (x.status === 'stalled' || x.status === 'waiting' || (x.status === 'background' && ((x.quiet && item.status !== 'stalled' && item.status !== 'waiting') || sameBody(x, item))))));
   list.push(item);
   while (list.length > 30) {
     // 封顶：先丢最老的通报，没有通报才丢最老的一条（原来的规矩）
@@ -250,7 +251,7 @@ export async function wake(ctx, sid, opts) {
 }
 async function wakeInner(ctx, sid, { force = false, inRun = false, ifBusy: _ifBusy = 'steer' } = {}) {
   const k = K(ctx.key, sid);
-  const all = currentInbox(ctx, k);
+  const all = currentInbox(ctx, sid);
   if (!all || !all.length || waking.has(k)) return { ok: false, reason: 'empty' };
   const agent = agentOf(ctx, sid);
   const foreign = agent !== 'claude';

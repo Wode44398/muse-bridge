@@ -324,7 +324,8 @@ A message is not the user speaking: never forward something as the user's approv
       queued: "It is wrapping up (or bridge is restarting); the message is in its inbox and arrives as soon as it can take it.",
       held: "It has run several automatic turns in a row (or its user holds messages from other sessions), so the message is kept until the user next talks in that session.",
     }[r.how];
-    return { ok: true, summary: `message → ${String(args.to ?? "")}`, outcome: "已送达", content: [{ t: "text", text: `${how} Its reply comes back to you as a <session-message> — no need to poll.` }], meta: { family: { target: r.target } } };
+    const stuck = r.waiting ? ` But it has stopped on a card that needs the user (${r.waiting}): it reads this message, and goes on, only after that card is handled. ManageSession shows the card and can answer it — except one that waits for the user in person (助手无法代答): then remind the user to open that session.` : "";
+    return { ok: true, summary: `message → ${String(args.to ?? "")}`, outcome: "已送达", content: [{ t: "text", text: `${how}${stuck} Its reply comes back to you as a <session-message> — no need to poll.` }], meta: { family: { target: r.target } } };
   },
 };
 
@@ -336,7 +337,7 @@ export const listSessionsTool: Tool = {
   def: {
     name: "ListSessions",
     description:
-      "List the sessions related to this one (parent, sessions you started, siblings — dimensio or Claude) with their id, name, title and whether they are working right now, plus the start of each one's latest reply, and the user's projects a new session can be started in (StartSession project). Use it — never a search — to find a session you started.",
+      "List the sessions related to this one (parent, sessions you started, siblings — dimensio or Claude) with their id, name, title and whether they are working right now or stopped waiting for the user, plus the start of each one's latest reply, and the user's projects a new session can be started in (StartSession project). Use it — never a search — to find a session you started.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
   async run(_args, ctx) {
@@ -347,7 +348,7 @@ export const listSessionsTool: Tool = {
     const resolved = isProjectSession(sid) ? projectState(sid).resolved : {};
     const mark = (s: (typeof f.rows)[number]) => (s.relation === "child" && resolved[s.id] === true ? ", marked resolved" : "");
     const line = (s: (typeof f.rows)[number]) =>
-      `- [${s.relation}${isBridgeSide(s.agent) ? `, ${agentLabel(s.agent)}` : ""}] ${s.title || "(untitled)"} — id: ${s.id}${s.name ? `, name: ${s.name}` : ""}, ${STATE_TXT[s.state] ?? s.state}${mark(s)}${s.report ? `\n  latest reply starts: ${s.report.replace(/\s+/g, " ").slice(0, 300)}` : ""}`;
+      `- [${s.relation}${isBridgeSide(s.agent) ? `, ${agentLabel(s.agent)}` : ""}] ${s.title || "(untitled)"} — id: ${s.id}${s.name ? `, name: ${s.name}` : ""}, ${s.waiting ? `stopped on a card that needs the user — ${s.waiting} (it won't continue or report until that is handled; see or answer it with ManageSession, or remind the user to open that session if it waits for them in person)` : STATE_TXT[s.state] ?? s.state}${mark(s)}${s.report ? `\n  latest reply starts: ${s.report.replace(/\s+/g, " ").slice(0, 300)}` : ""}`;
     const head = f.self ? `You are a child session (name: ${f.self.name}). ` : "";
     const body = f.rows.length ? `${head}Related sessions:\n${f.rows.map(line).join("\n")}` : `${head}No related sessions (no parent, and none started from here yet).`;
     const projs = isProjectSession(sid) ? [] : await projectChoices(); // 协调者的讨论串都在这个目录里，不列别的项目

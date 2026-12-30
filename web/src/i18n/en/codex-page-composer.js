@@ -42,6 +42,7 @@ export default {
   '分支': 'Branch',
   '权限：{p}': 'Permissions: {p}',
   '上下文已用 {p}%': 'Context {p}% used',
+  '预计上下文占用 {p}%': 'Est. {p}% of context',
   '上下文已用 {p}%，即将用尽，点击可压缩': 'Context {p}% used, nearly full. Click to compact.',
 
   // 斜杠命令与 !命令

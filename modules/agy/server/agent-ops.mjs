@@ -11,7 +11,9 @@ import { listAgySessions, loadAgySessionDetail, isSessionDeleted } from './sessi
 import { searchAgySessions } from './transcript-search.mjs';
 import { isAgySessionId } from './purge-files.mjs';
 import { permissionChoice, questionContent } from './session-actions.mjs';
-import { isConsentTool } from './mcp/approval.mjs';
+import { userOnlyCard } from './mcp/approval.mjs';
+import { backgroundOn, backgroundResult } from '@bridge/core/runtime/background-session.mjs';
+import { USER_ONLY_REASON, USER_ONLY_WAITING, userOnlyNote } from '@bridge/core/runtime/user-only.mjs';
 
 const TERMINAL = new Set(['done', 'error', 'interrupted']);
 const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
@@ -41,14 +43,17 @@ const projectFilter = (p) => {
 };
 
 // ---- 在跑 / 在等人 ----
-// 管会话里要用户点头的卡（删除会话、改权限类设置）：卡本身就是用户的同意，只能用户本人在界面上答，不列给 agent
-const userOnly = (p) => { try { return isConsentTool(p?.toolCall || {}); } catch { return true; } };
 const permsOf = (gen) => (Array.isArray(gen?.pendingPermissions) && gen.pendingPermissions.length ? gen.pendingPermissions : (gen?.pendingPermission ? [gen.pendingPermission] : []));
+
+// 停在一张只能用户本人答的卡上
+const userOnlyWaiting = (gen) => !!gen && !gen.done && !!gen.sessionId && permsOf(gen).some((x) => x && userOnlyCard(x));
+const userOnlyNoteOf = (gens) => userOnlyNote(gens.filter(userOnlyWaiting).map((g) => g.sessionId));
 
 export function pendingOfGen(gen) {
   if (!gen || gen.done || !gen.sessionId) return [];
   const out = [];
-  const p = permsOf(gen).find((x) => x && !userOnly(x));
+  // 只能用户本人在界面上答的卡（管会话的同意卡、插件标了 userOnly 的）不列：列出来就是请 agent 替用户点头
+  const p = permsOf(gen).find((x) => x && !userOnlyCard(x));
   if (p) {
     const tc = p.toolCall || {};
     out.push({
@@ -105,7 +110,11 @@ function turnResult(sid, g) {
   if (interrupted || g.done) return { sessionId: sid, status: 'stopped', partial: interrupted?.result ? clip(interrupted.result, 2000) : partialText(g.events) };
   const pending = pendingOfGen(g);
   if (pending.length) return { sessionId: sid, status: 'needs_input', pending, partial: partialText(g.events), next: '用 chat.answer（agent:"agy"）回答，再 chat.wait 等结果' };
-  return { sessionId: sid, status: 'running', startedAt: g.startedAt || 0, partial: partialText(g.events), next: '稍后 chat.wait（agent:"agy"）继续等' };
+  const own = userOnlyWaiting(g);
+  return {
+    sessionId: sid, status: 'running', startedAt: g.startedAt || 0, partial: partialText(g.events),
+    ...(own ? { userOnlyPending: true } : {}), next: own ? `${USER_ONLY_WAITING}用户答完后再用 chat.wait（agent:"agy"）继续等` : '稍后 chat.wait（agent:"agy"）继续等',
+  };
 }
 
 /** 等这个会话当前这一轮（与 Claude 的 waitTurn 同语义）。没有这一轮的记录返回 null。 */
@@ -147,7 +156,7 @@ async function loadDetail(ctx, kit, sid) {
 
 // ---- 操作 ----
 async function list(ctx, args) {
-  const res = await listAgySessions(ctx, { includeHidden: !!args.archived, ...projectFilter(args.project) });
+  const res = await listAgySessions(ctx, { includeHidden: !!args.archived, background: args.background && !args.archived ? 'only' : '', ...projectFilter(args.project) });
   let rows = Array.isArray(res.sessions) ? res.sessions : [];
   if (args.archived) rows = rows.filter((s) => s.hidden);
   const live = liveMap(ctx);
@@ -159,11 +168,15 @@ async function list(ctx, args) {
       id: s.sessionId, title: s.title || '', updatedAt: Number(s.updatedMs) || msOf(s.updatedAt),
       project: s.projectId || '', ...(s.projectName ? { projectName: s.projectName } : {}), ...(s.cwd ? { cwd: s.cwd } : {}),
       ...(g ? { running: true } : {}), ...(g && pendingOfGen(g).length ? { pending: true } : {}),
-      ...(s.favorite ? { favorite: true } : {}), ...(s.hidden ? { archived: true } : {}),
+      ...(s.favorite ? { favorite: true } : {}), ...(s.hidden ? { archived: true } : {}), ...(s.background ? { background: true } : {}),
+      ...(s.origin ? { origin: s.origin, originLabel: s.originLabel } : {}),
     };
   });
   const more = rows.length > offset + limit;
-  return { agent: 'agy', sessions: page, ...(more ? { more: true, cursor: String(offset + limit) } : {}), ...(res.warning ? { warning: res.warning } : {}) };
+  return {
+    agent: 'agy', sessions: page, ...(more ? { more: true, cursor: String(offset + limit) } : {}),
+    ...(res.backgroundCount ? { backgroundCount: res.backgroundCount } : {}), ...(res.warning ? { warning: res.warning } : {}),
+  };
 }
 
 async function search(ctx, args) {
@@ -179,7 +192,7 @@ async function search(ctx, args) {
       id: h.sessionId, title: h.title || '', updatedAt: msOf(h.updatedAt),
       ...(h.projectName ? { projectName: h.projectName } : {}), ...(h.cwd ? { cwd: h.cwd } : {}),
       ...(h.snippet ? { snippet: h.snippet } : {}), matchedIn: h.match, ...(h.role ? { role: h.role } : {}), ...(h.at ? { at: h.at } : {}),
-      ...(h.hidden ? { archived: true } : {}),
+      ...(h.hidden ? { archived: true } : {}), ...(h.background ? { background: true } : {}),
     })),
     ...(r.indexing ? { partial: true } : {}),
   };
@@ -201,6 +214,12 @@ async function read(ctx, args, env, kit) {
 }
 
 async function send(ctx, args, env, kit) {
+  const allowed = backgroundOn(ctx);
+  const res = await sendTurn(ctx, args, env, kit);
+  return args.background === true ? backgroundResult(res, { sessionId: args.sessionId, allowed }) : res;
+}
+
+async function sendTurn(ctx, args, env, kit) {
   const sid = args.sessionId ? needSid(kit, args.sessionId) : undefined;
   if (sid) notDeleted(ctx, kit, sid);
   const key = keyOf(ctx);
@@ -215,6 +234,7 @@ async function send(ctx, args, env, kit) {
 
   const body = { message: args.message, agent: 'agy' };
   if (sid) body.sessionId = sid;
+  else if (args.background === true) body.background = true;
   if (!sid && args.project) {
     const f = projectFilter(args.project);
     if (f.cwd) body.cwd = f.cwd;
@@ -275,36 +295,43 @@ async function pending(ctx, args, env, kit) {
   const live = liveMap(ctx);
   if (args.sessionId) {
     const sid = needSid(kit, args.sessionId);
-    return { pending: pendingOfGen(live.get(sid)) };
+    return { pending: pendingOfGen(live.get(sid)), ...userOnlyNoteOf([live.get(sid)]) };
   }
-  return { pending: [...live.values()].flatMap((g) => pendingOfGen(g)) };
+  const gens = [...live.values()];
+  return { pending: gens.flatMap((g) => pendingOfGen(g)), ...userOnlyNoteOf(gens) };
 }
 
 async function answer(ctx, args, env, kit) {
   // overview / 侧栏通知里的 id 是「会话:请求」，这里两种都认
-  const rid = String(args.id || '').split(':').pop();
-  let gen = null, kind = '', perm = null;
+  const id = String(args.id || '');
+  const cut = id.lastIndexOf(':');
+  const rid = id.slice(cut + 1);
+  const ofSession = cut > 0 ? id.slice(0, cut) : '';
+  const hits = [];
   for (const g of getLiveGens(keyOf(ctx))) {
-    perm = permsOf(g).find((p) => p && String(p.requestId) === rid) || null;
-    if (perm) { gen = g; kind = 'approval'; break; }
-    if (g.pendingQuestion && String(g.pendingQuestion.requestId) === rid) { gen = g; kind = 'question'; break; }
+    if (ofSession && g.sessionId !== ofSession) continue;
+    const perm = permsOf(g).find((p) => p && String(p.requestId) === rid) || null;
+    if (perm) hits.push({ gen: g, kind: 'approval', perm });
+    else if (g.pendingQuestion && String(g.pendingQuestion.requestId) === rid) hits.push({ gen: g, kind: 'question', perm: null });
   }
+  // 编号是每个 agy 进程各数各的，只给编号时可能同时对上几张：先取助手答得了的那张
+  const { gen, kind, perm } = hits.find((h) => !h.perm || !userOnlyCard(h.perm)) || hits[0] || {};
   if (!gen) throw new kit.OpError('not_found', '这个提问已经答过、超时或不存在', { hint: '用 chat.pending（agent:"agy"）看现在还在等的' });
 
   let r;
   if (kind === 'approval') {
-    if (userOnly(perm)) throw new kit.OpError('forbidden', '这张卡只能用户本人在界面上答。');
+    if (userOnlyCard(perm)) throw new kit.OpError('forbidden', USER_ONLY_REASON);
     // 决定 → 卡上的选项：和管会话的 answer 同一份（session-actions.mjs permissionChoice）
     const choice = permissionChoice(perm.options, args.cancel ? 'cancel' : args.decision);
     if (!choice) throw new kit.OpError('bad_args', '审批要给 decision：once / deny（或 cancel=true）');
     if (choice.error) throw new kit.OpError('failed', choice.error);
-    r = await kit.internalRequest(env.identity, 'POST', '/api/agy/permission', { requestId: rid, ...choice });
+    r = await kit.internalRequest(env.identity, 'POST', '/api/agy/permission', { requestId: rid, sessionId: gen.sessionId, ...choice });
   } else {
     let body;
-    if (args.cancel) body = { requestId: rid, action: 'cancel' };
+    if (args.cancel) body = { requestId: rid, sessionId: gen.sessionId, action: 'cancel' };
     else {
       if (!Array.isArray(args.answers)) throw new kit.OpError('bad_args', '提问要给 answers（每个问题一项），或 cancel=true');
-      body = { requestId: rid, action: 'accept', content: questionContent(gen.pendingQuestion.fields, args.answers) };
+      body = { requestId: rid, sessionId: gen.sessionId, action: 'accept', content: questionContent(gen.pendingQuestion.fields, args.answers) };
     }
     r = await kit.internalRequest(env.identity, 'POST', '/api/agy/question', body);
   }
@@ -323,7 +350,7 @@ function overview(ctx) {
       waiting.push({ id: p.id, sessionId: p.sessionId, kind: p.kind, summary: p.title || p.message || p.questions?.[0]?.question || '' });
     }
   }
-  return { agent: 'agy', label: AGY_LABEL, running, pending: waiting };
+  return { agent: 'agy', label: AGY_LABEL, running, pending: waiting, ...userOnlyNoteOf(getLiveGens(keyOf(ctx))) };
 }
 
 export const agyAgentOps = { list, search, read, send, wait, pending, answer, overview };

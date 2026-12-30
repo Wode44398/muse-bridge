@@ -229,7 +229,7 @@ function cleanReplay(rp) {
   const b = rp.body || {};
   return {
     headers, url: typeof rp.url === 'string' && rp.url.startsWith('/api/chat') ? rp.url : '/api/chat',
-    body: { client: b.client === 'apk' ? 'apk' : 'web', ...(b.suggest === true ? { suggest: true } : {}), ...(typeof b.compactFrac === 'number' ? { compactFrac: b.compactFrac } : {}) },
+    body: { client: b.client === 'apk' ? 'apk' : 'web', ...(b.suggest === true ? { suggest: true } : {}) },
   };
 }
 export const replayFromReq = (req) => (req && req.headers ? cleanReplay({ headers: replayHeadersOf(req), url: '/api/chat', body: {} }) : null);
@@ -1153,7 +1153,7 @@ function wakeBody(ctx, sid, replay) {
   return {
     agent: 'claude', client: b.client === 'apk' ? 'apk' : 'web',
     ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.ultracode ? { ultracode: true } : {}), ...(p.fast ? { fast: true } : {}),
-    ...(b.suggest === true ? { suggest: true } : {}), ...(typeof b.compactFrac === 'number' ? { compactFrac: b.compactFrac } : {}),
+    ...(b.suggest === true ? { suggest: true } : {}),
     autoRetry: true,
   };
 }

@@ -16,6 +16,8 @@
   // 进了项目对话菜单顶上一行灰显「项目对话」，五档就是这个项目的讨论串权限；普通对话里这一行置灰（在新对话里选）。
   // 11-26 插件登记的运行模式（ctx.claude.mode，服务端 src/runtime/claude-modes.mjs）：排在「项目」下面，新对话里是单选开关（和项目互斥）；
   // 进了用运行模式开的对话，顶上一行写明是哪个模式（插件停了就写「不可用」），下面五档照旧是这个会话的权限模式。已开始的普通对话里不出现。
+  // 系统提示词预设（lib/promptPresets，服务端 src/runtime/claude-prompt/）：再下面一行，点开在原地选；只有主机账号有。
+  // 新对话里选只记在草稿；已有对话只能换工具范围相同的，下一条消息起生效。项目对话、插件运行模式不归预设管，不出这一行。
   import { session, pluginOn } from '../../lib/state.svelte.js';
   import { convertToProject } from '../../lib/chat.svelte.js';
   import { toggleRail } from '../../lib/sessionRail.svelte.js';
@@ -25,7 +27,11 @@
   import { clampX } from '../../lib/clampx.js';
   import { menuPop, menuNav, backdropOut } from '../../lib/menuMotion.js';
   import { t, isEn } from '../../lib/i18n.js';
-  import { untrack } from 'svelte';
+  import { loadPick, pickView, currentPreset, choosePreset, presetName, presetMoved } from '../../lib/promptPresets.svelte.js';
+  import { openSettingsFromChat, canOpenSettingsFromChat } from '../../lib/settingsNav.svelte.js';
+  import { DUR, reduced } from '../../lib/motion.js';
+  import { slide } from 'svelte/transition';
+  import { tick, untrack } from 'svelte';
 
   // open / dir 由环按钮那边（QuotaRing）定；ontoggle = Ctrl+Shift+M，onclose = 选完 / Esc / 点遮罩；usageSection = 弹层下半的用量小节
   let { open = false, dir = 'up', ontoggle, onclose, usageSection } = $props();
@@ -42,6 +48,10 @@
     void cs.values.permissionMode; void cs.values.allowBypass; void cs.values.allowAutoMode;
     loadModeView(sid, pid);
   });
+
+  // 提示词预设能选哪些、当前哪套：会话 / 项目变了重取；打开菜单时再取一次（文件夹指派、别处的改动）
+  $effect(() => { if (perm.promptPresets) loadPick(session.id, session.projectId); });
+  $effect(() => { if (open && perm.promptPresets) untrack(() => { loadPick(); }); });
 
   const avail = $derived(cs.permissionModes || []);
   // 所选模型是第三方的：自动模式的安全检查不在它上面跑（服务端 runtime/auto-mode-reach.mjs），「自动」置灰、那一行写明原因
@@ -75,19 +85,43 @@
   const projRow = $derived(projAvail && !(proj && session.id) && !(modeShape && session.id));
   const ml = (m) => (isEn() && m.labelEn ? m.labelEn : m.label);
   const md = (m) => (isEn() && m.descriptionEn ? m.descriptionEn : m.description);
+  const pickV = $derived(perm.promptPresets && !proj && !modeShape ? pickView() : null);
+  const curPreset = $derived(pickV ? currentPreset() : null);
+  const presetOn = $derived(!!curPreset);
+  // 正在用的那套不算「不能换」：它的工具范围后来改过时服务端会标 ok:false，但它本来就是当前这套
+  const presetRows = $derived(presetOn ? pickV.presets.map((p) => ({ p, blocked: !p.ok && p.id !== curPreset.id })) : []);
+  const toolsText = (p) => (p.tools === 'none' ? t('不带工具') : p.tools === 'read' ? t('仅可读取文件') : p.tools === 'write' ? t('仅可读写文件') : p.skills ? t('全部工具') : t('全部工具，不含技能'));
+  let list = $state(false);   // 预设列表展开着
+  const unfold = () => ({ duration: reduced() ? 0 : DUR.base });
+  // 展开后菜单可能超高：把新露出来的一段滚进来
+  const reveal = (el) => el?.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+  function foldPresets() {
+    list = false;
+    active = Math.max(0, navRows.findIndex((r) => r.presets));
+  }
+  function choosePresetRow(id) {
+    foldPresets();
+    if (id !== curPreset?.id) choosePreset(id);
+  }
+  function managePresets() { close(); openSettingsFromChat('agents/claude/prompt'); }
   // 键盘可达的行：五档里能选的 + 新对话草稿里的「项目」开关 + 运行模式（数字键 / 方向键）
   // 普通对话里「项目」这一行是「转成项目」（以这段对话为背景另开一个项目对话，chat.svelte.js convertToProject）
   const navRows = $derived([
     ...enabledRows,
     ...(projRow && !(session.id && session.busy) ? [{ project: true }] : []),
     ...modeRows.map((m) => ({ runMode: m })),
+    ...(presetOn ? [{ presets: true }] : []),
+    ...(presetOn && list ? [...presetRows.filter((x) => !x.blocked).map((x) => ({ preset: x.p.id })), ...(canOpenSettingsFromChat ? [{ manage: true }] : [])] : []),
   ]);
 
   function toggle() { ontoggle?.(); }
   function close() { onclose?.(); }
   // 每次打开：键盘高亮落在当前档上
-  $effect(() => { if (open) untrack(() => { active = Math.max(0, navRows.findIndex((r) => r.mode === cur)); }); });
+  $effect(() => { if (open) untrack(() => { list = false; active = Math.max(0, navRows.findIndex((r) => r.mode === cur)); }); });
   function pick(r) {
+    if (r.presets) { if (list) foldPresets(); else list = true; return; }
+    if (r.preset) { choosePresetRow(r.preset); return; }
+    if (r.manage) { managePresets(); return; }
     if (r.runMode) { close(); setDraftMode(modeShape === r.runMode.shape ? null : r.runMode.shape); return; }
     if (!r.project) { choose(r.mode); return; }
     close();
@@ -120,6 +154,7 @@
 
   // 安卓返回键：菜单 / 确认框先关
   $effect(() => { if (open) return pushBackLayer(close); });
+  $effect(() => { if (open && list) return pushBackLayer(() => foldPresets()); });   // 展开着的预设列表先收
   $effect(() => { if (confirm) return pushBackLayer(() => { confirm = null; }); });
   $effect(() => { if (confirm && cancelBtn) cancelBtn.focus(); });   // 官方：初始焦点在「取消」
 
@@ -146,10 +181,11 @@
         e.preventDefault(); e.stopPropagation();
         const n = navRows.length || 1;
         active = (active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+        tick().then(() => root?.querySelector('.mi.act')?.scrollIntoView({ block: 'nearest' }));
       } else if (e.key === 'Enter') {
         e.preventDefault(); e.stopPropagation();
         const r = navRows[active]; if (r) pick(r);
-      } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (list) foldPresets(); else close(); }
     };
     window.addEventListener('keydown', onKey, true);
     return () => { window.removeEventListener('keydown', onKey, true); const i = pickers.indexOf(me); if (i >= 0) pickers.splice(i, 1); };
@@ -237,6 +273,39 @@
             {:else if n > 0 && n < 10}<span class="num">{n}</span>{/if}
           </button>
         {/each}
+      {/if}
+      {#if presetOn}
+        {@const n = navRows.findIndex((x) => x.presets) + 1}
+        <div class="msep" aria-hidden="true"></div>
+        <button type="button" class="mi" class:act={navRows[active]?.presets} role="menuitem" aria-expanded={list} data-mm-stay onclick={() => pick({ presets: true })}>
+          <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5h4.8l2.7 2.7v8.3H4.5zM9.3 2.5v2.7H12M6.5 8.2h3.4M6.5 10.6h2.2" /></svg>
+          <span class="txt"><span class="nm">{t('提示词预设')}</span><span class="ds end">{presetName(curPreset)}</span></span>
+          <svg class="car" class:list viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2l3 3-3 3" /></svg>
+          {#if n < 10}<span class="num">{n}</span>{/if}
+        </button>
+        {#if list}
+          <div class="pl" role="group" aria-label={t('提示词预设')} transition:slide={unfold()} onintroend={(e) => reveal(e.currentTarget)}>
+            {#each presetRows as { p, blocked } (p.id)}
+              {@const on = p.id === curPreset.id}
+              {@const k = navRows.findIndex((x) => x.preset === p.id) + 1}
+              <button type="button" class="mi two" class:act={k > 0 && navRows[active]?.preset === p.id} role="menuitemradio" aria-checked={on} disabled={blocked} data-mm-stay onclick={() => pick({ preset: p.id })}>
+                <span class="txt">
+                  <span class="nm"><span class="pn">{presetName(p)}</span>{#if p.id === pickV.assigned && p.id !== 'default'}<span class="badge">{t('项目默认')}</span>{/if}</span>
+                  <span class="ds">{blocked ? t('工具范围不同，仅可在新对话中选用') : toolsText(p)}</span>
+                </span>
+                {#if on}<svg class="ck" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>{:else if k > 0 && k < 10}<span class="num">{k}</span>{/if}
+              </button>
+            {/each}
+            {#if canOpenSettingsFromChat}
+              {@const k = navRows.findIndex((x) => x.manage) + 1}
+              <button type="button" class="mi in" class:act={navRows[active]?.manage} role="menuitem" onclick={() => pick({ manage: true })}>
+                <span class="txt"><span class="nm">{t('管理预设')}</span></span>
+                {#if k < 10}<span class="num">{k}</span>{/if}
+              </button>
+            {/if}
+          </div>
+        {/if}
+        {#if presetMoved()}<p class="nt" transition:slide={unfold()}>{t('下一条消息起生效，提示缓存将重建一次。')}</p>{/if}
       {/if}
      </div>
       {#if usageSection}<div class="usep" aria-hidden="true"></div>{@render usageSection()}{/if}
@@ -327,7 +396,23 @@
   .mi.static { cursor: default; }
   .mi.static .ico { color: var(--text); }
   .mi.static.gone .nm, .mi.static.gone .ico { color: var(--muted); }
-  @media (pointer: coarse) { .num { display: none; } }
+  /* 提示词预设：名字靠右，箭头展开时转向下；选项缩进到上面各行文字的左缘 */
+  .ds.end { text-align: right; }
+  .car { flex: none; width: 10px; height: 10px; color: var(--muted); transition: transform var(--mo-quick, .2s) var(--ea-decel, ease-out); }
+  .car.list { transform: rotate(90deg); }
+  .mi.two, .mi.in { padding-left: 42px; }
+  .mi.two .txt { flex-direction: column; align-items: stretch; gap: 0; }
+  .mi.two .ds { flex: none; line-height: 17px; }
+  .mi.two .nm { min-width: 0; }
+  .pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mi.two .badge { flex: none; }
+  /* 换不了的那几套：说明是原因，要读得清，不整行减淡 */
+  .mi.two:disabled { opacity: 1; }
+  .mi.two:disabled .nm { color: var(--muted); }
+  .mi.in .nm { color: var(--muted); }
+  .nt { margin: 0; padding: 2px 16px 6px 42px; font-size: 12px; line-height: 17px; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .car { transition: none; } }
+  @media (pointer: coarse) { .num { display: none; } .mi.two, .mi.in { min-height: 40px; } }
 
   /* 首次确认框（官方 ConfirmDialog：标题 / 说明 / 工作区路径等宽 / 脚注；初始焦点在「取消」） */
   .cf-wrap { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px; cursor: default; }

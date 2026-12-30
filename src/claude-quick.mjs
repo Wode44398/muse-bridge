@@ -97,16 +97,78 @@ function adminRoot(ctx) {
     const rec = readJson(storeFile(ctx), null);
     if (rec && typeof rec.path === 'string' && within(SHARED_ROOT, rec.path)) {
       try { mkdirSync(SHARED_ROOT, { recursive: true }); writeFileSync(ownerFile, me); owner = me; } catch {}
+      // 首启之后换过数据根：当前桶所在的子目录还记着旧数据根，不改过来会被当成「实例已不在」整个删掉
+      const sub = path.dirname(rec.path);
+      if (owner === me && INSTANCE_DIR.test(path.basename(sub)) && existsSync(sub)) {
+        try { writeFileSync(path.join(sub, ROOT_MARK), path.resolve(ctx.dataDir || '')); } catch {}
+      }
     }
   }
-  const root = owner === me ? SHARED_ROOT
-    : path.join(SHARED_ROOT, 'i-' + crypto.createHash('sha1').update(me).digest('hex').slice(0, 10));
+  const root = owner === me ? SHARED_ROOT : instanceRoot(me);
+  if (root === SHARED_ROOT) takeOverSub(instanceRoot(me));
   adminRoots.set(me, root);
   return root;
 }
+// 接管自己以前的子目录，只做一次（.claimed 记时刻）：里面的对话和回收站有一段时间界面上看不见，用户没机会
+// 「继续保留」或恢复，所以两个时钟都从现在重新算；不然刚找回来就进回收站，回收站里的直接永久删除。
+// 一项改不动不影响其余；全部改完才写 .claimed，没写成的这一趟不收也不删里面的东西（claimedAt），下次启动再来一遍。
+const CLAIMED = '.claimed';
+function takeOverSub(dir) {
+  if (!existsSync(dir) || existsSync(path.join(dir, CLAIMED))) return;
+  const now = new Date();
+  let failed = null;
+  const attempt = (fn) => { try { return fn(); } catch (e) { failed = e; return []; } };
+  const buckets = (d) => attempt(() => readdirSync(d, { withFileTypes: true })).filter((e) => e.isDirectory() && BUCKET_ID.test(e.name));
+  for (const e of buckets(dir)) attempt(() => utimesSync(path.join(dir, e.name), now, now));
+  const troot = path.join(dir, TRASH);
+  for (const e of existsSync(troot) ? buckets(troot) : []) {
+    const marker = path.join(troot, e.name + '.json');
+    attempt(() => writeFileSync(marker, JSON.stringify({ ...(readJson(marker, null) || { id: e.name }), recycledAt: now.getTime() }, null, 2)));
+  }
+  if (!failed) attempt(() => writeFileSync(path.join(dir, CLAIMED), String(now.getTime())));
+  if (failed) console.warn('[quick] 接管首启时的临时对话目录没做完，下次启动再试：', failed?.message || failed);
+}
+// 自己以前的子目录是什么时候接管完的；root 不是它 → null，还没接管完 → 0
+function claimedAt(ctx, root) {
+  if (bucketRoot(ctx) !== SHARED_ROOT || keyOf(root) !== keyOf(ownInstanceRoot(ctx))) return null;
+  try { return Number(readFileSync(path.join(root, CLAIMED), 'utf8')) || 0; } catch { return 0; }
+}
+// 接管后的头 30 天，「只留最近 N 条」不算也不收子目录里的：不然找回来的一批会把别的对话挤进回收站，或者自己马上被收走
+function inTakeoverGrace(ctx, dir, now) {
+  const at = claimedAt(ctx, path.dirname(dir));
+  return at !== null && now - at < QUICK_TTL_DAYS * DAY;
+}
+const instanceRoot = (me) => path.join(SHARED_ROOT, 'i-' + crypto.createHash('sha1').update(me).digest('hex').slice(0, 10));
+const ownInstanceRoot = (ctx) => instanceRoot(fold(path.resolve(ctx.dataDir || '')));
 const bucketRoot = (ctx) => ctx.kind === 'admin' ? adminRoot(ctx) : path.join(ctx.dataDir, 'quickchat');
-// 回收站在桶根里（同一个卷，挪进挪出都是一次 rename）；名字不是 UUID，桶的枚举与回收都不认它。
-const trashRoot = (ctx) => path.join(bucketRoot(ctx), TRASH);
+// 这个身份名下全部的桶根，新桶落的那个在最前。全新安装首启时没有临时对话记录，桶先落在自己的 i-<哈希> 子目录；
+// 重启后认领了共用根，新桶改落共用根，子目录里那些对话却还在用（挪目录等于换 cwd，对话记录也得跟着搬，在跑的
+// 还挪不动）。所以凡是找桶的（枚举、回收、恢复）都得两处一起看，只看 bucketRoot 会让它们从侧栏消失。
+function bucketRoots(ctx) {
+  const root = bucketRoot(ctx);
+  if (ctx.kind !== 'admin' || root !== SHARED_ROOT) return [root];
+  const own = ownInstanceRoot(ctx);
+  return existsSync(own) ? [root, own] : [root];
+}
+// 各桶根下的桶目录 [{ id, dir }]。sub = 只看桶根下的这个子目录（回收站）
+async function bucketDirs(ctx, sub = '') {
+  const out = [];
+  for (const root of bucketRoots(ctx)) {
+    let ents = [];
+    try { ents = await readdir(path.join(root, sub), { withFileTypes: true }); } catch {}
+    for (const e of ents) if (e.isDirectory() && BUCKET_ID.test(e.name)) out.push({ id: e.name, dir: path.join(root, sub, e.name) });
+  }
+  return out;
+}
+// 桶 id → 它现在的目录；都不在时给它在主桶根下的位置（调用方自己判断在不在）
+const bucketDir = (ctx, id) => {
+  const dirs = bucketRoots(ctx).map((root) => path.join(root, id));
+  return dirs.find((d) => existsSync(d)) || dirs[0];
+};
+// 回收站在各自的桶根里（同一个卷，挪进挪出都是一次 rename；从哪个根收走的就放回哪个根，对话记录才接得上）；
+// 名字不是 UUID，桶的枚举与回收都不认它。
+const trashOf = (dir) => path.join(path.dirname(dir), TRASH);
+const trashedFrom = (dir) => path.join(path.dirname(path.dirname(dir)), path.basename(dir));
 
 const storeFile = (ctx) => path.join(ctx.dataDir, 'claude-quick.json');
 
@@ -189,18 +251,19 @@ export function quickProject(ctx) {
 export function quickProjects(ctx) {
   const cur = quickProject(ctx);
   if (!cur) return [];
-  const root = bucketRoot(ctx);
   const curKey = keyOf(cur.path);
   const adopted = adoptedDirs(ctx);
   const rest = [];
-  let names = [];
-  try { names = readdirSync(root, { withFileTypes: true }); } catch {}
-  for (const d of names) {
-    if (!d.isDirectory() || !BUCKET_ID.test(d.name)) continue;
-    const dir = path.join(root, d.name);
-    const k = keyOf(dir);
-    if (k === curKey || adopted.has(k)) continue;
-    rest.push(asProject({ id: d.name, path: dir }));
+  for (const root of bucketRoots(ctx)) {
+    let names = [];
+    try { names = readdirSync(root, { withFileTypes: true }); } catch {}
+    for (const d of names) {
+      if (!d.isDirectory() || !BUCKET_ID.test(d.name)) continue;
+      const dir = path.join(root, d.name);
+      const k = keyOf(dir);
+      if (k === curKey || adopted.has(k)) continue;
+      rest.push(asProject({ id: d.name, path: dir }));
+    }
   }
   return [cur, ...rest];
 }
@@ -280,7 +343,7 @@ function adoptedDirs(ctx) {
 function liveBucket(ctx, id) {
   const sid = String(id || '');
   if (!BUCKET_ID.test(sid)) return null;
-  const dir = path.join(bucketRoot(ctx), sid);
+  const dir = bucketDir(ctx, sid);
   if (!existsSync(dir) || adoptedDirs(ctx).has(keyOf(dir))) return null;
   return dir;
 }
@@ -322,8 +385,8 @@ async function activity(ctx, dir) {
   return { dir, tdir, last, ids, content: items > 0, items };
 }
 
-function recycle(ctx, id, a, now) {
-  const troot = trashRoot(ctx);
+function recycle(id, a, now) {
+  const troot = trashOf(a.dir);
   const to = path.join(troot, id);
   const marker = path.join(troot, id + '.json');
   try {
@@ -338,8 +401,13 @@ function recycle(ctx, id, a, now) {
   }
 }
 
-async function purgeTrash(ctx, { trashMs, now, onDrop }) {
-  const troot = trashRoot(ctx);
+async function purgeTrash(ctx, opts) {
+  let n = 0;
+  for (const root of bucketRoots(ctx)) if (claimedAt(ctx, root) !== 0) n += await purgeTrashIn(ctx, root, opts);
+  return n;
+}
+async function purgeTrashIn(ctx, root, { trashMs, now, onDrop }) {
+  const troot = path.join(root, TRASH);
   let ents = [];
   try { ents = await readdir(troot, { withFileTypes: true }); } catch { return 0; }
   const dirs = new Set(ents.filter((e) => e.isDirectory() && BUCKET_ID.test(e.name)).map((e) => e.name));
@@ -355,17 +423,18 @@ async function purgeTrash(ctx, { trashMs, now, onDrop }) {
     let at = Number(m.recycledAt) || 0;
     if (!at) { try { at = (await stat(dir)).mtimeMs; } catch { continue; } }
     if (now - at < trashMs) continue;
-    const orig = path.join(bucketRoot(ctx), id);
+    const orig = path.join(root, id);
     const tdir = sessionsDir(orig, ctx.configDir);
     let ids = [];
     try { ids = (await readdir(tdir)).filter((x) => x.endsWith('.jsonl')).map((x) => x.slice(0, -6)); } catch {}
     try {
       await rm(dir, { recursive: true, force: true });
       // 同名的桶又回到了列表里（恢复过）就别碰它的对话记录
-      if (!existsSync(orig)) await rm(tdir, { recursive: true, force: true });
+      const removed = !existsSync(orig);
+      if (removed) await rm(tdir, { recursive: true, force: true });
       await rm(marker, { force: true });
       n++;
-      for (const sid of ids) { try { onDrop?.(sid); } catch {} }
+      for (const sid of ids) { try { onDrop?.(sid, { removed }); } catch {} }   // removed = 对话记录真删了
     } catch {}
   }
   return n;
@@ -381,15 +450,11 @@ export async function pruneQuick(ctx, { ttlMs = QUICK_TTL_DAYS * DAY, trashMs = 
   const pol = quickRetention(retention);
   let cur;
   try { cur = currentBucket(ctx, { fresh: true }); } catch { return out; }   // 用过的当前桶先换掉：它和别的桶一样按时间回收
-  const root = bucketRoot(ctx);
   const curKey = keyOf(cur.path);
   const adopted = adoptedDirs(ctx);
-  let names = [];
-  try { names = await readdir(root, { withFileTypes: true }); } catch {}
   const kept = [];   // 用过的桶：{ name, a, busy }
-  for (const d of names) {
-    if (!d.isDirectory() || !BUCKET_ID.test(d.name)) continue;
-    const dir = path.join(root, d.name);
+  for (const { id: name, dir } of await bucketDirs(ctx)) {
+    if (claimedAt(ctx, path.dirname(dir)) === 0) continue;
     const k = keyOf(dir);
     if (k === curKey || adopted.has(k)) continue;
     const a = await activity(ctx, dir);
@@ -400,25 +465,25 @@ export async function pruneQuick(ctx, { ttlMs = QUICK_TTL_DAYS * DAY, trashMs = 
       try { await rm(dir, { recursive: true, force: true }); await rm(a.tdir, { recursive: true, force: true }); out.empty++; } catch {}
       continue;
     }
-    kept.push({ name: d.name, a, running });
+    kept.push({ name, a, running });
   }
   // 按条数留：在跑的也占名额（它本来就是最新的那几条之一），只是轮到它也不动
   const over = new Set();
   if (pol.mode === 'count') {
     kept.sort((x, y) => y.a.last - x.a.last);
-    for (const x of kept.slice(pol.max)) over.add(x.name);
+    for (const x of kept.filter((k) => !inTakeoverGrace(ctx, k.a.dir, now)).slice(pol.max)) over.add(x.a.dir);
   }
   for (const { name, a, running } of kept) {
     if (running) continue;
-    const due = pol.mode === 'ttl' ? now - a.last >= ttlMs : over.has(name);
+    const due = pol.mode === 'ttl' ? now - a.last >= ttlMs : over.has(a.dir);
     if (!due) {
       if (!a.ids.length) out.orphans.push({ id: name, last: a.last, items: a.items, expiresAt: pol.mode === 'ttl' ? a.last + ttlMs : null });
       continue;
     }
-    if (recycle(ctx, name, a, now)) out.recycled++;
+    if (recycle(name, a, now)) out.recycled++;
   }
   out.purged = await purgeTrash(ctx, { trashMs, now, onDrop });
-  if (root === SHARED_ROOT) out.instances = await pruneStaleInstances({ now });
+  if (bucketRoot(ctx) === SHARED_ROOT) out.instances = await pruneStaleInstances({ now, own: ownInstanceRoot(ctx) });
   return out;
 }
 
@@ -427,7 +492,8 @@ export async function pruneQuick(ctx, { ttlMs = QUICK_TTL_DAYS * DAY, trashMs = 
 //   · 要么 .root 记的数据根已经不在盘上（夹具跑完删了临时目录）；
 //   · 要么没有 .root（这条改动之前留下的）而且里面全是「没用过的空桶」——每只桶只有铸桶时写的
 //     .claude/settings.local.json，没有 saved/、回收站或任何别的文件。
-// .root 记的数据根还在（比如长期开着的测试服）一律不碰。每轮最多看 STALE_SCAN 个，剩下的下一轮接着清。
+// .root 记的数据根还在（比如长期开着的测试服）一律不碰；属主自己以前的子目录（own）也不碰——只聊天没产物的桶
+// 看着就是空桶，而那些对话还列在侧栏里。每轮最多看 STALE_SCAN 个，剩下的下一轮接着清。
 const STALE_INSTANCE_MS = DAY;
 const STALE_SCAN = 4000;
 async function onlyEmptyBuckets(dir) {
@@ -456,7 +522,7 @@ async function newestMtime(dir) {
   } catch {}
   return last;
 }
-export async function pruneStaleInstances({ now = Date.now(), root = SHARED_ROOT, limit = STALE_SCAN } = {}) {
+export async function pruneStaleInstances({ now = Date.now(), root = SHARED_ROOT, own = '', limit = STALE_SCAN } = {}) {
   let removed = 0, seen = 0;
   let ents = [];
   try { ents = await readdir(root, { withFileTypes: true }); } catch { return 0; }
@@ -464,6 +530,7 @@ export async function pruneStaleInstances({ now = Date.now(), root = SHARED_ROOT
     if (!e.isDirectory() || !INSTANCE_DIR.test(e.name)) continue;
     if (++seen > limit) break;
     const dir = path.join(root, e.name);
+    if (own && keyOf(dir) === keyOf(own)) continue;
     if (now - await newestMtime(dir) < STALE_INSTANCE_MS) continue;
     let owner = null;
     try { owner = readFileSync(path.join(dir, ROOT_MARK), 'utf8').trim(); } catch {}
@@ -508,10 +575,9 @@ export function quickOrphans(ctx) {
   const st = pruneState.get(ctx.key || ctx.kind);
   const list = (st && st.orphans) || [];
   if (!list.length) return [];
-  const root = bucketRoot(ctx);
   const adopted = adoptedDirs(ctx);
   return list.flatMap((o) => {
-    const dir = path.join(root, o.id);
+    const dir = bucketDir(ctx, o.id);
     if (adopted.has(keyOf(dir))) return [];
     let m;
     try { m = statSync(dir).mtimeMs; } catch { return []; }
@@ -533,11 +599,10 @@ export async function quickExpiries(ctx, rows, { ttlMs = QUICK_TTL_DAYS * DAY, r
     last.set(r.projectId, Math.max(last.get(r.projectId) || 0, Number(r.mtime) || 0));
   }
   if (!last.size || !quickAllowed(ctx)) return {};
-  const root = bucketRoot(ctx);
   const out = {};
   await Promise.all([...last.keys()].map(async (id) => {
     let m = last.get(id);
-    try { m = Math.max(m, (await stat(path.join(root, id))).mtimeMs); } catch {}
+    try { m = Math.max(m, (await stat(bucketDir(ctx, id))).mtimeMs); } catch {}
     out[id] = m + ttlMs;
   }));
   return out;
@@ -548,25 +613,23 @@ export async function quickExpiries(ctx, rows, { ttlMs = QUICK_TTL_DAYS * DAY, r
 // 回收站里有几只（侧栏入口的计数）。
 export function recycledQuickCount(ctx) {
   if (!quickAllowed(ctx)) return 0;
-  try { return readdirSync(trashRoot(ctx), { withFileTypes: true }).filter((e) => e.isDirectory() && BUCKET_ID.test(e.name)).length; }
-  catch { return 0; }
+  let n = 0;
+  for (const root of bucketRoots(ctx)) {
+    try { n += readdirSync(path.join(root, TRASH), { withFileTypes: true }).filter((e) => e.isDirectory() && BUCKET_ID.test(e.name)).length; } catch {}
+  }
+  return n;
 }
 
 // 回收站列表（新回收的在前）：[{ id, recycledAt, purgeAt, lastActive, items, files:[{ id, file, mtime, size }] }]
 //   items = 桶里除 .claude 外的条目数（有没有产物）；files = 它的对话记录（还在原处），给路由解析标题用。
 export async function listRecycledQuick(ctx, { trashMs = QUICK_TRASH_DAYS * DAY } = {}) {
   if (!quickAllowed(ctx)) return [];
-  const troot = trashRoot(ctx);
-  let ents = [];
-  try { ents = await readdir(troot, { withFileTypes: true }); } catch { return []; }
   const out = [];
-  for (const e of ents) {
-    if (!e.isDirectory() || !BUCKET_ID.test(e.name)) continue;
-    const dir = path.join(troot, e.name);
-    const m = readJson(path.join(troot, e.name + '.json'), null) || {};
+  for (const { id, dir } of await bucketDirs(ctx, TRASH)) {
+    const m = readJson(dir + '.json', null) || {};
     let at = Number(m.recycledAt) || 0;
     if (!at) { try { at = (await stat(dir)).mtimeMs; } catch { continue; } }
-    const tdir = sessionsDir(path.join(bucketRoot(ctx), e.name), ctx.configDir);
+    const tdir = sessionsDir(trashedFrom(dir), ctx.configDir);
     const files = [];
     let tents = [];
     try { tents = await readdir(tdir, { withFileTypes: true }); } catch {}
@@ -578,7 +641,7 @@ export async function listRecycledQuick(ctx, { trashMs = QUICK_TRASH_DAYS * DAY 
     files.sort((x, y) => y.mtime - x.mtime);
     let items = 0;
     try { items = (await readdir(dir)).filter((n) => n !== '.claude').length; } catch {}
-    out.push({ id: e.name, recycledAt: at, purgeAt: at + trashMs, lastActive: Number(m.lastActive) || 0, items, files });
+    out.push({ id, recycledAt: at, purgeAt: at + trashMs, lastActive: Number(m.lastActive) || 0, items, files });
   }
   return out.sort((x, y) => y.recycledAt - x.recycledAt);
 }
@@ -588,13 +651,13 @@ export function restoreQuick(ctx, id, { now = Date.now() } = {}) {
   if (!quickAllowed(ctx)) throw err('该身份不支持临时对话', 403);
   const sid = String(id || '');
   if (!BUCKET_ID.test(sid)) throw err('参数无效', 400);
-  const from = path.join(trashRoot(ctx), sid);
-  const to = path.join(bucketRoot(ctx), sid);
-  if (!existsSync(from)) throw err('回收站中已无此临时对话', 404);
+  const from = bucketRoots(ctx).map((root) => path.join(root, TRASH, sid)).find((d) => existsSync(d));
+  if (!from) throw err('回收站中已无此临时对话', 404);
+  const to = trashedFrom(from);
   if (existsSync(to)) throw err('此临时对话已在列表中', 409);
   renameSync(from, to);
   const t = new Date(now);
   try { utimesSync(to, t, t); } catch {}
-  try { rmSync(path.join(trashRoot(ctx), sid + '.json'), { force: true }); } catch {}
+  try { rmSync(from + '.json', { force: true }); } catch {}
   return asProject({ id: sid, path: to });
 }

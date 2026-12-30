@@ -82,10 +82,12 @@ export function writeStore(file, obj, space = 2) {
     writeFileSync(tmp, text);
     renameSync(tmp, key);
     state.set(key, { ok: true, text });
+    return true;
   } catch (err) {
     try { if (existsSync(tmp)) rmSync(tmp, { force: true }); } catch {}
     // 磁盘满 / 权限 / 占用：原文件没被动过，保留日志让管理员看到（与 jsonfile.writeJson 的约定一致，不抛）
     console.error('[账号数据] 写入失败：', key, String((err && err.message) || err));
+    return false;
   }
 }
 

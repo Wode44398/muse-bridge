@@ -366,7 +366,7 @@ test('作用域：dimensio 那份单独一个文件、带 follow（默认 false 
   assert.throws(() => D.updatePolicy(ctx, { follow: true }), status(400, /只能改 enabled \/ scope \/ allowThirdParty \/ activeId/));
   assert.throws(() => D.updatePolicy(ctx, { follow: 'yes' }, { scope: 'dimensio' }), status(400, /follow 要是 true \/ false/));
   assert.throws(() => D.updatePolicy(ctx, { allowThirdParty: false }, { scope: 'dimensio' }), status(400, /只能改 enabled \/ follow \/ scope \/ activeId/));
-  assert.throws(() => D.policyFor(ctx, { scope: 'codex' }), status(400, /作用域/));
+  assert.throws(() => D.policyFor(ctx, { scope: 'kimi' }), status(400, /作用域/));
   assert.equal(D.policyScope(undefined), 'claude');
   // 按 mtime 重读一样认 follow；旧文件里留着的 allowThirdParty 读的时候丢掉
   const disk = JSON.parse(readFileSync(dimFile(ctx), 'utf8'));
@@ -429,4 +429,76 @@ test('旧 dimensio 偏好迁移：文件不存在时才迁；备注非空 → �
   assert.deepEqual([D.policyFor(b, { scope: 'dimensio' }).enabled, D.policyFor(b, { scope: 'dimensio' }).follow], [false, false]);
   // 没权限的身份不迁
   assert.equal(D.migrateDimensioLegacy(member(dir(), false), { ladder: false, note: 'x' }), false);
+});
+
+test('Codex / Antigravity：各有各的「默认」与可用模型，互不影响；没权限的身份读到关着的只读默认', () => {
+  D._resetPolicyForTests();
+  const ctx = admin();
+  const codex = D.policyFor(ctx, { scope: 'codex' }), agy = D.policyFor(ctx, { scope: 'agy' });
+  assert.deepEqual([codex.enabled, codex.pool, codex.scope.session, codex.allowThirdParty], [true, 'flagship', false, undefined]);
+  assert.deepEqual([agy.pool, agy.strategies.map((s) => s.id)], ['gemini', ['s-00000000']]);
+  D.saveStrategy(ctx, { id: 's-00000000', floors: { hard: 50 }, overrides: { top: { model: 'gpt-6.3-astra', effort: 'max' } } }, { scope: 'codex' });
+  assert.equal(D.updatePolicy(ctx, { pool: 'native' }, { scope: 'agy' }).pool, 'native');
+  assert.equal(D.policyFor(ctx).strategies[0].floors.hard, null, 'Claude 的「默认」没动');
+  assert.equal(D.policyFor(ctx, { scope: 'agy' }).strategies[0].floors.hard, null);
+  assert.equal(existsSync(fileOf(ctx)), false);
+  assert.throws(() => D.updatePolicy(ctx, { pool: 'native' }, { scope: 'codex' }), status(400, /flagship \/ all/));
+  assert.throws(() => D.updatePolicy(ctx, { allowThirdParty: false }, { scope: 'codex' }), status(400, /只能改/));
+  assert.throws(() => D.updatePolicy(ctx, { pool: 'all' }), status(400, /只能改/));
+  assert.throws(() => D.deleteStrategy(ctx, 's-00000000', { scope: 'codex' }), status(400, /默认策略/));
+  assert.throws(() => D.saveStrategy(ctx, { id: 's-00000000', name: '改名' }, { scope: 'agy' }), status(400, /重命名/));
+  const m = member(dir(), false);
+  assert.equal(D.policyFor(m, { scope: 'codex' }).enabled, false);
+  assert.throws(() => D.updatePolicy(m, { enabled: true }, { scope: 'agy' }), status(403));
+});
+
+test('共用预设：名字、判定线、备注是同一条记录，档位自定义按家分开；rev 随任何一边的改动变大', () => {
+  D._resetPolicyForTests();
+  const ctx = admin();
+  const seen = [];
+  const off = D.onPolicyChange((_c, _p, scope) => seen.push(scope));
+  const made = D.saveStrategy(ctx, { name: '省钱', floors: { hard: 40 }, note: '轻活便宜', overrides: { light: { model: 'haiku', effort: '' } } }).strategy;
+  const inCodex = () => D.policyFor(ctx, { scope: 'codex' }).strategies.find((s) => s.id === made.id);
+  assert.deepEqual([inCodex().name, inCodex().floors.hard, inCodex().note, inCodex().overrides.light, inCodex().shared], ['省钱', 40, '轻活便宜', null, true]);
+  const rev = D.policyFor(ctx, { scope: 'codex' }).rev;
+  const r = D.saveStrategy(ctx, { id: made.id, floors: { hard: 45 }, overrides: { light: { model: 'gpt-6-luna', effort: 'low' } } }, { scope: 'codex' });
+  assert.ok(r.policy.rev > rev);
+  assert.deepEqual(r.strategy.overrides.light, { model: 'gpt-6-luna', effort: 'low' });
+  D.saveStrategy(ctx, { id: made.id, overrides: { light: { model: 'gemini-helium', effort: 'low' } } }, { scope: 'agy' });
+  off();
+  assert.deepEqual(seen, ['claude', 'claude', 'claude'], '改的是同一条记录，三家都会收到');
+  D._resetPolicyForTests();   // 从盘上重读
+  const claude = D.policyFor(ctx).strategies.find((s) => s.id === made.id);
+  assert.deepEqual([claude.floors.hard, claude.overrides.light], [45, { model: 'haiku', effort: '' }]);
+  assert.deepEqual(inCodex().overrides.light, { model: 'gpt-6-luna', effort: 'low' });
+  // Claude 那边再改，不会冲掉别家的指定；清空最后一档就不留空壳
+  D.saveStrategy(ctx, { id: made.id, name: '更省' });
+  assert.deepEqual([inCodex().name, inCodex().overrides.light.model], ['更省', 'gpt-6-luna']);
+  D.saveStrategy(ctx, { id: made.id, overrides: { light: null } }, { scope: 'codex' });
+  assert.deepEqual(Object.keys(D.policyFor(ctx).strategies.find((s) => s.id === made.id).agents), ['agy']);
+});
+
+test('共用预设：在 Codex 新建 / 复制，三家都看得到；从「默认」复制的是它自己那份；谁在用都不能删', () => {
+  D._resetPolicyForTests();
+  const ctx = admin();
+  D.saveStrategy(ctx, { id: 's-00000000', floors: { top: 70 } });
+  D.saveStrategy(ctx, { id: 's-00000000', floors: { top: 60 }, overrides: { top: { model: 'gpt-6.3-astra', effort: 'high' } } }, { scope: 'codex' });
+  const copy = D.saveStrategy(ctx, { name: '攻坚' }, { copyOf: 's-00000000', scope: 'codex' }).strategy;
+  assert.deepEqual([copy.floors.top, copy.overrides.top.model, copy.shared], [60, 'gpt-6.3-astra', true]);
+  const again = D.saveStrategy(ctx, {}, { copyOf: copy.id, scope: 'agy' }).strategy;
+  assert.deepEqual([again.name, again.overrides.top], ['攻坚 副本', null]);
+  assert.equal(D.policyFor(ctx, { scope: 'codex' }).strategies.find((s) => s.id === again.id).overrides.top.model, 'gpt-6.3-astra', '别家的指定一起复制');
+  assert.deepEqual(D.policyFor(ctx).strategies.map((s) => s.name), ['默认', '攻坚', '攻坚 副本']);
+  assert.equal(D.updatePolicy(ctx, { activeId: copy.id }, { scope: 'codex' }).activeId, copy.id);
+  assert.equal(D.activeStrategy(D.policyFor(ctx)).id, 's-00000000', '哪套生效各家自己选');
+  for (const scope of ['claude', 'agy']) assert.throws(() => D.deleteStrategy(ctx, copy.id, { scope }), status(400, /Codex 正在使用/));
+  assert.throws(() => D.deleteStrategy(ctx, copy.id, { scope: 'codex' }), status(400, /生效中/));
+  D.deleteStrategy(ctx, again.id, { scope: 'codex' });
+  assert.equal(D.policyFor(ctx, { scope: 'agy' }).strategies.length, 2);
+  assert.throws(() => D.updatePolicy(ctx, { activeId: again.id }, { scope: 'agy' }), status(404));
+  // 生效的那套没了（文件被外部改过）：回到自己的「默认」
+  const disk = JSON.parse(readFileSync(fileOf(ctx), 'utf8'));
+  writeFileSync(fileOf(ctx), JSON.stringify({ ...disk, strategies: disk.strategies.slice(0, 1) }));
+  utimesSync(fileOf(ctx), new Date(), new Date(Date.now() + 5000));
+  assert.equal(D.policyFor(ctx, { scope: 'codex' }).activeId, 's-00000000');
 });

@@ -2,11 +2,12 @@
 // 静止时就是一枚实心旋钮（CSS 胶囊）；按下进度 p 驱动：玻璃各层 alpha·p、折射带宽·p（8 档预烘）、实心表面 1−p、
 // Kyant 的过渡磨砂 blur(8dp·(1−p))。玻璃滤镜在第一次按下时才建（一页几十个开关，静止时零滤镜、零开销）；
 // 建它要的 8 档位移图、滤镜图的着色器趁空闲先备好（lib/liquid/warm.js），头一次按下才不掉帧。
-// WebKit / Firefox 没有 backdrop-filter: url()：只剩实心旋钮按 Kyant 的弹簧放大、拉伸（LIQUID === false）。
+// WebKit / Firefox 没有 backdrop-filter: url()（LIQUID === false）：同一颗透镜改在画布上算（bead.js），折射的是控件自己报的那几块颜色（opt.under）。
 import { Material, LIQUID, fieldBaker } from './glass.js';
 import { KIT } from './kit.js';
 import { clamp } from './core.js';
 import { warmBake, warmAct } from './warm.js';
+import { Bead, beadFieldFor, beadScale, punch } from './bead.js';
 
 // Kyant 的过渡磨砂 blur(8dp·(1−p))：安卓 RenderEffect 半径 → σ = 0.57735·r + 0.5
 const androidSigma = (r) => (r > 0 ? .57735 * r + .5 : 0);
@@ -27,6 +28,9 @@ export class PressedLens {
   // host：放透镜的容器（组件帧坐标，自身不能建层叠上下文）；kind：'toggle' | 'slider' | 'indicator'
   // frame：透镜帧尺寸（kit 按下态，静止时由 transform 缩回）；opt：{ solid, surface（CSS 颜色）, dark }
   // opt.z：给透镜的各元素统一 z-index（挂在页面根上、要压过别的层时用）
+  // opt.under(put, first)：透镜底下有哪几块纯色圆角矩形，从底到顶逐块 put(元素, x, y, w, h, 圆角, [r, g, b, a])（宿主坐标、0–1）。
+  //   只有画布版用：每帧按它们现在的样子算折射，并把这些元素在透镜盖住的地方挖掉；first＝这次按下的头一帧（重读颜色用）。不给就不折射。
+  // opt.done()：画布版收起了（松手、换明暗、销毁），under 里临时改过什么在这里还回去
   constructor(host, kind, frame, opt = {}) {
     this.host = host; this.kind = kind; this.frame = frame; this.opt = opt;
     this.surface = opt.surface || '#fff';
@@ -41,6 +45,7 @@ export class PressedLens {
     // 模糊环：Shadow 帧（INSIDE 1px 黑描边 + LAYER_BLUR 6，σ≈0.4227·6），在玻璃下面、玻璃会采到它
     Object.assign(this.ring.style, { left: sh.x + 'px', top: sh.y + 'px', width: sh.w + 'px', height: sh.h + 'px', borderRadius: Math.min(sh.r, sh.h / 2) + 'px', filter: `blur(${(.4227 * sh.effects[0].radius).toFixed(2)}px)` });
     this.ringOpacity = sh.opacity;
+    this.shade = sh;
     Object.assign(this.solid.style, { left: sp.x + 'px', top: sp.y + 'px', width: sp.w + 'px', height: sp.h + 'px', borderRadius: Math.min(sp.r, sp.w / 2, sp.h / 2) + 'px' });
     if (opt.shadow) this.solid.style.boxShadow = opt.shadow;
     if (opt.solid === false) this.solid.style.display = 'none';
@@ -52,8 +57,12 @@ export class PressedLens {
     if (LIQUID) {
       this.unbake = warmBake(`lens|${kind === 'slider' ? 'slider' : 'toggle'}|${fw}x${fh}`, fieldBaker(this.spec()));
       this.warm = warmAct('lens|' + kind, host, () => this.rehearse());
+    } else {
+      this.holes = new Set();
+      this.unbake = warmBake(`bead|${kind}|${fw}x${fh}|${!!opt.dark}`, () => { this.field(); return false; });
     }
   }
+  field() { return beadFieldFor(this.layers, !!this.opt.dark, beadScale(this.layers[0].w, this.layers[0].h)); }
   // 材质规格（真按下与预热共用一份，位移图才对得上同一个缓存键）
   spec() {
     return {
@@ -126,8 +135,34 @@ export class PressedLens {
     this.warm?.halt();
     this.opt.dark = !!dark;
     if (this.mat) { this.mat.destroy(); this.glassEl.remove(); this.mat = null; this.glassEl = null; this.active = null; this.lastP = -1; }
+    if (this.bead) { this.endBead(); this.bead.destroy(); this.bead = null; this.active = null; this.lastP = -1; }
   }
-  destroy() { this.warm?.off(); this.unbake?.(); this.mat?.destroy(); this.group.remove(); this.glassEl?.remove(); }
+  destroy() { this.warm?.off(); this.unbake?.(); this.mat?.destroy(); this.endBead(); this.group.remove(); this.glassEl?.remove(); }
+  endBead() {
+    if (!this.bead?.on) return;
+    this.bead.on = false; this.bead.show(false);
+    this.fill();
+    this.opt.done?.();
+  }
+  // 挖过洞的元素补回去（keep：这一帧还盖着的那几个）
+  fill(keep) { if (this.holes) for (const el of this.holes) if (!keep?.has(el)) { el.style.clipPath = ''; this.holes.delete(el); } }
+  // 画布版的一帧。底下的颜色、宽度每帧都可能在变（开关在换色、滑块在长），所以不看按下进度变没变，数对不上才重画
+  drawBead(q) {
+    const first = !this.bead?.on, [fw, fh] = this.frame, [cx, cy, sx, sy] = this.at, shapes = [], keep = new Set();
+    this.bead ||= new Bead(this.group, this.solid, this.layers, !!this.opt.dark);
+    if (first) { this.bead.on = true; this.bead.show(true); this.bead.key = ''; }
+    const F = this.bead.F, r = Math.min(this.layers[0].r, F.w / 2, F.h / 2), hw = F.w / 2 * sx - .4, hh = F.h / 2 * sy - .4;
+    this.opt.under?.((el, x, y, w, h, rr, c) => {
+      shapes.push({ x, y, w, h, r: rr, c });
+      if (el) { punch(el, w, h, cx - x, cy - y, hw, hh, [Math.min(r * sx, hw), Math.min(r * sy, hh)]); keep.add(el); this.holes.add(el); }
+    }, first);
+    this.fill(keep);
+    const key = q.toFixed(3) + (shapes.length ? [cx, cy, sx, sy].map((v) => v.toFixed(2)).join() + shapes.map((s) => [s.x, s.w, ...s.c].map((v) => v.toFixed(3))).join('|') : '');
+    if (key === this.bead.key) return;
+    this.bead.key = key;
+    const s = this.shade;
+    this.bead.paint({ q, frame: [fw, fh], at: this.at, sigma: Math.max(androidSigma(8 * (1 - q)), BASE_BLUR), shapes, ring: { x: s.x, y: s.y, w: s.w, h: s.h, r: s.r, sigma: .4227 * s.effects[0].radius, a: s.opacity } });
+  }
   // cx, cy：透镜中心（宿主坐标）；scaleX/Y：相对按下帧的缩放；p：按下进度
   render(cx, cy, scaleX, scaleY, p) {
     const [fw, fh] = this.frame;
@@ -141,16 +176,18 @@ export class PressedLens {
       this.group.style.transform = T;
       if (this.mat && this.active !== false) this.mat.transform(T, fw / 2, fh / 2);
     }
+    if (!LIQUID && on) this.drawBead(q);
     if (Math.abs(q - this.lastP) < 1e-4 && on === this.active) return;
     this.lastP = q;
     this.ring.style.opacity = (this.ringOpacity * q).toFixed(4);
     if (this.mat) this.mat.set({ alpha: [q, q], depth: q, preBlur: Math.max(androidSigma(8 * (1 - q)), BASE_BLUR), extra: [1 - q] });
-    else if (!LIQUID && this.opt.solid !== false) this.solid.style.boxShadow = this.opt.shadow || (q > 1e-3 ? `0 ${(3 * q).toFixed(2)}px ${(10 * q).toFixed(2)}px rgba(0,0,0,${(.14 * q).toFixed(3)})` : '');
+    else if (!LIQUID) this.solid.style.opacity = on ? (1 - q).toFixed(4) : '';
     // 按下进度为 0：不挂滤镜，实心旋钮露出；没有实心表面的（Tab 指示器）整个隐藏
     if (on !== this.active) {
       this.active = on;
       const solid = this.opt.solid !== false;
       if (this.mat) { this.mat.setVisible(on); if (on) this.mat.transform(T, fw / 2, fh / 2); }
+      if (!on) this.endBead();
       this.solid.style.display = solid && (!on || !this.mat) ? '' : 'none';
       this.group.style.visibility = on || solid ? 'visible' : 'hidden';
     }

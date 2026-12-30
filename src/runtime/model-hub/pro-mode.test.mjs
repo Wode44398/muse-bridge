@@ -100,7 +100,9 @@ test('Chat 请求的 Pro 型号：翻成 Responses（本体 + pro + 输出上限
   assert.equal(b.reasoning.mode, 'pro');
   assert.equal(b.reasoning.effort, 'high');
   assert.equal(b.max_output_tokens, 32000);
-  assert.equal(b.instructions, '你是助手');
+  // 系统提示放第一条 developer 消息：顶层 instructions 不在可复用的缓存前缀里
+  assert.deepEqual(b.input[0], { type: 'message', role: 'developer', content: [{ type: 'input_text', text: '你是助手' }] });
+  assert.ok(!('instructions' in b));
   assert.equal(b.stream, true);
   assert.equal(res.headers.get('content-type'), 'text/event-stream');
   const chunks = await chunksOf(res);
@@ -192,6 +194,302 @@ test('速度档：网关去掉后缀带上 service_tier；Ultrafast 的 Chat 翻
   assert.equal(calls[4].json.service_tier, 'priority', 'Codex 自己带的 priority 原样过');
   await h(req(RELAY, '/chat/completions', { model: 'gpt-6.2-astra@fast', messages: [] }));
   assert.equal(calls[5].json.model, 'gpt-6.2-astra@fast', '中转站上不认后缀');
+});
+
+// —— 带工具的请求：Chat Completions 上工具与推理强度不能同时用 ——
+const TOOLS = [{ type: 'function', function: { name: 'exec', description: 'run', parameters: { type: 'object', properties: { cmd: { type: 'string' } } } } }];
+const AZURE = { ...OFFICIAL, baseUrl: 'https://acme.openai.azure.com/openai/v1' };
+const CONFLICT = "On this model, function tools conflict with the requested 'reasoning_effort' in Chat Completions. For reasoning across tool turns, check whether /v1/responses supports your model and settings.";
+const fail = (status, message, code = 'invalid_request_error') => new Response(JSON.stringify({ error: { message, code } }), { status, headers: { 'content-type': 'application/json' } });
+const CALL_EVENTS = [
+  { type: 'response.created', response: { id: 'r1' } },
+  { type: 'response.output_item.done', output_index: 0, item: { type: 'reasoning', id: 'rs1', summary: [], encrypted_content: 'ENC-CALL' } },
+  { type: 'response.output_item.added', output_index: 1, item: { type: 'function_call', id: 'fc1', call_id: 'call_1', name: 'exec', arguments: '' } },
+  { type: 'response.function_call_arguments.delta', item_id: 'fc1', output_index: 1, delta: '{"cmd":"ls"}' },
+  { type: 'response.output_item.done', output_index: 1, item: { type: 'function_call', id: 'fc1', call_id: 'call_1', name: 'exec', arguments: '{"cmd":"ls"}' } },
+  { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 40, cache_write_tokens: 30 }, output_tokens: 5 } } },
+];
+const CHAT_OK = () => new Response('{"object":"chat.completion","choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } });
+const ask = (model, over = {}) => ({ model, messages: [{ role: 'user', content: '列一下文件' }], tools: TOOLS, ...over });
+let svcSeq = 0;
+// 进程内记忆按服务分：每个用例用自己的服务 id，互不影响
+const fresh = (s = OFFICIAL) => ({ ...s, id: `h-tools-${++svcSeq}` });
+const CHAT = '/chat/completions', RESP = '/responses';
+const rests = (calls) => calls.map((c) => c.rest);
+
+test('工具 + 推理强度：直接走 Responses，只打一次上游，工具调用翻回 Chat（流式与整段）', async () => {
+  const { pool, calls } = fakePool(() => sse(CALL_EVENTS));
+  const h = withOfficialOpenAI(pool), svc = fresh();
+  const chunks = await chunksOf(await h(req(svc, CHAT, ask('gpt-6.3-astra', { stream: true, reasoning_effort: 'high', tool_choice: 'auto' }))));
+  assert.deepEqual(rests(calls), [RESP]);
+  assert.equal(calls[0].json.model, 'gpt-6.3-astra');
+  assert.equal(calls[0].json.reasoning.effort, 'high');
+  assert.equal(calls[0].json.reasoning.mode, undefined);
+  assert.deepEqual(calls[0].json.tools, [{ type: 'function', name: 'exec', description: 'run', parameters: TOOLS[0].function.parameters, strict: false }]);
+  assert.equal(calls[0].json.tool_choice, 'auto');
+  const tc = chunks.flatMap((c) => c.choices?.[0]?.delta?.tool_calls || []);
+  assert.equal(tc[0].id, 'call_1');
+  assert.equal(tc[0].function.name, 'exec');
+  assert.equal(tc.map((t) => t.function?.arguments || '').join(''), '{"cmd":"ls"}');
+  assert.equal(chunks.find((c) => c.choices?.[0]?.finish_reason)?.choices[0].finish_reason, 'tool_calls');
+  assert.deepEqual(chunks.find((c) => c.usage)?.usage.prompt_tokens_details, { cached_tokens: 40, cache_write_tokens: 30 }, '缓存写入量不能丢，丢了会按普通输入记账');
+  const j = await (await h(req(svc, CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high' })))).json();
+  assert.deepEqual(rests(calls), [RESP, RESP]);
+  assert.equal(j.choices[0].message.tool_calls[0].function.arguments, '{"cmd":"ls"}');
+  assert.equal(j.choices[0].finish_reason, 'tool_calls');
+});
+
+test('工具 + 没写强度：型号默认就在推理，同样走 Responses，不替用户编一个强度', async () => {
+  const { pool, calls } = fakePool(() => sse(CALL_EVENTS));
+  await (await withOfficialOpenAI(pool)(req(fresh(), CHAT, ask('gpt-6.3-astra')))).text();
+  assert.deepEqual(rests(calls), [RESP]);
+  assert.deepEqual(calls[0].json.reasoning, { summary: 'auto' });
+});
+
+test('工具 + 没写强度但调了采样参数：先打 Chat、参数原样带过去；Chat 不收才改道并记住', async () => {
+  const tuned = [{ temperature: 0.2 }, { top_p: 0.5 }, { stop: ['END'] }, { seed: 7 }, { frequency_penalty: 0.3 }, { logit_bias: { 50256: -100 } }];
+  for (const over of tuned) {
+    const { pool, calls } = fakePool(CHAT_OK), r = req(fresh(), CHAT, ask('gpt-5.4', over));
+    await withOfficialOpenAI(pool)(r);
+    assert.deepEqual(rests(calls), [CHAT], JSON.stringify(over));
+    assert.equal(calls[0].body, r.body);
+  }
+  // 写的就是默认值、空的：等于没调；写了强度的在 Chat 上必被拒，不为参数去撞
+  for (const over of [{ temperature: 1, top_p: 1, stop: null, seed: null, presence_penalty: 0 }, { stop: [] }, { reasoning_effort: 'high', temperature: 0.2 }]) {
+    const { pool, calls } = fakePool(() => sse(CALL_EVENTS));
+    await (await withOfficialOpenAI(pool)(req(fresh(), CHAT, ask('gpt-5.4', over)))).text();
+    assert.deepEqual(rests(calls), [RESP], JSON.stringify(over));
+  }
+  for (const message of [CONFLICT, "Unsupported parameter: 'temperature' is not supported with this model.", "Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported."]) {
+    const { pool, calls } = fakePool((_n, c) => (c.rest === CHAT ? fail(400, message) : sse(CALL_EVENTS)));
+    const h = withOfficialOpenAI(pool), svc = fresh();
+    for (let i = 0; i < 2; i++) assert.equal((await h(req(svc, CHAT, ask('gpt-6.3-astra', { temperature: 0.2 })))).status, 200, message);
+    assert.deepEqual(rests(calls), [CHAT, RESP, RESP], message);
+  }
+  // 参数本身写错了：不重发，原样报
+  const bad = fakePool(() => fail(400, "Invalid 'temperature': decimal above maximum value. Expected a value <= 2, but got 9."));
+  const res = await withOfficialOpenAI(bad.pool)(req(fresh(), CHAT, ask('gpt-5.4', { temperature: 9 })));
+  assert.equal(res.status, 400);
+  assert.deepEqual(rests(bad.calls), [CHAT]);
+});
+
+test('工具改道的型号范围：5.4 起的文本型号；大小写与空白只影响判断，发出去的型号名不变', async () => {
+  for (const [model, rest, sent = model] of [
+    ['gpt-5.4', RESP], ['gpt-5.4-mini', RESP], ['gpt-6-luna', RESP], ['gpt-6.2-sol', RESP], ['gpt-6.3-astra-2026-12-01', RESP], ['gpt-10.1', RESP],
+    ['GPT-6.3-Astra', RESP], ['gpt-6.3-astra@fast', RESP, 'gpt-6.3-astra'],
+    ['gpt-5.1', CHAT], ['gpt-5', CHAT], ['gpt-5.3-codex', CHAT], ['gpt-4.1', CHAT], ['gpt-4o', CHAT], ['o3', CHAT], ['gpt-6-audio', CHAT], ['gpt-6-search', CHAT],
+  ]) {
+    const { pool, calls } = fakePool((_n, c) => (c.rest === RESP ? sse(CALL_EVENTS) : CHAT_OK()));
+    await (await withOfficialOpenAI(pool)(req(fresh(), CHAT, ask(model, { reasoning_effort: ' High ' })))).text();
+    assert.deepEqual(rests(calls), [rest], model);
+    assert.equal(calls[0].json.model, sent, model);
+    assert.equal(calls[0].json.service_tier, model.endsWith('@fast') ? 'fast' : undefined, model);
+  }
+});
+
+test('没有工具、工具是空数组、强度是 none、带自定义工具或老式 functions：留在 Chat，请求体一个字节都不动', async () => {
+  const { pool, calls } = fakePool(CHAT_OK);
+  const h = withOfficialOpenAI(pool), svc = fresh();
+  const custom = { type: 'custom', custom: { name: 'patch' } };
+  for (const body of [
+    ask('gpt-6.3-astra', { tools: undefined, reasoning_effort: 'high' }), ask('gpt-6.3-astra', { tools: [], reasoning_effort: 'high' }),
+    ask('gpt-6.3-astra', { reasoning_effort: 'none' }), ask('gpt-6.3-astra', { reasoning_effort: 'NONE' }),
+    ask('gpt-6.3-astra', { tools: [custom], reasoning_effort: 'high' }), ask('gpt-6.3-astra', { tools: [...TOOLS, custom], reasoning_effort: 'high' }),
+    ask('gpt-6.3-astra', { tools: undefined, functions: [{ name: 'exec' }], reasoning_effort: 'high' }),
+  ]) {
+    const r = req(svc, CHAT, body);
+    await h(r);
+    assert.equal(calls.at(-1).rest, CHAT, JSON.stringify(body));
+    assert.equal(calls.at(-1).body, r.body);
+  }
+  assert.equal(calls.length, 7);
+});
+
+test('中转站、OpenRouter 不改道，回的 400 也不重发', async () => {
+  for (const baseUrl of ['https://relay.example.com/v1', 'https://openrouter.ai/api/v1']) {
+    const { pool, calls } = fakePool(() => fail(400, CONFLICT));
+    const res = await withOfficialOpenAI(pool)(req(fresh({ ...OFFICIAL, baseUrl }), CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high' })));
+    assert.equal(res.status, 400);
+    assert.deepEqual(rests(calls), [CHAT]);
+  }
+});
+
+test('没主动改道的请求被 Chat 以「工具要走 Responses」拒绝：重发一次并记住，下一个直接走 Responses', async () => {
+  for (const [model, effort, message] of [
+    ['gpt-6.2-astra', 'none', CONFLICT], ['gpt-5.2', 'high', CONFLICT],
+    ['gpt-6.2-sol@fast', 'none', 'This model requires the Responses API.'], ['gpt-6-luna', 'none', 'Tool calls with this model are only available in the Responses API.'],
+  ]) {
+    const { pool, calls } = fakePool((_n, c) => (c.rest === CHAT ? fail(400, message) : sse(CALL_EVENTS)));
+    const h = withOfficialOpenAI(pool), svc = fresh();
+    const send = async (e = effort) => (await h(req(svc, CHAT, ask(model, { reasoning_effort: e })))).json();
+    assert.equal((await send()).choices[0].message.tool_calls[0].id, 'call_1', model);
+    assert.deepEqual(rests(calls), [CHAT, RESP], model);
+    assert.equal(calls[1].json.service_tier, model.endsWith('@fast') ? 'fast' : undefined);
+    await send();
+    assert.deepEqual(rests(calls), [CHAT, RESP, RESP], `${model}：第二个请求不再先撞一次 400`);
+  }
+});
+
+test('兜底的记忆分开「不推理」与「推理」：一边被拒不连累另一边', async () => {
+  const { pool, calls } = fakePool((_n, c) => (c.rest === RESP ? sse(CALL_EVENTS) : c.json.reasoning_effort === 'none' ? CHAT_OK() : fail(400, CONFLICT)));
+  const h = withOfficialOpenAI(pool), svc = fresh();
+  await (await h(req(svc, CHAT, ask('gpt-5.2', { reasoning_effort: 'high' })))).text();
+  await h(req(svc, CHAT, ask('gpt-5.2', { reasoning_effort: 'none' })));
+  assert.deepEqual(rests(calls), [CHAT, RESP, CHAT]);
+});
+
+test('别的 400 不重发，状态、正文、类型原样回给 agent；没带工具的更不碰', async () => {
+  const { pool, calls } = fakePool(() => fail(400, "Unsupported value: 'reasoning_effort' does not support 'xhigh' with this model."));
+  const h = withOfficialOpenAI(pool), svc = fresh();
+  const res = await h(req(svc, CHAT, ask('gpt-5.1', { reasoning_effort: 'xhigh' })));
+  assert.equal(res.status, 400);
+  assert.equal(res.headers.get('content-type'), 'application/json');
+  assert.match((await res.json()).error.message, /does not support 'xhigh'/);
+  await h(req(svc, CHAT, ask('gpt-5.1', { reasoning_effort: 'xhigh' })));
+  assert.deepEqual(rests(calls), [CHAT, CHAT]);
+});
+
+test('Azure：先打 Chat，能用就不动；被拒才带着地址参数重发；那边没开 Responses 就回原来的 400，以后不再试', async () => {
+  const body = ask('gpt-6.3-astra', { reasoning_effort: 'high' });
+  const at = (svc) => ({ ...req(svc, CHAT, body), search: '?api-version=2026-01-01' });
+  const ok = fakePool(CHAT_OK);
+  const r0 = at(fresh(AZURE));
+  await withOfficialOpenAI(ok.pool)(r0);
+  assert.deepEqual(rests(ok.calls), [CHAT]);
+  assert.equal(ok.calls[0].body, r0.body);
+
+  const re = fakePool((_n, c) => (c.rest === CHAT ? fail(400, CONFLICT) : sse(CALL_EVENTS)));
+  const h1 = withOfficialOpenAI(re.pool), s1 = fresh(AZURE);
+  assert.equal((await h1(at(s1))).status, 200);
+  assert.equal((await h1(at(s1))).status, 200);
+  assert.deepEqual(rests(re.calls), [CHAT, RESP, RESP]);
+  assert.deepEqual(re.calls.map((c) => c.search), Array(3).fill('?api-version=2026-01-01'));
+
+  const no = fakePool((_n, c) => (c.rest === CHAT ? fail(400, CONFLICT) : fail(404, 'Resource not found', '404')));
+  const h2 = withOfficialOpenAI(no.pool), s2 = fresh(AZURE);
+  for (let i = 0; i < 2; i++) {
+    const res = await h2(at(s2));
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.message, CONFLICT);
+  }
+  assert.deepEqual(rests(no.calls), [CHAT, RESP, CHAT], '第二个请求不再重发');
+});
+
+test('重发得到 404 以外的错误：回重发的那条；记住走 Responses 之后那边没了，退回 Chat', async () => {
+  const bad = fakePool((_n, c) => (c.rest === CHAT ? fail(400, CONFLICT) : fail(429, 'Rate limit', 'rate_limit_exceeded')));
+  const res = await withOfficialOpenAI(bad.pool)(req(fresh(AZURE), CHAT, ask('gpt-6.3-astra')));
+  assert.equal(res.status, 429);
+  assert.equal((await res.json()).error.code, 'rate_limit_exceeded');
+
+  let gone = false;
+  const p = fakePool((_n, c) => (c.rest === RESP ? (gone ? fail(404, 'Resource not found') : sse(CALL_EVENTS)) : gone ? CHAT_OK() : fail(400, CONFLICT)));
+  const h = withOfficialOpenAI(p.pool), svc = fresh(AZURE);
+  await (await h(req(svc, CHAT, ask('gpt-6.3-astra')))).text();
+  gone = true;
+  assert.equal((await h(req(svc, CHAT, ask('gpt-6.3-astra')))).status, 200);
+  assert.deepEqual(rests(p.calls), [CHAT, RESP, RESP, CHAT]);
+});
+
+test('官方与 Azure 混挂的服务不主动改道', async () => {
+  const { pool, calls } = fakePool(CHAT_OK);
+  const lines = [{ id: 'l1', enabled: true }, { id: 'l2', enabled: true, baseUrl: AZURE.baseUrl }];
+  await withOfficialOpenAI(pool)(req(fresh({ ...OFFICIAL, lines }), CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high' })));
+  assert.deepEqual(rests(calls), [CHAT]);
+});
+
+test('改道后用户配置的字段还在：计费档、元数据、用户标识、缓存保留；@fast 后缀压过自带的计费档', async () => {
+  const { pool, calls } = fakePool(() => sse(CALL_EVENTS));
+  const h = withOfficialOpenAI(pool), svc = fresh();
+  const own = { service_tier: 'flex', metadata: { job: 'nightly' }, safety_identifier: 'u-hash', user: 'u-1', prompt_cache_retention: '24h', prompt_cache_options: { ttl: '12h' }, prompt_cache_key: 'conv-1' };
+  await (await h(req(svc, CHAT, ask('gpt-6.3-astra', own)))).text();
+  for (const [k, v] of Object.entries(own)) assert.deepEqual(calls[0].json[k], v, k);
+  await (await h(req(svc, CHAT, ask('gpt-6.3-astra@fast', own)))).text();
+  assert.equal(calls[1].json.service_tier, 'fast');
+  await (await h(req(svc, CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high', service_tier: null, stop: ['x'], seed: 1, temperature: 0.2 })))).text();
+  for (const k of ['service_tier', 'metadata', 'user', 'stop', 'seed', 'temperature']) assert.ok(!(k in calls[2].json), k);
+});
+
+test('音频：6.3 Astra 改写成 Responses 的 data URL 形状、不带 format；别的型号直接说不支持，不打上游', async () => {
+  const audio = (a) => ({ messages: [{ role: 'user', content: [{ type: 'text', text: '听一下' }, { type: 'input_audio', input_audio: a }] }] });
+  const { pool, calls } = fakePool(() => sse(CALL_EVENTS));
+  const h = withOfficialOpenAI(pool), svc = fresh();
+  for (const [a, url] of [[{ data: 'AAAA', format: 'wav' }, 'data:audio/wav;base64,AAAA'], [{ data: 'BBBB', format: 'mp3' }, 'data:audio/mpeg;base64,BBBB'], [{ data: 'data:audio/mp3;base64,CCCC' }, 'data:audio/mpeg;base64,CCCC'],
+    // 自带格式的 data URL、网址：原样放进去，不再套一层
+    ...['data:audio/ogg;base64,DDDD', 'data:audio/flac;base64,EEEE', 'data:audio/mp4;base64,FFFF', 'https://files.example.com/a.wav'].map((u) => [{ data: u }, u])]) {
+    await (await h(req(svc, CHAT, ask('gpt-6.3-astra', audio(a))))).text();
+    assert.deepEqual(calls.at(-1).json.input[0].content, [{ type: 'input_text', text: '听一下' }, { type: 'input_audio', audio_url: url }]);
+  }
+  const n = calls.length;
+  const res = await h(req(svc, CHAT, ask('gpt-6.2-sol', audio({ data: 'AAAA', format: 'wav' }))));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error.message, /不支持音频输入/);
+  assert.equal(calls.length, n);
+  // 兜底那条路：原请求已经被拒，带不过去的就回原来的错误，不悄悄丢掉音频再发
+  const az = fakePool(() => fail(400, CONFLICT));
+  const r2 = await withOfficialOpenAI(az.pool)(req(fresh(AZURE), CHAT, ask('gpt-6.2-sol', audio({ data: 'AAAA', format: 'wav' }))));
+  assert.equal((await r2.json()).error.message, CONFLICT);
+  assert.deepEqual(rests(az.calls), [CHAT]);
+});
+
+test('多步工具调用：上一步的加密推理按调用 id 回放在调用前面', async () => {
+  const { pool, calls } = fakePool(() => sse(CALL_EVENTS));
+  const h = withOfficialOpenAI(pool), svc = fresh();
+  const first = await (await h(req(svc, CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high' })))).json();
+  const { tool_calls } = first.choices[0].message;
+  await (await h(req(svc, CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high',
+    messages: [{ role: 'user', content: '列一下文件' }, { role: 'assistant', content: null, tool_calls }, { role: 'tool', tool_call_id: 'call_1', content: 'a.txt' }] })))).text();
+  assert.deepEqual(calls[1].json.input.map((x) => x.type), ['message', 'reasoning', 'function_call', 'function_call_output']);
+  assert.equal(calls[1].json.input[1].encrypted_content, 'ENC-CALL');
+  assert.deepEqual(calls[1].json.input[3], { type: 'function_call_output', call_id: 'call_1', output: 'a.txt' });
+  assert.equal(calls[0].json.prompt_cache_key, calls[1].json.prompt_cache_key);
+});
+
+test('组织未验证、不给推理摘要：撞一次就记住，之后的请求不再先吃 400；只跟型号有关的不连累别的型号', async () => {
+  const VERIFY = 'Your organization must be verified to generate reasoning summaries.';
+  const org = fakePool((_n, c) => (c.json.reasoning.summary ? fail(400, VERIFY) : sse(CALL_EVENTS)));
+  const h = withOfficialOpenAI(org.pool), svc = fresh();
+  const send = async (handler, s, model) => assert.equal((await handler(req(s, CHAT, ask(model, { reasoning_effort: 'high' })))).status, 200);
+  await send(h, svc, 'gpt-6.3-astra');
+  assert.equal(org.calls.length, 2);
+  await send(h, svc, 'gpt-6.2-sol');
+  assert.equal(org.calls.length, 3, '换个型号也直接不要摘要');
+  assert.deepEqual(org.calls[2].json.reasoning, { effort: 'high' });
+  await send(h, fresh(), 'gpt-6.3-astra');
+  assert.equal(org.calls.length, 5, '别的服务是另一把 Key，照常先要摘要');
+
+  const one = fakePool((_n, c) => (c.json.reasoning.summary && c.json.model === 'gpt-6-luna' ? fail(400, "Unsupported parameter: 'reasoning.summary' is not supported with this model.") : sse(CALL_EVENTS)));
+  const h2 = withOfficialOpenAI(one.pool), s2 = fresh();
+  await send(h2, s2, 'gpt-6-luna');
+  await send(h2, s2, 'gpt-6-luna');
+  await send(h2, s2, 'gpt-6.3-astra');
+  assert.equal(one.calls.length, 4);
+  assert.equal(one.calls[3].json.reasoning.summary, 'auto');
+});
+
+test('试出来的结论一小时后重新试：开通 Responses、完成组织验证之后不用重启', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const HOUR = 3600_000;
+  let open = false;
+  const az = fakePool((_n, c) => (c.rest === CHAT ? fail(400, CONFLICT) : open ? sse(CALL_EVENTS) : fail(404, 'Resource not found', '404')));
+  const h = withOfficialOpenAI(az.pool), svc = fresh(AZURE);
+  const send = async () => (await h(req(svc, CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high' })))).status;
+  assert.equal(await send(), 400);
+  open = true;
+  t.mock.timers.tick(HOUR - 1000);
+  assert.equal(await send(), 400, '还没到时候，不每次都多撞一下');
+  t.mock.timers.tick(2000);
+  assert.equal(await send(), 200);
+  assert.deepEqual(rests(az.calls), [CHAT, RESP, CHAT, CHAT, RESP]);
+
+  let verified = false;
+  const org = fakePool((_n, c) => (c.json.reasoning.summary && !verified ? fail(400, 'Your organization must be verified to generate reasoning summaries.') : sse(CALL_EVENTS)));
+  const h2 = withOfficialOpenAI(org.pool), s2 = fresh();
+  const step = async () => { await (await h2(req(s2, CHAT, ask('gpt-6.3-astra', { reasoning_effort: 'high' })))).text(); return org.calls.at(-1).json.reasoning.summary; };
+  assert.equal(await step(), undefined);
+  verified = true;
+  assert.equal(await step(), undefined);
+  t.mock.timers.tick(HOUR + 1000);
+  assert.equal(await step(), 'auto');
 });
 
 // —— 自动探测（2026-12-15）——

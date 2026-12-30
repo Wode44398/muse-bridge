@@ -1,18 +1,20 @@
 // 适配层 · Codex 的账号池。键的约定见 panels/agent/README.md；图与表由 state/pool.js 换算。
 // 数存在 lib/codex/settings.svelte.js 的 cx.pool 里，服务器有变化经总线推来（codex.pool），不用轮询。成员只读得到共享给他的账号；
 // 他自己登录的那几个在 mineCodex（state/own-pool.svelte.js），键相同，页头、明细、冻结、顺序都是同一套。
+import { untrack } from 'svelte';
 import { api } from '../../../lib/api.js';
 import { busOn } from '../../../lib/bus.js';
 import { me } from '../../../lib/state.svelte.js';
 import { layout } from '../../../lib/layout.svelte.js';
 import { t, tr } from '../../../lib/i18n.js';
 import { adoptCodexPool, cx, dropCodex } from '../../../lib/codex/settings.svelte.js';
-import { accLabel, coolingText, hhmm, hostStateText, kindLabel, planLabel, routeStrategies, visibleCodexAccounts, windowName } from '../../../lib/codex/settings-logic.js';
+import { accLabel, coolingText, hhmm, hostStateText, kindLabel, loginLost, planLabel, routeStrategies, visibleCodexAccounts, windowName } from '../../../lib/codex/settings-logic.js';
+import { spendResetCard } from '../../../lib/codex/reset-cards.js';
 import { frozenShort, isFrozenNow, watchFreezeClock } from '../../../lib/poolFreeze.svelte.js';
-import { HOT_AT, drawable, itemOf, share } from '../../state/pool.js';
+import { HOT_AT, drawable, itemOf, share, usesAt } from '../../state/pool.js';
 import { codexAccounts, timesOf } from '../../state/quota.js';
 import { createOwnPool, whyClosed } from '../../state/own-pool.svelte.js';
-import { resetNote } from '../../state/serverView.js';
+import { resetNote, whenText } from '../../state/serverView.js';
 import { ready } from '../../adapters/cell.js';
 import { createReads } from '../../state/reads.svelte.js';
 
@@ -58,17 +60,20 @@ function usesOf(a, columns = cols) {
 
 /* —— 一个账号 —— */
 
+const lostText = (a) => (!loginLost(a.cooling) ? '' : a.kind === 'apikey' ? t('API Key 已失效') : t('登录已失效'));
 const hostBad = (a) => a.host?.state === 'error' || a.host?.state === 'backoff';
 /** 用不了、被挡的几种。todo 只放要人处理的，或说得出几点恢复的 */
 function blockOf(a) {
   if (a.disabled) return { st: 'suspended', status: t('已停用') };
   if (a.pending) return { st: 'asleep', status: t('登录中'), tone: 'warn', todo: { short: t('登录中'), tone: 'warn' } };
-  if (a.loggedIn === false) return { st: 'error', status: t('未登录'), tone: 'bad', todo: { short: t('未登录'), tone: 'err', ...(a.kind === 'chatgpt' ? { act: t('重新登录'), go: { sheet: 'codex/Login', title: t('重新登录'), arg: a.id } } : {}) } };
+  const out = a.loggedIn === false ? t('未登录') : lostText(a);
+  if (out) return { st: 'error', status: out, tone: 'bad', todo: { short: out, tone: 'err', ...(a.kind === 'chatgpt' ? { act: t('重新登录'), go: { sheet: 'codex/Login', title: t('重新登录'), arg: a.id } } : {}) } };
   if (hostBad(a)) return { st: 'error', status: t('进程异常'), tone: 'bad', todo: { short: t('进程异常'), tone: 'err' } };
   const until = Number(a.cooling?.until) || 0;
   if (until <= Date.now()) return null;
   const s = until - Date.now() < 86400_000 ? t('{time} 恢复', { time: hhmm(until) }) : t('已达用量上限');
-  return { status: s, tone: 'warn', todo: { short: s, tone: 'warn' } };
+  // 额度用尽而手上有重置卡的，直接给去处
+  return { status: s, tone: 'warn', todo: { short: s, tone: 'warn', ...(a.resetCredits > 0 && mayHold(a) ? { act: t('使用重置卡'), go: { page: PAGE, arg: a.id, row: 'resets' } } : {}) } };
 }
 /** @param {any} a @returns {import('../../state/pool.js').PoolAccount} */
 function view(a) {
@@ -88,6 +93,62 @@ const keys = $derived(new Map(codexAccounts(raws).map((x, i) => [raws[i].id, x.k
 const list = $derived(raws.map(view));
 /** 服务器给的那几个：成员的名单里还接着他自己的 */
 const lent = () => list.filter((a) => !raw(a.id)?.own);
+
+/* —— 重置卡：张数随名单一起来，每张的到期时间要另读，打开那个账号的页才读 —— */
+
+const NEXT = 'next', DAY = 86400_000;   // NEXT：只知道张数时列出的那一项，用哪张由上游定
+const C = createReads(/** @type {string[]} */ ([]));   // 键是账号 id
+/** @type {Record<string, { count: number, cards: any[] | null } | null>} */
+const cards = $state({});
+const mayHold = (a) => a.kind !== 'apikey' && !a.disabled && !a.pending && a.loggedIn !== false;
+/** 旧服务器没有这个接口（404）：记成 null，照名单里的张数列 */
+const readCards = (id) => C.read(id, () => api.get(`${BASE}/reset-cards?id=${encodeURIComponent(id)}`), (r) => { cards[id] = r; }, () => { cards[id] = null; });
+const cardsLoad = (a) => C.load(a.id, !!cards[a.id] || a.resetCredits === 0);
+let here = '';   // 正开着哪个账号的页
+/** 打开时读一次；之后张数和手上的对不上（别的设备用掉了、新发了一张）再读 */
+function watchCards(id) {
+  let first = true;
+  here = id;
+  $effect(() => {
+    const a = raw(id), n = a?.resetCredits;
+    if (!a || !mayHold(a)) return;
+    untrack(() => { if (first || (typeof n === 'number' && cards[id] && n !== cards[id].count)) { first = false; readCards(id); } });
+  });
+  return () => { if (here === id) here = ''; };
+}
+/** @returns {import('../../manifest/types').Item[]} */
+function cardItems(id) {
+  const a = raw(id), got = cards[id];
+  if (!a || (!got && cardsLoad(a) !== 'ready')) return [];
+  const n = got ? got.count : a.resetCredits || 0;
+  if (!n) return [];
+  const left = usesAt(view(a), 'head').filter((u) => u.p !== null).map((u) => `${u.label} ${Math.round((1 - (u.p ?? 0)) * 100)}%`).join(t('、'));
+  const use = { id: 'use', label: t('使用'), act: /** @type {const} */ ('codexPool.useReset'), busy: t('正在使用…'), danger: true, confirm: { title: t('对「{name}」使用重置卡？', { name: accLabel(a) }), body: [left && t('当前剩余：{list}。', { list: left }), t('该账号的额度将立即重置。重置卡使用后无法撤回。')].filter(Boolean).join(''), yes: t('使用') } };
+  if (!got?.cards) return [{ id: NEXT, title: t('完整重置'), value: t('剩余 {n} 张', { n }), acts: [use] }];
+  const rows = got.cards.map((c) => ({ id: c.id, title: !c.title || /^full reset$/i.test(c.title) ? t('完整重置') : tr(c.title), sub: c.description ? tr(c.description) : '', value: c.expiresAt ? t('{time} 到期', { time: whenText(c.expiresAt, { day: c.expiresAt - Date.now() > DAY }) }) : t('永不过期'), ...(c.expiresAt && c.expiresAt - Date.now() < DAY ? { tone: /** @type {const} */ ('warn') } : {}), acts: [use] }));
+  return n > rows.length ? [...rows, { id: 'more', title: t('另有 {n} 张', { n: n - rows.length }) }] : rows;   // 上游的明细可能只给前几张
+}
+/** 名单说得出这张卡不在了才算：明细这次读不到、或只给了前几张，都不能当成用掉了 */
+function cardGone(id, item) {
+  const got = cards[id];
+  return !!got && (got.count === 0 || (item !== NEXT && !!got.cards && got.count <= got.cards.length && !got.cards.some((c) => c.id === item)));
+}
+async function useReset(id, item) {
+  let r;
+  try { r = await spendResetCard(id, item === NEXT ? '' : item); }
+  catch (e) {
+    // 没等到结果的也重读：真用掉了的话，那张卡会从名单里消失。卡已经不在的，原因写不到行上，改用提示条
+    const code = e?.body?.code;
+    if (code !== 'nothingToReset' && code !== 'busy' && (await readCards(id)) && cardGone(id, item)) return { toast: t('该重置卡已使用或已过期') };
+    throw e;
+  }
+  C.outdate(id);
+  const n = typeof r?.count === 'number' ? r.count : null;
+  if (n === null) readCards(id); else cards[id] = { count: n, cards: r.cards };
+  patch(id, { ...(r?.limits ? { limits: r.limits } : {}), ...(n === null ? {} : { resetCredits: n }) });
+  await again();
+  return { toast: n === null ? t('额度已重置') : t('额度已重置，剩余 {n} 张重置卡', { n }) };
+}
 
 /* —— 成员自己的账号 —— */
 
@@ -155,18 +216,20 @@ const CELLS = {
   source: () => null, ownToShared: () => null, sharedToOwn: () => null, using: () => null, sharedOk: () => ready(true),
   relogin: () => ready(false), rekey: () => ready(false), editable: () => ready(true), dropText: () => ready(''), note: () => ready(''),
   removable: (at) => one(at, (a) => a.kind !== 'local'),
-  login: (at) => { const a = raw(at?.arg); return a && !a.pending && a.loggedIn !== false ? null : { ...one(at, (x) => (x.pending ? t('登录中') : t('未登录'))), tone: 'warn' }; },
+  threads: (at) => one(at, (a) => a.threads || 0),
+  login: (at) => { const a = raw(at?.arg); return a && !a.pending && a.loggedIn !== false && !loginLost(a.cooling) ? null : { ...one(at, (x) => (x.pending ? t('登录中') : x.loggedIn === false ? t('未登录') : lostText(x))), tone: 'warn' }; },
   host: (at) => { const a = raw(at?.arg); return { ...one(at, (x) => hostStateText(x.host) || t('未运行')), ...(a && hostBad(a) ? { tone: 'bad' } : {}) }; },
   // 进程没在运行就读不到用量，头上只有「—」，原因写在这一行
   hostNote: (at) => { const a = raw(at?.arg); return ready(!a ? '' : hostBad(a) && a.host?.lastError ? tr(a.host.lastError) : a.limits?.reason === 'not-running' && a.kind !== 'apikey' && a.loggedIn !== false ? (me.kind === 'admin' && !a.disabled ? t('刷新用量后显示') : t('使用一次后显示用量')) : a.limits?.stale ? t('用量为上次读取的结果') : ''); },
-  cooling: (at) => { const a = raw(at?.arg), s = a ? coolingText(a.cooling) : ''; return a && !s ? null : { ...one(at, () => s), tone: 'warn' }; },
+  cooling: (at) => { const a = raw(at?.arg), s = a && !loginLost(a.cooling) ? coolingText(a.cooling) : ''; return a && !s ? null : { ...one(at, () => s), tone: 'warn' }; },
   idle: (at) => one(at, (a) => !router()?.enabled && a.id !== cx.pool?.activeId && !a.disabled && !a.pending && a.loggedIn !== false && !isFrozenNow(a)),
   freezable: (at) => one(at, (a) => list.length > 1 && !a.disabled),
   order: (at) => { const i = place(at); return ready(i + 1, { text: `${i + 1} / ${list.length}` }); },
   up: (at) => ready(place(at) > 0),
   down: (at) => { const i = place(at); return ready(i >= 0 && i < list.length - 1); },
   freeze: (at) => one(at, (a) => ({ frozen: isFrozenNow(a), at: a.frozenAt || 0, until: a.frozenUntil || 0 })),
-  resets: (at) => { const n = raw(at?.arg)?.resetCredits || 0; return ready(n, { text: t('剩余 {n} 张', { n }) }); },
+  mayReset: (at) => one(at, mayHold),
+  cards: (at) => { const a = raw(at?.arg); return ready(a ? cards[a.id]?.count ?? a.resetCredits ?? 0 : undefined, { load: a ? cardsLoad(a) : poolLoad() }); },
 
   // 达到用量上限时
   auto: () => routed(!!router()?.enabled),
@@ -189,12 +252,13 @@ async function move(id, step) {
 export default {
   id: 'codexPool', ext: 'codex',
   adopt(raw, at) { if (me.kind === 'admin' && at > R.at('pool')) adoptCodexPool(raw); },
-  load: () => (me.kind === 'none' ? Promise.resolve(true) : me.kind === 'user' ? Promise.all([load(), mineCodex.load()]).then((all) => all.every(Boolean)) : load()),
+  load: () => (me.kind === 'none' ? Promise.resolve(true) : Promise.all([load(), me.kind === 'user' ? mineCodex.load() : here && C.got[here] === 'failed' && raws.some((a) => a.id === here && mayHold(a)) ? readCards(here) : true]).then((all) => all.every(Boolean))),
   // 成员：服主开关向成员提供的订阅时，共享给他的那几个跟着变
-  open() { const clock = watchFreezeClock(), offs = me.kind === 'user' ? [mineCodex.open(), busOn((e) => { if (e.type === 'own.accounts' && e.agent === 'codex') again(); }, { replay: false })] : []; return () => { clock(); for (const off of offs) off(); }; },
+  open(_cx, at) { const clock = watchFreezeClock(), offs = me.kind === 'admin' && at?.arg ? [watchCards(at.arg)] : me.kind === 'user' ? [mineCodex.open(), busOn((e) => { if (e.type === 'own.accounts' && e.agent === 'codex') again(); }, { replay: false })] : []; return () => { clock(); for (const off of offs) off(); }; },
   cell: (key, at) => (mine(key) ? mineCodex.cell(key, at) : key === 'list' || key === 'shared.list' ? ready(lent().length, { load: poolLoad() }) : Object.hasOwn(CELLS, key) ? CELLS[key](at) : undefined),
-  items(key) {
+  items(key, at) {
     if (mine(key)) return mineCodex.items(key);
+    if (key === 'cards') return cardItems(at?.arg);
     if (key === 'list') return list.map((a) => itemOf(a, PAGE));
     if (key === 'shared.list') return lent().map((a) => { const { go, tone, ...it } = itemOf(a, PAGE), full = a.uses.some((u) => u.p !== null && u.p >= 1); return { ...it, value: full ? t('已达用量上限') : a.uses.some((u) => u.p !== null) ? t('可用') : '', ...(full ? { tone: /** @type {const} */ ('warn') } : {}) }; });   // 成员只看得到用量，点不进去
     return [];
@@ -226,8 +290,8 @@ export default {
     if (key === 'moveUp' || key === 'moveDown') { try { await move(id, key === 'moveUp' ? -1 : 1); } finally { await again(); } return undefined; }
     if (key === 'activate') await post('/active', { id });
     else if (key === 'restart') await post('/restart', { id });
-    // 卡用掉就没有了：同一次点击带同一个编号，重发也只算一张
-    else if (key === 'useReset') { await post('/reset-credit', { id, confirm: true, idempotencyKey: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}` }); await load({ force: true }); return undefined; }
+    else if (key === 'useReset') return useReset(id, at?.item || NEXT);
+    else if (key === 'readCards') { C.outdate(id); if (!(await readCards(id))) throw new Error(t('读取失败')); return undefined; }
     else if (key === 'delete') { const name = accLabel(raw(id)); await post('/delete', { id }); await again(); return { toast: t('已删除「{name}」', { name }) }; }
     await again();
     return undefined;

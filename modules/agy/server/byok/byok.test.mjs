@@ -482,6 +482,51 @@ test('端到端：OpenAI 协议的服务经 Claude 代理的翻译；上游 401 
   }
 });
 
+test('端到端：服务直接填官方 OpenAI 时，带工具又要推理的走 Responses 再翻回来', async () => {
+  clearServices();
+  upstreamMod._resetUpstreamForTest();
+  accountsMod._setAccountsFileForTest(path.join(tmp, 'accounts-e2e3.json'));
+  const up = await fakeUpstream((req, res) => {
+    if (req.url !== '/v1/responses') { res.writeHead(400, { 'content-type': 'application/json' }); res.end('{"error":{"message":"Function tools with reasoning_effort are not supported. Please use /v1/responses instead."}}'); return; }
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end([
+      { type: 'response.reasoning_summary_text.delta', output_index: 0, delta: '想' },
+      { type: 'response.output_item.added', output_index: 1, item: { type: 'function_call', id: 'fc1', call_id: 'call_9', name: 'ls', arguments: '' } },
+      { type: 'response.function_call_arguments.delta', item_id: 'fc1', output_index: 1, delta: '{"d":"."}' },
+      { type: 'response.output_item.done', output_index: 1, item: { type: 'function_call', id: 'fc1', call_id: 'call_9', name: 'ls', arguments: '{"d":"."}' } },
+      { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 50, input_tokens_details: { cached_tokens: 20 }, output_tokens: 7 } } },
+    ].map((o) => `data: ${JSON.stringify(o)}\n\n`).join(''));
+  });
+  upstreamMod._setUpstreamFetchForTest(async () => new Response('{}', { status: 200 }));
+  // 真地址一个请求都不许发出去：改打本机假上游
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.hostname !== 'api.openai.com') return real(url, init);
+    const { dispatcher: _d, ...rest } = init;
+    return real(up.url + u.pathname, rest);
+  };
+  try {
+    provide(svc({ protocol: 'openai', baseUrl: 'https://api.openai.com/v1', retries: 0, models: [{ id: 'gpt-6.3-astra', label: 'Astra', contextWindow: 128000, maxOutput: 16000, thinking: 'effort', efforts: [{ id: 'high', name: 'High', value: 'high' }], effortDefault: 'high', agents: ['agy'] }] }));
+    const base = await upstreamMod.ensureAgyUpstream();
+    const r = await fetch(`${base}/v1internal:streamGenerateContent?alt=sse`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...ccpa(), model: cat.byokModels('host')[0].id }) });
+    assert.equal(r.status, 200);
+    const chunks = parseSse(await r.text());
+    const parts = chunks.flatMap((c) => c.response.candidates[0].content.parts);
+    assert.deepEqual(parts.filter((p) => p.thought).map((p) => p.text), ['想']);
+    assert.deepEqual(parts.find((p) => p.functionCall).functionCall.args, { d: '.' });
+    assert.equal(chunks.at(-1).response.usageMetadata.cachedContentTokenCount, 20);
+    assert.deepEqual(up.seen.map((s) => s.url), ['/v1/responses']);
+    assert.equal(up.seen[0].body.model, 'gpt-6.3-astra');
+    assert.ok(up.seen[0].body.tools.length && up.seen[0].body.input.some((x) => x.type === 'function_call_output'));
+  } finally {
+    globalThis.fetch = real;
+    up.srv.close();
+    clearServices();
+    upstreamMod._resetUpstreamForTest();
+  }
+});
+
 // —— 速度档（12-12）：有 speeds 的模型每档一份隐藏别名，请求落在别名上时型号名拼 @fast / @ultrafast ——
 
 test('速度档：别名 id 与本体同一简写、不以本体 id 开头；进目录、排进模型列表、分组照抄；resolveByok 认出档与速度；fallback 带 speeds / speedIds', () => {

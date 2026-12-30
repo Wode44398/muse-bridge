@@ -71,6 +71,9 @@ export function enqueue(key, sid, { message, attachments, body, headers, url }) 
 }
 
 // 移出（删除 / 放回输入框编辑共用）：返回被移出的那条（含附件路径，前端放回输入框要用）
+/** 看一眼原始条目，不出队（发之前还要等别的事时用：等完再 removeItem，中途出错也不会把话弄丢）。 */
+export const peekItem = (key, sid, id) => store.get(k(key, sid))?.items.find((it) => it.id === id) || null;
+
 export function removeItem(key, sid, id) {
   const slot = store.get(k(key, sid));
   const i = slot ? slot.items.findIndex((it) => it.id === id) : -1;

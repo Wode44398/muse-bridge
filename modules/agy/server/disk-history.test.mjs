@@ -1,12 +1,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, statSync, truncateSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   getDiskHistoryStamp,
   readDiskSessionHistory,
+  hasOversizedTranscript,
+  MAX_TRANSCRIPT_BYTES,
+  DISK_CACHE_BYTES,
   _clearDiskHistoryCacheForTest,
+  _diskHistoryCacheFilesForTest,
 } from './disk-history.mjs';
 import { loadAgySessionDetail, noteSessionMeta } from './sessions.mjs';
 import { setAcpClientForTest } from './acp/index.mjs';
@@ -155,7 +159,7 @@ test('loadAgySessionDetail：未挂载会话走磁盘快读（0 次 session/load
   assert.equal(detail.model, 'gemini-4-neon');
   assert.equal(detail.thoughtLevel, 'xhigh');
   assert.equal(detail.usage.used, 51200);
-  assert.equal(detail.usage.size, 512000);
+  assert.equal(detail.usage.size, 786432);
   assert.equal(detail.messages.length, 2);
   assert.equal(detail.messages[1].text, '你好，我在。');
   assert.ok(detail.fp && detail.fp.startsWith('agy2:'));
@@ -229,4 +233,67 @@ test('loadAgySessionDetail：已挂载空闲会话复读内存且不杀 worker�
   assert.equal(d2.messages[3].text, '外部第二轮回复');
   assert.equal(loadCalls, 0, '磁盘变化后刷新内存，依然不杀 worker 不重 load');
   assert.equal(closeCalls, 0);
+});
+
+test('33MB 以上的转录仍走磁盘快读，不触发 session/load 全量回放', async () => {
+  const dataDir = path.join(tmp, 'data-big');
+  const agyDir = path.join(tmp, 'agy-big-meta');
+  const workDir = path.join(tmp, 'work-big');
+  mkdirSync(agyDir, { recursive: true });
+  mkdirSync(workDir, { recursive: true });
+  const sid = '55555555-2222-3333-4444-555555555555';
+  noteSessionMeta(agyDir, sid, { cwd: workDir, title: '大会话' });
+  const steps = [{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: '<USER_REQUEST>开头</USER_REQUEST>' }];
+  for (let i = 1; i <= 33; i++) steps.push({ step_index: i, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', thinking: 'x'.repeat(1024 * 1024), content: `第 ${i} 段` });
+  const file = writeTranscript(dataDir, sid, steps);
+  assert.ok(statSync(file).size > 33 * 1024 * 1024);
+
+  let loadCalls = 0;
+  const fakeAcp = new AcpClient({ daemonCwd: path.join(tmp, 'daemon-big'), dataDir, logFile: null });
+  fakeAcp.loadSessionWithReplay = async () => { loadCalls++; throw new Error('不应触发 session/load'); };
+  setAcpClientForTest(fakeAcp);
+  const ctx = { kind: 'admin', key: 'admin', cwd: workDir, agyDir, agyProjects: path.join(tmp, 'projects.json') };
+
+  assert.ok(getDiskHistoryStamp(dataDir, sid));
+  const detail = await loadAgySessionDetail(ctx, sid);
+  assert.equal(loadCalls, 0);
+  assert.ok(detail.messages.at(-1).text.endsWith('第 33 段'));
+  _clearDiskHistoryCacheForTest();
+});
+
+test('超过读取上限的转录不读，但认得出它存在；正好到上限的照读', () => {
+  const dataDir = path.join(tmp, 'data-over');
+  const sid = '66666666-2222-3333-4444-555555555555';
+  assert.equal(hasOversizedTranscript(dataDir, sid), false);
+  const small = writeTranscript(dataDir, sid, [{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: 'x' }], 'transcript.jsonl');
+  assert.equal(hasOversizedTranscript(dataDir, sid), false);
+  const full = writeTranscript(dataDir, sid, [{ step_index: 0 }]);
+  truncateSync(full, MAX_TRANSCRIPT_BYTES + 1);
+  assert.equal(hasOversizedTranscript(dataDir, sid), true);
+  assert.equal(getDiskHistoryStamp(dataDir, sid).file, small);
+  truncateSync(full, MAX_TRANSCRIPT_BYTES);
+  assert.equal(hasOversizedTranscript(dataDir, sid), false);
+  assert.equal(getDiskHistoryStamp(dataDir, sid).file, full);
+});
+
+test('磁盘缓存按转录字节数封顶：先挤掉最久没用的，刚读的总留着', () => {
+  _clearDiskHistoryCacheForTest();
+  const dataDir = path.join(tmp, 'data-budget');
+  const write = (c, share) => {
+    const sid = c.repeat(8) + '-2222-3333-4444-555555555555';
+    const file = writeTranscript(dataDir, sid, [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: '<USER_REQUEST>问</USER_REQUEST>' },
+      { step_index: 1, source: 'SYSTEM', type: 'PADDING', content: 'p'.repeat(Math.floor(DISK_CACHE_BYTES * share)) },
+      { step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', content: '答' },
+    ]);
+    return { sid, file };
+  };
+  const [a, b, c] = ['a', 'b', 'c'].map((x) => write(x, 0.4));
+  for (const s of [a, b, a, c]) assert.equal(readDiskSessionHistory(dataDir, s.sid).ok, true);   // a 又用了一次，轮到 b 最久没用
+  assert.deepEqual(_diskHistoryCacheFilesForTest(), [a.file, c.file]);
+
+  const huge = write('d', 1.1);
+  assert.equal(readDiskSessionHistory(dataDir, huge.sid).ok, true);
+  assert.deepEqual(_diskHistoryCacheFilesForTest(), [huge.file], '一份就超预算的也留着，不然每次打开都重读');
+  _clearDiskHistoryCacheForTest();
 });

@@ -49,6 +49,6 @@
   <div class="lk-mi" style:transform="translateY({lerp(-at.v * h, P - ro, k)}px)">
     <i class="lk-mh" style:transform="translateY({hl.v * h}px)" style:height="{h}px" style:opacity={k}></i>
     {#each L as p, i (p.value)}<button type="button" role="option" id="{uid}-{i}" aria-selected={p.value === value} aria-disabled={p.off ? 'true' : null} title={p.off || p.desc || null} style:height="{h}px" tabindex="-1" onpointerenter={() => { if (!p.off) { foc = i; hl.set(i); } }} onclick={() => moved || choose(i)}>{p.label}</button>{/each}
-    <span class="lk-mc" style:transform="translateY({ck.v * h}px)" style:height="{h}px"><Ic n="check" s={15} w={1.8} /></span>
+    {#if L.some((p) => p.value === value)}<span class="lk-mc" style:transform="translateY({ck.v * h}px)" style:height="{h}px"><Ic n="check" s={15} w={1.8} /></span>{/if}<!-- 选了就做一件事的菜单没有当前项，不打勾 -->
   </div>
 </div>

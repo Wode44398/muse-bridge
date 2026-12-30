@@ -18,6 +18,8 @@
   import { requestGoal } from '../../collab/goalRequest.svelte.js';
   import { agentName } from '../../../lib/collab/agents.js';
   import { t } from '../../../lib/i18n.js';
+  import { cs } from '../../../lib/claudeSettings.svelte.js';
+  import { errText, label as csLabel, val, visible } from '../../../lib/claudeSettingsView.js';
   import {
     collabSet as C, rk, limitName, limitText, memorySourceName, collabRows, collabAgents, memOf, loadMemory, viewEntry, closing,
     setAgent, setAskFirst, setDebug, setLimit, resetLimits, setMemoryDir, turnOffSpace, saveHint,
@@ -116,6 +118,18 @@
           </button>
         {/if}
       </div>
+    {/if}
+
+    <!-- 四家共用的审批口径；值存在 Claude 的设置表里（src/config/claude-settings.mjs userOnlyCards） -->
+    {#if cs.ok && visible('userOnlyCards')}
+      <h2 class="ghead">{t('审批')}</h2>
+      <div class="ig">
+        <div class="r" data-k="own">
+          <span class="r-main"><span class="r-tx">{csLabel('userOnlyCards')}</span>
+            <Toggle checked={!!val('userOnlyCards')} onchange={() => S.cl.toggleCs('userOnlyCards')} label={csLabel('userOnlyCards')} /></span>
+        </div>
+      </div>
+      {#if errText()}<p class="gfoot err">{errText()}</p>{:else}<p class="gfoot">{t('包括插件标明须由本人批准的操作，以及删除会话、放宽权限。关闭后，助手可以代为批准。')}</p>{/if}
     {/if}
 
     <!-- 各 agent 擅长：一家一行，副标题是此刻生效的那一句（放不下截断）；改过默认的标一个点。点进去单独改 -->

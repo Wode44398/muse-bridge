@@ -13,7 +13,7 @@ export function codexStepText(t) {
     case 'command': return `运行：${String(t.command || '').replace(/\s+/g, ' ')}`;
     case 'file_change': { const p = Array.isArray(t.changes) && t.changes[0] ? String(t.changes[0].path || '') : ''; return p ? `改文件：${path.basename(p)}${t.changes.length > 1 ? ` 等 ${t.changes.length} 个` : ''}` : '改文件'; }
     case 'mcp': return `${t.server || 'mcp'}.${t.tool || ''}`;
-    case 'dynamic_tool': case 'bridge_tool': return String(t.tool || t.name || '工具');
+    case 'dynamic_tool': case 'bridge_tool': if (t.namespace === 'bridge_agents') return '子 agent'; return String(t.tool || t.name || '工具');
     case 'web_search': return `搜索：${t.query || ''}`;
     case 'todo': return '更新计划';
     case 'collab_agent': case 'subagent': return '子 agent';
@@ -33,7 +33,7 @@ export function notificationEvent(method, params, state) {
     case 'turn/plan/updated':
       return { type: 'plan', explanation: params.explanation || '', plan: Array.isArray(params.plan) ? params.plan : [] };
     case 'turn/diff/updated': {
-      // 答完提问续上的是 Codex 的新一轮，它的 diff 从头算起：接在之前那几段后面
+      // 答完提问、换号后续上的是 Codex 的新一轮，它的 diff 从头算起：接在之前那几段后面
       const diff = (state.diffBase || '') + String(params.diff || '');
       // 每次改文件都会推一份整轮的 diff，内容没变就不重发
       if (state.lastDiff === diff) return null;
@@ -64,6 +64,10 @@ export function notificationEvent(method, params, state) {
   }
 }
 
+// 派外部子智能体的调用：开跑时 ext-agents/run.mjs 自己发了子智能体那一行，这里不再画成工具；没派成的照工具失败画
+const agentCall = (t, events) => t?.kind === 'bridge_tool' && t.namespace === 'bridge_agents'
+  && (t.success !== false || events.some((e) => e.type === 'tool' && e.tool.kind === 'subagent' && e.tool.id === t.id));
+
 /**
  * runTurn 的回调集合。
  * @param {{ send:(ev:object)=>void, gen:any, cwd:string, artifacts:any, meta:object, onThread:(id:string)=>void, ctx?:object }} o
@@ -88,7 +92,7 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
     onTurnStarted: (turnId) => {
       gen.turnId = turnId;
       if (!state.resumed) gen.rootTurnId = '';
-      send({ type: 'turn', sessionId: gen.sessionId, turnId, ...(state.resumed ? { resumed: true } : {}) });
+      send({ type: 'turn', sessionId: gen.sessionId, turnId, ...(state.resumed ? { resumed: true } : {}), ...(gen.continues ? { root: gen.continues } : {}) });
       state.resumed = false;
     },
     onText: (d, m = {}) => { state.acc += d; send({ type: 'text', ...(m.itemId ? { itemId: m.itemId } : {}), text: d }); recordStep(gen, 'write', null, gen.ctxKey); },
@@ -111,8 +115,9 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
       artifacts.noteTool(t);
       // Plan 模式的回答就是一份计划（plan item），正文为空：留着它当这一轮的结果
       if (t?.kind === 'todo' && typeof t.text === 'string' && t.text.trim()) state.planText = t.text;
+      const own = agentCall(t, gen.events || []);
       const publicTool = t?.kind === 'dynamic_tool' || t?.kind === 'bridge_tool' ? { ...t, contentItems: undefined } : t;
-      send({ type: 'tool', tool: publicTool });
+      if (!own) send({ type: 'tool', tool: publicTool });
       if (t && t.status !== 'completed') recordStep(gen, 'tool', codexStepText(t), gen.ctxKey, codexStepMeta(t));
       // 改文件落盘 → fs 事件：打开中的文档预览实时跟盘（与 Claude 页同一事件形状）
       if (t?.kind === 'file_change' && t.status === 'completed') {
@@ -134,7 +139,7 @@ export function streamCallbacks({ send, gen, cwd, artifacts, meta, onThread, ctx
       send(ev);
     },
   };
-  // 提问有了答复、要续 Codex 的下一轮：对外还是同一轮，编号认第一段的（回退、侧车都按它）
+  // 提问有了答复、换号接着跑，要续 Codex 的下一轮：对外还是同一轮，编号认第一段的（回退、侧车都按它）
   const resume = () => {
     gen.rootTurnId ||= gen.turnId;
     state.resumed = true;

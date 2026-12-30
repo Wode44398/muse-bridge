@@ -4,7 +4,7 @@
 // 同一个 .toml 在聊天产物里能看、在文件管理器里「暂不支持」；csv 在预览表里算 Office、在文件管理器里点不开；
 // svg 一边当图、一边当源码；Dockerfile / .gitignore 这类无扩展名文件到处落「无法预览」。
 // 现在统一从这里派生：
-//   kindOf(name, mime?)   → 预览分类（MediaViewer 路由用）：image | video | audio | pdf | markdown | office | html | text | other
+//   kindOf(name, mime?)   → 预览分类（MediaViewer 路由用）：image | video | audio | pdf | epub | markdown | office | html | text | other
 //   iconKindOf(name, opt) → 列表图标分类：dir | image | video | audio | pdf | doc | sheet | slide | md | html | zip | code | text | font | book | design | app | file
 //   canPreview(name,mime) → 有没有内嵌查看器（kind !== 'other'）
 //   langOf(name)          → 代码高亮语言 id（'' = 纯文本）
@@ -119,7 +119,8 @@ put('ics vcf vcard eml', 'text', 'text');
 // 其余只给图标的大类
 put('zip rar 7z tar gz tgz bz2 tbz2 xz txz zst lz lzma cab iso dmg', 'other', 'zip');
 put('ttf otf woff woff2 eot ttc', 'other', 'font');
-put('epub mobi azw azw3 fb2 djvu cbz cbr', 'other', 'book');
+put('mobi azw azw3 fb2 djvu cbz cbr', 'other', 'book');
+put('epub', 'epub', 'book');
 put('apk aab ipa exe msi msix appx deb rpm appimage', 'other', 'app');
 put('db sqlite sqlite3 parquet feather arrow avro', 'other', 'file');
 
@@ -170,6 +171,7 @@ function byMime(mime = '') {
   if (m.startsWith('video/')) return ['video', 'video', ''];
   if (m.startsWith('audio/')) return ['audio', 'audio', ''];
   if (m === 'application/pdf') return T.pdf;
+  if (m === 'application/epub+zip') return T.epub;
   if (m === 'text/markdown') return T.md;
   if (m === 'text/html' || m === 'application/xhtml+xml') return T.html;
   if (m === 'text/csv') return T.csv;

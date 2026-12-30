@@ -216,3 +216,20 @@ test('有命令行的成员：改的是自己那份（不影响管理员的）�
   assert.equal(err?.code, 'forbidden');
   assert.match(err.hint, /管理员/);
 });
+
+test('agent=codex：读写的是 Codex 那份；共用的预设在 Claude 那份里也看得到', async () => {
+  assert.equal(await code(A('dispatch.get', { agent: 'codex' })), 'forbidden', '没开 Codex 的身份用不了那一份');
+  const C = (op, args) => run({ ...admin, agents: [...admin.agents, 'codex'] }, adminId, op, args);
+  const got = await C('dispatch.get', { agent: 'codex' });
+  assert.deepEqual([got.pool, got.allowThirdParty, got.active.name], ['flagship', undefined, '默认']);
+  assert.ok(got.tiersError, '测试里没有装扩展');
+  assert.deepEqual((await C('dispatch.set', { agent: 'codex', pool: 'all' })).changed, [{ key: 'pool', from: 'flagship', to: 'all' }]);
+  const { strategy } = await C('dispatch.strategy_save', { agent: 'codex', name: '两家共用', overrides: { light: { model: 'gpt-6-luna', effort: 'low' } } });
+  assert.equal(strategy.shared, true);
+  const mine = (await A('dispatch.get')).strategies.find((s) => s.name === '两家共用');
+  assert.deepEqual([mine.id, mine.overrides.light], [strategy.id, null]);
+  await C('dispatch.set', { agent: 'codex', activate: '两家共用' });
+  assert.equal(await code(A('dispatch.strategy_delete', { id: '两家共用' })), 'bad_args');
+  await C('dispatch.set', { agent: 'codex', activate: '默认' });
+  assert.equal((await C('dispatch.strategy_delete', { agent: 'codex', id: '两家共用' })).deleted.id, strategy.id);
+});

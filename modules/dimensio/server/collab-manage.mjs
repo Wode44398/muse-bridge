@@ -121,6 +121,11 @@ export function dimensioManageHooks(deps) {
       const r = await manage(ctx, sid, 'pending', {}, 8_000);
       return r.ok && Array.isArray(r.pending) ? r.pending : [];
     },
+    // 有没有只能用户本人答的卡在等（老实例没有这个字段，当没有）
+    async userOnlyPending(ctx, sid) {
+      const r = await manage(ctx, sid, 'pending', {}, 8_000);
+      return r.ok && r.userOnlyPending === true;
+    },
     // 最近 limit 条看得见的消息（只要文字）。老实例、这次没问成：退回最新一段回答（info 里带的那份）
     async read(ctx, sid, { limit = 20 } = {}) {
       const n = Math.max(1, Math.min(200, Number(limit) || 20));

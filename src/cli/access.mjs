@@ -193,7 +193,7 @@ export function formatTicket(t, { qr = {}, round = 0, now = Date.now(), docker =
       ? '  注意：容器内无法获取宿主机地址，二维码中仅有 ' + (t.origin || '本机地址') + '，手机无法连接。请先开启公网访问；或使用局域网直连：'
         + '在 .env 中设置 BRIDGE_BIND=0.0.0.0，重启后运行\n        ' + cli + ' pair --origin=http://<本机局域网 IP>:<端口>'
       : t.why === 'loopback'
-        ? '  注意：服务器仅监听本机（127.0.0.1），手机无法连接二维码中的局域网地址 ' + (t.origin || '') + '。请先开启公网访问（「服务器管理 › 运行与网络 › 公网访问」），\n'
+        ? '  注意：服务器仅监听本机（127.0.0.1），手机无法连接二维码中的局域网地址 ' + (t.origin || '') + '。请先开启公网访问（「设置 › 服务器 › 网络 › 公网访问」），\n'
           + '        或改为监听局域网：通过 install.sh 安装的请加 --lan 重新运行，其余方式请设置 BRIDGE_HOST=0.0.0.0（或 config.json 的 "bindHost"）后重启。'
         : '  注意：此服务器仅允许本机访问（无局域网地址，也未开启公网访问），手机无法连接。请先开启公网访问或局域网直连。');
   }
@@ -253,7 +253,7 @@ export async function runPairing({ port, auths, once = false, json = false, maxR
       if (v.status === 'pending') continue;
       if (v.status === 'redeemed') {
         out('  ✓ 已连接：' + (v.device || '手机') + (v.ip ? '（' + v.ip + '）' : '') + (v.kind === 'admin' ? '，以管理员身份登录。' : '。'));
-        out('    不是你？在「服务器管理 › 用户 › 管理员登录」里吊销它。');
+        out('    不是你？在「设置 › 账户 › 已登录的设备」里吊销它。');
         return 0;
       }
       status = v.status || 'expired';
@@ -280,7 +280,7 @@ export function startupLines({ deploy, port, bindHost, publicOrigin = '', tokenH
   const lines = [];
   lines.push('  接入  : ' + urls.map((u) => u.note + ' ' + u.url).join(' · '));
   if (deploy.profile !== 'docker' && (bindHost || deploy.listenHost) === '127.0.0.1') {
-    lines.push('          只听本机：对外请开「服务器管理 › 运行与网络 › 公网访问」，或反代 / 隧道；局域网直连设 BRIDGE_HOST=0.0.0.0');
+    lines.push('          只听本机：对外请开「设置 › 服务器 › 网络 › 公网访问」，或反代 / 隧道；局域网直连设 BRIDGE_HOST=0.0.0.0');
   }
   lines.push('  令牌  : ' + (tokenHashOnly
     ? 'config.json 只存哈希，明文只在安装时显示过一次（忘了：' + cli + ' token --hash 重新生成，重启后生效，管理员登录全部下线）'
@@ -297,7 +297,7 @@ export function startupTokenLabel(token, hash) {
 
 export const startupIngressLabel = () => fleetManaged()
   ? '由托管平台管理'
-  : '「服务器管理 › 运行与网络 › 公网访问」（快速隧道 / Cloudflare 命名隧道 / 自己的域名）';
+  : '「设置 › 服务器 › 网络 › 公网访问」（快速隧道 / Cloudflare 命名隧道 / 自己的域名）';
 
 /**
  * server.mjs 监听成功后调一次：打「怎么连」几行；首次启动（刚生成 config.json）且 stdout 是终端（有人在前台看着，

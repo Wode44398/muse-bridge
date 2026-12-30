@@ -365,6 +365,12 @@ export const nativeDragUrl = (url, name = '', headers = {}) => D.drag.url(url, n
 // url=下载链接兜底（主进程 downloadURL + will-download 弹「另存为」）。
 export const hasNativeSaveAs = () => Boolean(D?.app?.saveAs);
 export const nativeSaveAs = (payload) => D.app.saveAs(payload);
+// 这个桌面壳要不要由页面自己收完、核对了再保存：壳没有下载看护时，被半路截断的下载也算成功，界面不报错。
+// 看护由壳用 app.verifiedDownloads 声明；没注入 BridgeDesktop 的第三方壳靠 UA 认。浏览器与手机 App 恒 false。
+export function shellNeedsPageDownload() {
+  if (D?.app?.verifiedDownloads === true) return false;
+  return Boolean(D) || (typeof navigator !== 'undefined' && /\bElectron\//.test(navigator.userAgent || ''));
+}
 // 外链交系统默认浏览器（比依赖 target=_blank 被壳兜底更显式，语义清楚）。
 export const desktopOpenExternal = (url) => D?.app?.openExternal?.(url);
 

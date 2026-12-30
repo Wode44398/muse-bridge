@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enqueue, listQueue, removeItem, moveItem, clearQueue, coalesce, drain, setQueueReplayer, enqueueFront, fakeRequest, fakeResponse } from './claude-queue.mjs';
+import { enqueue, listQueue, peekItem, removeItem, moveItem, clearQueue, coalesce, drain, setQueueReplayer, enqueueFront, fakeRequest, fakeResponse } from './claude-queue.mjs';
 
 const KEY = 'test-q';
 const SID = '11111111-2222-3333-4444-555555555555';
@@ -17,6 +17,9 @@ test('排队：增 / 删 / 排序 / 清空，前端视图不带身份头和原�
   assert.ok(!('headers' in v[0]) && !('body' in v[0]));
   v = moveItem(KEY, SID, v[2].id, 0);
   assert.deepEqual(v.map((x) => x.text), ['第三条', '第一条', '第二条']);
+  assert.equal(peekItem(KEY, SID, a.item.id).text, '第一条');
+  assert.equal(listQueue(KEY, SID).length, 3, '看一眼不出队');
+  assert.equal(peekItem(KEY, SID, '没有'), null);
   const r = removeItem(KEY, SID, a.item.id);
   assert.equal(r.item.text, '第一条');
   assert.deepEqual(r.item.attachments, ['C:/a/x.png']);

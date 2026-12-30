@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -568,6 +568,213 @@ test('代理：OpenAI 协议流式整体翻译成 Anthropic SSE', async () => {
   } finally { up.close(); }
 });
 
+// —— 直接填官方 OpenAI 地址的服务 ——
+// 真地址一个请求都不许发出去：发往 api.openai.com 的改打本机假上游，记下原来的地址
+async function withFakeOpenAI(handler, run) {
+  const up = await fakeUpstream(handler);
+  const real = globalThis.fetch, sent = [];
+  globalThis.fetch = (url, init = {}) => {
+    const u = new URL(String(url));
+    if (!/(^|\.)openai\.(azure\.)?com$/.test(u.hostname)) return real(url, init);
+    sent.push(u.hostname + u.pathname);
+    const { dispatcher: _d, ...rest } = init;
+    return real(up.url + u.pathname + u.search, rest);
+  };
+  try { await run({ up, sent }); } finally { globalThis.fetch = real; up.close(); }
+}
+const sseEnd = (res, events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('')); };
+const CALL_STREAM = [
+  { type: 'response.created', response: { id: 'r1' } },
+  { type: 'response.output_item.added', output_index: 0, item: { type: 'reasoning', id: 'rs1' } },
+  { type: 'response.reasoning_summary_text.delta', output_index: 0, delta: '先看目录' },
+  { type: 'response.output_item.done', output_index: 0, item: { type: 'reasoning', id: 'rs1', summary: [{ type: 'summary_text', text: '先看目录' }], encrypted_content: 'ENC-DIRECT' } },
+  { type: 'response.output_item.added', output_index: 1, item: { type: 'function_call', id: 'fc1', call_id: 'call_1', name: 'Bash', arguments: '' } },
+  { type: 'response.function_call_arguments.delta', item_id: 'fc1', output_index: 1, delta: '{"command":"ls"}' },
+  { type: 'response.output_item.done', output_index: 1, item: { type: 'function_call', id: 'fc1', call_id: 'call_1', name: 'Bash', arguments: '{"command":"ls"}' } },
+  { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 40 }, output_tokens: 5 } } },
+];
+const TOOL = { name: 'Bash', description: 'run', input_schema: { type: 'object', properties: { command: { type: 'string' } } } };
+const ASTRA = { id: 'gpt-6.3-astra', thinking: 'effort', efforts: [{ id: 'off', value: 'none' }, { id: 'high', value: 'high' }, { id: 'max', value: 'max' }] };
+const officialSvc = (over = {}) => P.createProvider({ name: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', authStyle: 'bearer', apiKey: 'k-off', retries: 0, compat: { maxTokensField: 'max_completion_tokens' }, models: [ASTRA], ...over });
+async function askAs(pid, effort, body) {
+  const provider = P.getProvider(pid);
+  const env = await X.providerEngineEnv({}, { provider, model: provider.models[0], effort });
+  return fetch(env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: provider.models[0].id, max_tokens: 1000, messages: [{ role: 'user', content: 'ls' }], ...body }) });
+}
+
+test('直接填官方 OpenAI：带工具又要推理的走 Responses，翻回 Anthropic，下一步带回推理', async () => {
+  await withFakeOpenAI((req, res) => {
+    if (req.url !== '/v1/responses') { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Function tools with reasoning_effort are not supported in /v1/chat/completions. Please use /v1/responses instead.', type: 'invalid_request_error' } })); return; }
+    sseEnd(res, CALL_STREAM);
+  }, async ({ up, sent }) => {
+    const p = officialSvc();
+    try {
+      const r = await askAs(p.id, 'high', { stream: true, tools: [TOOL] });
+      assert.equal(r.status, 200);
+      const ev = parseSse(await r.text());
+      assert.deepEqual(sent, ['api.openai.com/v1/responses'], '没有先去 Chat 撞一次 400');
+      const b = up.seen[0].body;
+      assert.equal(b.model, 'gpt-6.3-astra');
+      assert.equal(b.reasoning.effort, 'high');
+      assert.equal(b.store, false);
+      assert.equal(b.max_output_tokens, 1000);
+      assert.deepEqual(b.tools.map((t) => [t.type, t.name]), [['function', 'Bash']]);
+      assert.equal(up.seen[0].headers.authorization, 'Bearer k-off');
+      assert.equal(ev.find((e) => e.type === 'message_start').message.model, 'gpt-6.3-astra', '任务卡按它认实际型号');
+      const use = ev.find((e) => e.content_block?.type === 'tool_use').content_block;
+      assert.deepEqual([use.id, use.name], ['call_1', 'Bash']);
+      assert.equal(ev.filter((e) => e.delta?.type === 'input_json_delta').map((e) => e.delta.partial_json).join(''), '{"command":"ls"}');
+      assert.equal(ev.filter((e) => e.delta?.type === 'thinking_delta').map((e) => e.delta.thinking).join(''), '先看目录');
+      const end = ev.find((e) => e.type === 'message_delta');
+      assert.equal(end.delta.stop_reason, 'tool_use');
+      assert.deepEqual([end.usage.input_tokens, end.usage.cache_read_input_tokens, end.usage.output_tokens], [60, 40, 5]);
+
+      // 下一步：不流式，照样改道，上一步的加密推理跟着调用回去
+      const next = await askAs(p.id, 'high', { tools: [TOOL], messages: [
+        { role: 'user', content: 'ls' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name: 'Bash', input: { command: 'ls' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'a.txt' }] },
+      ] });
+      const msg = await next.json();
+      assert.equal(msg.model, 'gpt-6.3-astra');
+      assert.equal(msg.content.at(-1).type, 'tool_use');
+      const input = up.seen[1].body.input;
+      assert.ok(input.some((x) => x.type === 'reasoning' && x.encrypted_content === 'ENC-DIRECT'));
+      assert.ok(input.some((x) => x.type === 'function_call_output' && x.call_id === 'call_1'));
+
+      // 换一个服务（另一把 Key）：别的组织的密文不能带过去
+      const other = officialSvc({ name: 'OpenAI 2', apiKey: 'k-two' });
+      await (await askAs(other.id, 'high', { tools: [TOOL], messages: [
+        { role: 'user', content: 'ls' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name: 'Bash', input: { command: 'ls' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'a.txt' }] },
+      ] })).text();
+      assert.ok(!up.seen[2].body.input.some((x) => x.type === 'reasoning'));
+      P.deleteProvider(other.id);
+    } finally { P.deleteProvider(p.id); }
+  });
+});
+
+test('直接填官方 OpenAI：不带工具或关了思考的留在 Chat；上游报错照样转成人话', async () => {
+  let refuse = false;
+  await withFakeOpenAI((req, res) => {
+    if (refuse) { res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Incorrect API key provided' } })); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1 } }));
+  }, async ({ up, sent }) => {
+    const p = officialSvc();
+    try {
+      assert.equal((await askAs(p.id, 'high', {})).status, 200);
+      assert.equal((await askAs(p.id, 'off', { tools: [TOOL] })).status, 200);
+      assert.deepEqual(sent, ['api.openai.com/v1/chat/completions', 'api.openai.com/v1/chat/completions']);
+      assert.equal(up.seen[0].body.reasoning_effort, 'high');
+      refuse = true;
+      const bad = await askAs(p.id, 'high', { stream: true, tools: [TOOL] });
+      assert.equal(bad.status, 400);
+      assert.match((await bad.json()).error.message, /API Key 被拒绝（401）：Incorrect API key provided/);
+      assert.equal(sent.at(-1), 'api.openai.com/v1/responses');
+    } finally { P.deleteProvider(p.id); }
+  });
+});
+
+// 两条路各自的半句话：Chat Completions 与 Responses
+const HALF = {
+  chat: (n) => `data: ${JSON.stringify({ choices: [{ delta: { content: `半句${n}` } }] })}\n\n`,
+  responses: (n) => { const e = { type: 'response.output_text.delta', output_index: 0, delta: `半句${n}` }; return `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`; },
+};
+const until = async (ok, ms = 3000) => { const t = Date.now(); while (!ok()) { if (Date.now() - t > ms) return false; await new Promise((r) => setTimeout(r, 10)); } return true; };
+
+test('上游半路断流或报错：只发一条错误、不补正常结束，记成 502；Chat 与 Responses 一样', async () => {
+  for (const [route, how, re] of [['responses', 'drop', /./], ['responses', 'error', /upstream exploded/], ['chat', 'drop', /./], ['chat', 'error', /upstream exploded/]]) {
+    await withFakeOpenAI((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(HALF[route](1));
+      setTimeout(() => {
+        if (how === 'drop') { res.destroy(); return; }
+        res.end(`data: ${JSON.stringify(route === 'chat' ? { error: { message: 'upstream exploded' } } : { type: 'response.failed', response: { status: 'failed', error: { code: 'server_error', message: 'upstream exploded' } } })}\n\n`);
+      }, 40);
+    }, async ({ sent }) => {
+      const p = officialSvc(), name = `${route}/${how}`;
+      try {
+        const r = await askAs(p.id, 'high', { stream: true, ...(route === 'responses' ? { tools: [TOOL] } : {}) });
+        const ev = parseSse(await r.text());
+        assert.match(sent.at(-1), route === 'chat' ? /chat\/completions$/ : /responses$/, name);
+        assert.ok(ev.some((e) => e.delta?.text === '半句1'), name);
+        assert.deepEqual(ev.filter((e) => ['error', 'message_delta', 'message_stop'].includes(e.type)).map((e) => e.type), ['error'], name);
+        assert.match(ev.at(-1).error.message, re, name);
+        const log = X.providerLog(p.id)[0];
+        assert.equal(log.status, 502, name);
+        assert.ok(log.error, name);
+      } finally { P.deleteProvider(p.id); }
+    });
+  }
+});
+
+test('会话在出字途中停止：上游立刻断开，不在后台把整段读完；记成客户端中止', async () => {
+  for (const route of ['chat', 'responses']) {
+    let closed = false;
+    // 说两句就不出声、也不断开：要等下一块才肯断的，这里就断不开
+    await withFakeOpenAI((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(HALF[route](1) + HALF[route](2));
+      res.on('close', () => { closed = true; });
+    }, async () => {
+      const p = officialSvc(), provider = P.getProvider(p.id);
+      try {
+        const env = await X.providerEngineEnv({}, { provider, model: provider.models[0], effort: 'high' });
+        const ac = new AbortController();
+        const r = await fetch(env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'gpt-6.3-astra', stream: true, max_tokens: 1000, messages: [{ role: 'user', content: 'ls' }], ...(route === 'responses' ? { tools: [TOOL] } : {}) }) });
+        const rd = r.body.getReader(), dec = new TextDecoder();
+        for (let text = ''; !text.includes('半句2');) text += dec.decode((await rd.read()).value, { stream: true });
+        ac.abort();
+        await rd.read().catch(() => {});
+        assert.ok(await until(() => closed), `${route}：上游连接断开了`);
+        assert.ok(await until(() => X.providerLog(p.id)[0]), route);
+        assert.deepEqual([X.providerLog(p.id).length, X.providerLog(p.id)[0].status], [1, 499], route);
+      } finally { P.deleteProvider(p.id); }
+    });
+  }
+});
+
+test('直接填 Azure OpenAI：先打 Chat，被拒了才改道，同一型号下次直接改道', async () => {
+  await withFakeOpenAI((req, res) => {
+    if (req.url.endsWith('/chat/completions')) { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Function tools with reasoning_effort are not supported. Please use /v1/responses instead.' } })); return; }
+    sseEnd(res, CALL_STREAM);
+  }, async ({ sent }) => {
+    const p = officialSvc({ baseUrl: 'https://demo.openai.azure.com/openai/v1' });
+    try {
+      for (let i = 0; i < 2; i++) { const r = await askAs(p.id, 'high', { stream: true, tools: [TOOL] }); assert.equal(r.status, 200); await r.text(); }
+      const root = 'demo.openai.azure.com/openai/v1';
+      assert.deepEqual(sent, [`${root}/chat/completions`, `${root}/responses`, `${root}/responses`]);
+    } finally { P.deleteProvider(p.id); }
+  });
+});
+
+test('别家的 OpenAI 兼容地址：同名型号、带工具带强度也照旧打 Chat，请求体不动', async () => {
+  const up = await fakeUpstream((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1 } })); });
+  try {
+    const p = officialSvc({ baseUrl: up.url + '/v1', compat: { useProxy: false, maxTokensField: 'max_completion_tokens' } });
+    for (const tier of ['high', 'max']) assert.equal((await askAs(p.id, tier, { tools: [TOOL] })).status, 200);
+    assert.deepEqual(up.seen.map((s) => [s.url, s.body.reasoning_effort, s.body.tools.length]), [['/v1/chat/completions', 'high', 1], ['/v1/chat/completions', 'max', 1]]);
+    assert.ok(up.seen.every((s) => s.body.messages && !s.body.input));
+    P.deleteProvider(p.id);
+  } finally { up.close(); }
+});
+
+test('测试连接与真实对话走同一个接口：官方 OpenAI 的 Max 档不在 Chat 上误报不支持', async () => {
+  await withFakeOpenAI((req, res) => {
+    if (req.url !== '/v1/responses') { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: "Invalid value: 'max'", param: 'reasoning_effort' } })); return; }
+    sseEnd(res, [{ type: 'response.output_text.delta', output_index: 0, delta: 'OK' }, { type: 'response.completed', response: { status: 'completed', usage: { input_tokens: 3, output_tokens: 1 } } }]);
+  }, async ({ sent }) => {
+    const p = officialSvc({ models: [{ ...ASTRA, effortDefault: 'max' }] });
+    try {
+      const r = await X.testProvider({ id: p.id });
+      assert.equal(r.ok, true, JSON.stringify(r));
+      assert.deepEqual(sent, ['api.openai.com/v1/responses']);
+    } finally { P.deleteProvider(p.id); }
+  });
+});
+
 test('代理：上游 503 先重试再成功；超限重试后如实报错', async () => {
   let n = 0;
   const up = await fakeUpstream((req, res) => {
@@ -743,6 +950,96 @@ test('代理：子 agent 写了另一个服务的模型名 → 用那个服务�
     assert.ok(P.subagentModelCatalog().some((m) => m.name === 'mimo-flash'));
     P.deleteProvider(a.id); P.deleteProvider(b.id);
   } finally { upA.close(); upB.close(); }
+});
+
+test('代理：点名的型号用不了 → 400 说清原因，一个上游都不打；没点名的与后台请求照旧', async () => {
+  const hit = (req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } })); };
+  const upA = await fakeUpstream(hit), upB = await fakeUpstream(hit);
+  const made = [];
+  try {
+    const add = (name, url, over) => { const p = P.createProvider({ name, baseUrl: url, apiKey: 'k', compat: { useProxy: false }, ...over }); made.push(p.id); return p; };
+    const a = add('A', upA.url, { fastModel: 'tiny-1', models: [{ id: 'big-1' }, { id: 'tiny-1' }, { id: 'Flash-X' }] });
+    const b = add('B', upB.url, { models: [{ id: 'mimo-flash' }, { id: 'flash-x' }, { id: 'dup' }, { id: 'off', enabled: false }] });
+    add('C', upB.url, { models: [{ id: 'dup' }] });
+    const env = await X.providerEngineEnv({}, { provider: P.getProvider(a.id), model: P.getProvider(a.id).models[0], effort: '' });
+    const post = async (model, { agent = 'agent-1', sub = '/v1/messages' } = {}) => {
+      const r = await fetch(env.ANTHROPIC_BASE_URL + sub, { method: 'POST', headers: { 'content-type': 'application/json', ...(agent ? { 'x-claude-code-agent-id': agent } : {}) }, body: JSON.stringify({ model, max_tokens: 100, messages: [{ role: 'user', content: 'hi' }] }) });
+      return { status: r.status, body: await r.json() };
+    };
+    const sent = () => [upA.seen.length, upB.seen.length];
+    const refused = async (model, re, opt) => {
+      const before = sent();
+      const r = await post(model, opt);
+      assert.equal(r.status, 400, `${model} → ${r.status}`);
+      assert.equal(r.body.error.type, 'invalid_request_error');
+      assert.ok(r.body.error.message.includes(model), r.body.error.message);
+      assert.match(r.body.error.message, re);
+      assert.deepEqual(sent(), before, `${model} 不该打到上游`);
+    };
+    await refused('custom:h-12345678:mimo-flash', /格式无效/);
+    await refused('custom:h-12345678:mimo-flash', /格式无效/, { agent: '' });
+    await refused('custom:p-00000000:mimo-flash', /不存在/);
+    await refused(P.customModelId(b.id, 'nope'), /不存在/);
+    await refused(P.customModelId(b.id, 'off'), /已停用/);
+    await refused('nope-model', /不存在.*可用模型包括/);
+    await refused('zz-haiku-typo', /不存在/);
+    await refused('dup', /多个服务/);
+    await refused('off', /已停用/);
+    await refused('auto:xyz', /不是有效的档位/);
+    // CLI 先算 token 再发正文，算 token 被拒还会重试：只有正文那次进最近请求
+    const names = () => X.providerLog(a.id).filter((x) => x.model === 'nope-model').map((x) => [x.status, /不存在/.test(x.error)]);
+    assert.deepEqual(names(), [[400, true]]);
+    for (let i = 0; i < 3; i++) await refused('nope-model', /不存在/, { sub: '/v1/messages/count_tokens' });
+    assert.deepEqual(names(), [[400, true]]);
+
+    const lands = async (model, want, opt) => {
+      upA.seen.length = upB.seen.length = 0;
+      assert.equal((await post(model, opt)).status, 200, String(model));
+      assert.deepEqual([upA.seen.map((x) => x.body.model), upB.seen.map((x) => x.body.model)], want, String(model));
+    };
+    for (const name of ['', undefined, 'big-1', 'BIG-1[1m]', 'claude-fable-5', 'opus', 'default']) await lands(name, [['big-1'], []]);
+    await lands('claude-haiku-4-5', [['tiny-1'], []]);
+    await lands('mimo-flash', [[], ['mimo-flash']]);
+    await lands('FLASH-X', [['Flash-X'], []]);   // 别的服务有只差大小写的同名型号：仍用本服务那个
+    // 不带 agent 标识的是主循环与后台标题、摘要：陌生裸名字照旧由主模型接
+    for (const name of ['nope-model', 'dup', 'off']) await lands(name, [['big-1'], []], { agent: '' });
+    await lands('zz-haiku-typo', [['tiny-1'], []], { agent: '' });
+    // 会话中途停用小任务型号：子 agent 里的后台请求仍带着环境变量里的旧名字，照旧由主模型接
+    P.updateProvider(a.id, { models: [{ id: 'big-1' }, { id: 'tiny-1', enabled: false }, { id: 'Flash-X' }] });
+    await lands('tiny-1', [['big-1'], []]);
+    // 没配小任务型号时环境变量里写的就是主模型：它停用以后，别的会话再点它照样报错，不改用那个会话的主模型
+    const d = add('D', upB.url, { models: [{ id: 'cheap' }, { id: 'pricey' }] });
+    await X.providerEngineEnv({}, { provider: P.getProvider(d.id), model: P.getProvider(d.id).models[1], effort: '' });
+    P.updateProvider(d.id, { models: [{ id: 'cheap' }, { id: 'pricey', enabled: false }] });
+    const envD = await X.providerEngineEnv({}, { provider: P.getProvider(d.id), model: P.getProvider(d.id).models[0], effort: '' });
+    env.ANTHROPIC_BASE_URL = envD.ANTHROPIC_BASE_URL;
+    await refused('pricey', /已停用/);
+  } finally { for (const id of made) P.deleteProvider(id); upA.close(); upB.close(); }
+});
+
+test('代理：环境变量与用户设置里配的型号不算点错名，照旧由主模型接；成员的会话不看服主的设置', async () => {
+  const up = await fakeUpstream((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } })); });
+  const conf = mkdtempSync(path.join(os.tmpdir(), 'claude-conf-')), was = process.env.CLAUDE_CONFIG_DIR, member = 'u:env-member';
+  writeFileSync(path.join(conf, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'gw-set[1m]', OTHER: 'not-a-model' } }));
+  process.env.CLAUDE_CONFIG_DIR = conf;
+  const p = P.createProvider({ name: 'EnvSvc', baseUrl: up.url, apiKey: 'k', compat: { useProxy: false }, models: [{ id: 'big-1' }] });
+  const theirs = P.createProvider({ name: 'Theirs', baseUrl: 'https://api.example.com/anthropic', apiKey: 'k', models: [{ id: 'm-1' }] }, member);
+  try {
+    const envFor = (id, owner) => { const provider = P.getProvider(id, owner); return X.providerEngineEnv({ CLAUDE_CODE_SUBAGENT_MODEL: 'gw-sub[1m]', ANTHROPIC_DEFAULT_SONNET_MODEL: 'gw-replaced' }, { provider, model: provider.models[0], effort: '', owner }); };
+    const post = async (env, model) => { const r = await fetch(env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-claude-code-agent-id': 'agent-1' }, body: JSON.stringify({ model, max_tokens: 100, messages: [{ role: 'user', content: 'hi' }] }) }); return [r.status, await r.text()]; };
+    const mine = await envFor(p.id);
+    assert.equal(mine.CLAUDE_CODE_SUBAGENT_MODEL, 'gw-sub[1m]');
+    for (const name of ['gw-sub', 'gw-sub[1m]', 'gw-set', 'gw-set[1m]']) assert.equal((await post(mine, name))[0], 200, name);
+    assert.deepEqual(up.seen.map((s) => s.body.model), Array(4).fill('big-1'));
+    // 被本服务的型号盖掉的变量、别的设置项：CLI 不会拿去发请求，照常报错
+    for (const name of ['gw-replaced', 'not-a-model', 'gw-other']) { const [status, text] = await post(mine, name); assert.equal(status, 400, name); assert.match(text, /不存在/); }
+    const [status, text] = await post(await envFor(theirs.id, member), 'gw-set');
+    assert.equal(status, 400); assert.match(text, /不存在/);
+    assert.equal(up.seen.length, 4);
+  } finally {
+    P.deleteProvider(p.id); P.deleteProvider(theirs.id, member); up.close(); rmSync(conf, { recursive: true, force: true });
+    if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was;
+  }
 });
 
 // —— 成员自带 Key（2026-10-27）：注册表按 owner 分开、代理令牌按 owner 派生、成员只许连公网 ——

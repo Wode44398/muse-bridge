@@ -26,6 +26,7 @@
   const STATUS: Record<string, string> = {
     done: t("本轮已结束"), failed: t("本轮失败"), stopped: t("已停止"),
     background: t("已回答，后台运行中"), stalled: t("后台长时间无进展"),
+    waiting: t("待处理"),
   };
   const rel = (r: string) => REL[r] ?? REL.linked;
   const nameOf = (id: string, title: string, name: string, fallback: string) => title || family.links[id]?.title || name || fallback;

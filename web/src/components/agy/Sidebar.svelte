@@ -21,6 +21,8 @@
     hideAgyWorkspaceSessions,
     reorderAgyProjects,
     refreshHiddenSessions,
+    refreshBackgroundSessions,
+    setBackgroundOpen,
     openAgySession,
     renameAgySession,
     refreshAgySessions,
@@ -30,6 +32,7 @@
   import { spaceSwitch } from '../../lib/collab/spaceSwitch.svelte.js';
   import { collabFolders, collabPlansByKey, peekArranged, blockSessionMenu } from '../../lib/agy/session-groups.js';
   import { setAgyFavorite, purgeAgySession } from '../../lib/agy/session-manage.js';
+  import { findSessionRow, filterBackgroundRows } from '../../lib/agy/background-list.js';
   import { groupMenuItems } from '../../lib/collab/groupActs.svelte.js';
   import { usePages, planPage, arrangeRows, groupOf, seedSource } from '../../lib/collab/pages.svelte.js';
   import SideGroups from '../collab/inpage/SideGroups.svelte';
@@ -92,7 +95,7 @@
   const GROUP_PEEK = 8;
   const originTitleOf = (o) => {
     if (!o) return '';
-    const own = o.agent === 'agy' ? agy.sessions.find((s) => s.sessionId === o.sessionId)?.title || '' : '';
+    const own = o.agent === 'agy' ? findSessionRow(agy, o.sessionId)?.title || '' : '';
     return relayTitle(own || o.title || '');
   };
   const canExitToHome = $derived(rootScreen() !== 'agy' && !isPageWindow());
@@ -304,6 +307,17 @@
     return cur ? [...head, cur] : head;
   });
 
+  // 「后台」分组：agent 或插件开的后台会话。平时默认收起；搜索时只列对得上的，一条都没有就不出现
+  const BACKGROUND_PEEK = 20;
+  let backgroundExpanded = $state(false);
+  const backgroundClosed = $derived(!hasQuery && !agy.backgroundOpen);
+  const backgroundRows = $derived(filterBackgroundRows(agy.backgroundSessions, query));
+  const backgroundItems = $derived(hasQuery || backgroundExpanded ? backgroundRows : backgroundRows.slice(0, BACKGROUND_PEEK));
+  const showBackground = $derived(agy.backgroundCount > 0 && (!hasQuery || backgroundRows.length > 0));
+  $effect(() => {
+    if (hasQuery && agy.backgroundCount > 0 && !untrack(() => agy.backgroundSessions.length)) refreshBackgroundSessions();
+  });
+
   function startNewChatStandalone(ev) {
     ev?.stopPropagation?.();
     newAgyChat({ standalone: true });
@@ -478,7 +492,7 @@
     if (target && !target.mine) return foreignRowDnd(target, { mouse: mouseDnd });
     const sid = target?.sessionId;
     if (!sid) return null;
-    const row = agy.sessions.find((s) => s.sessionId === sid) || null;
+    const row = findSessionRow(agy, sid);
     const title = relayTitle(row?.title || '') || target.title || t('未命名对话');
     const cwd = row?.cwd || '';
     return {
@@ -545,7 +559,7 @@
     const m = blockMenu;
     if (!m) return [];
     const sid = m.sessionId;
-    const row = agy.sessions.find((s) => s.sessionId === sid) || null;
+    const row = findSessionRow(agy, sid);
     return blockSessionMenu({
       favorite: !!row?.favorite,
       confirm: m.confirm,
@@ -684,7 +698,9 @@
         <i style="width:62%"></i><i style="width:80%"></i><i style="width:54%"></i><i style="width:72%"></i>
       </div>
     {:else if grouped.total === 0}
-      <div class="sb-empty" class:compact={showContent}>{query ? t('没有匹配的对话') : t('暂无对话')}</div>
+      {#if !(hasQuery && showBackground)}
+        <div class="sb-empty" class:compact={showContent || showBackground}>{query ? t('没有匹配的对话') : t('暂无对话')}</div>
+      {/if}
     {:else}
       <!-- 独立对话区（无工作空间归属）：顶层平铺 -->
       {#if grouped.standalone.length > 0 && !projDragging}
@@ -948,6 +964,41 @@
       {/if}
     {/if}
 
+    {#if showBackground && !projDragging}
+      <section class="sb-sec" class:divided={grouped.total > 0}>
+        <div class="sb-sec-bar">
+          <button
+            type="button"
+            class="sb-sec-head"
+            onclick={() => { setBackgroundOpen(backgroundClosed); }}
+            aria-expanded={!backgroundClosed}
+          >
+            <span class="sec-title">{t('后台')}</span>
+            <span class="ws-count">{hasQuery ? backgroundRows.length : agy.backgroundCount}</span>
+            <span class="msr sec-chev" class:closed={backgroundClosed}>expand_more</span>
+          </button>
+        </div>
+        <div class="sb-fold" class:expanded={!backgroundClosed}>
+          <div class="sb-fold-clip">
+            <div class="sb-sec-body">
+              {#each backgroundItems as item (item.sessionId)}
+                {@render sessionRow(item)}
+              {/each}
+              {#if backgroundRows.length > backgroundItems.length}
+                <button type="button" class="sb-peek" onclick={() => { backgroundExpanded = true; }}>
+                  {t('再显示 {n} 条', { n: backgroundRows.length - backgroundItems.length })}
+                </button>
+              {:else if backgroundExpanded && backgroundRows.length > BACKGROUND_PEEK && !hasQuery}
+                <button type="button" class="sb-peek" onclick={() => { backgroundExpanded = false; }}>
+                  {t('收起')}
+                </button>
+              {/if}
+            </div>
+          </div>
+        </div>
+      </section>
+    {/if}
+
     {#if showContent}
       <section class="sb-sec divided sb-content" aria-live="polite">
         <div class="sb-content-head">
@@ -1025,7 +1076,7 @@
       <AgyContextMenu
         point={blockMenu.point}
         anchorEl={blockMenu.anchorEl}
-        title={relayTitle(agy.sessions.find((s) => s.sessionId === blockMenu.sessionId)?.title || '') || blockMenu.title}
+        title={relayTitle(findSessionRow(agy, blockMenu.sessionId)?.title || '') || blockMenu.title}
         items={blockMenuItems}
         onClose={() => { blockMenu = blockMenuNext; blockMenuNext = null; }}
       />
@@ -1470,6 +1521,8 @@
   .gpin { flex: none; display: inline-flex; align-items: center; margin-left: -5px; color: var(--ag-on-faint); opacity: 0.85; }
   .ghint { flex: none; margin-left: -4px; color: var(--ag-on-faint); font-size: 12px; font-weight: 400; max-width: 40%; overflow: hidden; white-space: nowrap; }
   .ws-count { flex: none; margin-left: -4px; font-size: 11.5px; font-weight: 450; font-variant-numeric: tabular-nums; color: var(--ag-on-faint); }
+  /* 分组标题的间距比工作空间行小，不能再往回收，否则数字贴着标题 */
+  .sb-sec-head > .ws-count { margin-left: 2px; }
 
   /* L3 工作空间下属列表 + 1px 淡引导线 */
   .sb-ws-body { position: relative; padding: 2px 0 0; }

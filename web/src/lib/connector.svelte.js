@@ -7,7 +7,7 @@
 // 接口 404 = 服务器没有这个插件（或是老服务端）：一律安静地当成「没有」，不报错。
 import { api } from './api.js';
 import { busOn } from './bus.js';
-import { t, locale } from './i18n.js';
+import { t, tc, locale } from './i18n.js';
 import { relTime } from './format.js';
 import { fmtKeyDay } from './agentKeys.svelte.js';
 
@@ -299,7 +299,7 @@ export const RESULT_LABEL = () => ({ ok: t('完成'), error: t('失败'), denied
 export const confirmChoices = () => [
   { value: 'bridge', label: t('在 Bridge 中批准') },
   { value: 'client', label: t('仅在客户端确认') },
-  { value: 'none', label: t('完全放行') },
+  { value: 'none', label: tc('connector', '完全放行') },
 ];
 export const windowChoices = () => (connector.choices.windowMin || [0, 10, 30, 120]).map((n) => ({ value: n, label: n ? t('{n} 分钟', { n }) : t('不提供') }));
 /** 默认设备的选项：不指定 + 主机的设备；设置里存着的那台已不在列表里时补一项，免得控件显示成别的 */

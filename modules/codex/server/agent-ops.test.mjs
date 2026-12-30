@@ -102,3 +102,27 @@ test('overview：在跑的轮与在等的卡', (t) => {
   assert.equal(o.running.length, 1);
   assert.equal(o.pending[0].summary, '改文件');
 });
+
+test('只剩用户本人才能答的卡：wait / pending / overview 说清要提醒用户，不带卡的内容与编号；有普通卡时照旧', async (t) => {
+  const { ctx, kit, addGen } = setup(t);
+  const gen = addGen([{ type: 'perm_request', qid: 'codex:t:7', sessionId: SID, title: '删除会话', userOnly: true }]);
+  sessionQuestions.set(SID, { qid: 'codex:t:7', kind: 'permission', ownerKey: ctx.key, questions: [], userOnly: true });
+  const WAITING = /只能用户本人在界面上答.*请提醒用户打开该会话处理/;
+  const w = await ops.wait(ctx, { sessionId: SID, timeout: 0 }, {}, kit);
+  assert.deepEqual([w.status, w.userOnlyPending], ['running', true]);
+  assert.match(w.next, WAITING);
+  const p = await ops.pending(ctx, { sessionId: SID }, {}, kit);
+  assert.deepEqual([p.pending, p.userOnlySessions], [[], [SID]]);
+  assert.match(p.note, WAITING);
+  const o = ops.overview(ctx);
+  assert.deepEqual([o.pending, o.userOnlySessions], [[], [SID]]);
+  assert.doesNotMatch(JSON.stringify([w, p, o]), /codex:t:7|删除会话/);
+  const { codexCollabDriver } = await import('./collab.mjs');
+  assert.equal(await codexCollabDriver.userOnlyPending({ ...ctx, allowCodex: true }, SID), true);
+  sessionQuestions.delete(SID, 'codex:t:7');
+  gen.events.push({ type: 'perm_request', qid: 'codex:t:8', sessionId: SID, title: '改文件' });
+  sessionQuestions.set(SID, { qid: 'codex:t:8', kind: 'permission', ownerKey: ctx.key, questions: [] });
+  assert.deepEqual(Object.keys(await ops.pending(ctx, {}, {}, kit)), ['pending'], '只有普通卡：返回形状不变');
+  assert.equal((await ops.wait(ctx, { sessionId: SID, timeout: 0 }, {}, kit)).status, 'needs_input');
+  assert.equal(await codexCollabDriver.userOnlyPending({ ...ctx, allowCodex: true }, SID), false);
+});

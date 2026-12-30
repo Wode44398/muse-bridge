@@ -14,6 +14,7 @@
 // 前端本地 tab 显示「需在手机 App 内使用」。dev 可注入 window.AndroidStore mock 测前端逻辑。
 
 import { t } from './i18n.js';
+import { realUrl } from './server.js';
 
 const S = () => (typeof window !== 'undefined' ? window.AndroidStore : null);
 
@@ -180,15 +181,16 @@ export function hasShare() { const s = S(); return !!(s && typeof s.shareFile ==
 export function shareFile(url, rel, name, isLocal) {
   const s = S();
   if (!s || typeof s.shareFile !== 'function') return false;
-  try { s.shareFile(url || '', rel || '', name || '', !!isLocal); return true; } catch { return false; }
+  try { s.shareFile(realUrl(url) || '', rel || '', name || '', !!isLocal); return true; } catch { return false; }
 }
+// 交给原生取的地址一律过 realUrl：局域网代理（/__lan）只有 WebView 自己拦得到，原生拿着它取不到文件
 // 多项分享（系统 ACTION_SEND_MULTIPLE，工作空间多选后的「分享」用）：items＝[{ url, rel, name, isLocal }]，每项含义同 shareFile。
 // 旧 apk 没有这个接口：hasShareMany() 为 false，调用方改走别的路（一条分享链接 / 提示升级），不要逐个弹系统分享面板。
 export function hasShareMany() { const s = S(); return !!(s && typeof s.shareFiles === 'function'); }
 export function shareFiles(items) {
   const s = S();
   if (!s || typeof s.shareFiles !== 'function') return false;
-  const list = (items || []).map((it) => ({ url: it.url || '', rel: it.rel || '', name: it.name || '', isLocal: !!it.isLocal }));
+  const list = (items || []).map((it) => ({ url: realUrl(it.url) || '', rel: it.rel || '', name: it.name || '', isLocal: !!it.isLocal }));
   if (!list.length) return false;
   try { s.shareFiles(JSON.stringify(list)); return true; } catch { return false; }
 }
@@ -196,7 +198,7 @@ export function hasOpenWith() { const s = S(); return !!(s && typeof s.openWith 
 export function openWith(url, rel, name, isLocal) {
   const s = S();
   if (!s || typeof s.openWith !== 'function') return false;
-  try { s.openWith(url || '', rel || '', name || '', !!isLocal); return true; } catch { return false; }
+  try { s.openWith(realUrl(url) || '', rel || '', name || '', !!isLocal); return true; } catch { return false; }
 }
 
 // 本地文件原生流式 URL（B6）：指向离线壳的 /__localfile?rel=...，由 MainActivity.serveLocalFile

@@ -8,6 +8,7 @@ import { traceEvent } from "../trace-log.ts";
 import { registry } from "./registry.ts";
 import type { PendingPermission, Session } from "./types.ts";
 import { collabStatus, collabStep } from "../bridge-collab.ts";
+import { familyNeedsChanged } from "../family-needs.ts";
 
 export function permissionAskEvent(id: string, p: Omit<PendingPermission, "resolve">): Record<string, unknown> {
   return {
@@ -220,6 +221,7 @@ export function noteSessionStatus(s: Session): void {
   if (lastStatusKey.size > 500) for (const [id, k] of lastStatusKey) if (k === "0|") lastStatusKey.delete(id);
   emitGlobal({ e: "session_status", id: s.id, title: s.title, running: s.running, waiting, at: Date.now() });
   collabStatus(s); // 给 bridge 的跨 agent 协作在跑表：在跑 / 等人变了（收工时报 running:false）
+  familyNeedsChanged(s);
 }
 
 // 此刻在跑或在等人的会话

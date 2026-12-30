@@ -4,7 +4,8 @@
 import { uiConfirm } from '../../../lib/dialogs.js';
 import { tick, untrack } from 'svelte';
 import { closePreview, cloudFileUrl, preview, previewRemove, previewReplace } from '../../../lib/preview.svelte.js';
-import { nativeWorkspaceOpen, nativeWorkspaceOpenWith, nativeWorkspaceReveal, nativeWorkspaceSaveAs } from '../../../lib/nativeDesktop.js';
+import { nativeWorkspaceOpen, nativeWorkspaceOpenWith, nativeWorkspaceReveal, nativeWorkspaceSaveAs, shellNeedsPageDownload } from '../../../lib/nativeDesktop.js';
+import { downloadWithToast } from '../../../lib/download/withToast.js';
 import { isEn, t, tr } from '../../../lib/i18n.js';
 import { extOf, kindOf as fkKind } from '../../../lib/fileKinds.js';
 import { buildSequence, rectOf } from '../../../lib/fileGrid.js';
@@ -170,6 +171,7 @@ export function createFdView(P) {
   // 云端通道的「另存为」＝浏览器下载（&dl=1 让服务端带上 Content-Disposition）。
   function doDownload(it) {
     const href = cloudFileUrl(it.rel, { dl: true, ws: P.wsRoot });
+    if (shellNeedsPageDownload()) { downloadWithToast({ url: href, name: it.name }); return; }
     const a = document.createElement('a');
     a.href = href; a.download = it.name; document.body.appendChild(a); a.click(); a.remove();
   }

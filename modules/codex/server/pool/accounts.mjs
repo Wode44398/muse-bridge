@@ -3,7 +3,7 @@
 // 本机账号 local（home = CODEX_HOME 或 ~/.codex，与 Codex 桌面版共用）恒在：不能删、不能登出（会把桌面版登出），只能停用 / 取消共享。
 // 停用（disabled）与冻结（freeze: { at, until }，口径见核心 runtime/pool-freeze.mjs）的区别：停用是这个号整个不用了，
 // 钉在它上面的会话也打不开；冻结是暂时让它歇着——不开新会话、选号与撞线换号都不选它，钉在它上面的会话下一轮先迁到别的号再跑，
-// 到点自动解冻。当前号恒不冻结（选号关着时新会话直接用当前号）。
+// 到点自动解冻。删掉的号同冻结：钉在它上面的会话下一轮先迁走。当前号恒不冻结（选号关着时新会话直接用当前号）。
 
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -51,6 +51,7 @@ function normalize(raw) {
       });
     }
     if (typeof raw.activeId === 'string') reg.activeId = raw.activeId;
+    if (Number(raw.pickedAt) > 0) reg.pickedAt = Number(raw.pickedAt);
     if (raw.router && typeof raw.router === 'object') {
       reg.router.enabled = raw.router.enabled === true;
       reg.router.strategy = STRATEGIES.includes(raw.router.strategy) ? raw.router.strategy : 'smart';
@@ -75,7 +76,8 @@ let broken = false;
 function load() {
   if (!cache) {
     const r = readGuarded(registryFile);
-    broken = r.broken;
+    // 是合法 JSON、却没有账号表的（被别的程序写坏）同样算读不出来：当成空表的话，每个号都像删了
+    broken = r.broken || (!!r.data && !Array.isArray(r.data.accounts));
     cache = normalize(r.data);
   }
   return cache;
@@ -100,6 +102,8 @@ export function onRegistryChange(fn) { listeners.add(fn); return () => listeners
 export function listAccounts() { return load().accounts.map((a) => ({ ...a })); }
 export function getAccount(id) { const a = load().accounts.find((x) => x.id === id); return a ? { ...a } : null; }
 export function activeAccountId() { return load().activeId; }
+/** 用户最近一次亲手选当前号的时刻（冻结、删号、「用满再换」引起的不算）；没选过 = 0。 */
+export function activePickedAt() { return load().pickedAt || 0; }
 export function routerSettings() { return { ...load().router }; }
 export function poolSettings() { return { ...load().settings }; }
 
@@ -116,6 +120,11 @@ export function newAccountId() {
 export function adminLabel(a) {
   if (a.label === PLACEHOLDER_LABEL && a.email) return [a.email, a.workspaceName].filter(Boolean).join(' · ');
   return a.label || a.id;
+}
+
+/** 两份登录是不是同一个 ChatGPT 账号（本机登录的那份常和池里的某个号相同）：额度是同一份。同一工作区里的不同成员不算，邮箱没读到的也不当成同一个。 */
+export function sameLogin(a, b) {
+  return !!a?.chatgptAccountId && a.chatgptAccountId === b?.chatgptAccountId && !!a.email && a.email.toLowerCase() === b.email?.toLowerCase();
 }
 
 /** 新增或整条更新（登录成功后补全信息用）。 */
@@ -170,12 +179,14 @@ export function removeAccount(id) {
   return true;
 }
 
-export function setActive(id) {
+/** byHand：用户亲手切的——之前建的会话下一条消息也跟过来（agents/codex/switch.mjs）。 */
+export function setActive(id, { byHand = false } = {}) {
   const reg = load();
   if (!reg.accounts.some((a) => a.id === id)) return false;
   if (isFrozen(reg.accounts.find((a) => a.id === id))) return false;
-  if (reg.activeId === id) return true;
+  if (reg.activeId === id && !byHand) return true;
   reg.activeId = id;
+  if (byHand) reg.pickedAt = Date.now();
   save('active');
   return true;
 }

@@ -9,21 +9,33 @@ import { internalRequest, routeError } from '../internal.mjs';
 import { findGenBySession, getLiveGens } from '../../runtime/gen.mjs';
 import { sessionQuestions } from '../../runtime/questions.mjs';
 import { listQueue } from '../../runtime/claude-queue.mjs';
-import { interruptedRun, INTERRUPT_NOTE } from '../../runtime/inflight.mjs';
+import { interruptedRun, INTERRUPT_NOTE, UNDELIVERED_NOTE } from '../../runtime/inflight.mjs';
 import { PERMISSION_MODES } from '../../config/claude-settings.mjs';
 import { moduleAgentOps } from '../../modules/registry.mjs';
 import { sessionCaller, isSelf, sendFromSession, beginOpen, attachOpen, finishOpen, failOpen } from './chat-collab.mjs';
 import { calledFromSession, unboundSendMode } from '../caller-origin.mjs';
 import { neutralizeExternal } from '../../runtime/session-family/envelopes.mjs';
 import { configureSession, stopSession, manageSession, describeText, configureText, manageText } from '../../runtime/session-family/manage.mjs';
+import { inFamily } from '../../runtime/session-family/gone.mjs';
 import { getDriver, labelOf } from '../../collab/drivers.mjs';
-import { pendingOf, answerCard } from '../../runtime/claude-pending.mjs';
+import { pendingOf, answerCard, userOnlyPending } from '../../runtime/claude-pending.mjs';
+import { backgroundIgnored, backgroundOn, backgroundResult } from '../../runtime/background-session.mjs';
+import { USER_ONLY_WAITING, userOnlyNote } from '../../runtime/user-only.mjs';
 import { confirmInSession } from '../../runtime/confirm-card.mjs';
 import { BRIDGE_CALL_TOOL } from './chat-collab.mjs';
 
 defineGroup('projects', '项目', 'Claude 的项目（每个项目一个工作目录）。');
 defineGroup('sessions', '会话', 'Claude 会话的列表、搜索与读取。');
 defineGroup('chat', '对话', '给 Claude 发消息、等结果、停止、回答它的提问与工具审批。');
+
+const BACKGROUND_AGENTS = new Set(['claude', 'agy']);
+/** 没有后台会话的 agent 当场报错，不能悄悄开成普通会话 */
+function checkBackground(args) {
+  const agent = args.agent || 'claude';
+  if (args.background === true && !BACKGROUND_AGENTS.has(agent)) {
+    throw new OpError('bad_args', `${labelOf(agent)} 暂不支持后台会话（background），目前 Claude 与 Antigravity（agent:"agy"）支持`, { hint: '去掉 background，或改用 Claude / agent:"agy"' });
+  }
+}
 
 const SID_RE = /^[0-9a-fA-F-]{8,}$/;
 const TERMINAL = new Set(['done', 'error', 'interrupted']);
@@ -83,14 +95,18 @@ export function turnResult(ctx, sid, g) {
       ...(done.isError ? { error: String(done.result || '这一轮出错了') } : {}),
       ...(Array.isArray(done.attachments) && done.attachments.length ? { files: done.attachments.map((a) => a.path || a.file || a.name).filter(Boolean) } : {}),
       ...(typeof done.cost === 'number' ? { costUsd: done.cost } : {}),
-      ...(bgHold && !g.done ? { background: true, note: '回答已出，但还有后台任务在跑；之后可能再出一轮' } : {}),
+      ...(bgHold && !g.done ? { background: true, backgroundStillRunning: true, note: '回答已出，但还有后台任务在跑；之后可能再出一轮' } : {}),
     };
   }
   if (err) return { sessionId: sid, status: 'error', error: [err.title, err.message].filter(Boolean).join('：') || '发生错误', ...(err.kind ? { errorKind: err.kind } : {}) };
   if (interrupted || g.done) return { sessionId: sid, status: 'stopped', partial: partialText(evs) };
   const pending = pendingOf(ctx, sid);
   if (pending.length) return { sessionId: sid, status: 'needs_input', pending, partial: partialText(evs), next: '用 chat.answer 回答，再 chat.wait 等结果' };
-  return { sessionId: sid, status: 'running', startedAt: g.startedAt || 0, partial: partialText(evs), next: '稍后 chat.wait 继续等' };
+  const own = userOnlyPending(ctx, sid);
+  return {
+    sessionId: sid, status: 'running', startedAt: g.startedAt || 0, partial: partialText(evs),
+    ...(own ? { userOnlyPending: true } : {}), next: own ? `${USER_ONLY_WAITING}用户答完后再用 chat.wait 继续等` : '稍后 chat.wait 继续等',
+  };
 }
 
 // 等这个会话当前这一轮：完成 / 出错 / 停了 / 要人回答 / 到点，先到先回。
@@ -119,17 +135,19 @@ async function lastReply(ctx, env, sid) {
   const reply = last ? messageText(last) : '';
   // 上一轮被服务进程中途退出掐断（inflight.mjs 在 transcript 末尾留了「这一轮没跑完」）：别当成正常结束
   const it = interruptedRun(ctx.key, sid);
-  if (it || reply.startsWith(INTERRUPT_PREFIX)) {
+  const tail = reply.slice(reply.lastIndexOf('\n') + 1);   // 留痕自成一段、排在最后，前面可能还有这一轮（或上一轮）的正文
+  if (it || tail.startsWith(INTERRUPT_PREFIX)) {
     const resuming = !!(it && it.resuming);
+    const undelivered = it ? !!it.undelivered : tail === UNDELIVERED_NOTE;
     return {
-      sessionId: sid, status: 'interrupted', reply, ...(resuming ? { autoResume: true } : {}),
-      note: resuming ? 'bridge 服务刚才意外重启打断了这一轮；服务端马上会自动让 Claude 从中断处接着做' : 'bridge 服务中途退出打断了这一轮，没有排上自动继续',
-      next: resuming ? '过十几秒再 chat.wait' : '要接着做就 chat.send 在这个会话里发一句「继续」',
+      sessionId: sid, status: 'interrupted', reply, ...(resuming ? { autoResume: true } : {}), ...(undelivered ? { undelivered } : {}),
+      note: resuming ? 'bridge 服务刚才意外重启打断了这一轮；服务端马上会自动让 Claude 从中断处接着做' : undelivered ? 'bridge 服务在这一轮的启动准备阶段退出，最后一条消息没有送达 Claude' : 'bridge 服务中途退出打断了这一轮，没有排上自动继续',
+      next: resuming ? '过十几秒再 chat.wait' : undelivered ? '用 chat.send 把原来那条消息重新发送一次（发「继续」没有用，Claude 没收到它）' : '要接着做就 chat.send 在这个会话里发一句「继续」',
     };
   }
   return { sessionId: sid, status: 'idle', reply, note: '这个会话现在没有在跑的轮；reply 是最后一条回答' };
 }
-// transcript 里「被中断」那条合成消息的开头（两种说法共用这一截）
+// transcript 里「被中断」那条合成消息的开头（几种说法共用这一截）
 const INTERRUPT_PREFIX = INTERRUPT_NOTE.slice(0, 9);
 
 function messageText(m) {
@@ -178,21 +196,28 @@ defineOp({
 defineOp({
   name: 'sessions.list', title: '列出 Claude 会话',
   desc: '按最近活动倒序。可按项目筛、看已归档的。返回里 running=正在跑、pending=在等人回答。要翻下一页把上次返回的 cursor 传回来。'
-    + 'agent:"agy" 列 Antigravity 的对话：project 填 Antigravity 的项目 id 或文件夹绝对路径，archived=true 看已隐藏的，返回多带 cwd、favorite。',
+    + 'agent:"agy" 列 Antigravity 的对话：project 填 Antigravity 的项目 id 或文件夹绝对路径，archived=true 看已隐藏的，返回多带 cwd、favorite。'
+    + '后台会话（chat.send 带 background 开的，Claude 与 Antigravity 都有）默认不列，返回里给 backgroundCount；background=true 只看后台会话。用户在设置 › 协作里关闭了后台会话时，它们按普通会话列出，background=true 是空的。',
   need: ['agent:claude'], needFor: needAgent,
   params: {
     agent: AGENT_PARAM,
     project: { type: 'string', desc: '只看这个项目（projects.list 的 id；临时对话用 @quick）' },
     archived: { type: 'boolean', default: false, desc: 'true = 只看已归档的' },
+    background: { type: 'boolean', desc: 'true = 只看后台会话（Claude 与 agent:"agy"）' },
     limit: { type: 'integer', min: 1, max: 200, default: 30, desc: '每页条数' },
     cursor: { type: 'string', desc: '上一页返回的 cursor' },
   },
   handler: async (ctx, args, env) => {
+    checkBackground(args);
     if (otherAgent(args)) return viaAgent(ctx, args, env, 'list');
     const q = new URLSearchParams({ limit: String(args.limit) });
     if (args.project) q.set('project', args.project);
+    // 后台那份按位置翻页，平时按时间
+    const only = args.background && !args.archived;
+    const offset = Math.max(0, Number.parseInt(args.cursor, 10) || 0);
     if (args.archived) q.set('view', 'archived');
-    if (args.cursor) q.set('before', args.cursor);
+    if (only) { q.set('background', '1'); if (offset) q.set('offset', String(offset)); }
+    else if (args.cursor) q.set('before', args.cursor);
     const r = await internalRequest(env.identity, 'GET', '/api/sessions?' + q);
     if (r.status !== 200 || !r.json) throw new OpError('failed', routeError(r));
     const j = r.json;
@@ -201,10 +226,12 @@ defineOp({
     const sessions = (j.sessions || []).map((s) => ({
       id: s.id, title: s.title || '', updatedAt: Math.round(s.mtime || 0), project: s.projectId || '',
       ...(running.has(s.id) ? { running: true } : {}), ...(pending.has(s.id) || s.pending ? { pending: true } : {}),
-      ...(s.archived ? { archived: true } : {}), ...(ORIGIN[s.origin] ? { startedFrom: ORIGIN[s.origin] } : {}),
+      ...(s.archived ? { archived: true } : {}), ...(s.background ? { background: true } : {}), ...(ORIGIN[s.origin] ? { startedFrom: ORIGIN[s.origin] } : {}),
       ...(s.parentId ? { parent: s.parentId } : {}),
     }));
-    return { sessions, ...(j.more ? { more: true, cursor: String(j.cursor ?? (sessions.length ? sessions[sessions.length - 1].updatedAt : '')) } : {}) };
+    const count = j.backgroundCount ? { backgroundCount: j.backgroundCount } : {};
+    if (only) return { sessions, ...(j.more ? { more: true, cursor: String(offset + args.limit) } : {}), ...count };
+    return { sessions, ...count, ...(j.more ? { more: true, cursor: String(j.cursor ?? (sessions.length ? sessions[sessions.length - 1].updatedAt : '')) } : {}) };
   },
 });
 
@@ -275,6 +302,8 @@ defineOp({
     '这一轮会出现在用户的界面上（会话列表、直播），和用户自己发的一样。',
     'agent:"agy" 发给 Antigravity：project 填 Antigravity 的项目 id 或文件夹绝对路径（只对新对话），model / effort 用 Antigravity 的模型名与思考档位；',
     '会话正在跑时 whenBusy 三种都支持：steer 插进这一轮（它做完手头这一步就读到；这一轮还没到能收消息的那一步时改成排队，返回 status=queued）；ultracode / permissionMode / worktree 不适用。',
+    'background=true 把新会话开成后台会话（Claude 与 agent:"agy" 支持）：不进用户的会话列表（在侧栏「后台」分组里），完成和出错都不发通知，停在审批或提问上时照常通知；它用会话工具派出的 Claude、Antigravity 会话也在后台，再用 chat.send 新开的要自己写 background；',
+    '用户自己在里面发过消息就转为普通会话。带 sessionId 续聊时不起作用，返回 background:false 和一句 note；用户在设置 › 协作里关闭了后台会话时也一样，照常执行，开成普通会话。',
     '从 bridge 里的某个会话调（mcp__bridge__call、别家 agent 的工具中枢）、发给的不是自己时：这次往来记成一次会话间的调用（返回多一个 callId，collab.calls 能查），',
     '对方收到的消息带来源信封（看得出是哪个会话发的），对方这一轮收尾时你会收到回执，不用轮询；wait 时限内拿到了最终结果的不再回执。',
     '这时带 sessionId 的发消息不收 model / effort / ultracode / permissionMode / worktree（对方用它自己的设置；要改对方的模型 / 推理强度用 chat.configure），附件以路径附在消息末尾。会话之间优先用会话工具（mcp__sessions__*）。',
@@ -293,24 +322,27 @@ defineOp({
     permissionMode: { type: 'string', enum: [...PERMISSION_MODES], desc: '只对新会话生效。成员只能用 default / acceptEdits / plan' },
     attachments: { type: 'array', desc: '附件：服务器上的绝对路径（先用 files.write 写进工作空间，或用工作空间里已有的文件）' },
     worktree: { type: 'boolean', desc: '新会话先切一个 git worktree 再干活（项目得是 git 仓库）' },
+    background: { type: 'boolean', desc: '开成后台会话，只对新会话生效，Claude 与 agent:"agy" 支持' },
     whenBusy: { type: 'string', enum: ['queue', 'steer', 'replace'], default: 'queue', desc: '会话正在跑时的处理' },
     wait: { type: 'integer', min: 0, max: 600, default: 0, desc: '最多等几秒拿结果；0 = 发出就返回' },
   },
-  returns: '{ sessionId, status: running|done|needs_input|error|queued|steered, reply?, pending?, partial?, next?, callId?（从会话里调时）}',
+  returns: '{ sessionId, status: running|done|needs_input|error|queued|steered, reply?, pending?, partial?, next?, background?（传了 background 时：这个会话是不是后台会话）, backgroundStillRunning?（回答已出、后台任务还在跑）, callId?（从会话里调时）}',
   example: { message: '把工作空间里的 README.md 总结成三句话', wait: 120 },
   handler: async (ctx, args, env) => {
+    checkBackground(args);
     // 从某个会话里调、发给别的会话：走会话协作内核（chat-collab.mjs）。外部调用（没有会话）照旧
     const caller = sessionCaller(ctx, env);
     const toAgent = args.agent || 'claude';
     // Antigravity 单次工具调用最多 180 秒：从它的会话里调时 wait 按 170 秒封顶（没等到的照样有回执）
     if (caller && caller.agent === 'agy' && args.wait > 170) args = { ...args, wait: 170 };
     if (caller && args.sessionId && !isSelf(caller, toAgent, String(args.sessionId))) {
-      return sendFromSession(ctx, args, env, caller, {
+      const sent = await sendFromSession(ctx, args, env, caller, {
         turnResult, pendingOf,
         stopFallback: (agent, sessionId) => (agent === 'claude'
           ? internalRequest(env.identity, 'POST', '/api/stop', { sessionId })
           : stopSession(ctx, agent, sessionId)),
       });
+      return args.background === true ? backgroundIgnored(sent) : sent;
     }
     // 认不出是哪个会话（12-06 审查第 7 条，见 caller-origin.mjs unboundSendMode）：Claude 会话里调却拿不到会话 id → 拒；
     // 外部 HTTP / 插件 → 照发，但剥掉转发前缀、改写内核专用标签（不含这些的消息逐字不变）；其余照原样
@@ -333,6 +365,11 @@ defineOp({
 
 // 原来的 chat.send（Claude）：open = 从会话里新开时 beginOpen 给的（消息换成套了信封的那份，拿到会话 id 就挂调用号）
 async function sendClaude(ctx, args, env, open = null) {
+    const allowed = backgroundOn(ctx);
+    const res = await startClaude(ctx, args, env, open);
+    return args.background === true ? backgroundResult(res, { sessionId: args.sessionId, allowed }) : res;
+}
+async function startClaude(ctx, args, env, open) {
     const sid = args.sessionId ? needSid(args.sessionId) : undefined;
     const body = { message: open ? open.message : args.message, agent: 'claude' };
     if (sid) body.sessionId = sid;
@@ -343,6 +380,7 @@ async function sendClaude(ctx, args, env, open = null) {
     if (args.permissionMode && !sid) body.permissionMode = args.permissionMode;
     if (Array.isArray(args.attachments) && args.attachments.length) body.attachments = args.attachments.map(String).slice(0, 20);
     if (args.worktree && !sid) body.worktree = true;
+    if (args.background === true && !sid) body.background = true;
     // 别的 agent（agy / dimensio / codex）经 bridge 操作发来的：标上来源（routes/chat.mjs 的 viaAgentFor 只认进程内请求）
     if (env.instance && ['agy', 'dimensio', 'codex'].includes(env.instance)) body.viaAgent = env.instance;
     // bridge 里的会话经 mcp__bridge__call 发来的（包括给自己插话）：不是真人，chat 路由据此不记「用户插手」（routes/chat.mjs viaSessionFor）
@@ -398,7 +436,7 @@ defineOp({
   name: 'chat.wait', title: '等一个会话的结果',
   desc: '等这个会话当前这一轮：完成（done，带 reply）、出错（error）、被停（stopped）、要人回答（needs_input，带 pending）或到点（running，带目前的 partial），先到先回。'
     + '会话没在跑时返回最后一条回答（status=idle）；上一轮被 bridge 服务中途退出（崩溃、重启）打断时 status=interrupted——'
-    + '排上了「自动恢复中断的对话」（autoResume=true）就在 timeout 内等它自动开跑再接着等，没排上的要接着做就 chat.send 发一句「继续」。'
+    + '排上了「自动恢复中断的对话」（autoResume=true）就在 timeout 内等它自动开跑再接着等，没排上的要接着做就 chat.send 发一句「继续」；undelivered=true 表示最后一条消息没有送达 Claude，要重新发送原文。'
     + 'agent:"agy" 等 Antigravity 的对话（语义相同，没有 interrupted）。',
   slow: true, need: ['agent:claude'], needFor: needAgent,
   params: {
@@ -448,7 +486,8 @@ function consentFor(ctx, env) {
   if (caller.agent === 'claude') return { confirm: (question, detail) => confirmInSession(ctx, caller.gen, { question, detail, toolUseId: env.toolUseId || '', toolName: BRIDGE_CALL_TOOL, userOnly: true }), who: 'Claude' };
   return { confirm: async () => false, who: labelOf(caller.agent), viaTools: true };
 }
-const CODE_OF = { unsupported: 'unavailable', bad_args: 'bad_args', not_found: 'not_found', forbidden: 'forbidden' };
+// 只能用户本人答的卡：各家回 user_only（dimensio 是 refused），对外同 chat.answer 一样归到 forbidden；落进 failed 会让助手当成临时失败重试
+const CODE_OF = { unsupported: 'unavailable', bad_args: 'bad_args', not_found: 'not_found', forbidden: 'forbidden', user_only: 'forbidden', refused: 'forbidden' };
 function failOf(r, consent) {
   const reason = r.code === 'declined' && consent.viaTools ? `${r.reason.replace(/。?$/, '。')}从 ${consent.who} 会话里做这一步请改用会话工具 configure_session / manage_session（会先问用户）。`
     : r.code === 'declined' && consent.unbound ? `${r.reason.replace(/。?$/, '。')}这次调用认不出是哪个会话发的，没法问用户；请改用会话工具 configure_session / manage_session。`
@@ -525,7 +564,7 @@ defineOp({
   name: 'sessions.manage', title: '管一个会话（看能改什么、改名、归档、删除、压缩、回退、替它答卡…）',
   desc: [
     'action 不填 = info：这个会话的状态、能改的设置（现值与可选值，改用 chat.configure）、能做的操作、在等人回答的卡、其余操作去哪调。',
-    '其余 action：rename（title）、archive / unarchive、delete（撤不回，要用户点头）、compact（压缩上下文，只在空闲时）、fork（分叉出新会话，turns = 往回几轮）、',
+    '其余 action：rename（title）、archive / unarchive（Antigravity 的归档就是在列表里隐藏）、delete（撤不回，要用户点头）、compact（压缩上下文，只在空闲时）、fork（分叉出新会话，turns = 往回几轮）、',
     'rewind（对话往回退 turns 轮，文件不动）、answer（替它答在等的卡：id，decision 如 once / always / deny，或 answers；同用户本人在卡上点）。',
     '各家支持的不一样（Antigravity 没有 compact / fork / rewind，Claude 没有 fork），info 列得出来。agent 填会话是哪一家的（不填 = Claude）。',
     '在 bridge 的会话里用会话工具 manage_session 更顺手（按 name 找相关会话）。',
@@ -547,10 +586,11 @@ defineOp({
   handler: async (ctx, args, env) => {
     const agent = args.agent || 'claude';
     const sid = needAnySid(args.sessionId);
-    await mustExist(ctx, agent, sid);
-    const consent = consentFor(ctx, env);
     const { agent: _a, sessionId: _s, action, ...rest } = args;
     const name = String(action || 'info').trim() || 'info';
+    // 已经查不到、还留在自己会话树里的要能用 delete 移出去：在不在由 manageSession 再查
+    if (!(name === 'delete' && inFamily(ctx, sid, agent))) await mustExist(ctx, agent, sid);
+    const consent = consentFor(ctx, env);
     const r = await manageSession(ctx, agent, sid, name, rest, consent);
     if (!r.ok) throw failOf(r, consent);
     if (name === 'info') {
@@ -564,13 +604,14 @@ defineOp({
 defineOp({
   name: 'chat.pending', title: '列出在等人回答的提问与审批',
   desc: '不带 sessionId = 你所有会话里在等的；带 = 只看那个会话。每项给出 id、种类（question 提问 / approval 工具审批 / plan 计划审批 / paused 安全暂停）、内容和回答方式。'
-    + 'agent:"agy" 看 Antigravity 的（只有 approval 与 question 两种）。',
+    + 'agent:"agy" 看 Antigravity 的（只有 approval 与 question 两种）。'
+    + '只能用户本人答的卡不列：userOnlySessions 给出停在这种卡上的会话，提醒用户打开它们处理。',
   need: ['agent:claude'], needFor: needAgent,
   params: { agent: AGENT_PARAM, sessionId: { type: 'string', desc: '只看这个会话' } },
   handler: async (ctx, args, env) => {
     if (otherAgent(args)) return viaAgent(ctx, args, env, 'pending');
     const sids = args.sessionId ? [needSid(args.sessionId)] : [...sessionQuestions.keysFor(ctx.key)];
-    return { pending: sids.flatMap((sid) => pendingOf(ctx, sid)) };
+    return { pending: sids.flatMap((sid) => pendingOf(ctx, sid)), ...userOnlyNote(sids.filter((sid) => userOnlyPending(ctx, sid))) };
   },
 });
 
@@ -582,7 +623,7 @@ defineOp({
     '工具审批（approval）：decision = once（这次允许）/ always（以后同类都允许）/ auto（允许并切自动模式）/ deny（拒绝，可带 feedback 说明原因）。',
     '计划审批（plan）：decision = accept（可带 mode 指定之后的权限模式）/ reject / revise（带 feedback）。',
     '安全暂停（paused）：choice = retry_fallback / edit_prompt。cancel=true 表示不作答。',
-    '用户的界面上同一张卡会同步消失。工具审批放行的是真操作，替用户批之前想清楚。',
+    '用户的界面上同一张卡会同步消失。工具审批放行的是真操作，替用户批之前想清楚。标了只能用户本人答的卡不会列出，也无法代答。',
     'agent:"agy" 回答 Antigravity 的：审批 decision = once / always（都是只允许这一次）/ deny；提问用 answers 或 cancel。',
   ].join(''),
   access: 'write', need: ['agent:claude'], needFor: needAgent,
@@ -600,7 +641,7 @@ defineOp({
     // 会话里调和用户本人一样能答（含开着「先问我」的协作空间里的卡；那个开关会话里也能改）
     if (otherAgent(args)) return viaAgent(ctx, args, env, 'answer');
     const r = await answerCard(ctx, args, { identity: env.identity });
-    if (!r.ok) throw new OpError(r.code === 'not_found' ? 'not_found' : r.code === 'forbidden' ? 'forbidden' : r.code === 'bad_args' ? 'bad_args' : 'failed', r.reason, r.code === 'not_found' ? { hint: '用 chat.pending 看现在还在等的' } : undefined);
+    if (!r.ok) throw new OpError(r.code === 'not_found' ? 'not_found' : r.code === 'forbidden' || r.code === 'user_only' ? 'forbidden' : r.code === 'bad_args' ? 'bad_args' : 'failed', r.reason, r.code === 'not_found' ? { hint: '用 chat.pending 看现在还在等的' } : undefined);
     return { answered: true, id: args.id, next: '用 chat.wait 等这一轮接着跑完' };
   },
 });

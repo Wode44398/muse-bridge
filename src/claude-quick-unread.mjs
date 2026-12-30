@@ -4,6 +4,7 @@
 // 只管临时对话：项目里的会话本来就按最近活动全列着，不需要它。
 
 import { inQuickRoots } from './claude-quick.mjs';
+import { inBackground } from './runtime/background-session.mjs';
 import { busPublish } from './runtime/bus.mjs';
 import { noticeSuppressed, turnOutcome } from './runtime/notices.mjs';
 import { clearUnread, getActivity, markUnread } from './runtime/session-activity.mjs';
@@ -15,6 +16,7 @@ import { clearUnread, getActivity, markUnread } from './runtime/session-activity
 export function noteQuickOutcome(ctx, gen) {
   if (!ctx || ctx.snap || !ctx.cwd || !gen || !gen.sessionId || !inQuickRoots(ctx, ctx.cwd)) return null;
   const id = gen.sessionId;
+  if (inBackground(ctx, id)) return null;   // 后台的不进临时对话区，没有地方看未读
   if (gen.quickNoted) return getActivity(ctx).unread[id] || 0;
   const { kind } = turnOutcome(gen);
   // 替用户发的空闲压缩没人在等，保持原样

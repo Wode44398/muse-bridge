@@ -6,6 +6,7 @@
 //
 // Multi-user：作品照旧落在调用者自己的媒体目录（admin → ROOT/media；成员 → 他的 .bridge/media）。
 // 视频 / 音乐这类长任务不随客户端断开而取消——按秒计费，结果必须落盘。
+// 这些接口同步等结果，满了不排队（一直不出响应会被中间的代理掐断），回 429 并说清没受理。
 
 import { settleUsage } from '@bridge/core/runtime/usage-stats.mjs';
 import path from 'node:path';
@@ -17,6 +18,7 @@ import { VEO_MODEL_DEFAULT } from '@bridge/core/config/capabilities.mjs';
 import { requireCtx } from '@bridge/core/runtime/identity.mjs';
 import { ID_RE } from '@bridge/core/jsonfile.mjs';
 import { startJob } from '../jobs.mjs';
+import { errorBody, explain, retryHeaders } from '../jobs/errors.mjs';
 import { registerLocalImageRoutes } from './local-image.mjs';
 
 // 按 id 取文件（GET /api/vertex/media）在核心 media-file.mjs；这里照旧转出 serveMediaFile。
@@ -30,13 +32,13 @@ const uploadInput = (role, p, ctx) => ({ role, upload: path.relative(path.resolv
 const pickModel = (v) => String(v ?? '').trim();
 
 const textErr = (res, code, msg) => { res.writeHead(code, { 'Content-Type': 'text/plain' }); res.end(msg); };
-const jsonOut = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+const jsonOut = (res, code, obj, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(obj)); };
 async function parse(req, res) {
   try { return JSON.parse(await readBody(req)); } catch { textErr(res, 400, 'bad json'); return null; }
 }
-// startJob 抛的错：没权限 / 额度用完照旧 403 / 429 JSON；其余交给各接口按旧形状报
+// startJob 抛的错：没权限 / 没受理的回 403 / 429 / 503 JSON；其余交给各接口按旧形状报
 function gateError(res, e) {
-  if (e && (e.status === 403 || e.status === 429)) { jsonOut(res, e.status, { error: e.message, ...(e.title ? { title: e.title } : {}) }); return true; }
+  if (e && (e.status === 403 || e.accepted === false)) { jsonOut(res, e.status, errorBody(e, explain(e, { queueHint: true })), retryHeaders(e)); return true; }
   return false;
 }
 
@@ -50,7 +52,7 @@ async function syncJob(req, res, identify, build, shape) {
   let started;
   try {
     started = startJob(ctx, b.job, {
-      source: 'legacy', ...(b.opts || {}),
+      source: 'legacy', queue: false, ...(b.opts || {}),
       ...(stream ? { onEvent: (ev) => { if (ev.detail && res.headersSent && !res.writableEnded) sseWrite(res, { type: 'progress', ...ev.detail }); } } : {}),
     });
   } catch (e) {
@@ -81,7 +83,7 @@ async function sseJob(req, res, identify, build, doneType, failText) {
   let started;
   try {
     started = startJob(ctx, b.job, {
-      source: 'legacy', presetIds: [assetId],
+      source: 'legacy', queue: false, presetIds: [assetId],
       onEvent: (ev) => { if (ev.state === 'running' && res.headersSent && !res.writableEnded) sseWrite(res, { type: 'progress', elapsed: ev.elapsed || 0 }); },
     });
   } catch (e) {

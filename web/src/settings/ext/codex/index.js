@@ -4,4 +4,6 @@ import pool from './pool.svelte.js';
 import memory from './memory.svelte.js';
 import desktop from './desktop.svelte.js';
 import local from './local.svelte.js';
-export default [settings, pool, memory, desktop, local];
+import prompt from './prompt.svelte.js';
+import dispatch from './dispatch.svelte.js';
+export default [settings, pool, memory, desktop, local, prompt, dispatch];

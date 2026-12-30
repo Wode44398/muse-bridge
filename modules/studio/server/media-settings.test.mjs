@@ -147,3 +147,21 @@ test('Claude 的工具：关掉 Claude 或四种全关就不给媒体 MCP，提�
   assert.deepEqual(r.noKinds, { mcp: false, nudge: false });
   assert.deepEqual(r.one, { mcp: true, nudge: true });
 });
+
+test('并发与排队：默认总上限 8、种类不单独限制、不排队；只收范围内的整数，成员改不了', () => {
+  const RT = pathToFileURL(path.join(ROOT, 'src', 'runtime', 'studio-settings.mjs')).href;
+  const { r, cfg } = run(`
+    const v = await import(${JSON.stringify(RT)});
+    const pick = () => { const x = v.getStudioHostSettings(); return [x.maxActive, x.memberMaxActive, x.maxImage, x.maxVideo, x.maxSpeech, x.maxMusic, x.maxQueued]; };
+    const before = pick();
+    const bad = [0, 65, 1.5, '10', true, -1].map((x) => v.setStudioHostSettings({ maxActive: x }));
+    const ok = v.setStudioHostSettings({ maxActive: 30, maxImage: 10, maxVideo: 20, maxQueued: 5 }).ok;
+    const mine = v.setStudioMineSettings('admin', { maxActive: 3 });
+    console.log('@@' + JSON.stringify({ before, bad, ok, mine, after: pick() }));`);
+  assert.deepEqual(r.before, [8, 8, 0, 0, 0, 0, 0]);
+  assert.ok(r.bad.every((x) => x.ok === false && x.error === '管理员并发上限：应为 1–64 之间的整数'), JSON.stringify(r.bad));
+  assert.equal(r.ok, true);
+  assert.equal(r.mine.ok, false);
+  assert.deepEqual(r.after, [30, 8, 10, 20, 0, 0, 5]);
+  assert.deepEqual(cfg.studioHost, { maxActive: 30, maxImage: 10, maxVideo: 20, maxQueued: 5 });
+});

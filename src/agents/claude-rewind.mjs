@@ -15,10 +15,12 @@
 //  · rewindFiles 是控制通道请求，要趁 query 存活时调；break for-await 会自动触发
 //    iterator.return() 把通道关掉——这里用后台 drain + 轮询 init。
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { ROOT } from '../config/index.mjs';
 import { claudeEngineEnv, CLI_COMPAT_ENV } from '../runtime/claude-account.mjs';
+import { lineObj, readJsonlLines } from '../runtime/session-jsonl.mjs';
 import { boxedClaudeOptions, readyBox } from '../runtime/member-box.mjs';
 import { claudeCliOptions, cliCompatArgs } from '../runtime/claude-cli.mjs';   // Claude Code 可执行文件在哪（SDK 自带的不传）
 import { PEER_OFF_ENV, PEER_OFF_SETTINGS } from '../runtime/session-peers.mjs';   // 这个临时 CLI 不进跨会话通道
@@ -34,43 +36,59 @@ export function pendingRewindAnchor(sessionId) { return (sessionId && pending.ge
 export function setPendingRewind(sessionId, anchor) { if (sessionId && anchor) { pending.set(sessionId, anchor); persist(); } }
 export function clearPendingRewind(sessionId) { if (pending.delete(sessionId)) persist(); }
 
+const ASSISTANT = Buffer.from('"assistant"');
+
 // 扫 transcript：确认目标 uuid 是一条真实用户消息，并算出对话回滚锚点
 // （它前面最后一条 assistant 的 uuid；目标是首条消息时为 null——对话没有更早处可回）。
-export function findRewindAnchors(file, userUuid) {
-  let found = false, convAnchor = null, lastAsst = null;
-  let text = '';
-  try { text = readFileSync(file, 'utf8'); } catch { return null; }
-  for (const line of text.split('\n')) {
-    let o; try { o = JSON.parse(line); } catch { continue; }
-    if (!o || !o.uuid || o.isSidechain) continue;
-    if (o.uuid === userUuid) {
-      if (o.type !== 'user' || o.isMeta) return null;
-      found = true; convAnchor = lastAsst;
-    }
-    if (o.type === 'assistant') lastAsst = o.uuid;
-  }
-  return found ? { convAnchor } : null;
+// 只解析 assistant 行和提到目标 uuid 的行；一个 uuid 出现多次时以最后一次为准，所以要读到底。
+export async function findRewindAnchors(file, userUuid) {
+  if (!userUuid) return null;
+  const target = Buffer.from(String(userUuid));
+  let found = false, convAnchor = null, lastAsst = null, bad = false;
+  try {
+    await readJsonlLines(file, 0, (await stat(file)).size, (line) => {
+      if (bad || !(line.includes(ASSISTANT) || line.includes(target))) return;
+      const o = lineObj(line);
+      if (!o || !o.uuid || o.isSidechain) return;
+      if (o.uuid === userUuid) {
+        if (o.type !== 'user' || o.isMeta) { bad = true; return; }
+        found = true; convAnchor = lastAsst;
+      }
+      if (o.type === 'assistant') lastAsst = o.uuid;
+    });
+  } catch { return null; }
+  return found && !bad ? { convAnchor } : null;
 }
 
 // 号池换号重发用的分叉锚点：沿【目标用户消息的 parentUuid 链】往回找第一条真回答（跳过附件 /
 // system 帧 / 合成的 API 错误消息）。不能按文件顺序取「前一条 assistant」——会话里有过分叉时，
 // 文件里排在前面的可能是废弃分支上的合成错误消息（实测锚到它，重发那轮直接起不来）。
 // 链上先碰到别的用户消息（上一轮也没答出来）就返回 null：不分叉，原样重发。
-export function findRetryAnchor(file, userUuid) {
-  let text = '';
-  try { text = readFileSync(file, 'utf8'); } catch { return null; }
+// 每条只留父子关系与两个判断的结果：整条留着的话，几百 MB 的会话会全部压在内存里。
+export async function findRetryAnchor(file, userUuid) {
   const byId = new Map();
-  for (const line of text.split('\n')) {
-    let o; try { o = JSON.parse(line); } catch { continue; }
-    if (o && o.uuid && !o.isSidechain) byId.set(o.uuid, o);
-  }
+  try {
+    await readJsonlLines(file, 0, (await stat(file)).size, (line) => {
+      const o = lineObj(line);
+      if (!o || !o.uuid || o.isSidechain) return;
+      const m = o.message;
+      byId.set(o.uuid, {
+        parent: o.parentUuid || null,
+        user: o.type === 'user',
+        answer: o.type === 'assistant' && !o.isApiErrorMessage && !(m && m.model === '<synthetic>'),
+        ask: o.type === 'user' && !o.isMeta && !!m && !(Array.isArray(m.content) && m.content.every((b) => b && b.type === 'tool_result')),
+      });
+    });
+  } catch { return null; }
   const target = byId.get(userUuid);
-  if (!target || target.type !== 'user') return null;
-  let cur = target.parentUuid ? byId.get(target.parentUuid) : null;
-  for (let guard = 0; cur && guard < 10_000; guard++) {
-    if (cur.type === 'assistant' && !cur.isApiErrorMessage && !(cur.message && cur.message.model === '<synthetic>')) return cur.uuid;
-    if (cur.type === 'user' && !cur.isMeta && cur.message && !(Array.isArray(cur.message.content) && cur.message.content.every((b) => b && b.type === 'tool_result'))) return null;
-    cur = cur.parentUuid ? byId.get(cur.parentUuid) : null;
+  if (!target || !target.user) return null;
+  let id = target.parent;
+  for (let guard = 0; id && guard < 10_000; guard++) {
+    const cur = byId.get(id);
+    if (!cur) return null;
+    if (cur.answer) return id;
+    if (cur.ask) return null;
+    id = cur.parent;
   }
   return null;
 }

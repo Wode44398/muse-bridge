@@ -296,7 +296,7 @@
       || atts.find((x) => x.name && nt.split('/').pop() === norm(x.name));
     if (hit) {
       if (canOpenFolder(hit)) openAttFolder(hit);
-      else if (hit.kind === 'folder') saveToDisk({ url: hit.downloadUrl, name: hit.name + '.zip' }).catch(() => {});
+      else if (hit.kind === 'folder') saveToDisk({ url: hit.downloadUrl, name: hit.name + '.zip', unsized: true }).catch(() => {});
       else openAtt(hit);
       return true;
     }
@@ -622,7 +622,7 @@
                 {#if canOpenFolder(a)}
                   <button class="att-hit" aria-label={t('在工作空间中打开 {name}', { name: a.name })} onclick={() => openAttFolder(a)}></button>
                 {:else if a.kind === 'folder'}
-                  <a class="att-hit" href={a.downloadUrl} aria-label={a.name} onclick={(e) => interceptSave(e, { url: a.downloadUrl, name: a.name + '.zip' })}></a>
+                  <a class="att-hit" href={a.downloadUrl} aria-label={a.name} onclick={(e) => interceptSave(e, { url: a.downloadUrl, name: a.name + '.zip', unsized: true })}></a>
                 {:else}
                   <button class="att-hit" aria-label={a.name} onclick={(e) => openAtt(a, e.currentTarget)}></button>
                 {/if}
@@ -639,7 +639,7 @@
                   </div>
                 </div>
                 <div class="att-ctrl">
-                  <a class="att-dl" href={a.downloadUrl} aria-label="{dlLabel} {a.name}" onclick={(e) => interceptSave(e, { url: a.downloadUrl, name: a.kind === 'folder' ? a.name + '.zip' : a.name, path: a.kind === 'folder' ? '' : a.path })}><span class="att-dl-bg"></span>{dlLabel}</a>
+                  <a class="att-dl" href={a.downloadUrl} aria-label="{dlLabel} {a.name}" onclick={(e) => interceptSave(e, { url: a.downloadUrl, name: a.kind === 'folder' ? a.name + '.zip' : a.name, path: a.kind === 'folder' ? '' : a.path, unsized: a.kind === 'folder' })}><span class="att-dl-bg"></span>{dlLabel}</a>
                 </div>
               </div>
             {/each}

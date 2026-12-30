@@ -9,8 +9,10 @@
   import { clamp, lerp, reduced } from '../lib/palette/drive.js';
   import { t, tr } from '../lib/i18n.js';
   import { env, meter } from './notice/env.svelte.js';
-  import { slab } from './notice/slab.js';
+  import { slab, cropTo } from './notice/slab.js';
   import { blob, loop, spring } from './notice/blob.js';
+  import { rehearseSlab } from './notice/rehearse.js';
+  import { warmHold } from '../lib/liquid/warm.js';
 
   const PILL_H = 42, R = 21, LINE_H = 18, MAX_LINES = 4, MAX_W = 420, HCAP = MAX_LINES * LINE_H + 24, ICON = 16, ICON_X = 13;
   // 坐标以胶囊底边正中为原点
@@ -81,6 +83,15 @@
   }
   $effect(() => { void env.dark; void env.native; void env.still; untrack(() => { if (refs) { fit(); render(); } }); });
 
+  // 头一枚胶囊的一次性开销提前付掉
+  $effect(() => {
+    void env.dark; void env.native; void env.still;
+    return untrack(() => rehearseSlab('pill', () => [MAX_W, HCAP, R, PILL_H], { left: `calc(50% - ${MAX_W / 2}px)`, bottom: `calc(var(--sab, 0px) + ${96 + PILL_H}px)` }));
+  });
+
+  // 胶囊在屏上时不排练：两块玻璃叠着算，正好卡在人看着的时候
+  $effect(() => { if (mounted) return warmHold(); });
+
   const run = loop((dt) => {
     meter(dt);
     const busy = b.step(dt, 0.6);
@@ -93,7 +104,7 @@
     if (!refs || !mounted) return;
     const q = b.rect(), w = Math.max(2, q.r - q.l), h = Math.max(2, q.b - q.t), sh = b.shape(), [, cy, , hh] = sh.box, d = refs.g.d;
     const box = env.native ? refs.host.getBoundingClientRect() : null;
-    const path = refs.g.draw({ sh, r: Math.min(R, hh), origin: box && { x: box.left, y: box.top }, lift: b.lift.x * 0.75, turn: clamp((b.r.v - b.l.v) / 2400, -1, 1) * 0.4 });
+    const f = refs.g.draw({ sh, r: Math.min(R, hh), origin: box && { x: box.left, y: box.top }, lift: b.lift.x * 0.75, turn: clamp((b.r.v - b.l.v) / 2400, -1, 1) * 0.4 });
     const c = b.j.content(), show = clamp(b.show.x), u = clamp((w - PILL_H) / 60), at = (v) => (Math.round(v * d) / d).toFixed(3) + 'px';
     // 图标：一滴时居中，摊开时坐在左端
     refs.ico.style.transform = `translate3d(${at(q.l + lerp(w / 2 - ICON / 2, ICON_X, u) + c.x)}, ${at(cy - ICON / 2)}, 0) scale(${clamp(h / 30).toFixed(3)})`;
@@ -102,15 +113,14 @@
     if (iconEl) iconEl.style.opacity = b.tick.x < 0.02 ? '0' : '';
     // 字跟着左端走：伸缩途中和图标的距离不变，多出来的从右边裁掉
     const tx = Math.round((q.l + c.x) * d) / d, ty = Math.round((cy - size.h / 2) * d) / d;
-    refs.tx.style.transform = `translate3d(${tx.toFixed(3)}px, ${ty.toFixed(3)}px, 0)`;
-    refs.tx.style.clipPath = path(tx, ty);
+    cropTo(refs.cl, refs.tx, f, tx, ty);
     refs.tx.style.opacity = show.toFixed(3);
     const z = refs.hit.style; z.transform = `translate(${Math.round(q.l)}px, ${Math.round(q.t)}px)`; z.width = Math.round(w) + 'px'; z.height = Math.round(h) + 'px';
   }
 
   function bind(host) {
     const one = (c) => host.querySelector(c), g = slab(one('.g'));
-    refs = { host, g, ico: one('.ico'), tx: one('.tx'), hit: one('.hit') };
+    refs = { host, g, ico: one('.ico'), cl: one('.cl'), tx: one('.tx'), hit: one('.hit') };
     untrack(fit);
     return { destroy() { g.destroy(); refs = null; } };
   }
@@ -157,13 +167,13 @@
       <div class="ico" class:err={shown.kind === 'err'} aria-hidden="true">
         <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="9" cy="9" r="6.8" opacity=".26" />
-          <path bind:this={iconEl} pathLength="100" d={shown.kind === 'err' ? 'M9 5.4v4.3M9 12.6h.01' : 'M5.7 9.2 8 11.5l4.4-4.7'} />
+          <path bind:this={iconEl} pathLength="100" d={shown.kind === 'ok' ? 'M5.7 9.2 8 11.5l4.4-4.7' : 'M9 5.4v4.3M9 12.6h.01'} />
         </svg>
       </div>
-      <div class="tx" class:multi={size.h > PILL_H} style:width="{size.w}px" style:height="{size.h}px">
+      <div class="cl"><div class="tx" class:multi={size.h > PILL_H} style:width="{size.w}px" style:height="{size.h}px">
         <span class="ph"></span><span class="txt">{shown.text}</span>
         {#if shown.action && !closing}<button type="button" class="ask" onclick={runToastAction}>{t('询问 Claude')}</button>{/if}
-      </div>
+      </div></div>
     </div>
   </div>
 {/if}
@@ -179,9 +189,10 @@
 
   .wrap-t { position: fixed; left: 50%; bottom: calc(var(--sab, 0px) + 96px); width: 0; height: 0; z-index: 340; pointer-events: none; color: #1a1a1c; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   .wrap-t.dark { color: #f5f3ee; }
-  .o, .g, .hit, .ico, .tx { position: absolute; left: 0; top: 0; }
+  .o, .g, .hit, .ico, .cl, .tx { position: absolute; left: 0; top: 0; }
   .hit { pointer-events: auto; touch-action: none; border-radius: 21px; -webkit-app-region: no-drag; app-region: no-drag; }
-  .ico, .tx { pointer-events: none; will-change: transform; }
+  .ico, .cl, .tx { pointer-events: none; will-change: transform; }
+  .cl { overflow: hidden; contain: layout size; }
   .ico { width: 16px; height: 16px; }
   .ico.err { color: var(--c-err-ink); }
   .ico svg { display: block; }

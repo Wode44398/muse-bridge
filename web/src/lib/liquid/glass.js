@@ -4,13 +4,15 @@
 // 为什么拆：安卓 WebView 每画一帧都把屏幕上所有 backdrop-filter 整条重算（与哪里在动无关），feImage 位图按像素、
 // 节点按个数计费——精确版一块 Tab 栏 70 个节点≈34ms/帧（真机 SM-S9370 实测，见 memory backdrop-filter 第四条）。
 // 公式出处：design/figma-glass-port（Figma WGSL 原件逆向）与样稿 figma-glass-math.md。
-// 只在 Chromium 内核里有效（backdrop-filter: url(#svg)）；WebKit / Firefox 由调用方走 CSS 退路（LIQUID === false）。
+// 折射只在 Chromium 内核里有（backdrop-filter: url(#svg)）。WebKit / Firefox（FROST）用同一份 kit 图层画磨砂版：
+// 磨砂用内建的 blur()，装饰照画，只是不折射——Material 在这里直接支持，液滴在 frost.js，按下透镜在 bead.js。
 import { NO_SVG_BACKDROP } from '../liquidGlass.js';
 import { clamp } from './core.js';
 
 const UA = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-export const LIQUID = typeof document !== 'undefined' && !NO_SVG_BACKDROP && !/Firefox\//.test(UA)
-  && typeof CSS !== 'undefined' && (CSS.supports?.('backdrop-filter', 'blur(1px)') || CSS.supports?.('-webkit-backdrop-filter', 'blur(1px)'));
+const BACKDROP = typeof document !== 'undefined' && typeof CSS !== 'undefined' && !!(CSS.supports?.('backdrop-filter', 'blur(1px)') || CSS.supports?.('-webkit-backdrop-filter', 'blur(1px)'));
+export const LIQUID = BACKDROP && !NO_SVG_BACKDROP && !/Firefox\//.test(UA);
+export const FROST = BACKDROP && !LIQUID;
 
 const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -40,7 +42,7 @@ export const fuseSdf = (sA, sB, k) => (x, y) => smin(sA(x, y), sB(x, y), k);
 // （按下透镜 8 档 × 设备分辨率，手机上几十万次），逐像素分配的话头一次按下光垃圾回收就要十来毫秒。
 // dist：这组形状各像素的有向距离（多档共用，可不给）。sn 整张写（带外的像素写 0）；add 只在 wantLight 时写
 // （只有最高档的光照图会被用到）。返回这一档的最大偏移。
-function glassField(g, shape, P, sn, add, dist, wantLight) {
+export function glassField(g, shape, P, sn, add, dist, wantLight) {
   const { W, H, D, x0, y0 } = g;
   const Dd = P.depth, RI = P.refraction, bev = 1, LI = wantLight ? (P.lightIntensity || 0) : 0, splay = P.splay || 0;
   const th = (P.lightAngle || 0) * Math.PI / 180 + Math.PI / 2, lx = Math.cos(th), ly = Math.sin(th);
@@ -296,13 +298,15 @@ function flatFill(G, F, mode, rgb, a) {
    注意（Chromium）：同一个层叠上下文里既有玻璃（backdrop-filter）又有 mix-blend 元素时，这一组会画进独立合成面，
    玻璃只采得到这个面里的东西——所以玻璃和装饰要平铺在一个本身就含有底下内容（不透明页面底）的祖先里，
    中间别包会建层叠上下文的容器（transform / opacity / filter / z-index / fixed）。 */
+// 玻璃常见亮度 b₀（明 / 暗）：混合模式换成普通混合时按它反推
+const B0 = (dark) => (dark ? .11 : .95);
 const CSS_BLEND = { NORMAL: 'normal', LINEAR_DODGE: 'plus-lighter', LINEAR_BURN: 'multiply', MULTIPLY: 'multiply', SCREEN: 'screen', OVERLAY: 'overlay', DARKEN: 'darken', LIGHTEN: 'lighten', LUMINOSITY: 'luminosity', COLOR: 'color', HUE: 'hue', SATURATION: 'saturation' };
-function cssPaint(blend, rgb, a, dark) {
+function paintOf(blend, rgb, a, dark) {
   if (blend === 'LUMINOSITY' && OPTS.quant === 'lum') [rgb, a] = quantPaint(rgb, a);
   let c = rgb.slice(0, 3);
-  if (blend === 'LINEAR_BURN') { const b0 = dark ? .11 : .95; c = c.map((v) => clamp((b0 + v - 1) / b0, 0, 1)); }
+  if (blend === 'LINEAR_BURN') { const b0 = B0(dark); c = c.map((v) => clamp((b0 + v - 1) / b0, 0, 1)); }
   const mode = CSS_BLEND[blend] || 'normal';
-  return { color: `rgba(${c.map((v) => Math.round(v * 255)).join(',')},${(+a).toFixed(4)})`, mode, nh: nhPaint(mode, c, +a) };
+  return { color: `rgba(${c.map((v) => Math.round(v * 255)).join(',')},${(+a).toFixed(4)})`, mode, nh: nhPaint(mode, c, +a), c, a: +a };
 }
 // 原生壁纸垫在底下时（nh-home）的等效画法。网页这层的底是透明的，玻璃也只是半透明白：
 // plus-lighter 是「预乘颜色相加、透明度相加」，在透明底上提不亮，反而把透明度补满、把自己那块深灰（rgb 40 / 64）
@@ -314,6 +318,14 @@ function nhPaint(mode, c, a) {
   if (mode === 'multiply') return { rgb: [0, 0, 0], a: clamp((1 - l) * a, 0, 1) };
   return null;
 }
+// 磨砂版的装饰一律普通混合：iOS 上同一组里既有背景滤镜又有混合层时，玻璃采不采得到页面没有把握。
+// 在亮度 b₀ 的玻璃上画出来一样亮：加亮 c → 白 × c / (1 − b₀)；正片叠底 → 黑 × (1 − 亮度)（和原来严格相等）
+function flatPaint(mode, c, a, dark) {
+  const l = (c[0] + c[1] + c[2]) / 3;
+  if (mode === 'plus-lighter') return { rgb: [1, 1, 1], a: clamp(l * a / (1 - B0(dark)), 0, 1) };
+  if (mode === 'multiply') return { rgb: [0, 0, 0], a: clamp((1 - l) * a, 0, 1) };
+  return { rgb: c, a };
+}
 const rgbaOf = (p) => `rgba(${p.rgb.map((v) => Math.round(v * 255)).join(',')},${p.a.toFixed(4)})`;
 // 暗色下 LINEAR_BURN 的细线（描边、发丝投影）不画：按 b₀ = 0.11 等效出来是「乘纯黑」，菜单 / 透镜浮到图片、亮正文、
 // 象牙色开关轨道上就是一道黑边（真 LINEAR_BURN 只减一个常量，暗底上本来就看不出）。与烘焙贴图去黑环同一口径
@@ -321,7 +333,7 @@ const rgbaOf = (p) => `rgba(${p.rgb.map((v) => Math.round(v * 255)).join(',')},$
 const darkBurnLine = (blend, dark) => dark && blend === 'LINEAR_BURN';
 const radiusOf = (q) => Math.min(Math.max(q.r || 0, 0), q.w / 2, q.h / 2);
 // 边缘主高光（figma-glass-math.md §6 的 L1、L2）：光源角 0° 时方向系数只和法线竖直分量有关 → 0.6px 内环 × 竖向渐变遮罩
-function rimCss(q, ge) {
+function rimCss(q, ge, flat, dark) {
   const r = radiusOf(q), h = q.h, LI = ge.lightIntensity;
   const th = (ge.lightAngle || 0) * Math.PI / 180 + Math.PI / 2, ly = Math.sin(th);
   const f = (ny) => { const c = ny * ly; return (smoothstep(.35, 1, -c) + .6 * smoothstep(.35, 1, c)) * LI; };
@@ -330,12 +342,15 @@ function rimCss(q, ge) {
   const stops = [];
   for (let k = 0; k <= 32; k++) { const y = h * k / 32; stops.push(`rgba(0,0,0,${(f(ny(y)) / fmax).toFixed(3)}) ${(100 * k / 32).toFixed(1)}%`); }
   const g = Math.round(fmax * 255), mask = `linear-gradient(to bottom, ${stops.join(', ')})`;
+  if (flat) return [{ boxShadow: `inset 0 0 0 .6px ${rgbaOf(flatPaint('plus-lighter', [fmax, fmax, fmax], 1, dark))}`, maskImage: mask, webkitMaskImage: mask }];
   return [{ boxShadow: `inset 0 0 0 .6px rgb(${g},${g},${g})`, mixBlendMode: 'plus-lighter', maskImage: mask, webkitMaskImage: mask },
     { boxShadow: `inset 0 0 0 .6px rgba(255,255,255,${fmax.toFixed(4)})`, mixBlendMode: 'normal' }];
 }
-// 一组 Figma 图层 → CSS 装饰说明。opt.fills=false 不出填充；opt.hair=false 不出细描边线；opt.rim=false 不出边缘高光
+// 一组 Figma 图层 → CSS 装饰说明。opt.fills=false 不出填充；opt.hair=false 不出细描边线；opt.rim=false 不出边缘高光；
+// opt.flat=true 全用普通混合（磨砂版，见 flatPaint）
 function decorSpecs(layers, gi, ge, dark, extraFills, opt = {}) {
   const D = [], external = [];
+  const cssPaint = opt.flat ? (blend, rgb, a, dk) => { const p = paintOf(blend, rgb, a, dk), f = flatPaint(p.mode, p.c, p.a, dk); return { color: rgbaOf(f), mode: 'normal', nh: null }; } : paintOf;
   // nh：原生壁纸垫在底下时换上的写法（同样几个键，见 nhPaint）；没有就两种场合一样
   const push = (li, q, css, extra, nh) => D.push({ layer: li, x: q.x, y: q.y, w: q.w, h: q.h, r: radiusOf(q), css, extra, nh: nh || null });
   const alt = (p, key, f) => p.nh && { [key]: f(rgbaOf(p.nh)), mixBlendMode: 'normal' };
@@ -354,7 +369,7 @@ function decorSpecs(layers, gi, ge, dark, extraFills, opt = {}) {
       const sh = (c) => list.map((e) => `${e.x}px ${e.y}px ${(2 * .4227 * e.radius).toFixed(2)}px ${e.spread || 0}px ${c}`).join(', ');
       push(li, q, { boxShadow: sh(p.color), mixBlendMode: p.mode }, undefined, alt(p, 'boxShadow', sh));
     }
-    if (opt.rim !== false && li === gi && ge.lightIntensity) { const [css, nh] = rimCss(q, ge); push(li, q, css, undefined, nh); }
+    if (opt.rim !== false && li === gi && ge.lightIntensity) { const [css, nh] = rimCss(q, ge, opt.flat, dark); push(li, q, css, undefined, nh); }
     if (opt.fills !== false) {
       for (const f of L.fills || []) {
         if (f.blend === 'MULTIPLY' && f.color.every((v) => v >= .9999)) continue;
@@ -409,8 +424,8 @@ export const cssShadow = (e) => `${e.x}px ${e.y}px ${(2 * .4227 * e.radius).toFi
 export class Material {
   constructor(spec) {
     this.spec = spec;
-    this.filter = newFilter('lqs');
-    this.id = this.filter.id;
+    this.filter = LIQUID ? newFilter('lqs') : null;
+    this.id = this.filter?.id;
     this.state = { alpha: spec.layers.map(() => 1), depth: 1, preBlur: 0, extra: (spec.extraFills || []).map((e) => e.opacity ?? 1) };
     this.ox = 0; this.oy = 0; this.opacity = 1;
     this.decor = [];
@@ -418,10 +433,21 @@ export class Material {
   }
   build() {
     const sp = this.spec, dark = !!sp.dark;
-    const P = fieldParams(sp), ge = P.ge, gs = P.gs, w = P.w, h = P.h, levels = P.levels;
-    const gi = (this.gi = P.gi);
+    const P = fieldParams(sp), ge = P.ge, gs = P.gs;
+    this.gi = P.gi;
     this.box = [gs.x, gs.y, gs.w, gs.h];
     this.radius = radiusOf(gs);
+    this.dyn = LIQUID ? this.buildFilter(P) : { sig0: ge.frost / Math.sqrt(6) };
+    const { D, external } = decorSpecs(sp.layers, P.gi, ge, dark, sp.extraFills || [], { flat: !LIQUID });
+    this.decorSpec = D;
+    this.external = external;
+    if (this.parent) this.mount(this.parent);
+    this.apply();
+    this.place();
+    return this;
+  }
+  buildFilter(P) {
+    const sp = this.spec, { ge, w, h, levels } = P;
     const CA = (ge.dispersion || 0) * .2;
     const fs = fieldSet(P), scale = fs.scale, maxOff = fs.maxOff;
     this.filter.setAttribute('width', w); this.filter.setAttribute('height', h);
@@ -449,14 +475,7 @@ export class Material {
       Gs = G.comp('arithmetic', G.comp('arithmetic', ch[0]._r, ch[1]._r, [0, 1, 1, 0])._r, ch[2]._r, [0, 1, 1, 0])._r;
     }
     if (ge.lightIntensity) G.comp('arithmetic', Gs, G.chanGray(map._r, 2)._r, [0, 1, 1, -.5]);
-    this.dyn = { blur, sig0, glass: { fs, map, disp, facs, scale, levels } };
-    const { D, external } = decorSpecs(sp.layers, gi, ge, dark, sp.extraFills || []);
-    this.decorSpec = D;
-    this.external = external;
-    if (this.parent) this.mount(this.parent);
-    this.apply();
-    this.place();
-    return this;
+    return { blur, sig0, glass: { fs, map, disp, facs, scale, levels } };
   }
   // 装饰元素插到玻璃元素后面（同一父元素、平铺）
   mount(parent) {
@@ -470,7 +489,7 @@ export class Material {
   }
   get els() { return [this.el, ...this.decor.map((d) => d.el)].filter(Boolean); }
   attach(el) {
-    el.style.backdropFilter = el.style.webkitBackdropFilter = `url(#${this.id})`;
+    if (LIQUID) el.style.backdropFilter = el.style.webkitBackdropFilter = `url(#${this.id})`;
     el.style.borderRadius = this.radius + 'px';
     if (!el.style.position) el.style.position = 'absolute';
     this.el = el;
@@ -503,13 +522,15 @@ export class Material {
     for (const d of this.decor) d.el.style.opacity = (o * (d.extra != null ? clamp(st.extra[d.extra], 0, 1) : st.alpha[d.layer])).toFixed(4);
     const dy = this.dyn;
     if (!dy) return;
-    dy.blur.setAttribute('stdDeviation', Math.sqrt(dy.sig0 * dy.sig0 + st.preBlur * st.preBlur).toFixed(3));
+    const sig = Math.sqrt(dy.sig0 * dy.sig0 + st.preBlur * st.preBlur).toFixed(3);
+    if (!dy.blur) { if (this.el && dy.last !== sig) { dy.last = sig; this.el.style.backdropFilter = this.el.style.webkitBackdropFilter = `blur(${sig}px)`; } return; }
+    dy.blur.setAttribute('stdDeviation', sig);
     const gl = dy.glass, k = clamp(st.depth, 0, 1), lv = Math.max(1, Math.ceil(k * gl.levels - 1e-6));
     if (gl.lv !== lv) { gl.lv = lv; gl.map.setAttribute('href', gl.fs.map(lv)); }
     const sc = gl.levels === 1 ? 1 : k / (lv / gl.levels);
     gl.disp.forEach((el, i) => el.setAttribute('scale', (gl.facs[i] * gl.scale * sc).toFixed(3)));
   }
-  destroy() { this.filter.remove(); for (const d of this.decor) d.el.remove(); this.decor = []; }
+  destroy() { this.filter?.remove(); for (const d of this.decor) d.el.remove(); this.decor = []; }
 }
 
 /* ======================================================================
@@ -522,17 +543,24 @@ let sdfBuf = null;
 export class MorphGlass {
   constructor(spec) {
     this.spec = spec;
-    this.filter = newFilter('lqm');
-    this.id = this.filter.id;
     this.decor = [];
     const [L0, L1] = spec.layers, dark = !!spec.dark;
+    this.ge = L1.effects.find((e) => e.type === 'GLASS');
+    this.build(L0, L1, dark);
+    const ds = decorSpecs([L0, L1], 1, this.ge, dark, [], { fills: false, hair: false, flat: !LIQUID });
+    this.decorSpec = ds.D;
+    this.external = ds.external;
+  }
+  build(L0, L1, dark) {
+    this.filter = newFilter('lqm');
+    this.id = this.filter.id;
     const G = new Graph(this.filter);
     this.img1 = G.img(1, 1);
     // 背景过闸门（见 Graph.gate）：填充、模糊、折射与形状外那一圈都从闸门后的背景出发
     const src = G.gate();
     let F = src;
     for (const fl of L0.fills || []) if (!(fl.blend === 'MULTIPLY' && fl.color.every((v) => v >= .9999))) F = flatFill(G, F, fl.blend, fl.color, fl.opacity);
-    const ge = (this.ge = L1.effects.find((e) => e.type === 'GLASS'));
+    const ge = this.ge;
     const blur = G.add('feGaussianBlur', { stdDeviation: ge.frost / Math.sqrt(6), edgeMode: 'duplicate' }, [F]);
     this.scale = 2 * ge.refraction * ge.depth + 1;
     let Gs = G.add('feDisplacementMap', { scale: this.scale.toFixed(3), xChannelSelector: 'G', yChannelSelector: 'B' }, [blur._r, this.img1._r])._r;
@@ -545,7 +573,7 @@ export class MorphGlass {
     if (hair && !darkBurnLine(hair.blend, dark)) {
       const g = G.transferA(sdfA._r, 'linear', { slope: K, intercept: .5 - .5 * K + (hair.spread || 0) * DPR });
       const ring = G.comp('out', g._r, m._r);
-      const p = cssPaint(hair.blend, hair.color, 1, dark);
+      const p = paintOf(hair.blend, hair.color, 1, dark);
       const c = p.color.match(/[\d.]+/g).slice(0, 3).map((v) => v / 255);
       outside = blendInto(G, outside, p.mode === 'plus-lighter' ? 'LINEAR_DODGE' : p.mode === 'multiply' ? 'MULTIPLY' : 'NORMAL', c, hair.color[3], ring);
       // 原生壁纸垫在底下时背景是透明的，正片叠底会把描边色原样画出来（外圈一道发白的线）：换成 nhPaint 的普通混合
@@ -557,11 +585,13 @@ export class MorphGlass {
       }
     }
     G.comp('arithmetic', G.comp('in', Gs, m._r)._r, G.comp('out', outside, m._r)._r, [0, 1, 1, 0]);
-    const ds = decorSpecs([L0, L1], 1, ge, dark, [], { fills: false, hair: false });
-    this.decorSpec = ds.D;
-    this.external = ds.external;
   }
-  // box：玻璃元素盒子（容器坐标）；sdf(x,y)：融合形状（同一坐标）；center：splay 用的中心
+  /** 挂到玻璃元素上 */
+  attach(el) { this.el = el; el.style.backdropFilter = el.style.webkitBackdropFilter = `url(#${this.id})`; return this; }
+  /** 整块淡入淡出 */
+  fade(a) { this.el.style.opacity = a >= .9999 ? '' : a.toFixed(4); }
+  // box：玻璃元素盒子（容器坐标）；sdf(x,y)：融合形状（同一坐标）；center：splay 用的中心；
+  // 第四个参数是形状由哪几块拼成，只有磨砂版用（见 frost.js）
   frame(box, sdf, center) {
     const D = this.spec.fastDpr || .5, ge = this.ge;
     const W = Math.max(1, Math.round(box[2] * D)), H = Math.max(1, Math.round(box[3] * D)), N = W * H;

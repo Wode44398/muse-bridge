@@ -102,10 +102,12 @@ export function buildAgyBridgeToolDefs({
     }
     if (job.state !== 'done') {
       const pct = Number.isFinite(job.progress) && job.progress > 0 ? `，进度约 ${Math.round(job.progress * 100)}%` : '';
+      const waiting = job.state === 'queued' && job.queue;
       return txt(
-        `${kindLabel}还在生成（已 ${Math.round(Number(job.elapsed) || 0)} 秒${pct}）。任务 id：${job.id}\n`
+        (waiting ? `${kindLabel}仍在排队（前方 ${Math.max(0, job.queue.position - 1)} 项），尚未开始生成。`
+          : `${kindLabel}还在生成（已 ${Math.round(Number(job.elapsed) || 0)} 秒${pct}）。`) + `任务 id：${job.id}\n`
         + `过一会儿调用 media（action 填 "result"，job 填这个 id${saveTo ? `，saveTo 填 ${saveTo}` : ''}）取结果。`
-        + '不要重新发起生成：任务仍在服务端跑，重发会重复计费。'
+        + (waiting ? '不要重新发起生成：有空位时会自动开始，重发会重复计费。' : '不要重新发起生成：任务仍在服务端跑，重发会重复计费。')
       );
     }
     const results = Array.isArray(job.result) ? job.result : [];
@@ -140,7 +142,10 @@ export function buildAgyBridgeToolDefs({
       || (typeof negative === 'string' && negative.trim() !== '') || !!opArgs.image;
 
     if (!advanced && (kind === 'image' || kind === 'speech')) {
-      const generated = await callAgentOp(opName, cleanArgs(opArgs), { timeoutMs: Math.min(timeoutMs, 170_000) });
+      const generated = await callAgentOp(opName, cleanArgs(opArgs), { timeoutMs: Math.min(timeoutMs, 170_000) }).catch((err) => {
+        // 这里的工具中枢不给 studio.generate，别指去一个调不了的操作
+        throw new Error(String(err?.message ?? err).replace(/；如需排队，请使用 studio\.generate/, ''));
+      });
       const saved = await saveOne(generated.id, generated.kind, saveTo, toolName);
       const note = idNote(kind, generated.id);
       return txt(
@@ -271,7 +276,7 @@ export function buildAgyBridgeToolDefs({
       },
       {
         name: 'media_result',
-        description: '取一次生成任务的结果：生成工具回「还在生成，任务 id …」之后，过一会儿用它查。跑完了就把作品存进当前会话工作目录并返回 Markdown 链接；还没完会再等一会儿（最多约 2 分半）并告诉你进度，接着再调即可。不花钱，不会重新生成。',
+        description: '取一次生成任务的结果：生成工具回「还在生成」或「仍在排队」并给出任务 id 之后，过一会儿用它查。跑完了就把作品存进当前会话工作目录并返回 Markdown 链接；还没完会再等一会儿（最多约 2 分半）并告诉你进度，接着再调即可。不花钱，不会重新生成。',
         schema: {
           job: z.string().min(1).max(80).describe('任务 id（生成工具回执里的）'),
           saveTo: z.string().optional().describe('相对当前会话工作目录的保存路径或子目录（以 / 结尾表示目录）'),
@@ -327,7 +332,7 @@ export function buildAgyBridgeToolDefs({
         schema: {
           page: z.enum(['home', 'claude', 'files', 'routines', 'settings', 'chatgpt', 'agy', 'dimensio', 'studio']).optional().describe('目标顶层分页'),
           module: z.enum(['image', 'video', 'voice', 'music']).optional().describe('Media Studio 子创作页'),
-          section: z.string().max(40).optional().describe('settings 分页的子分区名，如 agy、account、extensions'),
+          section: z.string().max(200).optional().describe('settings 分页要去的设置页：分区名（agy、account、extensions）或地址（agents/agy/accounts、device/notify）'),
           session: z.string().optional().describe('Claude 会话 id'),
           file: z.string().optional().describe('文件路径（打开预览）：相对当前会话工作目录，或绝对路径'),
           folder: z.string().optional().describe('文件夹路径（定位过去）：相对当前会话工作目录，或绝对路径；会话目录本身写 .'),

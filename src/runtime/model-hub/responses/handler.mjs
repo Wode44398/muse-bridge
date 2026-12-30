@@ -122,10 +122,11 @@ export async function handleResponses({ service, upstream, rest, search, method,
     });
     if (loop.ok && loop.json) {
       const feed = (b) => (protocol === 'anthropic' ? feedMessagesJson(loop.json, b) : feedChatJson(loop.json, b, { onCall: service.kind === 'gemini' ? noteToolCall : undefined }));
+      const settle = (b) => { try { return feed(b); } catch (e) { b.fail(e?.message || e, e instanceof StreamError ? e.code : 'server_error'); return null; } };
       if (req.stream === false) {
         let failed = null;
         const b = new ResponsesBuilder({ model: spec.id, names, emit: (ev) => { if (ev.type === 'response.failed') failed = ev.response; } });
-        const done = feed(b);
+        const done = settle(b);
         if (done) return { status: 200, json: done };
         return errJson(502, failed?.error?.message || 'upstream error', failed?.error?.code || 'server_error', 'upstream_error');
       }
@@ -134,7 +135,7 @@ export async function handleResponses({ service, upstream, rest, search, method,
         start(ctrl) {
           const b = new ResponsesBuilder({ model: spec.id, names, emit: (ev) => { try { ctrl.enqueue(enc.encode(sseEvent(ev))); } catch {} } });
           b.start();
-          feed(b);
+          settle(b);
           try { ctrl.close(); } catch {}
         },
         cancel() { local.abort(); },

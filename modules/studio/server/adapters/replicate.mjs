@@ -251,14 +251,11 @@ export const replicateAdapter = {
 
   async run(req, provider, ctx) {
     const key = ctx.secret?.key;
-    if (!key) throw new AdapterError('此服务尚未配置 API Key');
+    if (!key) throw new AdapterError('此服务尚未配置 API Key', { code: 'no_key' });
     const base = baseOf(provider);
     const m = parseModel(req.model);
     const card = req.card || dialectCards('replicate', m.base) || genericCard('replicate', req.kind);
-    const timeoutSec = Number(provider.timeoutSec) || DEFAULT_TIMEOUT_SEC;
-    const timeoutMs = timeoutSec * 1000;   // 单个请求的超时
-    // 整个任务的等待上限：视频 / 音乐排队加生成常超过 10 分钟，至少给 30 分钟（契约复核 11-04）；Cancel-After 同口径
-    const jobSec = req.kind === 'video' || req.kind === 'music' ? Math.max(1800, timeoutSec) : timeoutSec;
+    const timeoutMs = (Number(provider.timeoutSec) || DEFAULT_TIMEOUT_SEC) * 1000;   // 单个请求的超时
     const { signal, dispatcher } = ctx;
     const headers = authHeaders(provider, key);
     const api = (url, o = {}) => http(url, { headers, timeoutMs, signal, dispatcher, label: 'Replicate', ...o });
@@ -270,7 +267,7 @@ export const replicateAdapter = {
     const submitHeaders = {
       ...headers,
       // 服务方到点自动取消：就算我们这边断了（进程重启、连接丢了）它也不会一直跑下去
-      'Cancel-After': `${Math.min(86400, Math.max(5, Math.round(jobSec)))}s`,
+      'Cancel-After': `${Math.min(86400, Math.max(5, Math.round(jobSecOf(req.kind, provider))))}s`,
     };
 
     // 1. 提交：带版本（owner/name:版本号 或裸版本号）走 /predictions；只有 owner/name 走官方模型直连路径
@@ -293,72 +290,97 @@ export const replicateAdapter = {
     }
     if (!pred || typeof pred !== 'object' || !ID_RE.test(String(pred.id || ''))) throw new AdapterError('服务方没有返回任务 id');
     ctx.submitted?.();   // 已经发出去了，收不回来了
-    const pollUrl = ownUrl(pred.urls?.get, base) || joinUrl(base, `predictions/${pred.id}`);
-    const cancelUrl = ownUrl(pred.urls?.cancel, base) || joinUrl(base, `predictions/${pred.id}/cancel`);
-
-    // 2. 轮询到终态。第一次查询直接用提交时的返回（极快的模型提交时可能就已经完成了）
-    let first = pred;
-    let fails = 0;
-    let note = pred.status === 'starting' ? '排队 / 启动中' : undefined;
-    const check = async () => {
-      let cur = first;
-      first = null;
-      if (!cur) {
-        try {
-          cur = await api(pollUrl);
-          fails = 0;
-        } catch (e) {
-          // 偶发的网络错误 / 5xx / 429：不立刻判失败，连续 5 次才放弃
-          const transient = !e.status || e.status >= 500 || e.status === 429;
-          if (signal?.aborted || !transient || ++fails > 5) throw e;
-          note = '网络不稳，重试中';
-          return { done: false };
-        }
-      }
-      if (cur?.status === 'succeeded') return { done: true, value: cur };
-      if (FAILED.has(cur?.status)) return { failed: true, error: failText(cur), value: cur };
-      note = cur?.status === 'starting' ? '排队 / 启动中' : undefined;
-      return { done: false, progress: logProgress(cur?.logs) };
-    };
-    let done;
-    try {
-      done = await poll(check, {
-        intervalMs: Number(ctx.pollMs) > 0 ? Number(ctx.pollMs) : POLL_MS,
-        timeoutMs: jobSec * 1000,
-        signal,
-        label: '生成',
-        onTick: ({ elapsed, progress }) => ctx.progress?.({
-          elapsed,
-          ...(progress !== undefined ? { progress } : {}),
-          ...(note ? { note } : {}),
-        }),
-      });
-    } catch (e) {
-      // 用户取消 / 等超时：尽力通知服务方停掉，免得继续计费（取消失败忽略，Cancel-After 兜底）。
-      // 这里不带 signal——它已经 abort 了，带上只会让取消请求也立刻失败
-      if (signal?.aborted || e?.code === 'timeout') {
-        await api(cancelUrl, { method: 'POST', signal: undefined, timeoutMs: 15_000 }).catch(() => {});
-      }
-      throw e;
-    }
-
-    // 3. 下载结果：输出文件 1 小时后删除，所以马上取
-    const urls = mediaUrls(done.output, req.kind);
-    if (!urls.length) throw new AdapterError('服务方返回的结果中缺少媒体地址');
-    const meta = {
-      predictionId: pred.id,
-      ...(body.seed !== undefined ? { seed: body.seed } : {}),
-      ...(done.metrics?.predict_time != null ? { predictSeconds: done.metrics.predict_time } : {}),
-    };
-    const assets = [];
-    for (const u of urls) {
-      const r = await download(u, { headers: isOwnFile(u, base) ? headers : {}, timeoutMs, signal, dispatcher, label: '下载结果' });
-      const mime = r.mime && r.mime !== 'application/octet-stream' ? r.mime : guessMime(u);
-      assets.push({ bytes: r.bytes, mime, meta: { ...meta } });
-    }
-    return { assets };
+    const own = (u) => (typeof u === 'string' && !u.includes(key) ? u.slice(0, 2000) : undefined);
+    const state = { via: 'replicate', id: String(pred.id), kind: req.kind, seed: body.seed, getUrl: own(pred.urls?.get), cancelUrl: own(pred.urls?.cancel) };
+    ctx.checkpoint?.({ upstreamId: state.id, state });
+    return finishPrediction(state, provider, ctx, pred);
   },
+
+  resume: (state, provider, ctx) => finishPrediction(state, provider, ctx),
 };
+
+// 整个任务的等待上限：视频 / 音乐排队加生成常超过 10 分钟，至少给 30 分钟（契约复核 11-04）；Cancel-After 同口径
+function jobSecOf(kind, provider) {
+  const sec = Number(provider.timeoutSec) || DEFAULT_TIMEOUT_SEC;
+  return kind === 'video' || kind === 'music' ? Math.max(1800, sec) : sec;
+}
+
+// 有了预测 id 之后的部分：查到终态、取结果。刚提交的和重启后继续查询的走同一段；
+// first 是提交时的返回，当第一次查询用（极快的模型提交时可能就已经完成了），继续查询时没有
+async function finishPrediction({ id, kind, seed, getUrl, cancelUrl }, provider, ctx, first = null) {
+  const key = ctx.secret?.key;
+  if (!key) throw new AdapterError('此服务尚未配置 API Key', { code: 'no_key' });
+  const base = baseOf(provider);
+  const timeoutMs = (Number(provider.timeoutSec) || DEFAULT_TIMEOUT_SEC) * 1000;   // 单个请求的超时
+  const { signal, dispatcher } = ctx;
+  const headers = authHeaders(provider, key);
+  const api = (url, o = {}) => http(url, { headers, timeoutMs, signal, dispatcher, label: 'Replicate', ...o });
+  const pollUrl = ownUrl(getUrl, base) || joinUrl(base, `predictions/${id}`);
+  const stopUrl = ownUrl(cancelUrl, base) || joinUrl(base, `predictions/${id}/cancel`);
+
+  // 2. 轮询到终态
+  let fails = 0;
+  let note = first?.status === 'starting' ? '排队 / 启动中' : undefined;
+  const check = async () => {
+    let cur = first;
+    first = null;
+    if (!cur) {
+      try {
+        cur = await api(pollUrl);
+        fails = 0;
+      } catch (e) {
+        // 偶发的网络错误 / 5xx / 429：不立刻判失败，连续 5 次才放弃
+        const transient = !e.status || e.status >= 500 || e.status === 429;
+        if (signal?.aborted || !transient || ++fails > 5) throw e;
+        note = '网络不稳，重试中';
+        return { done: false };
+      }
+    }
+    if (cur?.status === 'succeeded') return { done: true, value: cur };
+    if (FAILED.has(cur?.status)) return { failed: true, error: failText(cur), value: cur };
+    note = cur?.status === 'starting' ? '排队 / 启动中' : undefined;
+    return { done: false, progress: logProgress(cur?.logs) };
+  };
+  let done;
+  try {
+    done = await poll(check, {
+      intervalMs: Number(ctx.pollMs) > 0 ? Number(ctx.pollMs) : POLL_MS,
+      timeoutMs: ctx.pollTimeoutMs ?? jobSecOf(kind, provider) * 1000,
+      signal,
+      label: '生成',
+      onTick: ({ elapsed, progress }) => ctx.progress?.({
+        elapsed,
+        ...(progress !== undefined ? { progress } : {}),
+        ...(note ? { note } : {}),
+      }),
+    });
+  } catch (e) {
+    // 用户取消：尽力通知服务方停掉，免得继续计费（取消失败忽略，Cancel-After 兜底）。
+    // 等超时只在没记过现场时取消：记过的之后还能继续查询，取消就拿不回结果了。
+    // 这里不带 signal——它已经 abort 了，带上只会让取消请求也立刻失败
+    if (signal?.aborted || (e?.code === 'timeout' && !ctx.checkpoint)) {
+      await api(stopUrl, { method: 'POST', signal: undefined, timeoutMs: 15_000 }).catch(() => {});
+    }
+    throw e;
+  }
+
+  // 3. 下载结果：输出文件 1 小时后删除，所以马上取
+  const urls = mediaUrls(done.output, kind);
+  if (!urls.length && done.data_removed) throw new AdapterError('结果已超过服务方的保留时间（1 小时），无法取回', { code: 'upstream_missing' });
+  if (!urls.length) throw new AdapterError('服务方返回的结果中缺少媒体地址');
+  const meta = {
+    predictionId: id,
+    ...(seed !== undefined ? { seed } : {}),
+    ...(done.metrics?.predict_time != null ? { predictSeconds: done.metrics.predict_time } : {}),
+  };
+  const assets = [];
+  for (const u of urls) {
+    const r = await download(u, { headers: isOwnFile(u, base) ? headers : {}, timeoutMs, signal, dispatcher, label: '下载结果' });
+    const mime = r.mime && r.mime !== 'application/octet-stream' ? r.mime : guessMime(u);
+    assets.push({ bytes: r.bytes, mime, meta: { ...meta } });
+  }
+  return { assets };
+}
 
 // —— 模型卡 ——
 // 卡上的字段名就是 Replicate 的 input 字段名（参数直接进请求体）。wire 只写「正文 / 负面提示词 / 素材」去哪个字段：

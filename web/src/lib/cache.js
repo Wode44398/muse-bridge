@@ -16,9 +16,12 @@ import { bootCacheTag } from './accountVault.js';
 const NS = [cacheNamespace(), bootCacheTag()].filter(Boolean).join('~');
 const DB = 'bridge-chat-cache' + (NS ? '@' + NS : '');
 const VER = 1;
-const MESSAGE_PREFIXES = ['msg:', 'vmsg:', 'agy:'];
+// agy 正文的键：形状变过，旧键 agy: 下面是带重复字段的大对象，开库时整段删掉、不读出来
+const AGY_KEY = 'agy2:';
+const MESSAGE_PREFIXES = ['msg:', 'vmsg:', AGY_KEY];
 const MAX_MESSAGE_ENTRIES = 100;
 const MAX_MESSAGE_BYTES = 48 * 1024 * 1024; // 每个聊天源约 48 MiB，保留最近写入的正文
+const MAX_AGY_CHARS = 8 * 1024 * 1024;      // 单个 agy 会话超过这么多字符就不存：读写都要整份克隆，低内存的手机会被撑垮
 let dbp = null;
 let trimScheduled = false;
 let writeSeq = 0;
@@ -36,20 +39,30 @@ function open() {
       const db = r.result;
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'k' });
     };
-    r.onsuccess = () => res(r.result);
+    r.onsuccess = () => {
+      dropOldAgyRows(r.result);
+      res(r.result);
+    };
     r.onerror = () => rej(r.error);
   });
   return dbp;
 }
 
+// 不等它：同一个库的读写事务按创建先后排队，之后的读写自然排在它后面
+function dropOldAgyRows(db) {
+  try {
+    db.transaction('kv', 'readwrite').objectStore('kv').delete(IDBKeyRange.bound('agy:', 'agy;', false, true));
+  } catch {}
+}
+
 // extra：随记录存的附加字段（目前只有 fp——单会话正文对应的服务端指纹，见 cacheMessages）
-async function put(k, v, extra) {
+async function put(k, { v, bytes }, extra) {
   try {
     const db = await open();
     await new Promise((res, rej) => {
       const t = db.transaction('kv', 'readwrite');
       const ts = Date.now();
-      t.objectStore('kv').put({ k, v, ts, order: ts * 1000 + (writeSeq++ % 1000), bytes: roughBytes(v), ...(extra || {}) });
+      t.objectStore('kv').put({ k, v, ts, order: ts * 1000 + (writeSeq++ % 1000), bytes, ...(extra || {}) });
       t.oncomplete = res;
       t.onerror = () => rej(t.error);
     });
@@ -109,7 +122,10 @@ async function trimMessageCache() {
         const cur = rq.result;
         if (cur) {
           const row = cur.value;
-          if (MESSAGE_PREFIXES.some((p) => String(row?.k || '').startsWith(p))) rows.push(row);
+          // 只留排序和算账要用的几项：把每行正文都攒在手里，清理这一下就能占掉上百 MB
+          if (MESSAGE_PREFIXES.some((p) => String(row?.k || '').startsWith(p))) {
+            rows.push({ k: row.k, ts: row.ts, order: row.order, bytes: Number(row.bytes) || roughBytes(row.v) });
+          }
           cur.continue();
           return;
         }
@@ -120,9 +136,8 @@ async function trimMessageCache() {
           let kept = 0;
           let bytes = 0;
           for (const row of scoped) {
-            const size = Number(row.bytes) || roughBytes(row.v);
-            const keep = kept === 0 || (kept < MAX_MESSAGE_ENTRIES && bytes + size <= MAX_MESSAGE_BYTES);
-            if (keep) { kept++; bytes += size; }
+            const keep = kept === 0 || (kept < MAX_MESSAGE_ENTRIES && bytes + row.bytes <= MAX_MESSAGE_BYTES);
+            if (keep) { kept++; bytes += row.bytes; }
             else store.delete(row.k);
           }
         }
@@ -144,7 +159,13 @@ function scheduleMessageTrim() {
 }
 
 // 深快照：剥离 Svelte 5 的响应式 proxy 与函数，存进 IndexedDB（structured clone 不接受 proxy）。
-const snap = (x) => { try { return JSON.parse(JSON.stringify(x)); } catch { return x; } };
+// 大小顺手从同一次序列化里量出来，大会话不必为了记账再序列化一遍。
+const snap = (x) => {
+  try {
+    const s = JSON.stringify(x);
+    return { v: JSON.parse(s), bytes: s.length * 2 };
+  } catch { return { v: x, bytes: 0 }; }
+};
 
 // —— 会话列表（Claude）——
 export const cacheSessions = (list) => put('sessions', snap(list));
@@ -158,9 +179,14 @@ export const getCachedMessagesMeta = (id) => getMeta('msg:' + id);
 export const removeCachedMessages = (id) => remove('msg:' + id);
 
 // —— 单会话详情快照（Antigravity，含消息与标题/目录/用量/配置）——
-export const cacheAgySession = (id, detail, fp) => put('agy:' + id, snap(detail), fp ? { fp: String(fp) } : null);
-export const getCachedAgySessionMeta = (id) => getMeta('agy:' + id);
-export const removeCachedAgySession = (id) => remove('agy:' + id);
+export const cacheAgySession = (id, detail, fp) => {
+  const row = snap(detail);
+  // 之前存的那份也删：留着的话下次先画出来的是对不上的旧内容
+  if (row.bytes > MAX_AGY_CHARS * 2) return remove(AGY_KEY + id);
+  return put(AGY_KEY + id, row, fp ? { fp: String(fp) } : null);
+};
+export const getCachedAgySessionMeta = (id) => getMeta(AGY_KEY + id);
+export const removeCachedAgySession = (id) => remove(AGY_KEY + id);
 
 
 // 启动即预热 DB 连接：Android WebView 冷启的 indexedDB.open 可到几百 ms，提前开好，

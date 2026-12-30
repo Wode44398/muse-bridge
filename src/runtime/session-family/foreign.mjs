@@ -6,7 +6,9 @@ import { newCall, updateCall, callById, callsOf, peersOf, callAgentOf, isCollect
 import { NOTE_CHARS, REPORT_CHARS, withArtifacts, MAX_MSG, PARENT_AGENT_RE, LOOSE_SID_RE, load, enabled } from './state.mjs';
 import { idReOf, familyLink, relationOf, agentOf, driverFor, resolveTargetEx } from './links.mjs';
 import { stateOf, titleOf, reportOf, rowState, linkedSessions } from './status.mjs';
+import { needOf, needLine } from '../../collab/need.mjs';
 import { familyAgentTurnStart } from './turn.mjs';
+import { watchTurn } from './needs.mjs';
 import { insertRunning, push, RETRY_MS, scheduleWake, wake } from './wake.mjs';
 import { depthIn } from './limits.mjs';
 import { openSessionFor } from './spawn.mjs';
@@ -78,6 +80,13 @@ function openReceiptCall(ctx, call, from, to) {
   return c && c.receipt && c.from.sid === to && c.to.sid === from && OPEN_STATES.includes(c.state) ? c : null;
 }
 
+// 子会话在跑时被移出会话树：它收尾的汇报要拒收，但开它的那次调用只有这一次机会结案，不结就一直显示在运行。
+// 只认 to 开出 from 的那一次；消息调用另有回执与「只结案」两条路
+function closeSpawnOf(ctx, fa, call, from, to, { status, text, user }) {
+  const c = CALL_RE.test(String(call || '')) ? callById(ctx, call) : null;
+  if (c && !c.receipt && c.from.sid === to && c.to.sid === from && c.to.agent === fa && OPEN_STATES.includes(c.state)) closeForeignCall(ctx, c, { status, text, user });
+}
+
 /**
  * 外部 agent（缺省 dimensio）的会话发来的消息 / 汇报 / 回执。只认有关系的：父子、兄弟，或调用台账里有往来的。
  * note 的放行条件：来自我的子会话（汇报）；或者台账里有一条从 to 发给 from、还开着的回执调用（call 给了那条的 id = 回执）。
@@ -97,8 +106,9 @@ export async function deliverFromForeign(ctx, identity, { from, fromName = '', f
   const childNote = !!(lf && lf.agent === fa && lf.parent === to);
   const peer = () => { try { return peersOf(ctx, to).some((p) => p.sid === from && p.agent === fa); } catch { return false; } };
   const related = (lt && lt.parent === from && lt.parentAgent === fa) || childNote || (lt && lf && lf.agent === fa && lt.parent === lf.parent) || peer();
-  if (!related) return { ok: false, reason: '这两个会话没有父子 / 兄弟关系' };
   const st = status === 'failed' || status === 'stopped' ? status : 'done';
+  if (kind === 'note' && !childNote && settle !== true && notice !== true) closeSpawnOf(ctx, fa, call, from, to, { status: st, text, user: driver === 'user' });
+  if (!related) return { ok: false, reason: '这两个会话没有父子 / 兄弟关系' };
   if (kind === 'note') {
     const asked = openReceiptCall(ctx, call, from, to);   // 这条 note 答的是 to 发给它的哪条消息（没带调用号 / 对不上是 null）
     if (settle === true) {
@@ -161,6 +171,9 @@ export async function deliverFromForeign(ctx, identity, { from, fromName = '', f
       : w.reason === 'streak' ? { ok: true, target: to, how: 'held' }
       : w.reason === 'busy' || w.reason === 'live' ? { ok: true, target: to, how: 'queued' } : { ok: false, target: to, reason: w.reason };
   }
+  // 对方停在等用户的卡片上：卡片处理之后才读得到这条消息，回执里照实说
+  const need = r.ok && (r.how === 'inserted' || r.how === 'queued') ? needOf(ctx, toAgent, to) : null;
+  if (need) r = { ...r, waiting: needLine(need) };
   if (c) { try { updateCall(ctx, c.id, r.ok ? (r.how === 'held' ? { state: 'held' } : {}) : { state: 'failed', result: r.reason || '' }); } catch {} }
   return r;
 }
@@ -170,7 +183,8 @@ export function foreignState(ctx, { sid, working, agent = 'dimensio' }) {
   const l = familyLink(ctx, sid);
   if (!l || !l.agent || l.agent !== agent) return false;
   try { const d = driverFor(l.agent); if (typeof d?.noteState === 'function') d.noteState(ctx, sid, !!working); } catch {}
-  if (!working) scheduleWake(ctx, l.parent);
+  if (working) watchTurn(ctx, agent, sid);
+  else scheduleWake(ctx, l.parent);
   return true;
 }
 
@@ -204,7 +218,9 @@ export async function infoFor(ctx, caller = {}, { ids, reports = true, max = 600
   for (const [asked, t] of allowed) {
     // 解析时认出的那一家显式带下去（<agent>:<id> 从没往来过的会话，agentOf 会当成 Claude）
     const a = t.agent || agentOf(ctx, t.sid);
-    out[asked] = { agent: a, title: await titleOf(ctx, t.sid, a), ...rowState(stateOf(ctx, t.sid, a)), report: reports ? await reportOf(ctx, t.sid, max, a) : '' };
+    const st = rowState(stateOf(ctx, t.sid, a));
+    const need = st.state === 'working' ? needOf(ctx, a, t.sid) : null;
+    out[asked] = { agent: a, title: await titleOf(ctx, t.sid, a), ...st, ...(need ? { waiting: needLine(need) } : {}), report: reports ? await reportOf(ctx, t.sid, max, a) : '' };
   }
   return out;
 }
@@ -214,6 +230,6 @@ const peersOfAgent = (ctx, sid, agent) => peersOf(ctx, sid).some((p) => p.agent 
 export async function foreignInfo(ctx, ids) {
   const r = await infoFor(ctx, { agent: 'dimensio' }, { ids: Array.isArray(ids) ? ids : [] });
   const out = {};
-  for (const [id, v] of Object.entries(r)) out[id] = { title: v.title, state: v.state, report: v.report };
+  for (const [id, v] of Object.entries(r)) out[id] = { title: v.title, state: v.state, report: v.report, ...(v.waiting ? { waiting: v.waiting } : {}) };
   return out;
 }

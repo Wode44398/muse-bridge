@@ -42,23 +42,24 @@ export function emitWorkflowLaunch(send, msg) {
 // progress / updated / notification 一并丢）。没有 tool_use_id 的（resume 回来的后台 agent）同样不进时间线。
 const AGENT_TASK_TYPES = new Set(['local_agent', 'remote_agent', 'in_process_teammate']);
 // autoServed(name) → { model, effort }：auto:<档> 的 agent 补上 bridge 改写请求时的真实落点（工作流面板显示真实模型与档位）。
-// wf = { dir(): <会话>/subagents | '', cache: Map }：点名模型的 agent（不是 auto:<档>）档位只在它自己的转录里，
+// wf = { dir(): <会话>/subagents | '', cache: Map, thirdParty: 本轮走自定义服务 }：点名模型的 agent（不是 auto:<档>）档位只在它自己的转录里，
 // 运行中也读出来（按 agent 缓存，见 annotateWorkflowEfforts），不用等收轮后历史重建才显示。
 export function emitTaskEvent(send, msg, taskTypes, guard, autoServed, wf, ctx = null) {
   const subDir = () => {
     try { return wf ? wf.dir() || '' : ''; } catch { return ''; /* 拿不到会话目录就只补 auto agent */ }
   };
+  const final = msg.subtype === 'task_notification';   // 最后一帧：型号 / 档位还没读到的不等重读间隔
   const wfp = (p) => {
     const dir = subDir();
-    return autoServed || dir ? annotateWorkflowEfforts(p, dir, autoServed, wf && wf.cache) : p;
+    return autoServed || dir ? annotateWorkflowEfforts(p, dir, autoServed, wf && wf.cache, { final }) : p;
   };
   const agentSpec = (id, tt) => {
     if (tt ? !AGENT_TASK_TYPES.has(tt) : (Array.isArray(msg.workflow_progress) || /^Dynamic workflow\b/.test(msg.summary || ''))) return null;
     const dir = subDir();
     if (!dir && !autoServed) return null;
-    const info = resolveSubagentRuntime(dir, id, { autoServed, cache: wf && wf.cache });
-    if (!info.model && !info.effort) return null;
-    return { ...(info.model ? { model: info.model } : {}), ...(info.effort ? { effort: info.effort } : {}) };
+    const info = resolveSubagentRuntime(dir, id, { autoServed, cache: wf && wf.cache, thirdParty: !!(wf && wf.thirdParty), final });
+    if (!info.model && !info.effort && !info.servedModel) return null;
+    return { ...(info.model ? { model: info.model } : {}), ...(info.effort ? { effort: info.effort } : {}), ...(info.servedModel ? { servedModel: info.servedModel } : {}) };
   };
   // 输出速度（runtime/tok-rate.mjs）：wf.rates 由 lifecycle 挂上；没挂（测试 / 旧调用方）就不算
   const rates = wf && wf.rates ? wf.rates : null;

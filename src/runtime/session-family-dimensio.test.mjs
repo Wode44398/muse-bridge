@@ -13,7 +13,7 @@ process.env.BRIDGE_DATA_ROOT = mkdtempSync(path.join(tmpdir(), 'family-dim-root-
 process.env.BRIDGE_CLAUDE_IN_CHROME = '0';
 const {
   addLink, familyLink, familyTurnEnded, familyTurnStart, sendToSession, spawnChild, linkedSessions, reportOf,
-  deliverFromForeign, foreignState, foreignInfo, spawnFromForeign, dimensioAvailable, familyMaps, _setDriverForTest, _resetFamily, _inbox,
+  deliverFromForeign, foreignState, foreignInfo, spawnFromForeign, dimensioAvailable, familyMaps, _setDriverForTest, _resetFamily, _inbox, removeFromTree,
 } = await import('./session-family.mjs');
 const { setQueueReplayer } = await import('./claude-queue.mjs');
 const { tryStartGen } = await import('./gen.mjs');
@@ -254,4 +254,23 @@ test('dimensio 开 Claude 子会话：父子表记 parentAgent；起不来（重
   assert.deepEqual([...familyMaps(ctx).parentOf.values()].filter((p) => p === E), [], '没开成的子会话不留登记');
   const bad = await spawnFromForeign(ctx, null, { parent: 'nope', title: 'x', prompt: 'y' });
   assert.equal(bad.ok, false);
+});
+
+test('跑着的 dimensio 子会话被移出会话树：收尾的汇报照旧拒收，但开它的那次调用要结案；用户自己聊的通报、别的会话开的调用不结', async () => {
+  const r = await spawnChild(ctx, A, { title: 'Ask dimensio', prompt: 'do it', background: 'bg', agent: 'dimensio' });
+  const sp = familyLink(ctx, D).call;
+  assert.equal(r.ok, true);
+  assert.equal(removeFromTree(ctx, D).ok, true);
+  const note = { from: D, to: A, kind: 'note', text: 'dim done', status: 'done', call: sp };
+  const other = newCall(ctx, { kind: 'spawn', from: { agent: 'claude', sid: B }, to: { agent: 'dimensio', sid: D }, brief: { title: 't', text: 'p' }, receipt: false, state: 'running' });
+  assert.equal((await deliverFromForeign(ctx, who, { ...note, notice: true, driver: 'user' })).ok, false);
+  assert.equal((await deliverFromForeign(ctx, who, { ...note, call: other.id })).ok, false);
+  assert.deepEqual([sp, other.id].map((id) => callById(ctx, id).state), ['running', 'running']);
+  assert.equal((await deliverFromForeign(ctx, who, note)).ok, false);
+  const c = callById(ctx, sp);
+  assert.deepEqual([c.state, c.turns, c.result], ['done', 1, 'dim done']);
+  assert.equal(callById(ctx, other.id).state, 'running');
+  assert.equal(_inbox('admin', A).length, 0, '不进原父会话的收件箱');
+  assert.equal((await deliverFromForeign(ctx, who, { ...note, text: 'again', status: 'failed' })).ok, false);
+  assert.equal(callById(ctx, sp).result, 'dim done', '结过的不再动');
 });

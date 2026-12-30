@@ -30,6 +30,8 @@ export interface CollabWaiting {
   text: string;
   obj?: string;
   tool?: string;
+  id?: string; // 卡片编号：bridge 靠它分辨「换了一张卡」（两张卡的文字可能一样）
+  userOnly?: true; // 只能用户本人答的卡（征求同意）：转述给别的会话时不写内容
 }
 export type CollabOutcome = "done" | "error" | "stopped";
 interface Track {
@@ -64,17 +66,18 @@ const clip = (s: unknown, n: number): string => {
 
 /** 此刻在等人什么：权限卡优先（它卡着工具），其次提问、计划。权限卡另带要批的对象（subject：命令 / 路径 / 网址）与工具名。 */
 export function collabWaiting(s: Session): CollabWaiting | null {
-  for (const p of s.pendingPermissions.values()) {
+  for (const [id, p] of s.pendingPermissions) {
     const obj = clip(p.subject, 120);
     const tool = clip(p.tool, 120);
-    return { kind: "permission", text: clip(p.why ? `${p.tool}：${p.why}` : p.tool, 200), ...(obj ? { obj } : {}), ...(tool ? { tool } : {}) };
+    return { kind: "permission", text: clip(p.why ? `${p.tool}：${p.why}` : p.tool, 200), ...(obj ? { obj } : {}), ...(tool ? { tool } : {}), id };
   }
-  for (const p of s.pendingAsks.values()) {
+  for (const [id, p] of s.pendingAsks) {
     const q = p.payload?.[0] ?? p.questions?.[0];
-    return { kind: "question", text: clip(q?.question || q?.header || "", 200) };
+    const userOnly = (p.questions ?? []).some((x) => x.userOnly);
+    return { kind: "question", text: clip(q?.question || q?.header || "", 200), ...(userOnly ? { userOnly } : {}), id };
   }
   // 只进在跑表 / 界面（主页通览「待批准」后面那一句），措辞中性（同 bridge 核心 claude-driver.mjs 的 need.text）
-  if (s.pendingPlans.size) return { kind: "plan", text: "计划待批准" };
+  for (const id of s.pendingPlans.keys()) return { kind: "plan", text: "计划待批准", id };
   return null;
 }
 

@@ -4,15 +4,17 @@
   // 这里另写一种行（类名也叫 drow，DGroup 的分隔线照样画）。fl(id) 为真 = 搜索刚跳到这一行，闪一下。
   // 内容与手机那份一一对应：一键导入 Vertex → 媒体服务 → 默认模型 → 存储 →（管理员）「高级」（别的 agent / 能生成什么 / 内容安全过滤，
   // 默认收着，搜索跳到其中一组时自动展开）。行下面不写解释小字、组后不写脚注，只留状态值（2026-11-06 维护者：小字太多、像 AI 生成）。
+  // 数字上限那一组例外：0 是什么意思、几个上限之间怎么算，从标签看不出来。
   import DGroup from '../../../desktop/kit/DGroup.svelte';
   import DRow from '../../../desktop/kit/DRow.svelte';
   import DSwitch from '../../../desktop/kit/DSwitch.svelte';
   import DSelect from '../../../desktop/kit/DSelect.svelte';
   import DButton from '../../../desktop/kit/DButton.svelte';
   import ImportVertexCard from './ImportVertexCard.svelte';
+  import IntField from './IntField.svelte';
   import {
     sp, ss, cat, KINDS, kindName, kindSvg, lacksCredential, hasNewModels, syncFailed, STUDIO_SETTING_GROUPS, STUDIO_SETTING_BY_KEY,
-    groupKeys, groupLabel, settingLabel, settingOptions, valueOf, setSetting,
+    groupKeys, groupLabel, groupFoot, settingLabel, settingOptions, valueOf, setSetting,
     defaultOf, defaultMine, setDefault, catalogGroups, resolvePick, logoFor, safetyApplies, providerSummary,
   } from '../../../modules/studio/settings.svelte.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
@@ -154,12 +156,15 @@
     {#if keys.length}
       <div class="grpwrap" use:reveal={fl('st-' + g.id)}>
         {#if g.id === 'safety' && !safetyApplies()}<span class="na">{t('当前服务不适用')}</span>{/if}
-        <DGroup label={groupLabel(g)}>
+        <DGroup label={groupLabel(g)} foot={keys.some((k) => STUDIO_SETTING_BY_KEY[k].type === 'int') ? groupFoot(g) : ''}>
           {#each keys as key (key)}
+            {@const s = STUDIO_SETTING_BY_KEY[key]}
             <DRow title={settingLabel(key)} highlight={fl('st-' + g.id)}>
               {#snippet trailing()}
-                {#if STUDIO_SETTING_BY_KEY[key].type === 'bool'}
+                {#if s.type === 'bool'}
                   <DSwitch checked={!!valueOf(key)} disabled={ss.busy === key} onchange={(v) => setSetting(key, v)} />
+                {:else if s.type === 'int'}
+                  <IntField {key} />
                 {:else}
                   <DSelect options={settingOptions(key)} value={valueOf(key)} disabled={ss.busy === key} onchange={(v) => setSetting(key, v)} width="170px" />
                 {/if}

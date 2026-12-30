@@ -7,7 +7,7 @@ import { setVal, errText } from '../../lib/claudeSettingsView.js';
 import { branchPrefixError } from '../../../../src/config/claude-settings.mjs';
 import { wp, setWp, addUpload, splitWpFiles } from '../../lib/wallpaper.svelte.js';
 import { MARKS, compressImage } from '../../lib/settings/common.js';
-import { createBypass } from '../../lib/settings/common.svelte.js';
+import { createCsAsk } from '../../lib/settings/common.svelte.js';
 
 export function createDeskGeneral(D) {
   // ═══ 通用 ═══
@@ -47,8 +47,8 @@ export function createDeskGeneral(D) {
 export function createDeskClaudePrefs() {
   // —— Claude 设置（ag-claude 分区）——
   const clErr = $derived(errText(cs.err));
-  // 允许绕过权限模式打开前确认（解释只放在确认框里）：状态与确认的动作两套外壳共用（lib/settings/common.svelte.js）
-  const bypass = createBypass();
+  // 往放宽那边拨先确认的几项（解释只放在确认框里）：状态与确认的动作两套外壳共用（lib/settings/common.svelte.js）
+  const asks = createCsAsk();
   // 分支前缀：失焦 / 回车保存，本地先按注册表校验（官方 220px 输入框同款）
   let prefixErr = $state('');
   async function savePrefix(v) {
@@ -58,8 +58,8 @@ export function createDeskClaudePrefs() {
     if (!(await setVal('branchPrefix', String(v || '').trim() || null))) { prefixErr = errText() || t('分支前缀保存失败，请重试'); cs.err = ''; }
   }
   return {
-    get clErr() { return clErr; }, toggleCs: bypass.setCs, get bypassAsk() { return bypass.bypassAsk; }, set bypassAsk(v) { bypass.bypassAsk = v; },
-    confirmBypass: bypass.confirmBypass, get prefixErr() { return prefixErr; }, set prefixErr(v) { prefixErr = v; }, savePrefix,
+    get clErr() { return clErr; }, toggleCs: asks.setCs, get csAsk() { return asks.csAsk; }, set csAsk(v) { asks.csAsk = v; },
+    confirmCs: asks.confirmCs, get prefixErr() { return prefixErr; }, set prefixErr(v) { prefixErr = v; }, savePrefix,
   };
 }
 

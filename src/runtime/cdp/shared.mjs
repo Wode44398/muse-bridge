@@ -144,6 +144,8 @@ export function headlessArgs(viewport = { width: 1280, height: 900 }) {
     '--force-device-scale-factor=1',
     `--window-size=${viewport.width},${viewport.height}`,
     '--remote-debugging-port=0',
+    // Edge 发现自己带着系统兼容层运行时，会另起一个干净的进程、自己退出；这里不需要，让它就地启动。别家浏览器不认识这个参数，忽略
+    '--edge-skip-compat-layer-relaunch',
   ];
 }
 

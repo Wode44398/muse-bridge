@@ -42,7 +42,7 @@ export function registerMemberSkillRoutes(router, { identify }) {
   const gate = (req, res) => {
     const id = identify(req);
     if (id && id.kind === 'user' && id.user) return id.user;
-    json(res, id && id.kind !== 'none' ? 403 : 401, { ok: false, error: id?.kind === 'admin' ? '管理员请用扩展中心' : '请先登录' });
+    json(res, id && id.kind !== 'none' ? 403 : 401, { ok: false, error: id?.kind === 'admin' ? '管理员请前往「设置 › 技能与连接器（旧版为『扩展』）」' : '请先登录' });
     return null;
   };
 

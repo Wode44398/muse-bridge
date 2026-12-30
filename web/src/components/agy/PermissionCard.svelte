@@ -113,6 +113,14 @@
 
   <div class="agy-perm-desc sel-text">{explanation}</div>
 
+  {#if perm.userOnly}
+    <div class="agy-perm-only">
+      {#if perm.by}<div class="lead">{t('插件「{name}」要求确认', { name: perm.by })}</div>{/if}
+      {#if perm.note}<div class="note sel-text">{perm.note}</div>{/if}
+      <div class="who">{t('仅限本人批准')}</div>
+    </div>
+  {/if}
+
   {#if displayCommand}
     <div class="agy-perm-cmd sel-text" title={perm.command || undefined}>
       <span class="ps">$</span>
@@ -238,6 +246,17 @@
     line-height: 1.5;
     color: var(--ag-on-sub);
   }
+  .agy-perm-only {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--ag-on-sub);
+  }
+  .agy-perm-only .lead { color: var(--ag-on); font-weight: 540; }
+  .agy-perm-only .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .agy-perm-only .who { font-size: 12.5px; color: var(--ag-on-dim); }
   .agy-perm-cmd {
     display: flex;
     align-items: flex-start;
@@ -300,7 +319,8 @@
     cursor: default;
   }
   :global(.agy-root.ag-touch) .agy-perm-head { font-size: 15.5px; }
-  :global(.agy-root.ag-touch) .agy-perm-desc { font-size: 14.5px; }
+  :global(.agy-root.ag-touch) .agy-perm-desc,
+  :global(.agy-root.ag-touch) .agy-perm-only { font-size: 14.5px; }
   :global(.agy-root.ag-touch) .agy-perm-cmd { font-size: 13.5px; }
   :global(.agy-root.ag-touch) .agy-perm-btn { height: 40px; padding: 0 17px; font-size: 14.5px; }
 </style>

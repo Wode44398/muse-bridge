@@ -4,8 +4,7 @@
 // 页面状态跨工具调用存活、console/network CDP 原生捕获、a11y 树带 [refN] 句柄、
 // screencast 首订阅即播/末订阅即停。多实例管理（按工作空间）在 claude-browser.mjs。
 
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { liveDesktopHost } from './desktop-host.mjs';
@@ -15,6 +14,7 @@ import './cdp-events.mjs';
 import './cdp-input.mjs';
 import './png-scale.mjs';
 import { findBrowser, headlessArgs } from './cdp/shared.mjs';
+import { BrowserProc } from './cdp/browser-proc.mjs';
 import { CdpConnectMethods } from './cdp/connect.mjs';
 import { CdpPageMethods } from './cdp/page.mjs';
 import { CdpInputMethods } from './cdp/input.mjs';
@@ -22,8 +22,7 @@ import { CdpViewMethods } from './cdp/view.mjs';
 export { SHOT_MAX_PX, MUT_INIT, pngSize, findBrowser, VIEWPORT_PRESETS, VIEWPORT_MIN, VIEWPORT_MAX, presetKeyFor, resolveViewportSpec, mobileUserAgent, desktopUserAgent, headlessArgs } from './cdp/shared.mjs';
 
 export class CdpSession {
-  child = null;
-  spawnError = null;   // 子进程 'error' 事件（spawn 本身失败），由 readDevToolsPort 报出
+  proc = null;         // 自己起的临时浏览器（cdp/browser-proc.mjs）；附着到别人的浏览器时为空
   ws = null;
   tmp = '';
   nextId = 1;
@@ -68,7 +67,7 @@ export class CdpSession {
   // headless Edge；每个会话只拥有自己创建的 target，用户与 agent 看/操作同一页。
   external = false;
   sharedHost = null;   // 共享无头宿主的句柄（持久配置档，headless-host.mjs）；external 且无 desktopBroker 时有值
-  closed = null;       // close() 的善后 Promise（共享宿主时 = 标签关完、宿主若因此退出也退完）
+  closed = null;       // close() 的善后 Promise（共享宿主时 = 标签关完、宿主若因此退出也退完；临时浏览器 = 进程退完、配置档删掉）
   // 隔离存储（claude-browser.mjs 按会话开关）：共享宿主里本会话独占的浏览上下文——cookie / 存储 / 缓存都不和别的会话共用，
   // 关掉即清空。'' = 用宿主的默认上下文（持久配置档，登录态共享）。
   browserContextId = '';
@@ -125,7 +124,7 @@ export class CdpSession {
   get alive() {
     return !this.dead && this.ws?.readyState === WebSocket.OPEN
       && (this.webBridge ? this.webBridge.connected
-        : this.external ? this.sharedHost?.alive !== false : this.child?.exitCode == null);
+        : this.external ? this.sharedHost?.alive !== false : this.proc?.alive !== false);
   }
 
   async launch(startUrl, { desktop = true, profileDir = '', isolate = false, sharedOnly = false } = {}) {
@@ -162,23 +161,25 @@ export class CdpSession {
       }
     }
     this.tmp = mkdtempSync(path.join(tmpdir(), 'bridge-cdp-'));
-    const args = [
-      ...headlessArgs(this.viewport),
-      `--user-data-dir=${path.join(this.tmp, 'profile')}`,
-      startUrl || 'about:blank',
-    ];
-    this.child = spawn(browser, args, { stdio: 'ignore', windowsHide: true });
-    // spawn 失败（EACCES / EMFILE / Edge 自更新换目录导致的 ENOENT…）是【异步的
-    // 'error' 事件】，不是同步抛。没有监听者时 EventEmitter 会 throw，直接把整个
-    // bridge 进程打死——没有任何路由 try/catch 接得住。存下来让 readDevToolsPort
-    // 立刻报出真正的原因，而不是干等 15 秒超时。
-    this.child.on('error', (e) => { this.dead = true; this.spawnError = e; });
-    this.child.on('exit', () => { this.dead = true; });
+    const dir = path.join(this.tmp, 'profile');
     this.url = startUrl;
+    this.proc = new BrowserProc({
+      browserPath: browser, dir, tmp: this.tmp,
+      args: [...headlessArgs(this.viewport), `--user-data-dir=${dir}`, startUrl || 'about:blank'],
+    });
+    try {
+      await this.attachOwn(await this.proc.start());
+    } catch (e) {
+      // 半路失败的会话不会交到调用方手里，没有别人能收它的进程
+      this.close();
+      await this.closed;
+      throw e;
+    }
+  }
 
-    const port = await this.readDevToolsPort();
+  async attachOwn({ port, cdpBase }) {
     this.debugPort = port;
-    this.cdpBase = `http://127.0.0.1:${port}`;
+    this.cdpBase = cdpBase;
     const pages = await this.waitPages(port);
     const page = pages[0];
     this.activeTargetId = String(page.id ?? '');
@@ -232,16 +233,11 @@ export class CdpSession {
       this.notifyTabs();
       return;
     }
-    // 先让浏览器自己整树退出（Windows 上 msedge 会把子进程挂在别处，只杀根 PID 偶尔收不干净），
-    // 再兜底杀根进程
-    try { if (this.browserWs?.readyState === WebSocket.OPEN) this.browserWs.send(JSON.stringify({ id: this.bNextId++, method: 'Browser.close' })); } catch { /* ignore */ }
     try { this.ws?.close(); } catch { /* ignore */ }
     try { this.browserWs?.close(); } catch { /* ignore */ }
-    try { this.child?.kill('SIGKILL'); } catch { /* ignore */ }
-    if (this.tmp) { try { rmSync(this.tmp, { recursive: true, force: true }); } catch { /* best effort */ } }
+    this.closed = this.proc?.close() ?? Promise.resolve();
     this.ws = null;
     this.browserWs = null;
-    this.child = null;
     this.tabs = [];
     this.notifyTabs();
   }

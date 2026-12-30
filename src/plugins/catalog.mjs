@@ -46,7 +46,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'public-access', name: '公网访问', category: 'network', restart: true,
-    description: '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「服务器管理 › 运行与网络 › 公网访问」中选择模式。',
+    description: '内置托管的 cloudflared 隧道，为服务器提供公网地址。可在「设置 › 服务器 › 网络 › 公网访问（旧版为『服务器管理 › 运行与网络 › 公网访问』）」中选择模式。',
     load: async () => {
       const { initPublicAccess } = await import('../runtime/public-access.mjs');
       const { onPublicAccessEvent } = await import('../runtime/address-events.mjs');
@@ -176,7 +176,7 @@ export const BUILTIN_PLUGINS = [
   },
   {
     id: 'keep-awake', name: '保持唤醒', category: 'system', restart: true,
-    description: 'Claude 工作时阻止此电脑进入睡眠（设置 › Claude › 此电脑）。',
+    description: 'Claude 工作时阻止此电脑进入睡眠，在「设置 › 服务器 › 运行状况（旧版为『Claude › 此电脑』）」中设置。',
     available: () => DEPLOY.keepAwake !== 'none',
     load: async () => {
       const { initKeepAwake, _setKeepAwakeDriver } = await import('../runtime/keep-awake.mjs');
@@ -307,6 +307,14 @@ export const BUILTIN_PLUGINS = [
     id: 'workspace-tools', name: '工作区协同', category: 'agent-tools',
     description: 'Claude 的 workspace 工具：可获取你当前打开的文件（含未保存的草稿），并在完成后向你展示结果。',
     load: gateOnly,
+  },
+  {
+    id: 'blank-call', name: '空白调用', category: 'agent-tools', defaultEnabled: false,
+    description: 'Claude 的空白调用工具：将一组文件放入不含系统提示词与工具的上下文，单独提问一次，回答可直接写入文件。',
+    load: async () => {
+      const { apply, config } = await import('./blank-call.mjs');
+      return { apply, config };
+    },
   },
   {
     id: 'session-tools', name: '会话协作', category: 'agent-tools',

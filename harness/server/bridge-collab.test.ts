@@ -54,16 +54,16 @@ test("等人：权限卡优先，其次提问、计划；收工报 running:false
   collabTurnStart(s, "x", "chat");
   // 只有计划：措辞中性（主页通览「待批准」后面那一句）
   s.pendingPlans.set("pl1", {} as never);
-  assert.deepEqual(collabWaiting(s), { kind: "plan", text: "计划待批准" });
+  assert.deepEqual(collabWaiting(s), { kind: "plan", text: "计划待批准", id: "pl1" });
   s.pendingPlans.clear();
   s.pendingAsks.set("a1", { resolve: () => {}, questions: [{ header: "选", question: "用哪个方案？", multiSelect: false, options: [] }] });
-  assert.deepEqual(collabWaiting(s), { kind: "question", text: "用哪个方案？" });
+  assert.deepEqual(collabWaiting(s), { kind: "question", text: "用哪个方案？", id: "a1" });
   s.pendingPermissions.set("p1", { resolve: () => {}, tool: "Bash", subject: "rm  -rf x", since: 1, sessionRules: [], why: "删除文件" });
   // S3：权限卡另带要批的对象（权限闸的 subject，空白压成一个空格）与工具名
-  assert.deepEqual(collabWaiting(s), { kind: "permission", text: "Bash：删除文件", obj: "rm -rf x", tool: "Bash" });
+  assert.deepEqual(collabWaiting(s), { kind: "permission", text: "Bash：删除文件", obj: "rm -rf x", tool: "Bash", id: "p1" });
   collabStatus(s);
   assert.equal(sent.length, 2);
-  assert.deepEqual(sent[1].waiting, { kind: "permission", text: "Bash：删除文件", obj: "rm -rf x", tool: "Bash" });
+  assert.deepEqual(sent[1].waiting, { kind: "permission", text: "Bash：删除文件", obj: "rm -rf x", tool: "Bash", id: "p1" });
   s.running = false;
   collabStatus(s);
   assert.equal(sent.length, 3);

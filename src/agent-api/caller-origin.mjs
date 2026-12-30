@@ -68,3 +68,10 @@ export function sessionCaller(ctx, env = {}) {
   } catch { cwd = ''; }
   return { agent, sid, cwd, gen: g && !g.done ? g : null };
 }
+
+/** 内部请求带上「出自哪个会话」的头（路由那边 runtime/identity.mjs requestActor 认）；认不出会话就不带。 */
+export function actorHeaders(ctx, env) {
+  let me = null;
+  try { me = sessionCaller(ctx, env); } catch { me = null; }
+  return me ? { 'x-bridge-actor': `${me.agent}:${me.sid}` } : {};
+}

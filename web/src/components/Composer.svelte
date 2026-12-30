@@ -14,7 +14,7 @@
   import SendKey from './claude/SendKey.svelte';
   import { menuIcon } from '../lib/menuIcons.svelte.js';
   import { claudeDefaultModel, claudeEffortFallback } from '../lib/caps.js';
-  import { cp, customModelInfo, isCustomModel, ensureCustomModels, effortsFor, effortChoices, defaultEffortFor, effectiveEffort, modelSpeeds } from '../lib/claudeProviders.svelte.js';   // 自定义 API 的模型（设置 › Claude › 模型服务）
+  import { cp, customModelInfo, isCustomModel, ensureCustomModels, effortsFor, effortChoices, defaultEffortFor, effectiveEffort, modelSpeeds } from '../lib/claudeProviders.svelte.js';   // 自定义 API 的模型（设置 › 模型中心）
   import { dropHasDirs, entriesFromDrop, walkEntries, itemsFromDirInput, groupByRoot, skipNote, pool } from '../lib/dirDrop.js';
   import { nativePathForFile } from '../lib/nativeDesktop.js';
   import { canRefDeviceFolder, localPathOf, deviceFolderAttachment, thisDeviceName } from '../lib/deviceRefs.js';
@@ -29,7 +29,7 @@
   import { openPreview } from '../lib/preview.svelte.js';
   import { rectOf, openChatItem } from '../lib/chatGallery.js';
   import { currentOutputStyle, outputStyleLabel } from '../lib/outputStyle.svelte.js';   // 输出风格芯片（占原「回复语气」芯片的位置）
-  import { cs as claudeCs } from '../lib/claudeSettings.svelte.js';   // 设置 › Claude › 对话 › 输入建议（服务端为准）
+  import { cs as claudeCs } from '../lib/claudeSettings.svelte.js';   // 设置 › Claude Code › 对话 › 输入建议（服务端为准）
   import { chipMarquee } from '../lib/chipMarquee.js';   // 模型名挤不下时：右缘渐隐 + 循环滚动播放
   import { pushBackLayer } from '../lib/nav.js';
 

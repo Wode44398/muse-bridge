@@ -23,6 +23,7 @@ import { placeTurn, reachWhy, refuseSeat, routeOf } from '../member/place.mjs';
 import { seatOf } from '../member/seats.mjs';
 import { ownPool } from '../member/view.mjs';
 import { sweepAuth } from '../member/creds.mjs';
+import { threadCounts } from '../ownership.mjs';
 
 export { LOCAL_ID } from './accounts.mjs';
 
@@ -55,8 +56,14 @@ function checkReach(ctx, a, { existing }) {
   }
 }
 
-/** 这个号此刻是否冻结着（给编排判断要不要先把会话迁走）。 */
-export function accountFrozen(id) { return isFrozen(accounts.getAccount(id)); }
+/** 钉在这个号上的会话，开跑前要不要先迁走：'frozen' 冻结着、'removed' 号已经删了，都不是就是 ''。 */
+export function mustLeave(id) {
+  if (virtual.has(id)) return '';
+  const a = accounts.getAccount(id);
+  if (a) return isFrozen(a) ? 'frozen' : '';
+  // 注册表读不出来时哪个号都像「删了」：不能因此把会话全迁到本机账号上去
+  return accounts.registryBroken() ? '' : 'removed';
+}
 
 /**
  * 这一轮用哪个号、哪个进程。accountId：已有会话的号（sidecar）或管理员指定的号；不给就按选号策略挑。
@@ -122,7 +129,7 @@ export function useThreadServer(ctx, { accountId = null } = {}) {
 
 const WAKE_WAIT_MS = 12_000;
 
-function publicAccount(a, { admin }) {
+function publicAccount(a, { admin, held }) {
   const base = { id: a.id, label: admin ? accounts.adminLabel(a) : a.label || a.id, kind: a.kind, plan: a.plan || null, shared: !!a.shared, disabled: !!a.disabled, ...freezeView(a) };
   if (!admin) return base;
   return {
@@ -130,6 +137,7 @@ function publicAccount(a, { admin }) {
     email: a.email || null, workspaceName: a.workspaceName || null, pending: !!a.pending,
     loggedIn: loggedIn(a), addedAt: a.addedAt || null, lastLoginAt: a.lastLoginAt || null,
     host: hostStatus(a.id), cooling: cooling(a.id), resetCredits: resetCredits(a.id),
+    threads: held.get(a.id) || 0,   // 多少个会话钉在它上面：删号前要说清
   };
 }
 
@@ -137,11 +145,13 @@ function publicAccount(a, { admin }) {
 export async function poolSnapshot(ctx, { withLimits = false, force = false } = {}) {
   const admin = ctx?.kind === 'admin';
   const list = accounts.listAccounts().filter((a) => admin || (!lendBlock(ctx, a) && !a.disabled && !a.pending && !isFrozen(a) && loggedIn(a)));
+  const held = admin ? threadCounts() : null;
   // 只传比较结果，不向客户端公开工作区 ID。
-  const localId = admin && list.find((a) => a.kind === 'local')?.chatgptAccountId;
+  const local = admin && list.find((a) => a.kind === 'local');
   const out = list.map((a) => {
-    const view = publicAccount(a, { admin });
-    if (localId && a.kind === 'chatgpt' && a.chatgptAccountId) view.sameAsLocal = a.chatgptAccountId === localId;
+    const view = publicAccount(a, { admin, held });
+    // 工作区相同、两边邮箱都读到又不同的，是同一工作区里的两个人，不算同一份
+    if (local?.chatgptAccountId && a.kind === 'chatgpt' && a.chatgptAccountId) view.sameAsLocal = a.chatgptAccountId === local.chatgptAccountId && (!a.email || !local.email || accounts.sameLogin(a, local));
     return view;
   });
   if (withLimits) {

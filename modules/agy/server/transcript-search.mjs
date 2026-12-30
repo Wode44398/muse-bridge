@@ -14,11 +14,13 @@
 // 混在一起的话，管理员对话的正文会被写进用户文件夹里的索引文件。
 
 import path from 'node:path';
+import { stripAttachmentMentions } from './user-media.mjs';
 import { promises as fsp } from 'node:fs';
 import { normQuery, findInEntry } from '@bridge/core/runtime/session-search.mjs';
 import { agyDataDirsOf } from './acp/index.mjs';
 import { isAgySessionId } from './purge-files.mjs';
 import { listAgySessions } from './sessions.mjs';
+import { stripPluginNote } from './plugin-note.mjs';
 
 const INDEX_V = 1;
 const CHUNK = 1 << 20;
@@ -59,7 +61,7 @@ export function transcriptPaths(sessionId, dirs = []) {
 export function userRequestText(raw) {
   const s = String(raw || '');
   const m = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(s);
-  if (m) return m[1];
+  if (m) return stripAttachmentMentions(m[1]);
   return s.replace(/<([A-Z][A-Z0-9_]*)>[\s\S]*?<\/\1>/g, '');
 }
 
@@ -70,7 +72,7 @@ export function transcriptMessage(o) {
   let user = false;
   if (o.type === 'USER_INPUT') {
     if (o.source && o.source !== 'USER_EXPLICIT') return null;
-    text = userRequestText(o.content);
+    text = stripPluginNote(userRequestText(o.content));
     user = true;
   } else if (o.type === 'PLANNER_RESPONSE') {
     if (typeof o.content !== 'string') return null;
@@ -252,6 +254,7 @@ function hitOf(s, match, extra = {}) {
     projectName: s.projectName || '',
     updatedAt: s.updatedAt || '',
     ...(s.hidden ? { hidden: true } : {}),
+    ...(s.background ? { background: true } : {}),
     match,
     ...extra,
   };
@@ -270,7 +273,7 @@ export async function searchAgySessions(ctx, query, { limit = 20, includeHidden 
   await loadStore(sc);
   let pool = sessions;
   if (!Array.isArray(pool)) {
-    const res = await listAgySessions(ctx, { includeHidden: includeHidden || onlyHidden });
+    const res = await listAgySessions(ctx, { includeHidden: includeHidden || onlyHidden, background: 'include' });
     pool = res.sessions || [];
   }
   if (onlyHidden) pool = pool.filter((s) => s.hidden);

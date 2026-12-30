@@ -10,15 +10,16 @@ import { vault } from '../state/server.svelte.js';
 import { ready, refused } from './cell.js';
 
 const save = (path) => api.post('/api/admin/vault', { path });
+const where = (v) => [v.saved, !v.exists ? t('此文件夹已不存在') : v.pending ? t('当前仍在使用 {path}', { path: v.active }) : ''].filter(Boolean).join(' · ');
 
 /** @type {import('../manifest/types').Adapter} */
 export default {
   id: 'files',
   load: (force) => (me.kind === 'admin' ? vault.read(force) : Promise.resolve(true)),
   cell(key) {
-    if (key === 'folder') return vault.cell((v) => v.saved || '', (_, v) => (v.envLocked ? { lock: { by: t('由环境变量 VAULT_PATH 指定') } } : {}));
-    // 路径写在第二行，手机上也写得全
-    if (key === 'folderText') return vault.load === 'failed' ? ready(t('读取失败')) : vault.cell((v) => [v.saved, !v.exists ? t('此文件夹已不存在') : v.pending ? t('当前仍在使用 {path}', { path: v.active }) : ''].filter(Boolean).join(' · '));
+    // 路径写在第二行，手机上也写得全；被接管时第二行归 lock，两句并成一句
+    if (key === 'folder') return vault.cell((v) => v.saved || '', (_, v) => (v.envLocked ? { text: '', lock: { by: [where(v), t('由环境变量 VAULT_PATH 指定')].filter(Boolean).join(' · ') } } : {}));
+    if (key === 'folderText') return vault.load === 'failed' ? ready(t('读取失败')) : vault.cell(where);
     if (key === 'locked') return ready(!!vault.value?.envLocked);
     if (key === 'members') return vault.cell((v) => v.membersRoot || null, () => ({ text: '' }));
     if (key === 'membersText') return vault.cell((v) => v.membersRoot || null);

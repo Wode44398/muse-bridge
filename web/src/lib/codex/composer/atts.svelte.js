@@ -84,7 +84,7 @@ export async function addWsFiles(rels, ws = '') {
       a.name = d?.name || a.name;
       a.progress = null;
       if (!a.path) a.error = t('准备失败');
-      else if (a.kind === 'image') a.thumb = codexArtifactUrl('', a.path, { name: a.name });
+      else if (a.kind === 'image') a.thumb = codexArtifactUrl('', a.path, { thumb: 'grid' });
     } catch (e) {
       const a = find(id);
       if (a) { a.progress = null; a.error = errText(e, t('准备失败')); }
@@ -103,7 +103,7 @@ export function addAttachments(list) {
     const kind = x.kind && x.kind !== 'other' ? x.kind : kindOf(name, x.mime || '');
     draft.atts.push({
       id: nid(), name, size: x.size || 0, mime: x.mime || '', kind, path: x.path, progress: null, error: '',
-      thumb: kind === 'image' ? codexArtifactUrl('', x.path, { name }) : '',
+      thumb: kind === 'image' ? codexArtifactUrl('', x.path, { thumb: 'grid' }) : '',
     });
     n++;
   }

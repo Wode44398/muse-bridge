@@ -11,7 +11,7 @@ import { spaceFor } from '../spaces.mjs';
 import { getDriver, driverAvailable, labelOf } from '../drivers.mjs';
 import { samePath } from '../paths.mjs';
 import { stopSession, sendFor, wakeSoon, wakeDue, clearStreak, addLink, removeLink, familyLink, rootOfFamily } from '../../runtime/session-family.mjs';
-import { recordById, recordsRaw, upsertRecord, pushHistory, refOf, GROUP_RE } from './store.mjs';
+import { recordById, recordsRaw, upsertRecord, dropBareRecord, pushHistory, refOf, GROUP_RE } from './store.mjs';
 import { groupById, groupOfSession, groupRaw, kernelOf, invalidateGroups } from './derive.mjs';
 import { isProjectPlanner } from './project.mjs';
 
@@ -111,6 +111,8 @@ export async function resumeGroup(ctx, id, { by = 'user', text = '', notes = nul
     catch (e) { console.warn('[collab] 告诉规划者恢复没成：', e?.message || e); }
   }
   if (from) wakeSoon(ctx, from.sid);
+  // 暂停期间组员都走了：那时因为正暂停，记录留着；现在没人了，组随之解散
+  if (!groupById(ctx, id)?.members.length && dropBareRecord(ctx, id)) invalidateGroups(ctx);
   return { ok: true, group: groupById(ctx, id), members: out, idle, planner };
 }
 
@@ -149,7 +151,7 @@ export async function joinGroup(ctx, id, ref, { by = 'user', name = '' } = {}, d
   return { ok: true, group, member: group?.members.find((x) => x.ref === refOf(agent, sid)) || null };
 }
 
-/** 退组（只退「加入」进来的；规划者派出去的会话本来就是它的子会话）。返回 { ok, group }。 */
+/** 退组（只退「加入」进来的；规划者派出去的会话本来就是它的子会话）。返回 { ok, group }；组随之解散时 group 为 null。 */
 export function leaveGroup(ctx, id, ref, { by = 'user' } = {}) {
   const self = by && by !== 'user' ? refOf(by.agent, by.sid) : '';
   const G = groupFor(ctx, id, self && self === ref ? 'user' : by);   // 自己退自己的可以
@@ -161,14 +163,37 @@ export function leaveGroup(ctx, id, ref, { by = 'user' } = {}) {
   const orphan = G.planner ? null : recordById(ctx, id)?.orphans.find((o) => o.sid === m[2] && o.joined);
   if (!familyLink(ctx, m[2])?.joined && !orphan) throw fail(409, '它是本组派出去的会话，不能退组；不再需要就归档它');
   removeLink(ctx, m[2]);
-  upsertRecord(ctx, id, (r) => {
-    pushHistory(r, byRef(by), 'member', `-${ref}`);
-    if (orphan) { r.orphans = r.orphans.filter((o) => o.sid !== m[2]); r.roots = r.roots.filter((o) => o.sid !== m[2]); }
-  }, createOf(ctx, id, G));
+  memberLeft(ctx, G, m[1], m[2], by);
+  return { ok: true, group: groupById(ctx, id) };
+}
+
+// 这个组员连同它名下的走了之后，组里还有没有人。members 按层排，上级一定在下级前面
+function othersStay(G, ref) {
+  const gone = new Set([ref]);
+  for (const m of G.members) if (m.parent && gone.has(refOf(m.parent.agent, m.parent.sid))) gone.add(refOf(m.agent, m.sid));
+  return G.members.some((m) => !gone.has(refOf(m.agent, m.sid)));
+}
+
+// 链接已经摘掉之后，组这一侧的收尾。G = 摘之前的组
+function memberLeft(ctx, G, agent, sid, by) {
+  const stay = othersStay(G, refOf(agent, sid));
+  // 没人留下时不为记这一笔建记录：有记录的组没有组员也算一个组，会剩下一个空壳
+  upsertRecord(ctx, G.id, (r) => {
+    pushHistory(r, byRef(by), 'member', `-${refOf(agent, sid)}`);
+    r.orphans = r.orphans.filter((o) => o.sid !== sid);
+    r.roots = r.roots.filter((o) => o.sid !== sid);
+  }, stay ? createOf(ctx, G.id, G) : null);
+  if (!stay) dropBareRecord(ctx, G.id);
   invalidateGroups(ctx);
   // 组暂停时扣着的消息：它已经不归这个组管，照常送。组没暂停、是用户单独停下它的，仍然扣着
-  wakeSoon(ctx, m[2], { release: !!G.rec?.paused });
-  return { ok: true, group: groupById(ctx, id) };
+  wakeSoon(ctx, sid, { release: !!G.rec?.paused });
+}
+
+/** 内核的 leaving 钩子：用户把一个组员移出会话树（不限「加入」进来的）。返回摘掉链接之后的收尾；不是组员回 null。 */
+export function leavingMember(ctx, agent, sid) {
+  const me = groupOfSession(ctx, agent, sid, { sync: true });
+  const G = me?.role === 'member' ? groupRaw(ctx, me.id, { sync: true }) : null;
+  return G ? () => memberLeft(ctx, G, agent, sid, 'user') : null;
 }
 
 /** 内核唤醒前问：这个会话所在的组暂停着吗。'member' = 一律扣住；'planner' = 只扣组员的汇报；'' = 照常。只查索引，不抛。 */

@@ -206,8 +206,10 @@ async function compare(T, address, v, { R, seen }) {
       const have = await T.ev(`[...document.querySelectorAll('${at(r.id)} [data-row]')].map((e) => e.dataset.row)`), items = (r.items || []).map((i) => i.id);
       R.ok(`${r.label}（${r.id}）：${items.length} 项都画了`, eq(items, have.filter((x) => x.startsWith(r.id + ':'))), have);
     }
-    const inner = want.flatMap((r) => r.find || []), miss = [];
-    for (const f of inner) if (!(await T.count(at(f)))) miss.push(f);
+    const inner = want.flatMap((r) => r.find || []);
+    // 面板自己取数据，条目比外壳晚出来：等一会儿再下结论
+    let miss = inner;
+    for (let i = 0; miss.length && i < 25; i++) { if (i) await sleep(200); const left = []; for (const f of miss) if (!(await T.count(at(f)))) left.push(f); miss = left; }
     if (inner.length) R.ok(`${address}：面板里登记的条目都在`, !miss.length, miss);
     for (const r of want) seen.add(r.id);
     const o = await T.ev('__q.overflow()');

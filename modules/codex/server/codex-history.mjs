@@ -109,7 +109,7 @@ export function loadConversation(id, dir = HIST, { home, journal = false } = {})
       const legacy = t.role === 'user' && !Array.isArray(t.attachments) ? legacyUserTurn(t, dir) : null;
       return {
         role: t.role,
-        ...(t.record ? { record: journal ? t.record : { turnId: t.record.turnId, ...(t.record.switches ? { switches: t.record.switches } : {}) } } : {}),
+        ...(t.record ? { record: journal ? t.record : { turnId: t.record.turnId, ...(t.record.switches ? { switches: t.record.switches } : {}), ...(t.record.stuck ? { stuck: t.record.stuck } : {}) } } : {}),
         text: legacy ? legacy.text : t.text,
         attachments: Array.isArray(t.attachments) ? t.attachments : (legacy?.attachments || []),
       };
@@ -164,8 +164,10 @@ export function ensureConversation(id, dir = HIST, meta = {}) {
 // 线程级元数据。model / effort / serviceTier / sandbox / approvalPolicy = 上一轮实际用的（续聊、会话操作载线程、前端恢复选择器都看它）
 // relayPermission = 会话管理 permission_mode 设的档（ask / auto / full），只管 bridge 发起的轮（agents/codex.mjs），每轮收尾不覆盖
 // pinAccount = 成员点名让这个会话留在哪个号上（threads/ops.mjs migrate），只影响他自己的选号
-const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'ultra', 'serviceTier', 'sandbox', 'approvalPolicy', 'relayPermission', 'pinAccount'];
-const metaValue = (key, value) => key === 'ultra' ? value === true : String(value).slice(0, 200);
+// dispatch = Codex 手里此刻有没有子智能体调用策略的要求（dispatch.mjs）；从没说过的不记，回退与分叉据此知道历史里可能有
+// promptPreset = 这个会话用哪套系统提示词预设（默认的不记）；promptBody = 'custom'：带过自定义正文（prompt/turn.mjs）
+const THREAD_META_KEYS = ['accountId', 'tooling', 'parentId', 'forkedFromTurnId', 'model', 'effort', 'ultra', 'serviceTier', 'sandbox', 'approvalPolicy', 'relayPermission', 'pinAccount', 'promptPreset', 'promptBody', 'dispatch'];
+const metaValue = (key, value) => key === 'ultra' || key === 'dispatch' ? value === true : String(value).slice(0, 200);
 function pickThreadMeta(meta = {}) {
   const out = {};
   for (const k of THREAD_META_KEYS) if (meta[k] != null && meta[k] !== '') out[k] = metaValue(k, meta[k]);
@@ -180,6 +182,15 @@ export function readThreadMeta(id, dir = HIST) {
     const out = j.desktop ? { desktop: true } : {};
     for (const k of THREAD_META_KEYS) if (j[k] != null) out[k] = j[k];
     return out;
+  } catch { return null; }
+}
+
+/** 最近一轮：{ turnId, status, why, accountId }，why / accountId = 因为哪个号的什么没跑成（finish.mjs 记的 stuck）；没有回 null。 */
+export function lastTurn(id, dir = HIST) {
+  if (!ID_RE.test(id)) return null;
+  try {
+    const r = JSON.parse(readFileSync(fileFor(id, dir), 'utf8')).turns?.at(-1)?.record;
+    return r ? { turnId: r.turnId || '', status: r.status || '', why: r.stuck?.why || '', accountId: r.stuck?.accountId || '' } : null;
   } catch { return null; }
 }
 
@@ -200,6 +211,22 @@ export function updateThreadMeta(id, dir = HIST, patch = {}) {
   } catch { return false; }
 }
 
+const FAILED_TAIL = /(?:^|\n\n)\*（(?:任务失败：|任务已停止|连接中断)[\s\S]*）\*$/;
+// 没跑成的那一轮接着跑出来的结果，并进它那一条：对用户来说是同一轮。最后一条不是它（中途又说了别的）回 false，照新的一条记
+function joinLast(last, agentText, { continues, record, assistantAttachments }) {
+  if (last?.role !== 'assistant' || last.record?.turnId !== continues) return false;
+  const old = last.record, diff = [old.diff, record?.diff].filter(Boolean).join('\n'), switches = [...(old.switches || []), ...(record?.switches || [])];
+  last.text = [String(last.text || '').replace(FAILED_TAIL, ''), agentText].filter(Boolean).join('\n\n');
+  last.attachments = [...(last.attachments || []), ...(assistantAttachments || [])];
+  const { diff: _d, incomplete: _i, ...rest } = record || {};
+  last.record = {
+    ...rest, turnId: continues, report: old.report || record?.report, ...(switches.length ? { switches } : {}),
+    ...(old.incomplete || record?.incomplete || diff.length > 262144 ? { incomplete: true } : diff ? { diff } : {}),
+  };
+  return true;
+}
+
+/** meta.continues：这是接着跑哪一轮（那一轮的编号，agents/codex.mjs）。 */
 export function appendTurn(id, userText, agentText, dir = HIST, meta = {}) {
   if (!ID_RE.test(id)) return;
   try { mkdirSync(dir, { recursive: true }); } catch {}
@@ -212,6 +239,7 @@ export function appendTurn(id, userText, agentText, dir = HIST, meta = {}) {
   if (!j.workspacePath && meta.workspacePath) j.workspacePath = meta.workspacePath;
   if (!j.projectName && meta.projectName) j.projectName = meta.projectName;
   if (!j.title && (userText || meta.titleHint)) j.title = String(userText || meta.titleHint).replace(/\s+/g, ' ').slice(0, 60);
+  if (meta.continues && joinLast(j.turns.at(-1), agentText, meta)) { j.updated = Date.now(); writeJson(f, j); return; }
   j.turns.push({ role: 'user', text: userText, attachments: Array.isArray(meta.userAttachments) ? meta.userAttachments : [] });
   j.turns.push({ role: 'assistant', ...(meta.record ? { record: meta.record } : {}), text: agentText, attachments: Array.isArray(meta.assistantAttachments) ? meta.assistantAttachments : [] });
   j.updated = Date.now();

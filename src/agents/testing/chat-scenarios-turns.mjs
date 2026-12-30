@@ -6,6 +6,7 @@
 // 基准里这些动作都没有反应；哪一项归零漏了，对应的反应就会冒出来。
 
 import { MODEL_1M, FAR, frames, closing, CONTROL, chatArgs, BG_SHELL, BG_SHELL_INFO, startBackground } from './chat-kit.mjs';
+import { setClaudeSettings } from '../../runtime/claude-settings.mjs';
 
 export const scenarios = [];
 const scenario = (name, fn) => scenarios.push([name, fn]);
@@ -274,5 +275,53 @@ scenario('逐轮状态不串轮（停放复用）：后台 shell 的封顶计时
   // 再过一刻钟多：从这一轮看见它算起满一小时，看门狗把这一轮收掉（接管时看门狗要重新挂上）
   await clock.advance(16 * 60_000);
   await h.done(call1);
+  h.snapshot();
+});
+
+// 自动压缩点：窗口原来只在进程起来时定，改了设置、换了模型，活着的进程要当场换（retune.mjs）
+scenario('自动压缩点：挂着后台任务时改回默认 → 进程当场换窗口，接力进来的消息不重复下发、换了模型重算；停放后换回原模型先换回再推', async (h) => {
+  const ctx = h.ctx();
+  const sid = h.sid();
+  const f = frames(sid, { cwd: ctx.cwd });
+  setClaudeSettings(ctx, { compactFrac: 0.15 });
+  const cli = h.script(async function* (io) {
+    await io.user();
+    yield f.init(io);
+    yield* startBackground(io, f);
+    const u2 = await io.user();
+    yield f.init(io);
+    yield* closing(io, f, '第二条的回答。', { bg: [BG_SHELL_INFO], result: { user_message_uuids: [u2.uuid] } });
+    const u3 = await io.user();
+    yield f.init(io);
+    yield f.bgChanged([]);
+    yield* closing(io, f, '第三条的回答，后台也完了。', { result: { user_message_uuids: [u3.uuid] } });
+    const u4 = await io.user();
+    yield f.init(io);
+    yield* closing(io, f, '第四条的回答。', { result: { user_message_uuids: [u4.uuid] } });
+    await io.user();
+  }, CONTROL);
+  const call1 = h.chat(chatArgs(ctx, '后台构建一下'));
+  await h.at(cli, 'user#2');
+  setClaudeSettings(ctx, { compactFrac: null });
+  await h.idle();
+  h.snapshot('设置改回默认：没等下一条消息，窗口已经换成整窗');
+  const call2 = h.chat(chatArgs(ctx, '第二条', { sessionId: sid }));
+  await h.done(call2);
+  await h.at(cli, 'user#3');
+  h.snapshot('接力：窗口已经对了，不再下发');
+  // 换到窗口小的模型：整窗跟着变
+  const call3 = h.chat(chatArgs(ctx, '第三条', { sessionId: sid, model: 'claude-haiku-4-5' }));
+  await h.done(call3);
+  await h.at(cli, 'user#4');
+  setClaudeSettings(ctx, { compactFrac: 0.15 });
+  await h.idle();
+  h.snapshot('停放中：设置改回起进程时的值，签名又对得上了');
+  const call4 = h.chat(chatArgs(ctx, '第四条', { sessionId: sid }));
+  await h.done(call4);
+  await h.at(cli, 'user#5');
+  h.snapshot('停放接管：先换回原模型与压缩点再推消息');
+  await h.releaseWarm(ctx.key, sid);
+  await h.done(call1);
+  setClaudeSettings(ctx, { compactFrac: null });   // 身份是各场景共用的，设置要复位
   h.snapshot();
 });

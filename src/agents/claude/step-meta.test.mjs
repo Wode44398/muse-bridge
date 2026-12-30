@@ -63,10 +63,10 @@ test('Claude 驱动的 need：卡片条目上记的 obj / tool 带出来；没�
   sessionQuestions.set(sid, { qid: 'perm-1', kind: 'permission', ownerKey: key, questions: [{ header: 'Bash', question: 'Claude wants to run rm -rf build' }], ts: 1, tool: 'Bash', obj: 'rm -rf build' });
   try {
     const v = claudeRunView(key, { sessionId: sid, userText: 'x', startedAt: 1 });
-    assert.deepEqual(v.need, { kind: 'permission', text: 'Claude wants to run rm -rf build', obj: 'rm -rf build', tool: 'Bash' });
+    assert.deepEqual(v.need, { kind: 'permission', text: 'Claude wants to run rm -rf build', obj: 'rm -rf build', tool: 'Bash', id: 'perm-1' });
     sessionQuestions.delete(sid);
     sessionQuestions.set(sid, { qid: 'q-1', kind: 'question', ownerKey: key, questions: [{ header: 'h', question: '选哪个？' }], ts: 2 });
-    assert.deepEqual(claudeRunView(key, { sessionId: sid, userText: 'x', startedAt: 1 }).need, { kind: 'question', text: '选哪个？' });
+    assert.deepEqual(claudeRunView(key, { sessionId: sid, userText: 'x', startedAt: 1 }).need, { kind: 'question', text: '选哪个？', id: 'q-1' });
   } finally { sessionQuestions.delete(sid); }
 });
 

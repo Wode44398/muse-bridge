@@ -24,7 +24,6 @@ export function bodyFor(ctx, sid, base) {
     ...(p.fast ? { fast: true } : {}),
     ...(p.speed === 'fast' || p.speed === 'ultrafast' ? { speed: p.speed } : {}),   // 速度档（12-12）：Ultrafast 光靠 fast 带不过去
     ...(b.suggest === true ? { suggest: true } : {}),
-    ...(typeof b.compactFrac === 'number' ? { compactFrac: b.compactFrac } : {}),
     autoRetry: true,
   };
 }
@@ -87,5 +86,6 @@ async function launchTurn(ctx, sid, rp, { message, body, family, isNew, maxLen =
     }
     await new Promise((res) => setTimeout(res, 120));
   }
-  return { ok: false, reason: '20 秒内未能启动' };
+  // 只是没等到，那一轮并没有停，之后多半还会开起来
+  return { ok: false, late: true, reason: '20 秒内未能启动' };
 }

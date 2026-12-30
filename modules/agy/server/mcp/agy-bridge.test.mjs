@@ -791,6 +791,13 @@ test('bridge 自家工具的审批口径：与 Claude 的 ownMcp 一致，终端
   assert.equal(bridgeToolAutoAllow(tc('call', { op: 'routines.delete' })), false);
   assert.equal(bridgeToolAutoAllow(tc('call', { op: 'no.such.op' })), false);
   assert.equal(bridgeToolAutoAllow({ name: 'mcp_pingbox_ping', title: 'Run mcp_pingbox_ping', args: {} }), false);
+  // 没人看着的一轮：平时免审批的「看一眼」也收起来，只留生成、画图、搜网、查手册
+  const un = { askFirst: false, unattended: true };
+  for (const t of ['media_image', 'web_search', 'manual', 'visualize_show_widget']) assert.equal(bridgeToolAutoAllow(tc(t), un), true, t);
+  for (const t of ['browser', 'workspace', 'ui_view', 'phone_list', 'device_inspect', 'project_memory_read', 'list_sessions', 'send_message', 'terminal']) {
+    assert.equal(bridgeToolAutoAllow(tc(t), un), false, t);
+  }
+  assert.equal(bridgeToolAutoAllow(tc('call', { op: 'routines.list' }), un), false);
 });
 
 test('审批口径只认工具名：命令原文、标题里带 mcp_bridge_* 字样的一律不放行（11-19 实测的绕过）', async () => {
@@ -1003,6 +1010,18 @@ test('媒体工具进阶参数与分段等待：图片 / 语音常用参数走�
   assert.deepEqual(internal.filter(([p]) => p.endsWith('/save-media')).map(([, b]) => [b.mediaId, b.saveTo, b.toolName]), [['99999999-0000-0000-0000-000000000001', 'music/', 'media_result']]);
   assert.ok(!ops.some(([n]) => n === 'studio.generate'), 'media_result 不会重新生成');
 
+  // 等到时限仍在排队：说明还没开始，照旧交出任务 id、不许重发
+  reset();
+  const queued = buildAgyBridgeToolDefs({
+    categories: 'media', phonePluginOn: false, callInternal, pollMs: 5, waitBudgetMs: 20,
+    callAgentOp: async () => ({ job: { id: 'jq', kind: 'video', state: 'queued', elapsed: 0, queue: { position: 3 } } }),
+  }).find((d) => d.name === 'media_video');
+  const inLine = (await queued.handler({ prompt: 'x' })).content[0].text;
+  assert.match(inLine, /视频仍在排队（前方 2 项），尚未开始生成。任务 id：jq/);
+  assert.match(inLine, /action 填 "result"/);
+  assert.match(inLine, /不要重新发起/);
+  assert.doesNotMatch(inLine, /还在生成|已 0 秒/);
+
   // 这一轮被停止：任务跟着取消
   reset();
   const ac = new AbortController();
@@ -1010,6 +1029,16 @@ test('媒体工具进阶参数与分段等待：图片 / 语音常用参数走�
   const stopped = await tool('media_video').handler({ prompt: '云' }, { signal: ac.signal });
   assert.equal(stopped.isError, true);
   assert.ok(ops.some(([n]) => n === 'studio.job_cancel'));
+
+  // 快通道满载：保留「未受理」与秒数，去掉这边调不了的操作名
+  reset();
+  const { busy, explain } = await import('../../../studio/server/jobs/errors.mjs');
+  const crowded = buildAgyBridgeToolDefs({
+    categories: 'media', phonePluginOn: false, callInternal, pollMs: 5, waitBudgetMs: 60,
+    callAgentOp: async () => { throw new Error('生成图片：' + explain(busy({ limit: 8, retryAfter: 20, capacity: { queue: { limit: 5 } } }), { queueHint: true })); },
+  }).find((d) => d.name === 'media_image');
+  const noRoom = (await crowded.handler({ prompt: 'x' })).content[0].text;
+  assert.match(noRoom, /未受理、未扣费，约 20 秒后可重试$/);
 
   // 任务失败照实报
   reset();
@@ -1146,7 +1175,7 @@ test('11-20 接入复查：改口补漏、不可用原因、系统提示按类�
   assert.ok(!/Ctrl\+Shift\+B|眼睛键/.test(hub.agyWording('先请他把浏览器打开：桌面端按 Ctrl+Shift+B 或点工作台的浏览器卡片，手机上点顶栏的眼睛键；做完的事在回复里说清楚。')));
 
   // 调不了的原因：设置里关了 / 没登记电脑 / 根本没有
-  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { browser: false } }, 'browser'), /Bridge 工具协同 里打开/);
+  assert.match(hub.hubToolUnavailableReason(ctx, { bridgeTools: { browser: false } }, 'browser'), /设置 › Antigravity › 工具 里打开/);
   assert.match(hub.hubToolUnavailableReason(ctx, {}, 'nope_tool'), /没有叫 nope_tool/);
   const devWhy = hub.hubToolUnavailableReason(ctx, {}, 'device_act');
   assert.ok(/没有登记电脑|组里没有/.test(devWhy), devWhy);

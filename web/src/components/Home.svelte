@@ -23,7 +23,7 @@
   import LoginCard from './LoginCard.svelte';
   import RefractionLayer from './RefractionLayer.svelte';
   import SpatialLayer from './SpatialLayer.svelte';
-  import { homeGlass } from '../lib/figmaHomeGlass.svelte.js';
+  import { homeGlass, GLASS_OK } from '../lib/figmaHomeGlass.svelte.js';
   import { NATIVE_BG, glass } from './collab/glass/engine.svelte.js';
   import { calm } from './collab/calm.js';
   import { held } from '../lib/palette/held.svelte.js';
@@ -149,14 +149,15 @@
   const glassReveal = $derived({ ...glassBare, scale: quality.refraction * quality.ramp, aberration: quality.dispersion * quality.ramp });
 
   // 主页玻璃不分平台，一律按下面顺序挑：
-  //   ① 有 WebGPU（或原生壁纸接管）→ 果冻玻璃：Dock、右上胶囊、协作通览同一个引擎、同一套材质（collab/glass），
-  //      Dock 与胶囊用清一档的；静态壁纸取 <img>，空间视差取视差层每帧，流光取 flux iframe 每帧（__fluxFrame）
-  //   ② 没有 WebGPU 的退路：iOS（WebKit 不支持 SVG backdrop 折射）静态壁纸走 WebGL 折射层
+  //   ① 引擎画得了（有 WebGPU；WebKit 上没有 WebGPU 时用 WebGL2 画同一份着色器；或原生壁纸接管）→ 果冻玻璃：
+  //      Dock、右上胶囊、协作通览同一个引擎、同一套材质（collab/glass），Dock 与胶囊用清一档的；
+  //      静态壁纸取 <img>，空间视差取视差层每帧，流光取 flux iframe 每帧（__fluxFrame）
+  //   ② 引擎画不了的退路：iOS（WebKit 不支持 SVG backdrop 折射）静态壁纸走 WebGL 折射层
   //      （RefractionLayer）、空间壁纸走毛玻璃；其余浏览器走 SVG 液态玻璃
   // 调试：?glass=webgl 强制 iOS 退路，?glass=svg 强制 SVG 退路。
   const _ov = new URLSearchParams(location.search).get('glass');
   const isIOS = _ov === 'webgl' ? true : _ov === 'svg' ? false : NO_SVG_BACKDROP;
-  const wantGpu = _ov !== 'webgl' && _ov !== 'svg' && typeof navigator !== 'undefined' && !!navigator.gpu;
+  const wantGpu = _ov !== 'webgl' && _ov !== 'svg' && GLASS_OK;
   const useGpu = $derived(wantGpu && !homeGlass.failed);
   const useWebGL = $derived(isIOS && !curWp.dyn && !useGpu);
   const frostHigh = { blur: 9, saturate: 1.25, tint: 0.05, radius: DOCK_R };    // 退路：极高透光毛玻璃

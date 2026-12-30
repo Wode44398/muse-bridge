@@ -12,10 +12,13 @@ export function createRun(plan) {
     limitReplay: plan.limitReplay,
     // 插件应用页面开的会话的归属：只在 init 帧打标时用（plugin-origin.mjs），由 runClaudeChat 从入参带进来
     pluginOrigin: undefined,
+    // 开成后台会话：只在 init 帧用一次（background.mjs）
+    background: plan.background,
     abort: new AbortController(),
     // CLI 进程真正退干净（主循环 finally 走完）。硬停止先让界面收尾，进程在后台退，同会话重发据此等它。
     markExited: undefined,
     procExited: undefined,
+    deadThinking: false,   // 这一轮因思考块损坏报错：CLI 退干净后要清一遍转录（errors.mjs）
     userStopped: false,   // 用户按了停止（硬停）：这一轮已发 interrupted 收尾，之后的一切输出都不再进缓冲
     settleGen: undefined,
     gen: undefined,
@@ -76,6 +79,7 @@ export function createRun(plan) {
     rateSentAt: undefined,   // 子 agent taskId → 上次发 task_rate 的时刻（限频）
     lastMainUsage: null,   // usage of the MAIN conversation's last API call (for real context fill)
     liveCtxUsed: 0,   // 上次发出的轮中实时填充（去重）
+    usageSeed: null,   // 会话还没有明细时轮中先取的那一次 { sid, p }（context-usage.mjs seedContextUsage）
     costMeter: undefined,
     // CLI 认证失败时不走 API：发一条合成的 assistant（model:"<synthetic>"、error:'authentication_failed'，
     // 文字是「Not logged in · Please run /login」），result 却不标 is_error——记下来，定局时改发错误卡。
@@ -104,6 +108,9 @@ export function createRun(plan) {
     interimStirred: false,   // 中间轮之后 CLI 有没有开轮（bg-hold.mjs 的中间轮兜底看它）
     runModel: undefined,   // 这个 CLI 进程眼下的模型（接力时用户换了模型 → setModel）
     runEffort: undefined,  // 这个 CLI 进程眼下的档位与 Ultracode（{ effort, ultra }；接力时换了 → applyFlagSettings）
+    modelOpen: null, effortOpen: null,   // 换模型 / 换档位的控制请求还没有定论：不知道进程里是哪个，下次照样重发（retune.mjs change）
+    compact: undefined,    // 这个 CLI 进程眼下的自动压缩点（{ window, auto }；设置改了 / 接力 / 换模型 → retune.mjs retuneCompact）
+    compactQ: null,        // 换压缩点的控制请求排成一队
     runPermMode: undefined,   // 这个 CLI 进程眼下的权限模式（init / status 帧实况、会话中切换）
     planFrom: null,             // Claude 自己进计划模式之前的权限模式（用户选的计划模式 = null），见 notePermMode
     askedPermMode: undefined,   // 眼下这一轮要的模式（停放复用 / 接力换成新请求的）——init 帧据此认 CLI 降级

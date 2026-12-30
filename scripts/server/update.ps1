@@ -3,7 +3,7 @@ The Bridge 服务端更新（Windows 版，配合 install-windows.ps1 装的计�
 对照 scripts/server/update.sh（Linux + systemd）。
 
   powershell -ExecutionPolicy Bypass -File scripts\server\update.ps1              更新完立即重启（在跑的对话会被打断，记录保留）
-  powershell -ExecutionPolicy Bypass -File scripts\server\update.ps1 -NoRestart   只更新不重启：再到「服务器管理 › 运行与网络」点「空闲时重启」，
+  powershell -ExecutionPolicy Bypass -File scripts\server\update.ps1 -NoRestart   只更新不重启：再到「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」，
                                                                                   等所有人的对话跑完再换新代码（控制台「检查并更新」就是这样调的）
 参数
   -Force      代码没变也重装全部依赖、重建前端、重启（修复安装）
@@ -19,7 +19,7 @@ The Bridge 服务端更新（Windows 版，配合 install-windows.ps1 装的计�
   · 代码没变、该装的都在，就直接收工（update.sh 不带 --no-restart 时仍会重装重启）；要那个效果加 -Force。
   · 重启：写 <数据根>\bridge-service.restart，启动器收掉服务端整棵进程树、立即重新拉起（等同 systemctl restart）。
 
-最后一行 BRIDGE_UPDATE_RESULT=updated|unchanged <提交> 给控制台看（「服务器管理 › 运行与网络」据此决定要不要接着重启），与 update.sh 一致。
+最后一行 BRIDGE_UPDATE_RESULT=updated|unchanged <提交> 给控制台看（「设置 › 服务器 › 运行状况」据此决定要不要接着重启），与 update.sh 一致。
 私有仓库：运行服务的账号要能 git pull 不用交互（凭据管理器里存好凭据，或用带令牌的 https 远端 / 部署密钥）。
 #>
 param(
@@ -149,7 +149,7 @@ try {
   $depsNote = ''
   if ($deferred.Count) { $depsNote = '（根目录 / harness 的依赖会在重启时由启动器装好）' }
   if ($NoRestart) {
-    if ($svcUp) { Say "没有重启：到「服务器管理 › 运行与网络」点「空闲时重启」，或 New-Item -ItemType File -Force '$(Join-Path $Data 'bridge-service.restart')'$depsNote" }
+    if ($svcUp) { Say "没有重启：到「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」，或 New-Item -ItemType File -Force '$(Join-Path $Data 'bridge-service.restart')'$depsNote" }
     else { Say "服务没在跑：Start-ScheduledTask -TaskName $TaskName 启动" }
   } elseif ($result -eq 'unchanged' -and -not $deferred.Count) {
     Say '代码没变（只补了缺的依赖 / 构建），不用重启'

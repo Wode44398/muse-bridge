@@ -3,8 +3,8 @@
 适用于 Windows VPS（Windows Server 2019 / 2022 / 2025）和自己的电脑（Windows 10 / 11）。对标 Linux 上的 `scripts/server/install.sh` + systemd：
 
 - **计划任务**托管，登录类型 Password（「不管用户是否登录都运行」）：开机就跑，没人登录也跑。
-- **守护启动器** `scripts/server/win/bridge-service.mjs` 看着 `src/server.mjs`：崩了按退避重启；在「服务器管理」点「重启」时服务端以 75 退出，它立即拉起；日志写进 `<数据根>\server.out.log`，超过 2MB 轮转、保留 5 代。
-- 「服务器管理 › 运行与网络」能重启、能一键更新（`scripts/server/update.ps1`）。
+- **守护启动器** `scripts/server/win/bridge-service.mjs` 看着 `src/server.mjs`：崩了按退避重启；在「设置 › 服务器 › 运行状况」点「重新启动」时服务端以 75 退出，它立即拉起；日志写进 `<数据根>\server.out.log`，超过 2MB 轮转、保留 5 代。
+- 「设置 › 服务器」里能重启、能一键更新（`scripts/server/update.ps1`）。
 
 > 只在自己电脑上用、又离不开真实桌面（操控桌面、桌面截图、用你正开着的浏览器）的，也可以装 Windows 桌面客户端、安装时选「服务端」：它随登录启动，跑在你的桌面会话里，**你不登录就不跑**。本文这套不依赖登录，适合 VPS 和要求开机即在线的电脑。
 
@@ -32,7 +32,7 @@ npm --prefix harness/web ci; npm --prefix harness/web run build
 npm --prefix web ci; npm --prefix web run build
 ```
 
-私有仓库：在凭据管理器里存好凭据（第一次 `git pull` 时登录一次即可），或者用带令牌的 https 远端。以后在「服务器管理」里点「检查并更新」是在后台拉代码，没人能回答登录提示。
+私有仓库：在凭据管理器里存好凭据（第一次 `git pull` 时登录一次即可），或者用带令牌的 https 远端。以后在「设置 › 服务器 › 更新与分发」里更新是在后台拉代码，没人能回答登录提示。
 
 ## 3. 首次运行：生成 config.json 与访问令牌
 
@@ -47,9 +47,9 @@ node src\gen-token.mjs --hash        # 打印一次访问令牌——当场存�
 
 再打开 `D:\bridge-data\config.json` 按需补几项：
 
-- **多用户的 VPS**：加 `"features": { "multiUser": true }`。不写就是「只给我自己」（只有管理员与服务账号能登录）；「服务器管理」默认允许远程进入（管理员令牌登录即可）。老配置里的 `"edition": "server"` 仍然认，等同于打开多用户。计划任务托管的服务端按「无界面服务器」形态定其余默认值（不带 Claude in Chrome），规则见 [deploy-linux.md](deploy-linux.md) 第 6 节。
+- **多用户的 VPS**：加 `"features": { "multiUser": true }`。不写就是「只给我自己」（只有管理员与服务账号能登录）；「设置 › 服务器」默认允许远程进入（管理员令牌登录即可）。老配置里的 `"edition": "server"` 仍然认，等同于打开多用户。计划任务托管的服务端按「无界面服务器」形态定其余默认值（不带 Claude in Chrome），规则见 [deploy-linux.md](deploy-linux.md) 第 6 节。
 - **成员能用哪几家**：Windows 上新建的成员默认一家都没有，在成员的「可用分页」里逐人勾选（服务账号仍默认有 Claude 与 Media Studio）。Codex 与 Antigravity 只能给完全信任档。Windows 没有成员沙箱，成员不能登录自己的账号，可以在 Claude 与 Media Studio 里填自己的 API Key。
-- **Claude 认证**：`npm run set-auth -- <claude setup-token 生成的令牌>`（同一个窗口里，`BRIDGE_DATA_ROOT` 还在），或者登录后在「服务器管理 › Claude 账号」里加。
+- **Claude 认证**：`npm run set-auth -- <claude setup-token 生成的令牌>`（同一个窗口里，`BRIDGE_DATA_ROOT` 还在），或者登录后在「设置 › Claude Code › 账号」里加。
 - 端口默认 8787，改 `"port"`。
 - 监听地址改 `"bindHost"`：`"0.0.0.0"` 让同一局域网的手机直连（还要放行防火墙，见第 6 节），`"127.0.0.1"` 只听本机、对外走隧道。用 `gen-token` 生成的配置不写时听所有网卡；服务端自己第一次启动生成的配置（带 `"defaultsVersion": 2`）在计划任务托管下默认只听本机。
 
@@ -89,17 +89,17 @@ powershell -ExecutionPolicy Bypass -File scripts\server\install-windows.ps1 -Dat
 | 启动 | `Start-ScheduledTask -TaskName BridgeServer` |
 | 停止（优雅） | `New-Item -ItemType File D:\bridge-data\bridge-service.stop`：启动器 2 秒内看到，收掉服务端整棵进程树、删掉这个文件后退出 |
 | 停止（硬停） | `Stop-ScheduledTask -TaskName BridgeServer`：启动器被直接结束，服务端跟着没，但服务端 detached 起的孙进程可能留下 |
-| 重启 | 「服务器管理 › 运行与网络」的「立即重启」或「空闲时重启」（等对话跑完再重启）；或 `New-Item -ItemType File D:\bridge-data\bridge-service.restart`（立即，在跑的对话会被打断） |
-| 日志 | `D:\bridge-data\server.out.log`（`.1`…`.5` 是更早的）；`Get-Content D:\bridge-data\server.out.log -Tail 50 -Wait` 跟着看。「服务器管理 › 运行与网络 › 最近日志」也能看最近几百行 |
+| 重启 | 「设置 › 服务器 › 运行状况」的「重新启动」，可选「立即」或「对话结束后」；或 `New-Item -ItemType File D:\bridge-data\bridge-service.restart`（立即，在跑的对话会被打断） |
+| 日志 | `D:\bridge-data\server.out.log`（`.1`…`.5` 是更早的）；`Get-Content D:\bridge-data\server.out.log -Tail 50 -Wait` 跟着看。「设置 › 服务器 › 运行状况 › 最近日志」也能看最近几百行 |
 | 状态 | `Get-ScheduledTask BridgeServer`；`D:\bridge-data\bridge-service.pid` 里有启动器和服务端的 pid |
 
 停止之后到下次开机（或手动 `Start-ScheduledTask`）都不会再起来。启动器每次拉起服务端都会写一行 `[bridge-service] …` 到日志，崩溃、退避、重启的来龙去脉都在里面。
 
 ## 6. 从外网访问：隧道与防火墙
 
-最省事：用访问令牌登录后，到「服务器管理 › 运行与网络 › 公网访问」（桌面客户端：设置 › 连接与更新 › 服务器管理；手机和浏览器：设置 › 服务器管理）里开，入站一个端口都不用开：
+最省事：用访问令牌登录后，到「设置 › 服务器 › 网络 › 公网访问」里开，入站一个端口都不用开：
 
-- **临时地址**：免注册，一键拿到 `https://….trycloudflare.com`；服务端每次重启地址会变（「公网访问」里看当前地址），适合先试用。经临时地址远程连着时「服务器管理」不让重启 / 更新服务端（地址一换就连不回来），要在这台电脑上操作。本机开着 Clash 之类的 fake-ip / TUN 时，「从外网检查」可能显示打不开而手机照样能用，以手机实测为准。
+- **临时地址**：免注册，一键拿到 `https://….trycloudflare.com`；服务端每次重启地址会变（「公网访问」里看当前地址），适合先试用。经临时地址远程连着时「设置 › 服务器」不让重启 / 更新服务端（地址一换就连不回来），要在这台电脑上操作。本机开着 Clash 之类的 fake-ip / TUN 时，「从外网检查」可能显示打不开而手机照样能用，以手机实测为准。
 - **Cloudflare 隧道**：域名托管在 Cloudflare 时用，地址固定。在 Cloudflare Zero Trust 面板建隧道、把令牌（整条安装命令也行）粘进来，再给隧道加一个公网主机名，服务填 `http://localhost:8787`。
 - **自己的域名**：已有反向代理时只填公网地址。反向代理要保留 `Host`、写上访客来源头（`X-Forwarded-For`、`X-Forwarded-Proto`），写法见 README「从外网访问」。
 
@@ -126,10 +126,10 @@ VPS 上**别**把 8787 直接开到公网（明文 HTTP）。监听地址的默�
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\bridge\scripts\server\update.ps1              # 拉代码、按需装依赖、重建前端、立即重启
-powershell -ExecutionPolicy Bypass -File C:\bridge\scripts\server\update.ps1 -NoRestart   # 只更新；再到「服务器管理 › 运行与网络」点「空闲时重启」，不打断正在跑的对话
+powershell -ExecutionPolicy Bypass -File C:\bridge\scripts\server\update.ps1 -NoRestart   # 只更新；再到「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」，不打断正在跑的对话
 ```
 
-或者直接在「服务器管理 › 运行与网络 › 检查并更新」（就是在后台跑 `update.ps1 -NoRestart`，有新代码就等所有人的对话跑完再重启）。
+或者直接在「设置 › 服务器 › 更新与分发」（就是在后台跑 `update.ps1 -NoRestart`，有新代码就等所有人的对话跑完再重启）。
 
 和 Linux 的 `update.sh` 不一样的一点：**跑着的服务端锁着 `node_modules`**（原生模块、SDK 自带的 `claude.exe`），在线 `npm ci` 会删到一半失败、把依赖弄残。所以根目录与 `harness` 的依赖有变化时，`update.ps1` 不当场装，而是写 `<数据根>\bridge-service.deps`，由启动器在下一次拉起服务端**之前**装（停服的那几十秒里）；`web`、`harness/web` 只是构建期依赖，照常当场装。依赖只在 `package.json` / `package-lock.json` 有变化或 `node_modules` 不在时才装；代码没变就直接收工，要强制重装重建加 `-Force`。
 

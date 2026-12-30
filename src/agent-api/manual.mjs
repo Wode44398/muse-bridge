@@ -172,7 +172,7 @@ function render(raw, ctx, origin) {
 export function manualToc(ctx, origin) {
   return load().map((c) => ({
     id: c.id, title: c.title,
-    summary: (CHAPTER_PLUGIN[c.id] && !pluginOn(CHAPTER_PLUGIN[c.id]) ? '〔这台服务器关着这项功能（设置 › 扩展 › 功能扩展）〕' : '') + render(c.summary, ctx, origin),
+    summary: (CHAPTER_PLUGIN[c.id] && !pluginOn(CHAPTER_PLUGIN[c.id]) ? '〔这台服务器关着这项功能（设置 › 管理插件）〕' : '') + render(c.summary, ctx, origin),
     sections: [...c.raw.matchAll(/^##\s+(.+)$/gm)].map((m) => m[1].trim()),
   }));
 }

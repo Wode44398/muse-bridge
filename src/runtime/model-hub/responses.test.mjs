@@ -694,3 +694,23 @@ test('按上游定的兼容项默认：官方 OpenAI（含 Azure）发 max_compl
   assert.equal(autoCompat({ kind: 'openai', upstream: 'api.deepseek.com' }).maxTokensField, 'max_tokens');
   assert.equal(autoCompat({ kind: 'anthropic', upstream: 'api.anthropic.com' }).slimBody, false);
 });
+
+test('被内容过滤拦下、一个字没出：报出原因且不让 Codex 重试；已经写出一部分的照旧按完成收', async () => {
+  const stop = (finish, delta = {}) => chatSse([{ choices: [{ index: 0, delta, finish_reason: finish }] }, '[DONE]']);
+  const plain = await collect(pumpChat, stop('content_filter'));
+  assert.deepEqual([plain.done, plain.err.code, plain.err.message], [null, 'invalid_prompt', '内容被模型服务的安全过滤拦截，未返回回答']);
+  // Gemini 兼容接口把原因接在后面；只有思考没有正文也算没出
+  const gem = await collect(pumpChat, stop('content_filter: PROHIBITED_CONTENT', { reasoning_content: '想' }));
+  assert.equal(gem.err.message, '内容被模型服务的安全过滤拦截，未返回回答（PROHIBITED_CONTENT）');
+  const half = await collect(pumpChat, stop('content_filter', { content: '一半' }));
+  assert.deepEqual([half.err, half.done.incomplete_details], [null, { reason: 'content_filter' }]);
+  const claude = await collect(pumpMessages, msgSse([{ type: 'message_start', message: { usage: {} } }, { type: 'message_delta', delta: { stop_reason: 'refusal' } }, { type: 'message_stop' }]));
+  assert.equal(claude.err.code, 'invalid_prompt');
+});
+
+test('只回一个 [DONE] 的空流算失败；正常说完却没有正文的（工具做完收工）不算', async () => {
+  const none = await collect(pumpChat, chatSse(['[DONE]']));
+  assert.deepEqual([none.done, none.err.message], [null, '模型服务返回了空的应答，未说明原因']);
+  const quiet = await collect(pumpChat, chatSse([{ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }, '[DONE]']));
+  assert.deepEqual([quiet.err, quiet.done.status], [null, 'completed']);
+});

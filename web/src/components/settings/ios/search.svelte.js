@@ -15,6 +15,7 @@ const KW = {
   permissionMode: '权限 permission bypass 计划 plan', replyLanguage: '语言 language', compactFrac: '上下文 压缩 compact auto',   // i18n-ignore 搜索用的同义词，不显示
   enableWorkflows: '工作流 workflow 并行', cacheExpiry: '提示缓存 prompt cache', debugMode: '调试 debug', allowBypass: '绕过 bypass 危险',   // i18n-ignore 搜索用的同义词，不显示
   autoContinueOnLimit: '限额 额度 继续 limit', autoResumeOnRestart: '重启 续跑 restart', autoResumeOnNetwork: '断网 网络 续跑 network', keepAwake: '唤醒 睡眠 sleep awake',   // i18n-ignore 搜索用的同义词，不显示
+  phoneOperatorMaxTurns: '手机操控 子 agent 轮次 phone operator max turns',   // i18n-ignore 搜索用的同义词，不显示
   attribution: '署名 co-authored', autoFixPullRequests: 'PR CI 拉取请求',   // i18n-ignore 搜索用的同义词，不显示
 };
 
@@ -44,7 +45,7 @@ export function buildIndex(S) {
       add(t('桌面宠物 Clawd'), root, { path: P, k: 'clawd', kw: t('宠物 螃蟹 吉祥物 小人 动画 mascot pet') });
       const chat = [...root, 'cl-chat'], cp = [...P, t('对话与工作流')];
       add(t('对话与工作流'), chat, { path: P });
-      for (const k of ['enableWorkflows', 'switchModelsOnFlag', 'planClearContext', 'questionTimeout', 'cacheExpiry', 'compactFrac']) cl(k, chat, cp);
+      for (const k of ['enableWorkflows', 'phoneOperatorMaxTurns', 'switchModelsOnFlag', 'planClearContext', 'questionTimeout', 'cacheExpiry', 'compactFrac']) cl(k, chat, cp);
       if (cs.shell || cs.admin) add(t('子 agent 调用策略'), chat, { path: cp, k: 'dispatch', kw: t('调度 派活 子 agent') });
       const sess = [...root, 'cl-sessions'], sp = [...P, t('会话与项目')];
       add(t('会话与项目'), sess, { path: P });

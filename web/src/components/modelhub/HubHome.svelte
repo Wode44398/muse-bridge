@@ -318,7 +318,7 @@
       key: 'acct:' + a.id, id: a.id, name, logo: vendorInfo('anthropic')?.logo || 'claude-color', sub: acctSub(a), num: true, agents: [],
       tags: [plan && tag(plan), a.active && tag(t('使用中'), 'on')].filter(Boolean), toggle: null,
       // 加号、排序、自动换号都在 设置 › Claude 的账号一栏：点行直达那一页
-      open: () => openSettings('claude'), aria: t('管理 {name}', { name }), adopt: null, off: false,
+      open: () => openSettings('agents/claude/accounts'), aria: t('管理 {name}', { name }), adopt: null, off: false,
     };
   }) : []);
 

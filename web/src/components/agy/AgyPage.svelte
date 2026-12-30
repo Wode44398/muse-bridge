@@ -7,6 +7,7 @@
   import { isPageWindow } from '../../lib/windowPage.svelte.js';
   import { closePage } from '../../lib/pageMorph.js';
   import { pushBackLayer } from '../../lib/nav.js';
+  import { dragGrip } from '../../lib/gripDrag.js';
   import { layout, pointer, makeSideYield } from '../../lib/layout.svelte.js';
   import { agyDock, dock as claudeDock, openAgyDock, closeAgyDock } from '../../lib/dock.svelte.js';
   import { reportUi } from '../../lib/uiReport.js';
@@ -234,30 +235,16 @@
   $effect(() => { if (drawerOn) return pushBackLayer(() => { agy.drawerOpen = false; }, { name: 'agy-drawer' }); });
 
   function startResize(ev) {
-    ev.preventDefault();
-    const sash = ev.currentTarget;
-    const pid = ev.pointerId;
-    try { sash?.setPointerCapture?.(pid); } catch {}
-    resizing = true;
     const startX = ev.clientX;
     const startW = sidebarWidth;
-    const onMove = (mev) => {
+    const move = (mev) => {
       sidebarWidth = Math.min(380, Math.max(220, Math.round(startW + (mev.clientX - startX))));
     };
-    const onUp = () => {
-      if (!resizing) return;
+    const end = () => {
       resizing = false;
-      try { sash?.releasePointerCapture?.(pid); } catch {}
       try { localStorage.setItem(SB_W_KEY, String(sidebarWidth)); } catch {}
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      sash?.removeEventListener?.('lostpointercapture', onUp);
     };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-    sash?.addEventListener?.('lostpointercapture', onUp);
+    if (dragGrip(ev, { move, end })) resizing = true;
   }
 
   function resetSidebarWidth() {

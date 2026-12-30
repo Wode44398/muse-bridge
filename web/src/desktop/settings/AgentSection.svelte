@@ -235,6 +235,7 @@
         </svg>
       </div>
     {/if}
+    {@render crow('phoneOperatorMaxTurns', 'csteps')}
     {@render crow('switchModelsOnFlag', 'cflag')}
     {@render crow('planClearContext', 'cplan')}
     {@render crow('questionTimeout', 'cqto')}
@@ -322,7 +323,7 @@
     </DGroup>
     <!-- 安全：危险项置底；打开「绕过」走确认框（{#key} 让取消后开关弹回原位） -->
     <DGroup label={t('安全')}>
-      {#key clp.bypassAsk}{@render crow('allowBypass', 'cbypass')}{/key}
+      {#key clp.csAsk}{@render crow('allowBypass', 'cbypass')}{/key}
       {@render crow('allowAutoMode', 'cauto')}
       {@render crow('allowMemberAutoMode', 'cmauto')}
     </DGroup>

@@ -3,6 +3,8 @@
   // 上下边缘带轻量渐隐羽化，避免滚动时文字与顶栏/输入框生硬切边。
   import { onMount, tick, untrack } from 'svelte';
   import { agy, retryAgyFrom } from '../../lib/agy/store.svelte.js';
+  import { agyHistory, loadOlderAgyMessages } from '../../lib/agy/history.svelte.js';
+  import { ui } from '../../lib/state.svelte.js';
   import { t } from '../../lib/i18n.js';
   import Message from './Message.svelte';
   import { touchGuard } from '../../lib/selection.js';
@@ -17,18 +19,41 @@
   let lastSessionKey = '';
   let lastCount = 0;
 
-  const hiddenEarlierCount = $derived(Math.max(0, agy.messages.length - visibleLimit));
+  // 从活动面板跳到更早的一条时，至少从那一条画起
+  const hiddenEarlierCount = $derived(Math.max(0, Math.min(
+    agy.messages.length - visibleLimit,
+    agyHistory.showFrom === null ? Infinity : agyHistory.showFrom - agyHistory.start,
+  )));
   const visibleMessages = $derived(
     hiddenEarlierCount > 0 ? agy.messages.slice(hiddenEarlierCount) : agy.messages
   );
 
+  // 还没显示的总条数 = 已在内存里、没画出来的 + 还在服务端没取的
+  const earlierCount = $derived(hiddenEarlierCount + agyHistory.start);
+  const needsFetch = $derived(hiddenEarlierCount === 0 && agyHistory.start > 0);
+  const earlierLabel = $derived.by(() => {
+    if (agyHistory.loading) return t('正在加载更早的消息…');
+    if (needsFetch && ui.offline) return t('更早的消息需联网查看');
+    if (needsFetch && agyHistory.error) return t('加载更早的消息失败');
+    return t('显示更早的 {n} 条消息', { n: earlierCount });
+  });
+
+  async function onEarlierClick() {
+    // 取回的一页先落进内存（画出来的那一段从末尾数，不受影响），再放宽窗口，滚动位置在放宽时保住
+    if (needsFetch && !(await loadOlderAgyMessages())) return;
+    showEarlierMessages();
+  }
+
   function showEarlierMessages() {
-    const prevHeight = scroller?.scrollHeight || 0;
-    visibleLimit += 40;
+    const el = scroller;
+    const prevHeight = el?.scrollHeight || 0;
+    // 位置由下面自己补。最后一批出来时按钮随之消失，浏览器的滚动锚定会改锚在消息上再补一次，画面就跳走一整页
+    if (el) el.style.overflowAnchor = 'none';
+    visibleLimit = agy.messages.length - hiddenEarlierCount + 40;
     tick().then(() => {
-      if (scroller && prevHeight > 0) {
-        scroller.scrollTop += Math.max(0, scroller.scrollHeight - prevHeight);
-      }
+      if (!el) return;
+      if (prevHeight > 0) el.scrollTop += Math.max(0, el.scrollHeight - prevHeight);
+      requestAnimationFrame(() => requestAnimationFrame(() => { el.style.overflowAnchor = ''; }));
     });
   }
 
@@ -124,8 +149,9 @@
 
   $effect(() => {
     const sid = agy.sessionId || '__new__';
-    const len = agy.messages.length;
-    const lastRole = len > 0 ? agy.messages[len - 1]?.role : '';
+    const count = agy.messages.length;
+    const len = agyHistory.start + count;   // 末尾那条的绝对位置：往前翻页只在前面加，不算来了新消息
+    const lastRole = count > 0 ? agy.messages[count - 1]?.role : '';
     const switched = sid !== lastSessionKey;
     const addedMsg = len > lastCount;
     lastSessionKey = sid;
@@ -183,10 +209,20 @@
 
         {#key stageKey}
           <div class="agy-session-stage">
-            {#if hiddenEarlierCount > 0}
-              <button type="button" class="agy-load-earlier" onclick={showEarlierMessages}>
-                <span class="msr">expand_less</span>
-                <span>{t('显示更早的 {n} 条消息', { n: hiddenEarlierCount })}</span>
+            {#if earlierCount > 0}
+              <button
+                type="button"
+                class="agy-load-earlier"
+                title={needsFetch ? agyHistory.error : ''}
+                disabled={agyHistory.loading || (needsFetch && ui.offline)}
+                onclick={onEarlierClick}
+              >
+                {#if agyHistory.loading}
+                  <span class="agy-load-spin small"></span>
+                {:else}
+                  <span class="msr">{needsFetch && agyHistory.error && !ui.offline ? 'refresh' : 'expand_less'}</span>
+                {/if}
+                <span>{earlierLabel}</span>
               </button>
             {/if}
 
@@ -291,7 +327,9 @@
     transition: background var(--ag-dur-micro, 140ms) var(--ag-ease-fade, ease),
       color var(--ag-dur-micro, 140ms) var(--ag-ease-fade, ease);
   }
-  .agy-load-earlier:hover {
+  .agy-load-earlier .agy-load-spin { border-top-color: var(--ag-accent); }
+  .agy-load-earlier:disabled { cursor: default; }
+  .agy-load-earlier:hover:not(:disabled) {
     background: var(--ag-hover);
     color: var(--ag-on);
   }

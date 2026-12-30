@@ -89,7 +89,9 @@ function postLoopbackJson(pathname, body = {}, { timeoutMs = 60_000, signal = nu
             || (typeof parsed?.error === 'string' ? parsed.error : '')
             || raw.trim().slice(0, 300)
             || `HTTP ${res.statusCode}`;
-          done(reject, new Error(msg));
+          // 模型只看得到这句话：下一步怎么办（多久后重试、换键）也要带上
+          const hint = parsed?.error?.hint;
+          done(reject, new Error(hint ? `${msg}（${hint}）` : msg));
           return;
         }
         done(resolve, parsed);

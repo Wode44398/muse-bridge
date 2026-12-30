@@ -5,8 +5,8 @@
 // 配方格式写在手册 studio 章「调用配方」；这里的说明压短（手册按组切段，一组超过 6000 字会被截断）。
 
 import { defineGroup, defineOp, OpError } from '../registry.mjs';
-import { internalRequest, routeError } from '../internal.mjs';
-import { deliver } from './media.mjs';
+import { internalRequest } from '../internal.mjs';
+import { deliver, httpFail } from './media.mjs';
 import { agentMediaDeny } from '../../runtime/vertex-settings.mjs';
 import { hostHub, hubPrefs } from '../../runtime/model-hub/registry.mjs';
 import { memberHub } from '../../runtime/model-hub/members.mjs';
@@ -14,27 +14,23 @@ import { assertOwnKeys, ownHubGate } from '../../runtime/own-keys.mjs';
 import { studioPoll } from './studio.mjs';
 
 defineGroup('studio_config', 'Media Studio 模型配置',
-  '给单个媒体模型补参数、写调用配方（接不标准的中转站接口）、预演与试跑。受 设置 › 模型中心 的「允许 AI 配置媒体接口」管（默认开）。格式见手册 studio 章「调用配方」。');
+  '给单个媒体模型补参数、写调用配方（接不标准的中转站接口）、预演与试跑。受 设置 › 模型中心 的「允许 agent 修改模型中心的媒体配置」管（默认开）。格式见手册 studio 章「调用配方」。');
 
 const KINDS = ['image', 'video', 'speech', 'music'];
 const NEED = ['agent:studio'];
 const FINAL = new Set(['done', 'error', 'canceled']);
-const OFF_MSG = '「允许 AI 配置媒体接口」被关掉了（设置 › 模型中心 页面最下面）。要用就先跟用户说一声，再用 api.call 调 POST /api/model-hub/prefs，body { "agentMediaConfig": true } 打开';
+const OFF_MSG = '「允许 agent 修改模型中心的媒体配置」被关掉了（在 设置 › 模型中心 里；旧版叫「允许 AI 配置媒体接口」）。要用就先跟用户说一声，再用 api.call 调 POST /api/model-hub/prefs，body { "agentMediaConfig": true } 打开';
 const gate = () => (hubPrefs().agentMediaConfig ? null : OFF_MSG);
 const callerOf = (ctx) => (ctx && ctx.agentCaller ? String(ctx.agentCaller) : 'api');
 
-function fail(r, what) {
-  const code = r.status === 403 ? 'forbidden' : r.status === 404 ? 'not_found' : r.status === 429 ? 'quota' : r.status === 400 ? 'bad_args' : r.status === 409 ? 'conflict' : 'failed';
-  throw new OpError(code, what + '：' + routeError(r));
-}
 async function get(env, url, what) {
   const r = await internalRequest(env.identity, 'GET', url);
-  if (r.status !== 200 || !r.json?.ok) fail(r, what);
+  if (r.status !== 200 || !r.json?.ok) httpFail(r, what);
   return r.json;
 }
 async function post(env, url, body, what) {
   const r = await internalRequest(env.identity, 'POST', url, body || {});
-  if (r.status !== 200 || !r.json?.ok) fail(r, what);
+  if (r.status !== 200 || !r.json?.ok) httpFail(r, what);
   return r.json;
 }
 const keyArg = (v) => {
@@ -145,7 +141,7 @@ defineOp({
     const read = async () => {
       const r = await internalRequest(env.identity, 'GET', '/api/studio/model-trial?job=' + encodeURIComponent(job.id));
       if (r.status === 404) throw new OpError('failed', '试跑记录不见了（服务可能重启了）');
-      if (r.status !== 200 || !r.json?.ok) fail(r, '读试跑记录');
+      if (r.status !== 200 || !r.json?.ok) httpFail(r, '读试跑记录');
       return r.json;
     };
     let res = await read();

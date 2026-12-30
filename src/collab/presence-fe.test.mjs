@@ -87,6 +87,9 @@ test('S2 / S3 normRun：step 带 act / obj；need 带 obj / tool；驱动没给�
   const long = normRun('claude', { need: { kind: 'permission', text: 't', obj: 'x'.repeat(500), tool: 'T'.repeat(200) } });
   assert.equal(long.need.obj.length, 120);
   assert.equal(long.need.tool.length, 80);
+  // 卡号与「只能用户本人答」：有才带
+  assert.deepEqual(normRun('claude', { need: { kind: 'permission', text: 't', id: 'q1' } }).need, { kind: 'permission', text: 't', id: 'q1' });
+  assert.deepEqual(normRun('claude', { need: { kind: 'permission', text: 't', userOnly: true } }).need, { kind: 'permission', text: 't', userOnly: true });
 });
 
 test('S6 plainOfEnvelope：去掉转发前缀与信封，只留正文；不是转来的原样不动', () => {

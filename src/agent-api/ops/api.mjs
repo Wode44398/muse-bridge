@@ -10,7 +10,7 @@
 
 import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import { internalRequest, internalRouter, routeError } from '../internal.mjs';
-import { sessionCaller } from '../caller-origin.mjs';
+import { actorHeaders } from '../caller-origin.mjs';
 
 defineGroup('api', '通用接口',
   '专用操作没覆盖到的 bridge 功能：api.routes 列出全部 /api 路由（带登记它的代码位置），api.get / api.call 以你本人的身份调任意一条。界面上能做的，这里都能做。');
@@ -90,12 +90,6 @@ function targetOf(rawPath, query) {
   return u.pathname + u.search;
 }
 
-function actorHeaders(ctx, env) {
-  let me = null;
-  try { me = sessionCaller(ctx, env); } catch { me = null; }
-  return me ? { 'x-bridge-actor': `${me.agent}:${me.sid}` } : {};
-}
-
 const clip = (s, n) => (s.length > n ? { text: s.slice(0, n), truncated: true, chars: s.length } : { text: s });
 
 async function run(ctx, env, { method, path, query, body, timeoutMs, maxChars, events }) {
@@ -122,6 +116,8 @@ async function run(ctx, env, { method, path, query, body, timeoutMs, maxChars, e
   if (r.timedOut) {
     try { r.res.detach(); } catch {}
     out.timedOut = true;
+    // 连响应头都还没有：成没成还不知道（例如正弹着卡等用户同意），不能报 ok
+    if (r.res?.headersSent === false) out.ok = false;
     out.note = `到 ${timeoutMs} 毫秒还没回完，路由仍在后台跑（没有打断它）；需要结果就调大 timeoutMs 再查`;
   }
   if (r.overflow) out.note = (out.note ? out.note + '；' : '') + '回应超过 8MB，只收了前面一段';

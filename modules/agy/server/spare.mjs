@@ -11,10 +11,11 @@ import { acpFor, agyDataDirsOf } from './acp/index.mjs';
 import { mountSigOf } from './acp/client.mjs';
 import { loadAgySettings } from './settings.mjs';
 import { buildAgySessionTooling } from './mcp/config.mjs';
+import { presetEligible, resolveAgyPrompt } from './prompt/turn.mjs';
 import { getSessionMeta, markSessionDeleted } from './sessions.mjs';
 import { purgeSessionFiles } from './purge-files.mjs';
 import { mintStandaloneDir, isStandaloneCwd } from './standalone.mjs';
-import { readDiskSessionHistory } from './disk-history.mjs';
+import { hasOversizedTranscript, readDiskSessionHistory } from './disk-history.mjs';
 import { resolveNewTarget, collectExtraDirs, wantsStandalone, turnWorkDir } from './agents/agy/work-dir.mjs';
 import {
   registerSpareId, unregisterSpareId, noteLeftoverSpare, setSpareSweeper,
@@ -24,13 +25,15 @@ const IDLE_TTL_MS = 15 * 60_000;
 const PENDING_WAIT_MS = 8_000;
 
 const spares = new Map();    // ctx.key → entry { key, ctx, client, sid, sig, standaloneDir, dirTaken, done, timer }
-const pending = new Map();   // ctx.key → { sig, want, promise }
+const pending = new Map();   // ctx.key → { sig, promise }
+const latest = new Map();    // ctx.key → { want, promise }：最近一次预建，从取提示词起算，比 pending 早
 const swept = new Set();     // 已收拾过上次遗留的 agyDir
 
 // 请求体指向哪里（不展开成目录）：发第一句时只在指向同一处时才等正在预建的那个
 const wantOf = (parsed = {}) => JSON.stringify([
   wantsStandalone(parsed), String(parsed.agyProjectId || ''), String(parsed.cwd || ''),
   Array.isArray(parsed.additionalDirectories) ? parsed.additionalDirectories.map(String) : [],
+  String(parsed.promptPreset || ''),
 ]);
 
 export function spareEnabled() {
@@ -77,6 +80,8 @@ function neverUsed(ctx, sid) {
   const meta = getSessionMeta(ctx.agyDir, sid);
   if (meta && !meta.deleted) return false;
   for (const dir of agyDataDirsOf(ctx)) {
+    // 记录太大读不出来，恰好说明用过：当成空会话删掉就是删真对话
+    if (hasOversizedTranscript(dir, sid)) return false;
     const disk = readDiskSessionHistory(dir, sid);
     if (disk.ok && disk.updates.length > 0) return false;
   }
@@ -137,12 +142,20 @@ async function discardEntry(entry) {
 export async function prewarmAgyNewChat(ctx, parsed = {}) {
   if (!spareEnabled() || !ctx) return { ok: false, reason: 'off' };
   const key = ctx.key || 'admin';
+  const run = { want: wantOf(parsed), promise: null };
+  latest.set(key, run);
+  run.promise = prepare(ctx, parsed, key, () => latest.get(key) === run)
+    .finally(() => { if (latest.get(key) === run) latest.delete(key); });
+  return run.promise;
+}
+
+async function prepare(ctx, parsed, key, isLatest) {
   sweepLeftovers(ctx);
 
   let client;
   try { client = acpFor(ctx); } catch (err) { return { ok: false, reason: err?.message || 'unavailable' }; }
   const settings = loadAgySettings(ctx.agyDir);
-  const cur = spares.get(key);
+  let cur = spares.get(key);
 
   // 「新建对话」每条一只独立目录。现有的备用也是对话、目录还没交出去，就沿用它的目录——否则指纹永远对不上
   const standalone = wantsStandalone(parsed);
@@ -163,12 +176,21 @@ export async function prewarmAgyNewChat(ctx, parsed = {}) {
   const extra = collectExtraDirs(ctx, { parsed, settings, isNew: true });
   if (extra.error) { dropMinted(); return { ok: false, reason: extra.error }; }
   const workDir = turnWorkDir(ctx, { cwd: target.workDir, settings });
-  const tooling = buildAgySessionTooling({ ctx, settings, cwd: workDir, additionalDirectories: extra.dirs });
+  const prompt = presetEligible(ctx)
+    ? await resolveAgyPrompt(ctx, { isNew: true, requested: parsed.promptPreset, cwd: workDir, additionalDirectories: extra.dirs })
+    : null;
+  // 取提示词可能要等：这期间又换了目标、预设改了，或者第一句已经发出、把要沿用的目录领走了，都不再往下建。
+  // 领走的目录归那条真对话，拿它建备用，收尸时会连对话里的文件一起删
+  const kept = standaloneDir && !minted;
+  if (!isLatest() || (kept && (spares.get(key) !== cur || cur.done || cur.dirTaken))) { dropMinted(); return { ok: false, reason: 'superseded' }; }
+  cur = spares.get(key);
+  const tooling = buildAgySessionTooling({ ctx, settings, cwd: workDir, additionalDirectories: extra.dirs, prompt });
   const mountOpts = {
     cwd: workDir,
     mcpServers: tooling.mcpServers,
     systemPromptAppend: tooling.systemPromptAppend,
     additionalDirectories: tooling.additionalDirectories || extra.dirs,
+    promptBody: tooling.promptBody,
   };
   const sig = mountSigOf(mountOpts);
 
@@ -209,8 +231,17 @@ export async function prewarmAgyNewChat(ctx, parsed = {}) {
   })().finally(() => {
     if (pending.get(key)?.promise === promise) pending.delete(key);
   });
-  pending.set(key, { sig, want: wantOf(parsed), promise });
+  pending.set(key, { sig, promise });
   return promise;
+}
+
+/** 提示词预设改了：备着的、正在建的都是按旧内容建的，不要了（下一次打字或发消息按新的建） */
+export function discardSpares(ctx) {
+  const key = ctx?.key || 'admin';
+  pending.delete(key);
+  latest.delete(key);
+  const cur = spares.get(key);
+  if (cur) discardEntry(cur).catch(() => {});
 }
 
 /**
@@ -218,7 +249,7 @@ export async function prewarmAgyNewChat(ctx, parsed = {}) {
  * 不等的话会另起一个会话、预建的那个白建。
  */
 export async function awaitPendingSpare(ctx, parsed = {}, maxMs = PENDING_WAIT_MS) {
-  const p = pending.get(ctx?.key || 'admin');
+  const p = latest.get(ctx?.key || 'admin');
   if (!p || p.want !== wantOf(parsed)) return;
   let timer;
   await Promise.race([
@@ -244,5 +275,6 @@ export async function _resetSpareForTest() {
   for (const e of [...spares.values()]) await discardEntry(e).catch(() => {});
   spares.clear();
   pending.clear();
+  latest.clear();
   swept.clear();
 }

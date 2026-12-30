@@ -55,6 +55,8 @@ export class ResponsesBuilder {
     this.start();
     this.#send({ type: 'response.in_progress', response: this.#shell('in_progress') });
   }
+  /** 有没有写出过正文或工具调用（思考不算）。 */
+  get hasOutput() { return this.tools.size > 0 || this.cur?.kind === 'message' || this.output.some((i) => i.type !== 'reasoning'); }
   #index() { return this.output.length; }
   #close() {
     const c = this.cur;

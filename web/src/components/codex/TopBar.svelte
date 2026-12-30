@@ -6,7 +6,7 @@
 
 <script>
   // 主区顶栏：打开侧栏（手机是抽屉键）、线程标题（点开线程菜单；首页是灰色的「新线程」，不能点）、项目 · 分支、
-  // 改动计数（只滚变了的那一位，点开工作区的「更改」卡）、新线程（手机）、工作区开关（终端 / 浏览器被 agent 动过而卡没开时亮一个点）。
+  // 改动计数（只滚变了的那一位，点开工作区的「更改」卡）、新线程（手机）、工作区开关（终端 / 浏览器被 agent 动过、或有子智能体在跑而工作区没开时亮一个点）。
   // 换线程时标题从侧栏那一行飞过来（lib/codex/chrome/flight.js）。重命名就在标题上原地改：回车定、Esc 放弃、点别处也算定。
   import { tick, untrack } from 'svelte';
   import { t, tr } from '../../lib/i18n.js';
@@ -18,6 +18,7 @@
   import { cxPop, togglePop, closePop } from '../../lib/codex/ui.svelte.js';
   import { rolled } from '../../lib/codex/motion.js';
   import { diffTotal } from '../../lib/codex/chrome/logic.js';
+  import { activeCount } from '../../lib/codex/agents/roster.svelte.js';
   import { takeTitleFlight, flyTitle } from '../../lib/codex/chrome/flight.js';
   import Icon from './Icon.svelte';
   import CodexLogo from './CodexLogo.svelte';
@@ -36,7 +37,7 @@
     return name && branch ? `${name} · ${branch}` : name;
   });
   const diff = $derived(home ? { a: 0, d: 0 } : diffTotal(thread.turns, turnSummary));
-  const live = $derived(!codexDock.open && (codexDock.termLive || !!codexDock.browserLive));
+  const live = $derived(!codexDock.open && (codexDock.termLive || !!codexDock.browserLive || activeCount(codex.sessionId) > 0));
 
   let nameEl = $state(null);
   let editEl = $state(null);

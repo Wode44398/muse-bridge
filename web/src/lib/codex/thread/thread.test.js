@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { diffLines, splitPath, bar5 } from './diff.js';
 import { fmtDur, fmtSecs, clock, fmtUntil, summaryLine, exploreText, approvalTag, outLines, toolView, nsKey, mediaFromText, mediaKindOf, isWidgetRow, agentVerb, reviewOf, pickAccount, switchText, firstLine, sessionTargetOf, spawnedRows, spawnedInThread } from './words.js';
+import { rowsSummary } from '../turns.js';
 import { track, hitsIn } from './streamFade.js';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -79,6 +80,7 @@ test('收起后那一行', () => {
   assert.deepEqual(summaryLine('done', sum), { text: '用时 1 分 12 秒 · 4 条命令 · 已更改 3 个文件', a: 24, d: 6 });
   assert.equal(summaryLine('stopped', { ...sum, files: [], commands: 0, explored: 0 }).text, '已停止 · 用时 1 分 12 秒');
   assert.equal(summaryLine('done', { commands: 0, explored: 2, files: [], a: 0, d: 0, ms: null }).text, '已查看 2 个文件');
+  assert.equal(summaryLine('done', rowsSummary([{ kind: 'compact', status: 'ok' }], { ms: 8000 })).text, '用时 8 秒 · 已压缩上下文');
   assert.equal(summaryLine('done', { commands: 0, explored: 0, files: [], a: 0, d: 0, ms: null }).text, '工作记录');
   // 成员换过号的：收起来以后也写着换到了谁的
   assert.equal(summaryLine('done', { commands: 1, explored: 0, files: [], a: 0, d: 0, ms: 2000, moved: { crossed: 'shared' } }).text, '用时 2 秒 · 已改用服务器账号 · 1 条命令');
@@ -163,10 +165,25 @@ test('子智能体、自动审查、换号、原文第一行', () => {
   assert.equal(pickAccount(pool, 'a', now).id, 'e');
   assert.equal(pickAccount({ accounts: [{ id: 'a' }] }, 'a', now), null);
   assert.equal(pickAccount(null, 'a'), null);
+  // 当前账号优先；冻着的不给；和原账号是同一个 ChatGPT 账号的（本机登录的那份）没别的可换才给
+  const three = { activeId: 'c', accounts: [{ id: 'local' }, { id: 'b' }, { id: 'c' }] };
+  assert.equal(pickAccount(three, 'gone', now).id, 'c');
+  assert.equal(pickAccount({ ...three, activeId: 'b' }, 'b', now).id, 'local');
+  assert.equal(pickAccount({ accounts: [{ id: 'local', frozen: true }, { id: 'b' }] }, 'gone', now).id, 'b');
+  const twins = { activeId: 'local', accounts: [{ id: 'local' }, { id: 'x', sameAsLocal: true }, { id: 'b' }] };
+  assert.equal(pickAccount(twins, 'x', now).id, 'b'); assert.equal(pickAccount(twins, 'local', now).id, 'b');
+  assert.equal(pickAccount({ accounts: twins.accounts.slice(0, 2) }, 'x', now).id, 'local');
+  // 因为额度用尽换的：和它是同一个 ChatGPT 账号的那份不给；别的号撞了线，它的另一份登录也不给
+  assert.equal(pickAccount({ accounts: twins.accounts.slice(0, 2) }, 'x', now, { quota: true }), null);
+  const hot = (reason) => ({ accounts: [{ id: 'local', cooling: { until: now + 1000, reason } }, { id: 'x', sameAsLocal: true }, { id: 'b' }] });
+  assert.equal(pickAccount({ ...hot('rate-limit'), activeId: 'x' }, 'c', now).id, 'b');
+  assert.equal(pickAccount({ ...hot('auth'), activeId: 'x' }, 'c', now).id, 'x');
   // 进沙箱的成员：先在同一边找，这一边没有了才给另一边；冻着的、在冷却的都不给
   const boxed = { boxed: true, accounts: [{ id: 's1' }, { id: 's2' }, { id: 'o1', own: true }, { id: 'o2', own: true, frozen: true }, { id: 'o3', own: true, cooling: { until: now + 1000 } }, { id: 'o4', own: true }] };
   assert.equal(pickAccount(boxed, 'o1', now).id, 'o4'); assert.equal(pickAccount(boxed, 's1', now).id, 's2');
   assert.equal(pickAccount({ boxed: true, accounts: boxed.accounts.slice(0, 5) }, 'o1', now).id, 's1');
+  // 从模型中心换回来：用他选着的那个，不替他挑到服务器的账号上
+  assert.equal(pickAccount({ ...boxed, activeId: 'o1' }, 'hub', now).id, 'o1');
   assert.equal(firstLine('error[E0063]: missing\n  --> v2.rs'), 'error[E0063]: missing');
 });
 
@@ -183,6 +200,10 @@ test('换号那一行：成员换了边的写清从谁的换到谁的，自己�
   assert.equal(m({ own: true, label: '工作' }), '已切换至「工作」继续运行');
   assert.equal(switchText({ reason: 'rate-limit' }, '乙'), '额度已用尽，已切换至 乙 继续运行');
   assert.equal(switchText({ reason: 'frozen' }, '乙'), '原账号已被冻结，已切换至 乙 继续运行');
+  assert.equal(switchText({ reason: 'removed' }, '乙'), '原账号已被移除，已切换至 乙 继续运行');
+  assert.equal(switchText({ reason: 'auth' }, '乙'), '原账号登录已失效，已切换至 乙 继续运行');
+  assert.equal(switchText({ reason: 'picked' }, '模型中心'), '已切换至 模型中心 继续运行');
+  assert.deepEqual(['rate-limit', 'auth', 'picked'].map((reason) => switchText({ reason }, '')), ['额度已用尽，已切换账号继续运行', '原账号登录已失效，已切换账号继续运行', '已切换账号继续运行']);
 });
 
 test('新字渐显：只记新长出来的那一截，过时的丢掉，变短时收回', () => {
@@ -235,6 +256,24 @@ test('正文里就地摆出来的文件：Codex 生图与只回了路径的媒�
   assert.ok(set.has(pathKey('D:\\proj\\hero.png')));
   assert.ok(!set.has(pathKey('C:\\seen.png')), '看图不算产物');
   assert.equal(set.size, 2);
+});
+
+test('回答正文用 ![]() 摆出来的图片，收尾产物区不再列第二遍；普通链接、代码里的写法不算', async () => {
+  const { answerShows, pathKey } = await import('./words.js');
+  const md = ['![对比](Renders/A/Compare.png)', '![b](<./out dir/b (1).png> "图")', '![c](C:/tmp/c%20d.png)', '![e](file:///D:/x/e.png)',
+    '[数据](Renders/A/report.png)', '`![x](x.png)`', '```md', '![y](y.png)', '```', '![z](https://a.com/z.png)'].join('\n');
+  const yes = ['D:\\P\\renders\\A\\Compare.png', 'D:\\P\\out dir\\b (1).png', 'C:\\tmp\\c d.png', 'D:\\x\\e.png'];
+  const no = ['D:\\P\\Renders\\A\\report.png', 'D:\\P\\x.png', 'D:\\P\\y.png', 'D:\\P\\z.png', 'D:\\P\\Renders\\A\\OtherCompare.png'];
+  assert.deepEqual([...answerShows(md, [...yes, ...no])].sort(), yes.map(pathKey).sort());
+  assert.equal(answerShows('![a](Compare.png)', ['D:\\P\\Compare.png', 'D:\\P\\other\\Compare.png']).size, 0, '同名的分不清是哪张，都留着');
+});
+
+test('渲染回答、进度说明与计划的容器都要换本机图片的地址，漏一处就裂图', () => {
+  for (const f of ['Answer', 'LogRow', 'TurnFoot']) {
+    const tags = read('components', 'codex', f + '.svelte').match(/<div class="[^"]*\bmd\b[^>]*sel-text"[^\n]*renderMarkdown\(|<div class="md answer[^\n]*/g) || [];
+    assert.ok(tags.length, f);
+    for (const tag of tags) assert.ok(tag.includes('use:codexImages={sid}'), f + '：' + tag.slice(0, 80));
+  }
 });
 
 test('会话协作工具那一行联系的会话：start_session 开出来的、send_message 的目标；认不出 / 调用号 / 别的工具不可点', () => {

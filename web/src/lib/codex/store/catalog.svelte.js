@@ -125,7 +125,9 @@ export function selectModel({ model, effort, speed, ultra } = {}) {
   codex.effort = clampEffort(m, effort ?? prev.effort);
   codex.ultra = powerOf(m).split && (ultra ?? prev.checked);
   if (speed !== undefined) codex.speed = normTier(speed);
-  current().pendingSelection = { model: codex.model, effort: codex.effort, ultra: codex.ultra, serviceTier: codex.speed };
+  // picked：在这条线程上亲手点过的那个型号。只拨了强度时，型号可能是目录里找不到原型号的兜底，不能据此把会话迁到另一边（run 的 crossing）
+  const th = current();
+  th.pendingSelection = { model: codex.model, effort: codex.effort, ultra: codex.ultra, serviceTier: codex.speed, picked: model !== undefined ? codex.model : th.pendingSelection?.picked || '' };
   saveSelection();
 }
 

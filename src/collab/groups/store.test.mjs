@@ -48,7 +48,7 @@ test('不给 create 就不建；建了落盘（400ms 合并写），读回一样
 test('规整：超长截断、坏字段丢掉、决定 30 条 / 建议各 20 条封顶、历史 30 条', () => {
   const r = cleanRecord({
     id: 'grp_0000000a', space: '/w', planner: { agent: 'Bad Agent', sid: 'x' }, roots: [{ agent: 'agy', sid: 'agy-sess-0001' }, { sid: 'short' }],
-    goal: 'g'.repeat(500), goalBy: 'robot', strict: 'yes',
+    goal: 'g'.repeat(LIMITS.GOAL + 1), goalBy: 'robot', strict: 'yes',
     board: {
       plan: 'p'.repeat(LIMITS.PLAN + 10),
       decisions: Array.from({ length: 40 }, (_, i) => ({ at: i, by: 'user', text: 'd' + i })),

@@ -53,7 +53,7 @@ export function isConnectFailure(e: unknown): boolean {
 export const isLocalLoadingError = (kind: string): boolean => kind === "http_503";
 
 // 上屏的一句（web 的 i18n/en/server.ts 有同一个模板键）
-export const localRouterDown = (error: string): string => `无法连接本机模型路由，插件可能未启用（${error}）。请在「设置 › 扩展」中启用「本机模型」，或切换模型。`;
+export const localRouterDown = (error: string): string => `无法连接本机模型路由，插件可能未启用（${error}）。请在「设置 › 管理插件（旧版为『扩展 › 功能扩展』）」中启用「本机模型」，或切换模型。`;
 
 export interface NetWait {
   kind: WaitKind;

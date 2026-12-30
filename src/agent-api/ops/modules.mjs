@@ -7,7 +7,7 @@ import { modulesOverviewRemote, installFromRelease } from '../../modules/remote.
 
 defineGroup('modules', 'agent 扩展', 'Media Studio、Codex、Antigravity、dimensio 几个可选模块（功能扩展页的「分页扩展」一节）：查看状态，从 GitHub 发版一键安装 / 更新（重启服务器后生效）。内置功能与第三方插件见 plugins 组。');
 
-const RESTART_HINT = '重启服务器后生效：设置 › 扩展 › 功能扩展 ›「立即重启」，或 服务器管理 › 运行与网络';
+const RESTART_HINT = '重启服务器后生效：设置 › 服务器 › 运行状况 里点「重新启动」（设置首页顶上的提示也能点）';
 const CODE_OF = { 400: 'bad_args', 404: 'not_found', 409: 'conflict', 503: 'unavailable', 504: 'timeout' };
 
 defineOp({

@@ -3,7 +3,7 @@
   import { tick, untrack } from 'svelte';
   import { ui } from '../../lib/state.svelte.js';
   import { t } from '../../lib/i18n.js';
-  import { Alert, Empty, Fab, Float, Page, Row, SaveBar, Seg, Toc, glide } from '../ui.js';
+  import { Alert, Empty, Fab, Float, Page, Row, SaveBar, Seg, Toc, clamp, glide } from '../ui.js';
   import { adapterOf, cellOf, complain, readAt, reloadAdapter, splitRef } from '../adapters/index.js';
   import { cx, env, isWet, retryProbes } from '../context.svelte.js';
   import { formatLoc, samePage } from '../core/loc.js';
@@ -62,7 +62,9 @@
   // 左栏里有的页没有返回；不在左栏里的，圆钮写在页名左边
   const up = $derived(env.page(page?.parent || ''));
   const outside = $derived(cx.wide && !!page?.parent && (unlisted(page) || !!up?.parent));
-  const pad = $derived(cx.wide ? Math.max(40, (room - 800) / 2) : null);
+  // split：右边让出一栏给面板自己画（系统提示词的全文）；放不下两栏时照普通宽页排，页面自己另给入口
+  const aside = $derived(cx.wide && page?.width === 'split' && room >= 760 ? Math.round(clamp(room * .48, 384, 640)) : 0);
+  const pad = $derived(aside ? 28 : cx.wide ? Math.max(40, (room - 800) / 2) : null);
   keep(() => [up, outside]);
 
   // 待生效的更改：只在说得清「谁要重启」的几页顶上提，别每页都挂着。概况的「待处理」里本来就有这一条
@@ -126,7 +128,7 @@
 {#if page}
   {#if active}{#key key}<PageLive {page} arg={loc.arg} />{/key}{/if}
   <!-- 类名 scroll 有人在外面按它找滚动容器（ext/Customize） -->
-  <Page title={view.title} {subs} mark={page.mark || ''} class="scroll" shore={!cx.wide && !fl} y={wet ? (cx.wide ? 318 : 292) : null} {pad} head={page.hero ? hero : null} docked={edits > 0 || (!cx.wide && view.dock.length > 0)}
+  <Page title={view.title} {subs} mark={page.mark || ''} class="scroll" shore={!cx.wide && !fl} y={wet ? (cx.wide ? 318 : 292) : null} {pad} {aside} head={page.hero ? hero : null} docked={edits > 0 || (!cx.wide && view.dock.length > 0)}
     onback={outside ? () => nav.pop() : null} back={up ? text(up.title, cx) : ''} bind:scroller={box} bind:scrolled onscroll={spy}>
     <div class="lk-flow" bind:this={flow} class:nosub={!subs.length} class:after={!!page.hero} class:wide={!!page.width || wet}>
       {#if view.tabs.length > 1}<div class="tabs"><Seg tabs options={view.tabs.map((x) => ({ value: x.id, label: x.title }))} value={tab} label={view.title} onchange={(id) => nav.tab(id)} /></div>{/if}
@@ -140,7 +142,7 @@
   </Page>
   {#if toc.length >= 5}<div class="toc" style:left="{(pad ?? 40) + 674}px"><Toc items={toc.map((s) => ({ id: s.id, label: s.title }))} value={here || toc[0].id} onpick={jump} /></div>{/if}
   {#if cx.wide}
-    <Float at="tr" style="right:{pad}px">{@render alert()}{#if page.group === 'server' && !trouble}<Fab icon="refresh" label={t('刷新')} {busy} onclick={() => reload(adaptersOf(page))} />{/if}{@render dock()}</Float>
+    <Float at="tr" style="right:{(pad ?? 40) + aside}px">{@render alert()}{#if page.group === 'server' && !trouble}<Fab icon="refresh" label={t('刷新')} {busy} onclick={() => reload(adaptersOf(page))} />{/if}{@render dock()}</Float>
   {:else}
     <!-- 右边写着读取失败时返回钮不长开，两个会叠在一起 -->
     <Bar title={view.title} show={scrolled > 34 && !trouble} {...bar} />

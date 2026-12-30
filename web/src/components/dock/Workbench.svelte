@@ -38,6 +38,7 @@
   import { toolForKey } from '../../lib/dock/tools.js';
   import { tabMode } from '../../lib/dock/tabs.js';
   import { chatMin, maxSpan, rowLack, fitWidth, dragBounds, DOCK_PAD } from '../../lib/dock/sizing.js';
+  import { dragGrip } from '../../lib/gripDrag.js';
   import SharedPanel from './SharedPanel.svelte';
   import './workbench-skins.css';
 
@@ -200,15 +201,8 @@
   });
   function gripDown(e) {
     if (!wide || !dockEl || maxed) return;
-    e.preventDefault();
     const rightEdge = dockEl.getBoundingClientRect().right;
     const sp = spanNow;
-    // 指针捕获：拖进卡片里的 iframe（文件卡的 HTML 预览）时，pointermove / pointerup 会被那份文档吞掉，
-    // 本页收不到松手，宽度就一直黏在指针上。捕获后事件恒发给把手；.gripping 期间 iframe 再关掉命中兜一层。
-    const grip = e.currentTarget, pid = e.pointerId;
-    try { grip.setPointerCapture(pid); } catch {}
-    gripping = true;
-    document.body.style.userSelect = 'none';
     const move = (ev) => {
       // 上下限按【宿主容器】宽度算（分屏时工作区只属于那一格，别拿整窗宽度去钳），规则见 lib/dock/sizing.js
       const hW = hostBox()?.clientWidth || window.innerWidth;
@@ -216,24 +210,15 @@
       const w = Math.round(Math.min(Math.max(rightEdge - ev.clientX, lo), hi));
       if (sp >= 2) dockW2 = w; else dockW = w;
     };
-    const up = () => {
-      if (!gripping) return;
+    const end = () => {
       gripping = false;
-      document.body.style.userSelect = '';
-      try { grip.releasePointerCapture(pid); } catch {}
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      grip.removeEventListener('lostpointercapture', up);
       try {
         if (sp >= 2 && dockW2) localStorage.setItem(W_LS + '2', String(dockW2));
         if (sp < 2 && dockW) localStorage.setItem(W_LS, String(dockW));
       } catch {}
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    grip.addEventListener('lostpointercapture', up);
+    // .gripping 期间 iframe 关掉命中，给指针捕获兜一层
+    if (dragGrip(e, { move, end })) gripping = true;
   }
   // 双击把手 = 恢复默认宽度
   function gripReset() {
@@ -623,16 +608,11 @@
   let seamSnap = $state(false);
   let seamRow = $state(false);
   function seamDown(e, s) {
-    if (e.button !== 0 || !cardsEl) return;
-    e.preventDefault();
-    const el = e.currentTarget, pid = e.pointerId, hz = s.axis === 'row';
+    if (!cardsEl) return;
+    const hz = s.axis === 'row';
     const base = presented, stored = host.layout.value, tot = s.a + s.b, start = hz ? e.clientX : e.clientY;
     const lo = Math.min(s.minA, tot / 2), hi = tot - Math.min(s.minB, tot / 2);
-    try { el.setPointerCapture(pid); } catch {}
-    resizing = s.key;
-    seamRow = hz;
     const move = (ev) => {
-      if (ev.pointerId !== pid) return;
       let a = clamp(s.a + (hz ? ev.clientX : ev.clientY) - start, lo, hi);
       const snap = Math.abs(a - tot / 2) < 7;
       if (snap) a = tot / 2;
@@ -640,20 +620,14 @@
       // 每一下都从按下时存着的那一份重新算：没摆出来的卡不会随拖动一点点漂走
       commitTree(T.setPair(base, s.path, s.i, a, tot - a), { live: true }, stored);
     };
-    const up = () => {
-      if (!resizing) return;
+    const end = () => {
       resizing = '';
       seamSnap = false;
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
-      el.removeEventListener('lostpointercapture', up);
       host.layout.set(host.layout.value);
     };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    el.addEventListener('lostpointercapture', up);
+    if (!dragGrip(e, { move, end })) return;
+    resizing = s.key;
+    seamRow = hz;
   }
   function seamReset(s) {
     nextMode = 'spring';

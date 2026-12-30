@@ -59,7 +59,7 @@ function staleInactive(a, mtime, size, base) {
 }
 
 /**
- * id（, mtime, size）→ null（未归档）| { reason:'manual'|'inactive'|'pr_closed'|'desktop', at }。一次请求内复用。
+ * id（, mtime, size）→ null（未归档）| { reason:'manual'|'plugin'|'inactive'|'pr_closed'|'desktop', at }。一次请求内复用。
  * mtime / size = transcript 的修改时间与大小（知道就传：自动归档之后又有活动的视为未归档）。
  */
 export function archiveView(ctx) {

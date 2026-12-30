@@ -1,6 +1,6 @@
 # 在 Linux 上部署 bridge 服务端（无界面）
 
-适用于 Linux VPS、家里常开的 Linux 机器、自己的 Linux 电脑。一键脚本 `scripts/server/install.sh` 把服务端装成 systemd 服务：开机就跑、崩了自动拉起，「服务器管理 › 运行与网络」能重启、能一键更新。
+适用于 Linux VPS、家里常开的 Linux 机器、自己的 Linux 电脑。一键脚本 `scripts/server/install.sh` 把服务端装成 systemd 服务：开机就跑、崩了自动拉起，「设置 › 服务器」里能重启、能一键更新。
 
 - 支持：Debian 12 / Ubuntu 22.04 及以上（apt + systemd），x86_64 与 arm64。其它发行版用 Docker（[deploy-docker.md](deploy-docker.md)），或照第 9 节手动装。
 - 机器配置：2 核 4G 起步；磁盘留 10 GB 以上（依赖、前端构建、Claude 会话记录）。安装脚本默认在本机构建前端，内存 2 GB 以下的机器构建不动：先加虚拟内存，前端在别处构建好传上来（第 12 节第 0 步）。
@@ -58,7 +58,7 @@ sudo bash /opt/bridge/scripts/server/install.sh
 | `--port N` | 端口（默认 8787） |
 | `--quick-tunnel` | 公网访问用临时地址（trycloudflare，免注册；每次重启地址会变） |
 | `--tunnel-token T` | 公网访问用 Cloudflare 命名隧道（地址固定，服务端自己托管 cloudflared） |
-| `--claude-token T` | Claude 订阅令牌（`claude setup-token` 生成）；也可以装好后在「设置 › Claude › 订阅账号池」里加 |
+| `--claude-token T` | Claude 订阅令牌（`claude setup-token` 生成）；也可以装好后在「设置 › Claude Code › 账号」里加 |
 | `--data DIR` / `--dir DIR` | 数据目录 / 克隆到哪 |
 | `--repo URL` / `--ref REF` | 从哪个仓库、哪个分支或标签克隆（也可用环境变量 `BRIDGE_REPO` / `BRIDGE_REF`） |
 | `--no-browser` | 不装浏览器（agent 的浏览器工具、网页截图用不了） |
@@ -74,7 +74,7 @@ sudo bash /opt/bridge/scripts/server/install.sh
 
 - **手机**：`sudo bridgectl pair`，App 首屏「扫码登录」。没有相机就在 App 里填服务器地址和 8 位配对码。
 - **浏览器**：打开 `bridgectl access` 列出的地址，选「用访问令牌登录」。服务器只听本机时，从自己电脑上用 `ssh -L 8787:127.0.0.1:8787 你的服务器` 转过来，再开 `http://127.0.0.1:8787`。
-- **从外网**：登录后在「服务器管理 › 运行与网络 › 公网访问」（桌面客户端：设置 › 连接与更新 › 服务器管理；手机和浏览器：设置 › 服务器管理）里选临时地址、Cloudflare 隧道或自己的域名；反向代理要保留 `Host`、写上访客来源头（`X-Forwarded-For`、`X-Forwarded-Proto`），Nginx 与 Caddy 的写法见 README「从外网访问」。
+- **从外网**：登录后在「设置 › 服务器 › 网络 › 公网访问」里选临时地址、Cloudflare 隧道或自己的域名；反向代理要保留 `Host`、写上访客来源头（`X-Forwarded-For`、`X-Forwarded-Proto`），Nginx 与 Caddy 的写法见 README「从外网访问」。
 - **手机 App 安装包**：手机浏览器打开 `<你的地址>/download/android`。
 
 `config.json` 里只存了令牌哈希也不影响配对：`bridgectl pair` 在服务器本机用主机密钥（`config.json` 的 `remotePcSecret`，只对本机回环有效）出码。要以访问令牌出码时用 `sudo bridgectl pair --token-stdin`，粘贴令牌后按 `Ctrl+D`。
@@ -89,10 +89,10 @@ sudo bash /opt/bridge/scripts/server/install.sh
 | `pair [--once] [--json]` | 终端里出配对二维码 + 8 位配对码，等到手机连上（`--ascii` 终端不认方块字；`--invert` 浅色背景的终端；码里的地址手机连不上时只打印改法就退出，`--force-wait` 照等） |
 | `show-token` | 打印访问令牌（只存哈希时没有明文可打） |
 | `token` | 换一个新的访问令牌（旧的作废、管理员登录全部下线；`sudo bridgectl restart` 后生效）。沿用现在的存法：install.sh 装的只存哈希，换完仍只存哈希、明文只显示这一次；`--plain` / `--hash` 显式改存法 |
-| `invite [--days=N]` / `users` | 普通档邀请码（默认 7 天有效）/ 账号列表（要先打开「多用户模式」）。这两条要访问令牌：`config.json` 只存哈希时加 `--token-stdin`，粘贴令牌后按 `Ctrl+D` |
+| `invite [--days=N]` / `users` | 普通档邀请码（默认 7 天有效）/ 账号列表（要先打开「轻量共享」）。这两条要访问令牌：`config.json` 只存哈希时加 `--token-stdin`，粘贴令牌后按 `Ctrl+D` |
 | `invite full --ack` | 完全信任档的邀请码：有命令行，等同管理员（能读到服务器上所有人的数据和全部凭据；开了成员沙箱的不在此列，见第 5 节），所以要加 `--ack` 表示知道这一点 |
 | `status` / `logs` / `restart` / `stop` / `start` | 服务状态、跟日志、起停 |
-| `update [--no-restart]` | 拉新代码、装依赖、重建前端，有新代码再重启（`--no-restart`：之后在「服务器管理 › 运行与网络」点「空闲时重启」，不打断在跑的对话） |
+| `update [--no-restart]` | 拉新代码、装依赖、重建前端，有新代码再重启（`--no-restart`：之后在「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」，不打断在跑的对话） |
 
 `bridgectl` 以服务用户的身份、带着服务的数据目录与端口去跑 `src/cli.mjs`；在源码目录里也可以直接 `BRIDGE_DATA_ROOT=<数据目录> node src/cli.mjs <命令>`。
 
@@ -101,13 +101,13 @@ sudo bash /opt/bridge/scripts/server/install.sh
 ## 5. 给谁用：只给我自己 / 也给别人用
 
 - **只给我自己**：只有管理员（访问令牌、扫码配对过的设备）和「服务账号」能登录；注册与邀请码关着。
-- **也给别人用**：打开注册与邀请码，在「服务器管理 › 用户」发邀请码或直接建号，每个账号有自己的目录与对话，互相看不到。使用者需自行遵守所用服务的条款。
+- **也给别人用**：打开注册与邀请码，在「设置 › 服务器 › 成员」发邀请码或直接建号，每个账号有自己的目录与对话，互相看不到。使用者需自行遵守所用服务的条款。
   - 你配的是 Anthropic API Key（`ANTHROPIC_API_KEY`）：成员直接共用。模型服务要先标为「与成员共享」，成员才看得到。
-  - 你配的是 Claude 订阅：新装的服务器默认不给成员用，Anthropic 的条款规定个人订阅只限本人使用。要给的话，由你打开「允许成员使用服务器的 Claude 订阅」（设置 › 服务器 › 成员 › 注册与默认额度；旧版设置在「服务器管理 › 额度与注册」）。升级前就有成员的服务器保持原样，这个开关是开着的。
+  - 你配的是 Claude 订阅：新装的服务器默认不给成员用，Anthropic 的条款规定个人订阅只限本人使用。要给的话，由你打开「允许成员使用服务器的 Claude 订阅」（设置 › 服务器 › 成员 › 注册与默认额度）。升级前就有成员的服务器保持原样，这个开关是开着的。
   - 你给 Codex 登录了 ChatGPT：规则同上，开关是同一页的「允许成员使用服务器的 ChatGPT 订阅」。OpenAI 不允许把 ChatGPT 登录用于商业或托管服务（[官方说明](https://developers.openai.com/codex/app-server)）。Codex 号池里共享的 OpenAI API Key 不受这个开关影响。
   - 你给 Antigravity 登录了 Google 账号，或往它的号池里加了号：规则同上，开关是同一页的「允许成员使用服务器的 Antigravity 账号」。Google 的条款不允许把个人额度分给多个用户。开着成员沙箱时这个开关不起作用，成员只能用自己的账号。
 
-安装时选的会写进 `config.json` 的 `"features": { "multiUser": true | false }`，之后在「服务器管理 › 用户」的「多用户模式」随时改（改完重启生效）。
+安装时选的会写进 `config.json` 的 `"features": { "multiUser": true | false }`，之后在「设置 › 服务器 › 成员」的「轻量共享」随时改（改完重启生效）。
 
 ### 成员沙箱：把成员之间、成员与服务器隔开
 
@@ -173,7 +173,7 @@ install.sh 在单元里写明 `BRIDGE_DEPLOY=server`（用户服务在有图形�
 | 想改 | 怎么改 |
 |---|---|
 | 形态 | 环境变量 `BRIDGE_DEPLOY=desktop\|server\|docker`，或 `config.json` 的 `"deploy"` |
-| 给谁用 | `config.json` 的 `features.multiUser`（「多用户模式」开关写的就是它）；环境变量 `BRIDGE_AUDIENCE=self\|shared` 只定默认值 |
+| 给谁用 | `config.json` 的 `features.multiUser`（「轻量共享」开关写的就是它）；环境变量 `BRIDGE_AUDIENCE=self\|shared` 只定默认值 |
 | 监听地址 | 环境变量 `BRIDGE_HOST`（install.sh 写在单元里，`--lan` / `--local-only` 改的就是它） |
 | Claude in Chrome | `config.json` 的 `"claudeInChrome"`，或 `BRIDGE_CLAUDE_IN_CHROME=1\|0` |
 
@@ -183,12 +183,12 @@ install.sh 在单元里写明 `BRIDGE_DEPLOY=server`（用户服务在有图形�
 
 ```bash
 sudo bridgectl update                # 以服务用户拉代码、装依赖、重建前端；有新代码再重启
-sudo bridgectl update --no-restart   # 只更新；再到「服务器管理 › 运行与网络」点「空闲时重启」
+sudo bridgectl update --no-restart   # 只更新；再到「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」
 ```
 
 系统服务别直接 `sudo bash scripts/server/update.sh`（见第 4 节「权限边界」）；用户服务就是 `bridgectl update`，或在程序目录里 `bash scripts/server/update.sh`。
 
-「服务器管理 › 运行与网络」的「检查并更新」做的是同一件事（`--no-restart` 模式 + 空闲时重启）。用户服务不带 `sudo`。
+「设置 › 服务器 › 更新与分发」的「检查更新」做的是同一件事（`--no-restart` 模式 + 空闲时重启）。用户服务不带 `sudo`。
 
 反馈页显示「未配置中继地址」的老部署：更新到新版后再跑一次 `sudo bridgectl update`，然后 `sudo bridgectl restart`，转发开关就会出现（默认关闭）。
 
@@ -207,7 +207,7 @@ sudo bridgectl update --no-restart   # 只更新；再到「服务器管理 › 
 ~/.config/bridge/bridge.env   用户服务的同一个文件
 ```
 
-日志：`sudo bridgectl logs`（= `journalctl -u bridge -f`；用户服务是 `journalctl --user -u bridge -f`），「服务器管理 › 运行与网络 › 最近日志」也能看最近几百行。
+日志：`sudo bridgectl logs`（= `journalctl -u bridge -f`；用户服务是 `journalctl --user -u bridge -f`），「设置 › 服务器 › 运行状况 › 最近日志」也能看最近几百行。
 
 备份：停服务后打包数据目录（`sudo systemctl stop bridge && sudo tar czf bridge-data.tgz -C /var/lib/bridge .`）。换机器见 [migrate-server.md](migrate-server.md)。
 
@@ -240,7 +240,7 @@ sudo rm /etc/systemd/system/bridge.service /usr/local/bin/bridgectl && sudo syst
 - **90 秒内没起来**：`sudo bridgectl logs` 看原因。常见的是端口被占（`EADDRINUSE`，`--port` 换一个）、npm 源连不上（配代理再重跑）。
 - **手机在同一个 Wi-Fi 也连不上**：服务只听本机（`bridgectl access` 会写明）。`sudo bash install.sh --lan` 重跑；再确认防火墙放行了端口（`sudo ufw allow 8787/tcp`）。局域网直连是明文 http，只在自己家里的网络用。
 - **用户服务一退出登录就停**：没打开 linger。`sudo loginctl enable-linger $USER`。
-- **Claude 不回话**：没配认证。登录后在「设置 › Claude › 订阅账号池」里加订阅令牌，或在 `bridge.env` 里写 `ANTHROPIC_API_KEY` 后重启。Claude Code 运行组件随 `npm ci` 装好；状态在「设置 › Claude」。
+- **Claude 不回话**：没配认证。登录后在「设置 › Claude Code › 账号」里加订阅令牌，或在 `bridge.env` 里写 `ANTHROPIC_API_KEY` 后重启。Claude Code 运行组件随 `npm ci` 装好；状态在「设置 › Claude Code」。
 - **/etc 重启后不保留的沙箱机器**：重启后重跑一次本脚本即可，数据在数据目录里不受影响。
 
 ## 12. 新服务器验收清单（给多人用、开着成员沙箱）
@@ -251,7 +251,7 @@ sudo rm /etc/systemd/system/bridge.service /usr/local/bin/bridgectl && sudo syst
 
 - 按「系统服务」的装法写：程序在 `/opt/bridge`，数据在 `/var/lib/bridge`，服务用户是 `bridge`。命令都在服务器的终端里执行。
 - 「管理员」和「测试成员」各用一个浏览器，或者一个普通窗口、一个隐私窗口。服务只听本机时，先在自己电脑上跑 `ssh -L 8787:127.0.0.1:8787 你的服务器`，再打开 `http://127.0.0.1:8787`。
-- 页面上的位置按新版设置写。打开是旧版设置的，点「使用新版设置」：手机和网页在设置首页最下面，桌面客户端在「连接与更新」。
+- 页面上的位置按新版设置写，打开就是它。换回过旧版设置的，在旧版「关于」（桌面客户端是「连接与更新」）页底点「使用新版设置」。
 - 改 `config.json` 之前先留一份：`sudo cp -p /var/lib/bridge/config.json /root/bridge-config.bak`。退回去：`sudo cp -p /root/bridge-config.bak /var/lib/bridge/config.json && sudo bridgectl restart`。
 
 ### 第 0 步：这台服务器用得了哪几家、装不装得下

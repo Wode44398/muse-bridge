@@ -18,6 +18,8 @@
   import { requestGoal } from '../../collab/goalRequest.svelte.js';
   import { agentName } from '../../../lib/collab/agents.js';
   import { t } from '../../../lib/i18n.js';
+  import { cs } from '../../../lib/claudeSettings.svelte.js';
+  import { errText, label as csLabel, val, visible } from '../../../lib/claudeSettingsView.js';
   import {
     collabSet as C, rk, limitName, limitText, memorySourceName, collabRows, collabAgents, memOf, loadMemory, viewEntry, closing,
     setAgent, setAskFirst, setDebug, setLimit, resetLimits, setMemoryDir, turnOffSpace, saveHint,
@@ -99,6 +101,16 @@
             <span class="cr-tr"><DButton size="sm" disabled={gz} onclick={() => resetGlobalLimits()}>{t('恢复默认')}</DButton></span>
           </div>
         {/if}
+      </DGroup>
+    {/if}
+
+    <!-- 四家共用的审批口径；值存在 Claude 的设置表里（src/config/claude-settings.mjs userOnlyCards）。关闭前先确认，{#key} 让取消后开关弹回原位 -->
+    {#if cs.ok && visible('userOnlyCards')}
+      <DGroup label={t('审批')} foot={errText() || t('包括插件标明须由本人批准的操作，以及删除会话、放宽权限。关闭后，助手可以代为批准。')}>
+        <div class="drow cr" class:hl={fl('collab-own')}>
+          <span class="cr-tx"><span class="cr-t">{csLabel('userOnlyCards')}</span></span>
+          <span class="cr-tr">{#key D.clp.csAsk}<DSwitch checked={!!val('userOnlyCards')} onchange={(v) => D.clp.toggleCs('userOnlyCards', v)} />{/key}</span>
+        </div>
       </DGroup>
     {/if}
 

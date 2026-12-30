@@ -117,6 +117,8 @@ test('系统文件写保护：.bridge 顶层与 .bridge/claude 顶层的文件�
   assert.equal(v('Write', P.join(dataDir, 'claude', 'projects', 'p', 'memory', 'MEMORY.md')), null, '自动记忆照常写');
   assert.ok(v('Edit', P.join(dataDir, 'claude', 'projects', 'p', 'abc.jsonl')), '对话记录不许改（记账起点在里面）');
   assert.ok(v('Write', P.join(dataDir, 'claude', 'projects', 'p', 'abc', 'subagents', 'agent-1.jsonl')));
+  for (const f of ['abc.jsonl.4321.0011aabb.tmp', 'abc.jsonl.tmp']) assert.ok(v('Write', P.join(dataDir, 'claude', 'projects', 'p', f)), '清理途中的临时文件随后会换成正式记录');
+  assert.equal(v('Write', P.join(dataDir, 'claude', 'projects', 'p', 'memory', 'jsonl.md')), null);
   assert.equal(v('Write', P.join(dataDir, 'quickchat', 'abc', 'notes.md')), null, '临时对话桶照常写');
   assert.equal(v('Write', P.join(dataDir, 'workspaces', 'w1', 'a.js')), null);
   assert.equal(v('Write', P.join(base, 'project', 'a.js')), null, '工作区照常写');

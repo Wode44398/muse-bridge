@@ -4,6 +4,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { quietPreload } from '../../lib/staleGuard.js';
 import { chunk, recovered } from '../chunk.js';
+import { complain } from '../complain.js';
 import { splitRef } from '../core/refs.js';
 import { doubtLogin } from '../login.js';
 
@@ -57,13 +58,7 @@ const IDLE = Object.freeze({ value: undefined, state: 'ok', load: 'idle' }), LOS
 const absent = (id) => { const name = lost.size ? extOf(id) : ''; return /** @type {any} */ (name && lost.has(name) ? LOST : IDLE); };
 /** 注册表行的描述，适配层还没进来时同上 @param {string} ref */
 export const describeOf = (ref) => { const [id, key] = splitRef(ref), a = reg.get(id); return a ? a.describe?.(key) : { load: absent(id).load }; };
-const told = new Set();
-/** 开发构建里把清单写错的地方报到控制台，一处只报一次；拨测脚本按这个前缀判失败 @param {string} msg */
-export function complain(msg) {
-  if (!import.meta.env.DEV || told.has(msg)) return;
-  told.add(msg);
-  console.error('[设置清单] ' + msg);   // i18n-ignore 给写清单的人看
-}
+export { complain };
 
 /**
  * 一项现在的样子。适配层还没进来的回「还没取过数」，它那家扩展取不到时回「读取失败」；undefined 是键写错了；null 是旧服务器、旧客户端没给这一项。

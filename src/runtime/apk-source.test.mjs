@@ -145,6 +145,33 @@ test('自己是哪次发布：程序根 bridge-build.json 的 version（或 buil
   assert.equal(src.ownReleaseVersion(d.programRoot), '');
 });
 
+test('服务端升级后，数据根里的旧缓存不挡发布清单（公开库 #40）：清单里有更新的就发更新的，没有才发旧缓存', async () => {
+  const { programRoot, dataRoot } = dirs();
+  const at = { programRoot, dataRoot, serverCode: 1044 };
+  writeFileSync(path.join(dataRoot, 'app', 'ClaudeBridge-995.apk'), 'old');
+  const entry = (code) => ({ code, name: 'v' + code, sha256: sha('x' + code), size: 10, url: `https://example.com/ClaudeBridge-offline-${code}.apk` });
+  const feedOf = (...codes) => src.refreshApkFeed({ force: true, url: 'https://example.com/latest.json', serverCode: 1044, ownVersion: '', fetchImpl: async () => new Response(JSON.stringify({ android: codes.map(entry) })) });
+  process.env.BRIDGE_APK_FEED = 'https://example.com/latest.json';
+  process.env.BRIDGE_APK_PREFETCH = '0';
+  try {
+    await feedOf(1044);
+    assert.deepEqual([src.currentApk(at).kind, src.currentApk(at).code, src.currentApk(at).source], ['redirect', 1044, 'release']);
+    await feedOf(990, 1050);
+    assert.deepEqual([src.currentApk(at).kind, src.currentApk(at).code, src.currentApk(at).source], ['file', 995, 'cache'], '清单里比缓存旧的、比服务端新的都不发');
+    // 新的一份缓存下来之后从本机发
+    await feedOf(1044);
+    writeFileSync(path.join(dataRoot, 'app', 'ClaudeBridge-1044.apk'), 'new');
+    assert.deepEqual([src.currentApk(at).kind, src.currentApk(at).code], ['file', 1044]);
+    // 程序目录里自己出的包：签名可能和发布页的不同，旧一点也照发自己的
+    const own = dirs();
+    writeFileSync(path.join(own.programRoot, 'ClaudeBridge-offline-1000.apk'), 'mine');
+    assert.deepEqual([src.currentApk({ ...own, serverCode: 1044 }).kind, src.currentApk({ ...own, serverCode: 1044 }).code], ['file', 1000]);
+  } finally {
+    process.env.BRIDGE_APK_FEED = '';
+    delete process.env.BRIDGE_APK_PREFETCH;
+  }
+});
+
 test('版本接口：没有任何来源时 available=false、带服务端版本与发布页字段', () => {
   const v = src.appVersionInfo();
   assert.equal(typeof v.available, 'boolean');

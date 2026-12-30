@@ -16,9 +16,9 @@
     const j = job;
     if (!j || busy) return;
     busy = true; err = '';
-    const ok = await retryJob(j);
+    const r = await retryJob(j);
     busy = false;
-    if (ok) onclose?.();
+    if (r.ok) onclose?.(); else err = r.error || '';
   }
   async function resume() {
     const j = job;

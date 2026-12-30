@@ -1,46 +1,7 @@
 // 编译实际 store，控制历史、实时事件的到达顺序，并检查发给 startChat 的参数。
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { compileModule } from 'svelte/compiler';
-
-const root = mkdtempSync(join(tmpdir(), 'cx-selection-'));
-after(() => rmSync(root, { recursive: true, force: true }));
-mkdirSync(join(root, 'codex/store'), { recursive: true });
-const put = (name, code) => writeFileSync(join(root, name), code);
-const load = (name) => import(pathToFileURL(join(root, name)).href);
-put('package.json', '{"type":"module"}');
-for (const name of ['state', 'catalog', 'sessions', 'run']) {
-  const filename = name + '.svelte.js';
-  const source = readFileSync(new URL(filename, import.meta.url), 'utf8');
-  const { js } = compileModule(source, { filename, generate: 'client' });
-  put('codex/store/' + filename, js.code.replaceAll('svelte/internal/client', import.meta.resolve('svelte/internal/client')));
-}
-for (const name of ['codex/turns.js', 'speedTier.js']) {
-  put(name, `export * from '${new URL('../../' + name, import.meta.url).href}';`);
-}
-put('state.svelte.js', 'export const me = {}, caps = {}, ui = {};');
-put('caps.js', 'export const codexCapabilities = () => null;');
-put('i18n.js', 'export const t = String, tr = String;');
-put('api.js', 'export const api = {};');
-put('bus.js', 'export let emit; export const busOn = fn => { emit = fn; };');
-put('notices.svelte.js', 'export const noticeSessionSeen = () => {};');
-put('dock.svelte.js', 'export const noteCodexAgentBrowser = () => {};');
-put('fsSync.svelte.js', 'export const noteFsChange = () => {};');
-put('codex/settings-logic.js', 'export const visibleCodexAccounts = () => [];');
-put('codex/feedback.js', 'export const haptic = () => {}, processHaptic = haptic, resetProcessHaptic = haptic, chime = haptic;');
-put('codex/motion.js', 'export const reduced = () => false;');
-put('codex/prefs.svelte.js', 'export const codexPrefs = { splitUltra: false };');
-put('codex/store/warm.js', 'export const prewarm = () => {}, prewarmUsed = prewarm;');
-put('codex/api.js', 'export const codexApi = { turns: async () => ({}), usage: async () => ({}) };');
-put('sse.js', `
-  export let sent, stream;
-  export function startChat(data, handlers) { sent = data; stream = handlers; return {}; }
-  export async function resumeActive(handlers) { stream = handlers; return {}; }
-`);
+import { load } from './test-rig.mjs';
 
 const { codex, threadOf } = await load('codex/store/state.svelte.js');
 const { openThread, newThread } = await load('codex/store/sessions.svelte.js');
@@ -223,4 +184,119 @@ test('通用新线程不沿用上次项目，首轮认领时工作目录随会�
   sse.stream.onEvent({ type:'session', sessionId:'outside', workspacePath:'/chat/a' });
   assert.equal(threadOf('outside').workspacePath, '/chat/a');
   assert.equal(codex.sessions.find(s => s.id === 'outside').projectId, 'projectless');
+});
+
+// 收尾由画面帧推进，node 里没有
+const withFrames = (t) => { globalThis.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 0); t.after(() => { delete globalThis.requestAnimationFrame; }); };
+
+test('老会话里亲手选了另一边的模型：先把会话迁过去再发；只拨强度、同一边的不迁', async (t) => {
+  withFrames(t);
+  codex.models = { ...models, hub: [{ service: 'svc', name: 'S', models: [{ id: 'svc/m1', name: 'M1', efforts: ['high'] }] }] };
+  codex.pool = { activeId: 'cx-a', accounts: [{ id: 'cx-a' }] };
+  const ops = [], tick = () => new Promise((r) => setImmediate(r));
+  codexApi.op = async (op, sid, body) => { ops.push([op, sid, body.toAccount]); return { ok: true }; };
+  codexApi.session = () => ({ ...history('high'), accountId: 'cx-old' });
+
+  await openThread('X1');
+  selectModel({ effort: 'persistent' });
+  send('同一边');
+  assert.equal(sse.sent.sessionId, 'X1');
+  assert.deepEqual(ops, []);
+
+  await openThread('X1b');
+  selectModel({ model });
+  send('亲手选了同一边的');
+  assert.equal(sse.sent.sessionId, 'X1b');
+  assert.deepEqual(ops, []);
+
+  // 原来的型号从目录里没了，显示的是兜底：只拨强度不迁
+  codexApi.session = () => ({ last: { model: 'svc/gone', effort: 'high' }, accountId: 'hub' });
+  await openThread('X1c');
+  selectModel({ effort: 'persistent' });
+  assert.equal(codex.model, model);
+  send('只拨了强度');
+  assert.equal(sse.sent.sessionId, 'X1c');
+  assert.deepEqual(ops, []);
+
+  codexApi.session = () => ({ ...history('high'), accountId: 'cx-old' });
+  await openThread('X2');
+  selectModel({ model: 'svc/m1' });
+  assert.equal(codex.model, 'svc/m1');
+  assert.equal(send('换到模型中心'), true);
+  assert.notEqual(sse.sent.sessionId, 'X2', '迁完才发');
+  await tick();
+  assert.deepEqual(ops, [['migrate', 'X2', 'hub']]);
+  assert.deepEqual([sse.sent.sessionId, sse.sent.codexModel], ['X2', 'svc/m1']);
+  assert.equal(threadOf('X2').accountId, 'hub');
+  assert.ok(threadOf('X2').turns.at(-1).rows.some((r) => r.code === 'switch' && r.data.to === 'hub'));
+  sse.stream.onEvent({ type: 'session', sessionId: 'X2', model: 'svc/m1', effort: 'high', accountId: 'hub' });
+
+  // 换回 ChatGPT 账号的模型：迁到当前账号
+  codexApi.session = () => ({ last: { model: 'svc/m1', effort: 'high' }, accountId: 'hub' });
+  await openThread('X3');
+  selectModel({ model });
+  send('换回来');
+  await tick();
+  assert.deepEqual(ops.at(-1), ['migrate', 'X3', 'cx-a']);
+  assert.equal(sse.sent.sessionId, 'X3');
+
+  // 迁不过去：不发，原因落在这一轮上
+  codexApi.op = async () => { throw Object.assign(new Error('x'), { status: 409, body: { error: '这个会话正在迁移' } }); };
+  codexApi.session = () => ({ ...history('high'), accountId: 'cx-old' });
+  await openThread('X4');
+  selectModel({ model: 'svc/m1' });
+  send('迁不动');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(sse.sent.sessionId, 'X3');
+  const turn = threadOf('X4').turns.at(-1);
+  assert.deepEqual([turn.status, turn.error.message], ['error', '这个会话正在迁移']);
+});
+
+test('开跑前被拒的：会话钉着哪个账号跟着错误进到这一轮，界面据此给「切换账号继续」', async (t) => {
+  withFrames(t);
+  codexApi.session = () => history('high');
+  await openThread('Y');
+  send('继续');
+  const limit = { accountId: 'cx-b', until: null, switched: false, kind: 'account' };
+  sse.stream.onError(Object.assign(new Error('Codex 账号「b」已停用'), { status: 409, limit }));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(threadOf('Y').turns.at(-1).error?.limit, limit);
+});
+
+test('这台设备记着的账号是旧的：服务端说模型不在这一边，更正后迁过去重发一次；没亲手选的只报原因', async (t) => {
+  withFrames(t);
+  codex.models = { ...models, hub: [{ service: 'svc', name: 'S', models: [{ id: 'svc/m1', name: 'M1', efforts: ['high'] }] }] };
+  const pool = { activeId: 'cx-a', accounts: [{ id: 'cx-a' }] };
+  codex.pool = null;
+  codexApi.pool = async () => pool;
+  const ops = [], wait = () => new Promise((r) => setTimeout(r, 50));
+  codexApi.op = async (op, sid, body) => { ops.push([op, sid, body.toAccount]); return { ok: true }; };
+  codexApi.session = () => ({ ...history('high'), accountId: 'cx-old' });
+  const side = () => Object.assign(new Error('其中没有'), { status: 409, code: 'model-side', accountId: 'hub' });
+  // 同 sse.js：409 先 onError，紧接着 onClose
+  const refuse = () => { const s = sse.stream; s.onError(side()); s.onClose(); };
+
+  await openThread('S1');
+  selectModel({ model });
+  send('继续');
+  assert.deepEqual(ops, []);
+  const first = sse.sent;
+  refuse();
+  await wait();
+  assert.deepEqual(ops, [['migrate', 'S1', 'cx-a']]);
+  assert.notEqual(sse.sent, first, '迁完重发');
+  assert.deepEqual([sse.sent.sessionId, sse.sent.codexModel, threadOf('S1').accountId], ['S1', model, 'cx-a']);
+  // 重发还是被拒：报出来，不来回试
+  refuse();
+  await wait();
+  assert.equal(ops.length, 1);
+  assert.equal(threadOf('S1').turns.at(-1).status, 'error');
+
+  await openThread('S2');
+  selectModel({ effort: 'persistent' });
+  send('继续');
+  refuse();
+  await wait();
+  assert.equal(ops.length, 1);
+  assert.equal(threadOf('S2').turns.at(-1).error.message, '其中没有');
 });

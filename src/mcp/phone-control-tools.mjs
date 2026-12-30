@@ -182,7 +182,7 @@ export function buildPhoneControlTools(genKey, getGen, originDevice, owner, { co
       handler: async () => {
         try {
           const on = listDevices(genKey);
-          if (!on.length) return txt('没有手机开着操控。请让用户在手机 app 的 设置 › 手机操控 里打开（读屏/点按还需要授予无障碍）。');
+          if (!on.length) return txt('没有手机开着操控。请让用户在手机 app 的 设置 › 让 agent 操作此手机 里打开（读屏/点按还需要授予无障碍）。');
           const me = ownerOf();
           const target = resolveDevice(genKey, { sticky: st.deviceId, origin: originOf(), owner: me });
           const rows = await Promise.all(on.map(async (d) => {

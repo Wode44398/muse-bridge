@@ -2,9 +2,10 @@
   // 上下文与额度卡（锚在托盘右端的上下文环上）。环只管「看」，卡里写明白：
   //   上下文：条 + 已用 / 共多少 + 百分比（打开时条从 0 长到当前值、数字从 0 滚上来）+ 「压缩上下文」键；
   //           压的时候键原地转圈，压完被腾出来的那一截留一道淡影慢慢褪掉，键变成「已压缩」，片刻后卡片自己收起；
+  //           还没发第一条消息时条上是预计占用；条上的竖条是自动压缩点，管理员可以拖（lib/codex/context.svelte.js）；
   //   额度：  这条线程所属号的 5 小时 / 每周窗口（剩多少、何时重置）+ 在用的号 +「换号」（管理员）。
   // 读不到额度就直说，不弹提示条。
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { t, tc, isEn } from '../../lib/i18n.js';
   import { codex, current, loadUsage, isAdmin } from '../../lib/codex/store.svelte.js';
   import { cxPop, closePop, openPop } from '../../lib/codex/ui.svelte.js';
@@ -13,12 +14,15 @@
   import { accLabel, planLabel, visibleCodexAccounts, whoseLabel } from '../../lib/codex/settings-logic.js';
   import { fmtTok, quotaRows } from '../../lib/codex/picker/format.js';
   import { compaction, startCompact, clearCompaction } from '../../lib/codex/picker/compact.svelte.js';
+  import { compactBasisOf, compactPref, loadCompactPref, refreshDraftContext, saveCompactPref, shownContext } from '../../lib/codex/context.svelte.js';
+  import { compactHint, knobView, lowestAt } from '../../lib/compactPoint.js';
+  import CompactKnob from '../CompactKnob.svelte';
   import Popover from './Popover.svelte';
   import Icon from './Icon.svelte';
 
   const open = $derived(cxPop.id === 'usage');
   const thread = $derived(current());
-  const ctx = $derived(thread.ctx);
+  const ctx = $derived(shownContext());
   const pct = $derived(ctx ? Math.round(ctx.pct) : 0);
   const mine = $derived(!!thread.id && compaction.id === thread.id);
   const phase = $derived(mine ? compaction.phase : '');
@@ -32,14 +36,20 @@
   const acctText = $derived(acct ? [whoseLabel(codex.pool, acct), accLabel(acct), planLabel(acct.plan)].filter(Boolean).join(' · ') : '');
   const canSwitch = $derived(isAdmin() && visibleCodexAccounts(accounts, codex.pool?.activeId).length > 1);
 
+  let drag = $state(null);
+  const basis = $derived(compactBasisOf(ctx));
+  const knob = $derived(knobView(basis, compactPref.frac, drag, lowestAt(basis?.max || 0)));
+  const hint = $derived(compactHint(basis, knob, { used: ctx?.used, dragging: drag != null, fresh: !!ctx?.draft }));
+
   let barEl = $state(null);
   let ghostEl = $state(null);
   let btnEl = $state(null);
 
   // 打开就刷新一次额度（这条线程所属的号）
   $effect(() => {
-    if (open) untrack(() => loadUsage());
+    if (open) untrack(() => { loadUsage(); if (codex.sessionId) loadCompactPref(); else refreshDraftContext(true); });
   });
+  $effect(() => { refreshDraftContext(); });   // 新对话换项目、型号、预设时跟着重取
 
   // 卡片收起后，「已压缩」不再留着
   $effect(() => {
@@ -68,10 +78,17 @@
 
   function compact() {
     if (!thread.id || phase === 'busy') return;
-    // 键宽锁住，换成「正在压缩」时原地转圈，不跳宽度
-    if (btnEl) btnEl.style.width = btnEl.offsetWidth + 'px';
+    const btn = btnEl, from = btn?.offsetWidth;
     haptic('tick');
     startCompact(thread.id);
+    // 「正在压缩」比原来的字长：宽度从旧的过渡到新的，之后锁住，压完换字不再跳
+    if (btn) tick().then(() => {
+      btn.style.width = '';
+      const to = btn.offsetWidth;
+      btn.style.width = from + 'px';
+      void btn.offsetWidth;
+      btn.style.width = to + 'px';
+    });
   }
 
   function switchAcct(e) {
@@ -104,7 +121,9 @@
     <div class="up-hd">
       <b>{t('上下文')}</b>
       <span class="sub">
-        {#if ctx && ctx.total}
+        {#if ctx?.draft}
+          {t('预计占用 {used} · 共 {total}', { used: fmtTok(ctx.used), total: fmtTok(ctx.total) })}
+        {:else if ctx && ctx.total}
           {t('已用 {used} · 共 {total}', { used: fmtTok(ctx.used), total: fmtTok(ctx.total) })}{#if freed} · {t('已释放 {n}', { n: fmtTok(freed) })}{/if}
         {:else if ctx}
           {t('已用 {used}', { used: fmtTok(ctx.used) })}
@@ -113,14 +132,18 @@
       {#if ctx}<span class="up-num roll" use:rollPct={pct + '%'}></span>{/if}
     </div>
     {#if ctx}
-      <div class="up-bar">
-        <i bind:this={barEl} style="--w:{pct}%" use:grow={40}></i>
-        <i class="ghost" bind:this={ghostEl}></i>
+      <div class="up-meter">
+        <div class="up-bar">
+          <i bind:this={barEl} style="--w:{pct}%" use:grow={40}></i>
+          <i class="ghost" bind:this={ghostEl}></i>
+        </div>
+        {#if knob.on && compactPref.can}<CompactKnob view={knob} dragging={drag != null} ondrag={(f) => (drag = f)} oncommit={(f) => { drag = null; saveCompactPref(f); }} />{/if}
       </div>
+      {#if hint && !phase}<p class="up-note up-line" class:last={!thread.id || ctx.draft}>{hint}</p>{/if}
       {#if phase === 'err'}
         <p class="up-note err">{compaction.error || t('压缩失败，请稍后重试')}</p>
       {/if}
-      {#if thread.id}
+      {#if thread.id && !ctx.draft}
         <button
           type="button"
           class="tbtn up-compact"
@@ -144,7 +167,7 @@
         </button>
       {/if}
     {:else}
-      <p class="up-note none">{thread.id ? t('暂无上下文用量数据，完成一轮对话后显示。') : t('发送第一条消息后显示上下文用量。')}</p>
+      <p class="up-note none">{thread.id ? t('暂无上下文用量数据，完成一轮对话后显示。') : t('暂时无法获取上下文占用。')}</p>
     {/if}
   </div>
 
@@ -177,6 +200,11 @@
 
 <style>
   .up-hd .sub { min-width: 0; }
+  /* 压缩点滑块压在条上：条高 6px，上下多留一点给手柄 */
+  .up-meter { position: relative; margin: 12px 0 10px; --ck-bar: 6px; --ck-card: var(--menu); --ck-dim: var(--fg3); --ck-on: var(--fg); }
+  .up-meter .up-bar { margin: 0; }
+  .up-line { margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .up-line.last { margin-bottom: 0; }
   .up-bar i:not(.ghost) { transition: width calc(var(--k, 1) * 480ms) var(--ease-out); }
   .up-compact { transition: background-color var(--d-2, 150ms), color var(--d-2, 150ms), width var(--d-3, 220ms) var(--ease-out); }
   .up-compact :global(.ic) { width: 15px; height: 15px; }

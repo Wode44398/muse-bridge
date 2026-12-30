@@ -116,4 +116,18 @@ export default {
   '转换超时': 'Conversion timed out',
   '文件较大或服务器繁忙，请稍后重试。': 'The file is large or the server is busy. Try again later.',
   '无法连接服务器': 'Can’t reach the server',
+  // —— 电子书 ——
+  'preview::目录': 'Contents',
+  '电子书': 'eBook',
+  '书名': 'Title',
+  '出版社': 'Publisher',
+  '出版日期': 'Published',
+  '已定位到上次阅读位置': 'Back where you left off',
+  '回到开头': 'Go to beginning',
+  '已跳转': 'Jumped to link',
+  '无法预览此电子书': 'Can’t preview this book',
+  '文件已损坏，或不是有效的 EPUB 文件。': 'The file is damaged or isn’t a valid EPUB.',
+  '此电子书受版权保护': 'This book is copy protected',
+  '内容已加密，仅可在购买此书的应用中阅读。': 'Its contents are encrypted and can only be read in the app it was bought from.',
+  '此电子书没有可显示的内容': 'This book has nothing to show',
 }

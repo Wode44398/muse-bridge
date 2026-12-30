@@ -11,8 +11,9 @@
 import { writeSseHeaders } from '../runtime/sse.mjs';
 import { liveUserAtts } from '../runtime/client-atts.mjs';
 import { getCurrentGen, getLiveGens, findGenBySession, genWrite, genSubscribe } from '../runtime/gen.mjs';
+import { inBackground } from '../runtime/background-session.mjs';
 import { cancelNetResume } from '../runtime/net-resume.mjs';
-import { interruptedRun, clearInterrupted, INTERRUPT_NOTE, RESUMING_NOTE } from '../runtime/inflight.mjs';
+import { interruptedRun, clearInterrupted, INTERRUPT_NOTE, UNDELIVERED_NOTE, RESUMING_NOTE } from '../runtime/inflight.mjs';
 import { busAttach } from '../runtime/bus.mjs';
 import { chatPrefsFor, wirePrefs } from '../runtime/chat-prefs.mjs';   // attach 帧带上会话的选择器记忆（重挂直播的设备对齐芯片）
 import { watchSessions } from '../runtime/session-watch.mjs';
@@ -24,7 +25,10 @@ import { sessionLimitsView } from '../runtime/claude-upstream.mjs';
 import { memberLimitsView } from '../runtime/member-accounts.mjs';   // 用量弹层：会话实际在用的号（智能分派下各会话各绑各的号）
 import { activeAccountId } from '../runtime/claude-account.mjs';
 import { refreshAccounts } from '../runtime/account-usage.mjs';
-import { getContextUsage, getEffort, getCommands } from '../runtime/ctx-usage.mjs';
+import { getContextUsage, getEffort, getCommands, nativeWindow } from '../runtime/ctx-usage.mjs';
+import { contextFromTranscript } from '../runtime/ctx-transcript.mjs';
+import { cwdFor } from '../runtime/permissions.mjs';
+import { sessionPaths } from '../runtime/paths.mjs';
 import { listSuggestions } from '../runtime/suggestions.mjs';
 import { getLibrary } from '../runtime/session-library.mjs';
 import { claudeSettingsSnapshot } from '../runtime/claude-settings.mjs';
@@ -59,11 +63,12 @@ function peerAsks(key) {
 export function registerOverviewRoutes(router, { authOk, identify }) {
   // Auth + per-identity context resolution is shared in requireCtx (runtime/identity.mjs).
 
-  const runSnapshot = (g) => ({
+  const runSnapshot = (ctx, g) => ({
     sessionId: g.sessionId || null,
     userText: g.userText || '',
     startedAt: g.startedAt || 0,
     source: g.source || null,   // 'capsule' = 悬浮胶囊轮：网页端不镜像挂载
+    ...(inBackground(ctx, g.sessionId) ? { background: true } : {}),   // 后台会话：手机据此不为它拉起常驻通知
   });
 
   router.on('GET', '/api/overview', (req, res) => {
@@ -112,8 +117,8 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     res.end(JSON.stringify({
       // 旧字段=最新一轮（旧 apk AgentService/胶囊兼容）；runs=全部在跑的轮。
       active: !!newest,
-      ...(newest ? runSnapshot(newest) : { sessionId: null, userText: '', startedAt: 0, source: null }),
-      runs: live.map(runSnapshot),
+      ...(newest ? runSnapshot(ctx, newest) : { sessionId: null, userText: '', startedAt: 0, source: null }),
+      runs: live.map((g) => runSnapshot(ctx, g)),
       pushes: recentPushes(ctx.key),
       asks,
       // 会话消息通知（runtime/notices.mjs）：新版手机后台服务只读这一路——按会话单独弹、带会话名，带 ageMs。
@@ -147,7 +152,7 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
         // 排上了重启后自动继续（restart-resume.mjs）就换个说法：别让人以为还得自己说「继续」
         genWrite(res, it.resuming
           ? { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务器已恢复，即将自动继续', message: RESUMING_NOTE }
-          : { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务器在执行过程中退出', message: INTERRUPT_NOTE });
+          : { type: 'error', kind: 'interrupted', title: '本轮已中断', hint: '服务器在执行过程中退出', message: it.undelivered ? UNDELIVERED_NOTE : INTERRUPT_NOTE });
         res.end();
         clearInterrupted(ctx.key, want);   // 已经交代过了：持久那份在 transcript 里，不必每次重连都再播
         return;
@@ -187,7 +192,7 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     const live = getLiveGens(ctx.key);
     genWrite(res, {
       type: 'hello',
-      runs: live.map(runSnapshot),
+      runs: live.map((g) => runSnapshot(ctx, g)),
       // 有跨会话消息扣着等确认的会话也算「在等你」；peerHolds = 扣着的消息快照（session-peers.mjs，重连即对账）
       pending: [...new Set([...sessionQuestions.keysFor(ctx.key), ...peerHoldSessions(ctx.key)])],
       peerHolds: peerHoldsSnapshot(ctx.key),
@@ -269,9 +274,13 @@ export function registerOverviewRoutes(router, { authOk, identify }) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     // contextUsage / effort：这个会话最近一轮的上下文分布（getContextUsage 精确档）与实际生效
     // 档位（Stop hook）——刷新页面 / 换设备打开旧会话时环形面板与 effort 芯片据此恢复。
+    // 什么都没记过的旧会话：从会话记录里还原占用
+    const usage = getContextUsage(ctx.key, sid);
+    const file = sid && !usage && !getContext(ctx.key, sid) ? sessionPaths(sid, cwdFor(ctx, { sessionId: sid }), ctx.configDir)?.file : null;
     res.end(JSON.stringify({
-      limits: (mine || statusState).limits || {}, context: getContext(ctx.key, sid), updatedAt: (mine || statusState).updatedAt || 0, net: outboundProxyStatus(),
-      contextUsage: getContextUsage(ctx.key, sid), effort: getEffort(ctx.key, sid),
+      limits: (mine || statusState).limits || {}, context: getContext(ctx.key, sid) || (file && contextFromTranscript(file, sid)) || null, updatedAt: (mine || statusState).updatedAt || 0, net: outboundProxyStatus(),
+      contextWindow: model ? nativeWindow(model) : 0,   // 什么都没记过的旧会话也画得出占用条、调得了压缩点
+      contextUsage: usage, effort: getEffort(ctx.key, sid),
       plan: (mine || statusState).plan || null,   // 套餐显示名（Pro / Max / Ultra，见 status.mjs resolvePlan）
       noFiveHour: (mine || statusState).noFiveHour,   // 激活号没有 5 小时限额（部分 Ultra）：前端显示「无限制」而不是空条
       // 上面 limits / plan / noFiveHour 是激活号的（设置页账户卡用）；用量弹层看这一份——这个会话实际在用的号

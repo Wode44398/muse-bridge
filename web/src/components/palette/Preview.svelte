@@ -117,7 +117,6 @@
           {:else if d.ctl !== 'go'}
             <div class="kv"><span>{t('当前')}</span><b>{d.text()}</b></div>
           {/if}
-          {#if d.note}<p class="st"><span>{d.note}</span></p>{/if}
         {:else if c}
           {#if c.preview === 'usage'}
             <div class="usage">

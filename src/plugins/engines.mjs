@@ -14,7 +14,7 @@ export const MIN_PLUGIN_API = 2;
 
 // 能力名（ctx.has(名字) 探测）：以后加能力只往这里加名字，不升接口版本。
 export const PLUGIN_FEATURES = Object.freeze([
-  'chat', 'chat.sandbox', 'chat.tools', 'chat.format', 'chat.history', 'chat.usage', 'chat.budget', 'chat.fast',
+  'chat', 'chat.sandbox', 'chat.tools', 'chat.format', 'chat.history', 'chat.usage', 'chat.budget', 'chat.fast', 'chat.agy', 'chat.archive', 'chat.background',
   'files', 'files.rw', 'share.space', 'share.file',
   'process', 'process.health', 'webhook', 'schedule', 'notify', 'log.view',
   'config.hot', 'config.self', 'status', 'action', 'configOptions', 'store', 'panel', 'panel.config', 'process.args', 'sandbox.readDirs', 'claude.tool', 'claude.prompt', 'claude.mcp', 'agentOp', 'manual',
@@ -38,7 +38,7 @@ export const PLUGIN_FEATURES = Object.freeze([
   // 八期：插件以某个身份调只读的 agent 操作（ctx.ops.call）、审批策略能要求用户本人批（'ask'）、别的 agent 经 bridge 操作发来的轮带 via
   'ops.call', 'claude.permission.ask', 'events.via',
   // 审批策略也管 Antigravity（agents:['agy']）、确保 Claude 项目、消息改写给模型的旁注（hint，不进标题、界面不显示）
-  'claude.permission.agy', 'claude.ensureProject', 'claude.input.hint',
+  'claude.permission.agy', 'claude.permission.user-only', 'claude.ensureProject', 'claude.input.hint',
   // 九期：插件登记 Claude 运行模式（净室：系统提示词整段由插件给，档位菜单里新对话可选）、ctx.chat.run 的净室版与一次性对话、列出 CLAUDE.md、消息改写能拿掉附件
   'claude.mode', 'chat.clean', 'chat.fresh', 'claude.instructions', 'claude.input.drop', 'claude.mode.spawn',
   // 本机模型插件（12-04）：撤销回调收到停用原因；插件的 OpenAI 服务自动接给 Codex；发往插件服务的请求带 x-bridge-agent；

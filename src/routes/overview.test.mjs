@@ -4,6 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerOverviewRoutes } from './overview.mjs';
 import { sessionQuestions } from '../runtime/questions.mjs';
+import { initInflight, beginInflight, notePrep } from '../runtime/inflight.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 function captureOverview() {
   let handler = null;
@@ -15,6 +19,29 @@ function captureOverview() {
   handler({ headers: {}, url: '/api/overview' }, res, new URL('http://x/api/overview'));
   return JSON.parse(body);
 }
+
+test('/api/attach：死在启动准备阶段的那一轮说「没有送达，重新发送」，别的中断照旧说「继续」', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'overview-attach-'));
+  try {
+    let attach = null;
+    registerOverviewRoutes({ on: (m, p, fn) => { if (p === '/api/attach') attach = fn; } }, { authOk: () => true, identify: () => ({ kind: 'admin' }) });
+    initInflight(root);
+    // 会话文件不存在 → 只留 attach 用的标记
+    for (const sessionId of ['att-prep', 'att-mid']) beginInflight({ key: 'admin', sessionId, cwd: root, configDir: root });
+    notePrep('admin', 'att-prep', true);
+    initInflight(root);
+    const say = (sid) => {
+      let out = '';
+      const url = `/api/attach?session=${sid}`;
+      attach({ headers: {}, url, on() {} }, { setHeader() {}, writeHead() {}, flushHeaders() {}, on() {}, write: (s) => { out += s; return true; }, end() {} }, new URL('http://x' + url));
+      return out;
+    };
+    const prep = say('att-prep'), mid = say('att-mid');
+    assert.match(prep, /没有送达/);
+    assert.doesNotMatch(prep, /说一句「继续」/);
+    assert.match(mid, /说一句「继续」/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('pendingDetail 带出问题原文与 ts，且不泄漏 qid', () => {
   sessionQuestions.clear();
@@ -85,4 +112,19 @@ test('跨会话消息「待你确认」也进 pending / pendingDetail（kind pee
     assert.equal(asks.length, 1);
     assert.deepEqual([asks[0].sessionId, asks[0].kind, asks[0].id], [sid, 'peer', `${sid}:peer:m-1`]);
   } finally { P._resetPeers(); rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('/api/active：后台会话的轮带 background，普通的不带', async () => {
+  const { clearBackgroundSession, markBackgroundSession, tryStartGen } = await import('../runtime/gen.mjs');
+  const routes = {};
+  registerOverviewRoutes({ on: (m, p, fn) => { routes[m + ' ' + p] = fn; } }, { authOk: () => true, identify: () => ({ kind: 'admin' }) });
+  const gens = ['ov-plain', 'ov-bg'].map((sessionId) => ({ sessionId, done: false, events: [], subscribers: new Set(), abort: new AbortController() }));
+  for (const g of gens) tryStartGen('admin', g);
+  markBackgroundSession('ov-bg');
+  try {
+    let body = '';
+    routes['GET /api/active']({ headers: {}, url: '/api/active' }, { writeHead() {}, end(s) { body = s; } }, new URL('http://x/api/active'));
+    const runs = Object.fromEntries(JSON.parse(body).runs.map((r) => [r.sessionId, r.background]));
+    assert.deepEqual([runs['ov-plain'], runs['ov-bg']], [undefined, true]);
+  } finally { for (const g of gens) g.done = true; clearBackgroundSession('ov-bg'); }
 });

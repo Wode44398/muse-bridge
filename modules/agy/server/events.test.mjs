@@ -143,3 +143,26 @@ test('reconstructHistoryMessages：把 session/load 回放还原为用户与助�
   assert.equal(res.messages[1].tools[0].diffs[0].path, 'D:\\repo\\app.json');
   assert.deepEqual(res.messages[1].blocks.map((b) => b.type), ['thinking', 'tool', 'text']);
 });
+
+test('reconstructHistoryMessages：更新只合并进同一条回答里的同名调用，tools 与 blocks 指向同一份；没有 id 的各算各的', () => {
+  const text = (t) => ({ type: 'text', text: t });
+  const call = (toolCallId, status, output) => ({ sessionUpdate: 'tool_call_update', toolCallId, status, name: 'run_command', ...(output ? { rawOutput: { output } } : {}) });
+  const { messages } = reconstructHistoryMessages([
+    { sessionUpdate: 'user_message_chunk', content: text('一') },
+    { sessionUpdate: 'agent_message_chunk', content: text('先看看') },
+    call('t1', 'in_progress'),
+    call('t2', 'in_progress'),
+    { sessionUpdate: 'agent_message_chunk', content: text('等一下') },
+    call('t1', 'completed', '甲'),
+    { sessionUpdate: 'user_message_chunk', content: text('二') },
+    call('t1', 'completed', '乙'),
+    call('', 'completed', '丙'),
+    call('', 'completed', '丁'),
+  ]);
+  const [, a, , b] = messages;
+  assert.deepEqual(a.blocks.map((x) => x.type), ['text', 'tool', 'tool', 'text']);
+  assert.equal(a.tools[0].output, '甲');
+  assert.equal(b.tools[0].output, '乙');
+  assert.equal(b.tools.length, 3);
+  for (const m of [a, b]) assert.deepEqual(m.blocks.filter((x) => x.type === 'tool').map((x) => x.tool), m.tools);
+});

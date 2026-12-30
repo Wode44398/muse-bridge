@@ -254,8 +254,8 @@ test('后台唤醒期间的 ask_question（elicitation/create）不再被静默�
   const lastAi = [...(detail.messages || [])].reverse().find((m) => m.role === 'assistant');
   assert.ok(lastAi);
   assert.notEqual(lastAi.status, 'interrupted', '后台唤醒收尾后 ask_question 应收敛为 completed，不能触发误判 interrupted');
-  const askTool = (lastAi.tools || []).find((t) => t.name === 'ask_question');
-  if (askTool) assert.equal(askTool.status, 'completed');
+  const askTool = lastAi.blocks.find((b) => b.type === 'tool' && b.tool.name === 'ask_question')?.tool;
+  assert.equal(askTool?.status, 'completed');
 });
 
 test('子代理汇报到达但 agy 未自动唤醒时，监视器自动兜底唤醒并隐藏内部唤醒词', async () => {

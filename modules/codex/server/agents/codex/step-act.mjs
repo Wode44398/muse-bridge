@@ -15,7 +15,7 @@
 //                  派生时起的名字，parent / 会话 id 这类内部写法不显示，核心 collab/step.mjs targetObj）；
 //                  read_session → read（obj 同上）；list_sessions → read（obj 空）；configure_session / stop_session → plan
 //                  （obj 同 send_message）；manage_session → 看信息（action 缺省或 info）read、其余 plan（obj 同上）；dismiss_task 照旧 other。
-//                  bridge.call 的 op collab.board_set → plan（obj 空）；其余 bridge 工具 / 操作 → other（obj = 工具名）
+//                  外部子智能体（bridge_agents）→ plan（obj = 名字）；bridge.call 的 op collab.board_set → plan（obj 空）；其余 bridge 工具 / 操作 → other（obj = 工具名）
 //   dynamic_tool   → other（obj = 工具名）
 //   （Codex 没有「装载 / 查找工具」这类内部动作的条目，不用排除）
 //   collab_agent / subagent / image_generation / review / compaction / 其余 → other
@@ -61,6 +61,7 @@ function bridgeToolAct(t) {
       default: return null;
     }
   }
+  if (t.namespace === 'bridge_agents') return { act: 'plan', obj: clip(a.task_name) };
   if (t.namespace === 'bridge' && t.tool === 'call' && a.op === 'collab.board_set') return { act: 'plan', obj: '' };
   return null;
 }

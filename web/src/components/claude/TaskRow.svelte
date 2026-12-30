@@ -6,12 +6,13 @@
   import { toolTaskStatus, toolTaskTitle, toolTaskKind, taskNoun } from '../../lib/taskModel.js';
   import { fmtCompact, fmtDurPanel } from '../../lib/toolVerbs.js';
   import { stageTimeScale, stageTickMs } from '../../lib/stage.js';
-  import { cp, ensureCustomModels, agentModelName, agentEffortName } from '../../lib/claudeProviders.svelte.js';
+  import { cp, isCustomModel, ensureCustomModels, agentModelParts, agentModelTip, agentEffortName } from '../../lib/claudeProviders.svelte.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import { t, tr } from '../../lib/i18n.js';
   import { prefs } from '../../lib/state.svelte.js';
   import { agentTps } from '../../lib/tokRate.js';
   import TokRate from './TokRate.svelte';
+  import ModelName from './ModelName.svelte';
   import { tick } from 'svelte';
   import { api } from '../../lib/api.js';
   import { hasTaskOutput, isLeftover, outputPollMode } from '../../lib/taskActions.js';
@@ -51,12 +52,14 @@
     const ms = (task && task.usage && task.usage.ms) || (task && task.endedAt && task.startedAt ? task.endedAt - task.startedAt : 0) || tool.ms || 0;
     return ms > 0 ? fmtDurPanel(ms * ts) : '';
   });
-  $effect(() => { if (!cp.modelsReady && task && String(task.model || '').startsWith('custom:')) ensureCustomModels(); });
+  $effect(() => { if (!cp.modelsReady && task && (isCustomModel(task.model) || isCustomModel(task.servedModel))) ensureCustomModels(); });
   const rawModel = $derived(task && task.model && !/^(?:default|inherit)$/i.test(String(task.model).trim()) ? String(task.model).trim() : '');
-  const modelText = $derived(rawModel ? agentModelName(rawModel) : '');
+  const served = $derived((task && task.servedModel) || '');
+  const model = $derived(agentModelParts(rawModel, served));
+  // 失败、又没有任何回答：名字只表示点名的是它
+  const unserved = $derived(status === 'failed' && !served && !(task && task.usage && task.usage.tokens));
   const effortText = $derived(task && task.effort ? agentEffortName(task.effort) : '');
-  const modelSpec = $derived([modelText, effortText].filter(Boolean).join(' · '));
-  const modelTitle = $derived(rawModel && rawModel !== modelText ? [modelSpec, rawModel].filter(Boolean).join(' · ') : modelSpec);
+  const modelTitle = $derived([agentModelTip(rawModel, served, { failed: unserved }), effortText].filter(Boolean).join(' · '));
   const tokens = $derived(task && task.usage ? task.usage.tokens : 0);
   const toolUses = $derived(task ? (task.usage ? task.usage.toolUses : task.toolCount) : 0);
   // 运行速度（设置里开）：子 agent 的平均输出速度，排在 tokens 后面（同一行的「量」与「快慢」挨着）
@@ -137,9 +140,9 @@
       {#if leftover}<span title={t('恢复会话时，上次运行未完成的任务已结束')}>{t('上次运行遗留')}</span>{/if}
       {#if timeText}<span class="num">{timeText}</span>{/if}
     </span>
-    {#if modelText || effortText || tokens || rateV || toolUses || lastTool || (kind === 'agent' && onTranscript)}
+    {#if model.name || effortText || tokens || rateV || toolUses || lastTool || (kind === 'agent' && onTranscript)}
       <span class="tk-row">
-        {#if modelText || effortText}<span class="tk-model" title={modelTitle}>{#if modelText}<span class="t7">{modelText}</span>{/if}{#if modelText && effortText}<span class="tk-sep" aria-hidden="true">&nbsp;·&nbsp;</span>{/if}{#if effortText}<span class="tk-eff">{effortText}</span>{/if}</span>{/if}
+        {#if model.name || effortText}<span class="tk-model" title={modelTitle}>{#if model.name}<span class="t7"><ModelName {...model} dim={unserved} wrap /></span>{/if}{#if model.name && effortText}<span class="tk-sep" aria-hidden="true">&nbsp;·&nbsp;</span>{/if}{#if effortText}<span class="tk-eff">{effortText}</span>{/if}</span>{/if}
         {#if tokens}<span><b class:t7={running}>{fmtCompact(tokens)}</b> tokens</span>{/if}
         {#if rateV}<span class="tk-rate" title={t('平均输出速度（含首个 token 等待时间）')}><TokRate value={rateV} tone={running ? 'live' : 'plain'} /></span>{/if}
         {#if toolUses}<span><b class:t7={running}>{toolUses}</b> {toolUses === 1 ? 'tool use' : 'tool uses'}</span>{/if}

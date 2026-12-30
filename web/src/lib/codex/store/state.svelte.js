@@ -52,7 +52,8 @@ export function blankThread(id, patch = {}) {
     loading: false,
     error: '',
     cursor: null,            // 更早的轮（thread/turns 的 nextCursor）
-    ask: null,               // 待你决定的审批 / 提问（SSE 的 perm_request / question 原样，带 kind）
+    asks: [],                // 全部待你决定的，先来的在前（store/asks.js）
+    ask: null,               // 其中第一张，界面摆的就是它； 待你决定的审批 / 提问（SSE 的 perm_request / question 原样，带 kind）
     queue: [],               // 排队的消息 [{ id, text }]
     ctx: null,               // 上下文用量 { used, total, pct }
     last: null,              // 上一轮实际用的 { model, effort, serviceTier, sandbox, approvalPolicy }
@@ -62,6 +63,7 @@ export function blankThread(id, patch = {}) {
     workspacePath: '',
     title: '',
     running: false,
+    missed: '',              // 为它补读过一次历史的那一轮（store/sync.js）
     ...patch,
   };
 }

@@ -2,21 +2,22 @@
 // agy acp 的 usage_update.size 报的是模型原生窗口（如 Gemini 4 报 1,048,576、Claude 5.5 报 1,000,000），
 // 但内嵌 language server 实际按各模型的 CASCADE_USE_EXPERIMENT_CHECKPOINTER[/<checkpoint-variant>].max_token_limit
 // 触发自动压缩（与会话轨迹里 contextWindowMetadata.maxContextTokens 一致，如 Claude 5.5 在 claude-1m_840k 变体下 = 840k、
-// Gemini 4 = 512k、3.8 Flash = 256k、Claude 4.6 = 160k、GPT-OSS = 80k）。
-// 优先从内嵌 language server 的 GetAvailableModels + GetMendelFlags 实时读取（本机缓存 1–2ms、不联网、不耗额度），
-// 端口未就绪或不可达时回退到静态兜底表，保证界面占比与上限数字对得上真实压缩线。
+// Gemini 4 官方 512k、3.8 Flash 官方 256k、Claude 4.6 = 160k、GPT-OSS = 80k）。主机账号的 Gemini 由 compact.mjs 放开到 786k / 917k。
+// 首选经 bridge 上游代理交给 agy 的那份模型目录（compact.mjs 记进来的 noteServedLimits）：agy 1.6.1 起内嵌接口要校验令牌，读不到了，
+// 而且用户调过压缩点后，从 agy 那边读到的是改过的线。没经过代理的（成员自己的账号）再试内嵌 language server 的
+// GetAvailableModels + GetMendelFlags，都没有才用静态兜底表。
 
 import { findLanguageServerPort, clearLanguageServerPortCache } from './quota.mjs';
 
 const RPC = 'exa.language_server_pb.LanguageServerService/GetAvailableModels';
 const MENDEL_RPC = 'exa.language_server_pb.LanguageServerService/GetMendelFlags';
-const DEFAULT_CHECKPOINT_VARIANT = 'claude-1m_840k';
+export const DEFAULT_CHECKPOINT_VARIANT = 'claude-1m_840k';
 const CACHE_TTL_MS = 5 * 60_000;
 const ERROR_RETRY_MS = 10_000;
 
 const EFFORT_SUFFIX_RE = /^(.*?)(?:-(?:tiered|thinking))?-(xhigh|high|medium|low|max|minimal|off|none)$/i;
 
-// language server 端口尚未就绪时的兜底映射（与 GetAvailableModels + GetMendelFlags 实测一致）；
+// 目录还没经过代理时的兜底映射（官方的线）；主机账号的 Gemini 换成放开后的（openedFallback）。
 // 只要在线读到了实时表，一律以实时表为准，避免上游提额后被旧兜底表锁死。
 export const FALLBACK_MODEL_CONTEXT_LIMITS = Object.freeze({
   'gemini-helium': 512_000,
@@ -50,8 +51,26 @@ export const FALLBACK_MODEL_CONTEXT_LIMITS = Object.freeze({
   'gpt-oss-120b': 80_000,
 });
 
+// 主机账号放开后的兜底：Gemini 4 一代是窗口 1,048,576 减单次输出上限 262,144，其余 Gemini 留 131,072（compact.mjs openLine）
+const openedFallback = (key, line) => (!key.startsWith('gemini-') ? line : line === 512_000 ? 786_432 : 917_504);
+
+/** 这个进程的线放没放开：主机账号、目录经过代理的才放开；成员与没走代理的沿用上游给的数值 */
+export const linesOpened = (client) => !client?.launch && client?.upstreamScope !== 'member' && process.env.AGY_NO_UPSTREAM !== '1';
+
 // client -> { pid, limits, at, errorAt, inflight }
 let clientCaches = new WeakMap();
+
+// 'host' | 'member' → { 型号: 不拖滑块时的压缩线 }。主机账号的 Gemini 放开到接近原生窗口（compact.mjs openLine），成员的沿用上游给的数值
+const served = new Map();
+const own = new Set();   // 自己拉过目录的一边
+/** aside = 顺带知道的（目录是另一边拉的）：自己拉过的就不动，没拉过的跟着最新的走 */
+export function noteServedLimits(scope, limits, aside = false) {
+  if (aside && own.has(scope)) return;
+  if (!aside) own.add(scope);
+  served.set(scope, limits);
+}
+export const servedLimits = (scope = 'host') => served.get(scope) || null;
+const servedTo = (client) => servedLimits(client.launch || client.upstreamScope === 'member' ? 'member' : 'host');
 
 export function normalizeModelKey(raw = '') {
   return String(raw || '').trim().toLowerCase();
@@ -159,7 +178,7 @@ export function parseAvailableModelLimits(resp, { checkpointVariant = '' } = {})
   return { ...baseMap, ...exactMap };
 }
 
-export function lookupModelContextLimit(model, { thoughtLevel = '', liveLimits = null, useFallback = true } = {}) {
+export function lookupModelContextLimit(model, { thoughtLevel = '', liveLimits = null, useFallback = true, opened = false } = {}) {
   const id = normalizeModelKey(model);
   if (!id) return null;
   const tl = normalizeModelKey(thoughtLevel);
@@ -182,19 +201,19 @@ export function lookupModelContextLimit(model, { thoughtLevel = '', liveLimits =
   if (useFallback) {
     for (const k of candidates) {
       const v = parsePositiveInt(FALLBACK_MODEL_CONTEXT_LIMITS[k]);
-      if (v > 0) return v;
+      if (v > 0) return opened ? openedFallback(k, v) : v;
     }
   }
   return null;
 }
 
-export function resolveEffectiveContextUsage(rawUsage, { model = '', thoughtLevel = '', liveLimits = null } = {}) {
+export function resolveEffectiveContextUsage(rawUsage, { model = '', thoughtLevel = '', liveLimits = null, opened = false } = {}) {
   if (!rawUsage || typeof rawUsage !== 'object') return null;
   const rawSize = parsePositiveInt(rawUsage.rawSize ?? rawUsage.size);
   const used = Math.max(0, Number(rawUsage.used) || 0);
   if (!rawSize && !used) return null;
 
-  const limit = lookupModelContextLimit(model, { thoughtLevel, liveLimits });
+  const limit = lookupModelContextLimit(model, { thoughtLevel, liveLimits, opened });
   const size = limit || rawSize;
   if (!size) return null;
 
@@ -225,7 +244,7 @@ function cacheOf(client) {
 export function peekAgyContextLimits(client) {
   if (!client || typeof client !== 'object') return null;
   const c = cacheOf(client);
-  return c.limits;
+  return client.launch ? c.limits || servedTo(client) : servedTo(client) || c.limits;
 }
 
 async function fetchOnce(client, timeoutMs = 3000) {
@@ -267,6 +286,7 @@ async function fetchOnce(client, timeoutMs = 3000) {
 
 export async function getAgyContextLimits(client, { force = false, timeoutMs = 3000 } = {}) {
   if (!client || typeof client !== 'object') return null;
+  if (!client.launch && servedTo(client)) return servedTo(client);
   const c = cacheOf(client);
   const now = Date.now();
   if (!force && c.limits && now - c.at < CACHE_TTL_MS) return c.limits;
@@ -296,7 +316,7 @@ export async function getAgyContextLimits(client, { force = false, timeoutMs = 3
 }
 
 export function warmAgyContextLimits(client) {
-  if (!client || typeof client !== 'object') return;
+  if (!client || typeof client !== 'object' || (!client.launch && servedTo(client))) return;
   const c = cacheOf(client);
   const now = Date.now();
   if (c.inflight) return;
@@ -306,5 +326,7 @@ export function warmAgyContextLimits(client) {
 }
 
 export function _resetAgyContextLimitsForTest() {
+  served.clear();
+  own.clear();
   clientCaches = new WeakMap();
 }

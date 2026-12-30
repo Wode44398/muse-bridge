@@ -32,6 +32,7 @@ test('旧名字、英文、口语叫法都搜得到', () => {
   assert.ok(hit('Ringtone').includes('device/notify@notify.tone'));
   assert.ok(hit('手机操控').includes('device/control'));
   assert.ok(hit('账号池').includes('agents/claude/accounts'));
+  for (const q of ['轮次', 'max turns', 'phone operator']) assert.ok(hit(q).includes('agents/claude/subagent@claude.phoneOperatorMaxTurns'), q);
   assert.ok(hit('通知 声音').includes('device/notify@notify.sound'));
   assert.ok(hit('公网访问').includes('server/network'));
   assert.equal(hit('没有这种设置').length, 0);

@@ -7,7 +7,8 @@
   import { uiConfirm } from '../../lib/dialogs.js';
   import { showToast } from '../../lib/toast.svelte.js';
   import { layout } from '../../lib/layout.svelte.js';
-  import { studio, continueActions, continueWith, openAsset, deleteAsset, saveAsset, mediaSrc, saveSide, reuseParams } from '../../modules/studio/media.svelte.js';
+  import { studio, continueActions, continueWith, openAsset, deleteAsset, saveAsset, mediaSrc, assetDragSrc, saveSide, reuseParams } from '../../modules/studio/media.svelte.js';
+  import { saveInPage } from '../../lib/save.js';
   import CopyImageItem from './CopyImageItem.svelte';
   import { icon, ROLE_ICON } from '../../modules/studio/icons.js';
   import Popover from './ui/Popover.svelte';
@@ -41,6 +42,7 @@
     if (!r.ok) showToast(r.error ? t('删除失败：{reason}', { reason: r.error }) : t('删除失败'), 'err');
   });
   const doDownload = act((a) => {
+    if (saveInPage(assetDragSrc(a))) return;
     const el = document.createElement('a');
     el.href = mediaSrc(a); el.download = (a.prompt || 'studio').slice(0, 40);
     document.body.appendChild(el); el.click(); el.remove();

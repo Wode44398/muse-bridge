@@ -67,6 +67,7 @@ export function aliasOf(env, name, nav) {
   const loc = parseLoc(s);
   if (loc && env.page(loc.page)) return { to: s };
   if (s === 'extensions') return aliases.extensions(nav);
+  if (s.startsWith('admin:')) return adminAlias(...s.slice('admin:'.length).split('/'));   // openServerAdmin(页, 节)
   if (Object.hasOwn(aliases.NAMES, s)) return aliases.NAMES[s];
   for (const p of aliases.PATTERNS) { const m = p.re.exec(s); if (m) return p.make(m); }
   return { to: '' };

@@ -83,7 +83,7 @@ function withSeps(items, ids) {
 
 /**
  * 一行的菜单：{ title, fullTitle, items }（items 直接交给 HomeEntryMenu / MorphMenu）；没有可出的项回 null。
- *   title 截到菜单头两行以内（目标最长 200 字，整段放上去会占五六行）；fullTitle 是全文（给读屏 / 悬停，看宿主怎么接）。
+ *   title 截到菜单头两行以内（长目标不宜整段放上去）；fullTitle 是全文（给读屏 / 悬停，看宿主怎么接）。
  *   host = { openGroup(gid, { page: 'main' | 'handover', to? }), ctlOf?(G) → { act, busy, run } | null, canMove? }（工作组详情由 CollabHome 挂；to = 预选的接任者 ref，直达接任确认）
  *   opts.el   = longPress 的 onTrigger 给的那个元素（行的容器或 .hit）：「打开会话」从这一行长出分页、返回时收回到它
  *   opts.deps = 换掉处理函数用的数据层与对话框（单测）
@@ -150,7 +150,7 @@ export function spaceMenu(view, wsKey, host = {}, { deps = null } = {}) {
 export async function archiveGroup(G, deps = null) {
   const D = { ...DEFAULT_DEPS, ...(deps || {}) };
   if (!G || !G.id) return false;
-  const ok = await D.confirm(t('归档工作组「{goal}」？', { goal: G.goal || '' }), {
+  const ok = await D.confirm(t('归档工作组「{goal}」？', { goal: clipTitle(G.goal, 60) }), {
     detail: t('归档后不再显示在主页，组内会话保留。'), okLabel: t('归档'), danger: true,
   });
   if (!ok) return false;

@@ -2,7 +2,7 @@
 // 以及工具调用与权限审批的本会话活动时间线聚合。
 
 import { t } from '../i18n.js';
-import { classifyToolKind, computeDiffLines, resolveAgyLocalLink, stripWorkspaceCdPrefix } from './logic.js';
+import { classifyToolKind, computeDiffLines, diffStatOf, resolveAgyLocalLink, stripWorkspaceCdPrefix, toolDiffLines } from './logic.js';
 
 function normSlashes(p = '') {
   return String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
@@ -88,8 +88,11 @@ export function buildActivityTimeline(messages = [], sessionCwd = '') {
   const counts = { total: 0, running: 0, edit: 0, execute: 0, read: 0, permission: 0 };
   const list = Array.isArray(messages) ? messages : [];
 
-  for (let mi = 0; mi < list.length; mi++) {
-    const msg = list[mi];
+  // 位置用消息在整条会话里的下标：分页时列表第一条不是整条会话的第一条。本机刚跑的那轮没有下标，接着上一条往后数
+  let mi = -1;
+
+  for (const msg of list) {
+    mi = Number.isInteger(msg?.hi) ? msg.hi : mi + 1;
     if (!msg || msg.role !== 'assistant') continue;
 
     for (let bi = 0; bi < (msg.blocks || []).length; bi++) {
@@ -106,16 +109,7 @@ export function buildActivityTimeline(messages = [], sessionCwd = '') {
       else if (rawSt === 'cancelled') status = 'cancelled';
       else if (rawSt === 'failed' || rawSt === 'error' || isFailedExit) status = 'failed';
 
-      let added = 0;
-      let removed = 0;
-      if (Array.isArray(tool.diffs) && tool.diffs.length > 0) {
-        for (const d of tool.diffs) {
-          const stat = computeDiffLines(d.oldText ?? '', d.newText ?? '', 1);
-          added += stat.added;
-          removed += stat.removed;
-        }
-      }
-
+      const { added, removed } = diffStatOf(tool);
       const targetId = String(tool.toolCallId || blk.toolCallId || `tool-${mi}-${bi}`);
       items.push({
         id: `act-tool-${mi}-${bi}-${targetId}`,
@@ -184,12 +178,31 @@ export function buildActivityTimeline(messages = [], sessionCwd = '') {
   return { items, counts };
 }
 
-// 非 git 目录无法走 git diff 时，将本会话收到的编辑 diff 按文件合并首版旧文与末版新文，生成可展开审阅列表
-export function extractSessionModifiedFiles(messages = [], sessionCwd = '') {
-  const byKey = new Map();
-  const list = Array.isArray(messages) ? messages : [];
+/** 把没载入那一段（活动概要）与已载入消息的时间线接起来。流式期间只有后一段在变，分开算就不必每次重过整条会话。 */
+export function joinTimelines(older, loaded) {
+  if (!older.items.length) return loaded;
+  if (!loaded.items.length) return older;
+  const counts = { ...older.counts };
+  for (const [k, n] of Object.entries(loaded.counts)) counts[k] = (counts[k] || 0) + n;
+  return { items: [...older.items, ...loaded.items], counts };
+}
 
-  for (const msg of list) {
+// ── 会话改动 ──────────────────────────────────────────────────────────────────
+// 非 git 目录没有 git diff 可看，按文件合并会话里的编辑：首次改动前的旧文对最后一次改动后的新文。
+
+const pathKey = (absPath) => foldForCompare(normSlashes(absPath));
+
+function changeEntry(absPath, sessionCwd, rest) {
+  return {
+    absPath,
+    path: relativeToWorkspace(absPath, sessionCwd) || normSlashes(absPath).split('/').slice(-2).join('/') || absPath,
+    ...rest,
+  };
+}
+
+// 逐个给出做成了的编辑
+function* editsOf(messages, sessionCwd) {
+  for (const msg of Array.isArray(messages) ? messages : []) {
     if (!msg || msg.role !== 'assistant') continue;
     for (const blk of (msg.blocks || [])) {
       if (!blk || blk.type !== 'tool') continue;
@@ -204,57 +217,91 @@ export function extractSessionModifiedFiles(messages = [], sessionCwd = '') {
         const rawPath = String(d?.path || fallbackLoc || '').trim();
         if (!rawPath) continue;
         const absPath = resolveAgyLocalLink(rawPath, sessionCwd) || rawPath;
-        const key = foldForCompare(normSlashes(absPath));
-        if (!key) continue;
-
-        const oldText = String(d.oldText ?? '');
-        const newText = String(d.newText ?? '');
-        if (!byKey.has(key)) {
-          const rel = relativeToWorkspace(absPath, sessionCwd);
-          byKey.set(key, {
-            key,
-            absPath,
-            displayPath: rel || normSlashes(absPath).split('/').slice(-2).join('/') || absPath,
-            firstOldText: oldText,
-            lastNewText: newText,
-            editCount: 1,
-            lastToolCallId: tool.toolCallId || '',
-          });
-        } else {
-          const entry = byKey.get(key);
-          entry.lastNewText = newText;
-          entry.editCount++;
-          if (tool.toolCallId) entry.lastToolCallId = tool.toolCallId;
-        }
+        const key = pathKey(absPath);
+        if (key) yield { key, absPath, d, toolCallId: tool.toolCallId || '' };
       }
     }
   }
+}
 
-  const files = [];
-  let totalAdd = 0;
-  let totalDel = 0;
+function sumChanges(files) {
+  const total = { add: 0, del: 0 };
+  for (const f of files) { total.add += f.added; total.del += f.removed; }
+  return { files, total };
+}
 
-  for (const entry of byKey.values()) {
-    const diff = computeDiffLines(entry.firstOldText, entry.lastNewText);
-    totalAdd += diff.added;
-    totalDel += diff.removed;
-    files.push({
-      path: entry.displayPath,
-      absPath: entry.absPath,
-      editCount: entry.editCount,
-      lastToolCallId: entry.lastToolCallId,
-      added: diff.added,
-      removed: diff.removed,
-      lines: diff.lines,
-      truncated: diff.truncated,
-      totalLines: diff.totalLines,
-      isNewFile: entry.firstOldText === '' && entry.lastNewText !== '',
-      isDeletedFile: entry.firstOldText !== '' && entry.lastNewText === '',
-    });
+const isPart = (d) => Boolean(d.trimmed || d.cut);
+
+/** 只凭手里的消息汇总。旧服务端没有改动清单接口、或那边取不到时用它，只涵盖已载入的消息。 */
+export function extractSessionModifiedFiles(messages = [], sessionCwd = '') {
+  const byKey = new Map();
+  for (const { key, absPath, d, toolCallId } of editsOf(messages, sessionCwd)) {
+    let f = byKey.get(key);
+    if (!f) {
+      f = changeEntry(absPath, sessionCwd, { firstOldText: String(d.oldText ?? ''), lastNewText: '', editCount: 0, lastToolCallId: '', edits: [] });
+      byKey.set(key, f);
+    }
+    f.lastNewText = String(d.newText ?? '');
+    f.editCount++;
+    if (toolCallId) f.lastToolCallId = toolCallId;
+    f.edits.push(d);
   }
+  return sumChanges([...byKey.values()].map(({ edits, ...f }) => {
+    // 剥过公共行、截过内容的只是片段，首尾两个片段直接相比没有意义：逐处列出，行数相加
+    if (edits.some(isPart)) return { ...f, parts: edits, ...diffStatOf({ diffs: edits }) };
+    return { ...f, ...diffStatOf({ diffs: [{ oldText: f.firstOldText, newText: f.lastNewText }] }) };
+  }));
+}
 
-  return {
-    files,
-    total: { add: totalAdd, del: totalDel },
-  };
+/**
+ * 服务端的改动清单（/api/agy/session-changes 的 files）加上它还没算进去的消息里的编辑。
+ * 清单里 cut 的文件没有完整正文，之后的编辑只把行数加上去。
+ */
+export function sessionChangesView(serverFiles = [], messages = [], sessionCwd = '') {
+  const byKey = new Map();
+  for (const f of serverFiles) {
+    byKey.set(pathKey(f.path), changeEntry(f.path, sessionCwd, {
+      firstOldText: f.firstOldText, lastNewText: f.lastNewText,
+      editCount: f.editCount, lastToolCallId: f.lastToolCallId,
+      added: f.added, removed: f.removed, ...(f.cut ? { cut: true } : {}),
+    }));
+  }
+  const edits = [...editsOf(messages, sessionCwd)];
+  // 取清单时这一轮可能已经跑了一段：每个文件从清单记到的那次编辑之后接着算
+  const seen = new Map();
+  edits.forEach((e, i) => { if (e.toolCallId && byKey.get(e.key)?.lastToolCallId === e.toolCallId) seen.set(e.key, i); });
+  const changed = new Set();
+  edits.forEach(({ key, absPath, d, toolCallId }, i) => {
+    if (i <= (seen.get(key) ?? -1)) return;
+    let f = byKey.get(key);
+    if (!f) {
+      f = changeEntry(absPath, sessionCwd, { firstOldText: String(d.oldText ?? ''), editCount: 0, lastToolCallId: '', added: 0, removed: 0 });
+      byKey.set(key, f);
+    }
+    f.editCount++;
+    if (toolCallId) f.lastToolCallId = toolCallId;
+    if (f.cut) {
+      const s = diffStatOf({ diffs: [d] });
+      f.added += s.added;
+      f.removed += s.removed;
+    } else {
+      f.lastNewText = String(d.newText ?? '');
+      changed.add(f);
+    }
+  });
+  for (const f of changed) Object.assign(f, diffStatOf({ diffs: [{ oldText: f.firstOldText, newText: f.lastNewText }] }));
+  return sumChanges([...byKey.values()]);
+}
+
+/** 改动清单里一个文件展开后的行。行数多时较慢，展开时才算。 */
+export function changeLines(file, maxLines = 360) {
+  if (!file.parts) return computeDiffLines(file.firstOldText ?? '', file.lastNewText ?? '', maxLines);
+  const lines = [];
+  let totalLines = 0;
+  for (const d of file.parts) {
+    const r = toolDiffLines(d, maxLines);
+    totalLines += r.totalLines;
+    lines.push(...r.lines.slice(0, Math.max(0, maxLines - lines.length)));
+  }
+  return { lines, totalLines, truncated: totalLines > lines.length };
 }

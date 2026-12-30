@@ -6,7 +6,8 @@
 .cx-host { position: fixed; inset: 0; z-index: 40; container: cx / inline-size; }
 
 
-:where(.cx-host) .cx {
+/* 令牌同时给 .cx-skin：手机上工作区挂在 .cx 外面，里面的 Codex 专属卡（agents/AgentsPanel）靠它拿到同一套 */
+:where(.cx-host) :is(.cx, .cx-skin) {
   --k: 1;
   --safe-top: var(--sat, 0px);
   --safe-bottom: var(--sab, 0px);
@@ -36,7 +37,8 @@
   --g0: #fff; --g25: #fcfcfc; --g50: #f9f9f9; --g75: #f3f3f3; --g100: #ededed; --g150: #dfdfdf;
   --g200: #cdcdcd; --g300: #afafaf; --g400: #8f8f8f; --g500: #5d5d5d; --g600: #414141;
   --g700: #303030; --g750: #282828; --g800: #212121; --g850: #1c1c1c; --g900: #181818; --g950: #131313; --g1000: #0d0d0d;
-
+}
+:where(.cx-host) .cx {
   position: relative;
   width: 100%; height: 100%;
   overflow: hidden;
@@ -51,7 +53,7 @@
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-:where(.cx-host) .cx[data-theme="light"] {
+:where(.cx-host) :is(.cx, .cx-skin)[data-theme="light"] {
   color-scheme: light;
   --chrome: #f1f1f1; --bg: var(--g0); --side: #fafafa; --work: #f6f6f7; --card: #fff; --tray: #f2f2f2;
   --elev: var(--g0); --menu: var(--g0);
@@ -72,7 +74,7 @@
   /* 合并选择器的文字用 text-chat-accent-purple 和 text-persistent，流场另用 purple-400。 */
   --cx-max-text: #7e14d0; --cx-persist-text: #532d8d;
 }
-:where(.cx-host) .cx[data-theme="dark"] {
+:where(.cx-host) :is(.cx, .cx-skin)[data-theme="dark"] {
   color-scheme: dark;
   --chrome: #0e0e0e; --bg: var(--g900); --side: var(--g900); --work: #151515; --card: var(--g800); --tray: #282828;
   --elev: #363636; --menu: var(--g800);
@@ -92,11 +94,11 @@
   --cx-max-text: #c8a4fb; --cx-persist-text: #be95fa;
 }
 /* 分页里的工作组（components/collab/inpage/：侧栏的工作组块、项目行的「和谁共用」、对话里的往来卡、托盘上的协作芯片与它的卡）
-   只认 --co-*，这里把这一页的令牌映射过去（对照表在 components/collab/inpage/pageTokens.css 头注）。只挂在 .cx 上——
+   只认 --co-*，这里把这一页的令牌映射过去（对照表在 components/collab/inpage/pageTokens.css 头注）。只挂在 .cx 与 .cx-skin 上——
    不能挂 :root / body（主页通览用同一份行与标志，靠「祖先没定义」才逐字不变）。深浅跟着上面两套 data-theme 走，状态色由共用层按 dark 入参给。
    行照侧栏的 .th-row（圆角 10、字随 .cx 的 13）；往来卡的圆角同它顶替的那个框（.relay 的 14）；芯片照托盘的 .tchip
    （高 28、左右 8、圆角 9、字 12.5、悬停与打开时的底 --fill3，不铺底）。 */
-:where(.cx-host) .cx {
+:where(.cx-host) :is(.cx, .cx-skin) {
   --co-fg: var(--fg); --co-fg2: var(--fg2); --co-fg3: var(--fg3);
   --co-line: var(--line2); --co-hover: var(--fill2); --co-sel: var(--sel);
   --co-card: var(--card); --co-pop: var(--menu);
@@ -110,12 +112,12 @@
    段距、标题、列表的收紧由卡自己管（RelayCard 的 .md 一段） */
 :where(.cx-host) .co-page .md pre code { padding: 0; background: none; border-radius: 0; font-size: inherit; line-height: inherit; }
 :where(.cx-host) .co-page .md li { margin: 2px 0; }
-:where(.cx-host) .cx, :where(.cx-host) .cx *, :where(.cx-host) .cx *::before, :where(.cx-host) .cx *::after { box-sizing: border-box; }
-:where(.cx-host) :where(.cx) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; }
-:where(.cx-host) :where(.cx) button:focus-visible, :where(.cx-host) :where(.cx) [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 8px; }
-:where(.cx-host) :where(.cx) kbd { font: 500 11px/1 var(--font); color: var(--fg3); }
-:where(.cx-host) :where(.cx) svg { display: block; flex: none; }
-:where(.cx-host) :where(.cx) .mono { font-family: var(--mono); }
+:where(.cx-host) :is(.cx, .cx-skin), :where(.cx-host) :is(.cx, .cx-skin) *, :where(.cx-host) :is(.cx, .cx-skin) *::before, :where(.cx-host) :is(.cx, .cx-skin) *::after { box-sizing: border-box; }
+:where(.cx-host) :where(.cx, .cx-skin) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; -webkit-tap-highlight-color: transparent; }
+:where(.cx-host) :where(.cx, .cx-skin) button:focus-visible, :where(.cx-host) :where(.cx, .cx-skin) [tabindex]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 8px; }
+:where(.cx-host) :where(.cx, .cx-skin) kbd { font: 500 11px/1 var(--font); color: var(--fg3); }
+:where(.cx-host) :where(.cx, .cx-skin) svg { display: block; flex: none; }
+:where(.cx-host) :where(.cx, .cx-skin) .mono { font-family: var(--mono); }
 :where(.cx-host) .sq { border-radius: var(--r, 12px); corner-shape: superellipse(1.5); }   /* 官方 --codex-corner-shape */
 :where(.cx-host) .grow { flex: 1; }
 
@@ -1158,13 +1160,13 @@
   :where(.cx-host) :is(.rl-btn > svg, .rl-btn .lot) { width: 23px; height: 23px; }
 
   :where(.cx-host) :is(.md, .msg-user, .msg-steer, .comp-input) { font-size: 17px; }
-  :where(.cx-host) .cx .md :is(h1, h2, h3, h4) { font-size: 1.06em; }
-  :where(.cx-host) .cx .md h1 { font-size: 1.32em; }
-  :where(.cx-host) .cx .md h2 { font-size: 1.18em; }
-  :where(.cx-host) .cx .md pre { font-size: 14px; }
-  :where(.cx-host) .cx .md table { font-size: 15px; }
+  :where(.cx-host) :is(.cx, .cx-skin) .md :is(h1, h2, h3, h4) { font-size: 1.06em; }
+  :where(.cx-host) :is(.cx, .cx-skin) .md h1 { font-size: 1.32em; }
+  :where(.cx-host) :is(.cx, .cx-skin) .md h2 { font-size: 1.18em; }
+  :where(.cx-host) :is(.cx, .cx-skin) .md pre { font-size: 14px; }
+  :where(.cx-host) :is(.cx, .cx-skin) .md table { font-size: 15px; }
   :where(.cx-host) .cx .cx-scroll .note-p { font-size: 16px; }
-  :where(.cx-host) .cx :is(.log-head, .front .f-row, .row-line, button.activity) { min-height: 36px; font-size: 15px; }
+  :where(.cx-host) :is(.cx, .cx-skin) :is(.log-head, .front .f-row, .row-line, button.activity) { min-height: 36px; font-size: 15px; }
   :where(.cx-host) .row-txt .o.mono { font-size: 14px; }
   :where(.cx-host) :is(.row-ico, .row-ico svg) { width: 18px; height: 18px; }
 
@@ -1196,5 +1198,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.cx-host) .cx *, :where(.cx-host) .cx *::before, :where(.cx-host) .cx *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  :where(.cx-host) :is(.cx, .cx-skin) *, :where(.cx-host) :is(.cx, .cx-skin) *::before, :where(.cx-host) :is(.cx, .cx-skin) *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }

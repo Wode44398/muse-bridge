@@ -8,7 +8,7 @@
 //       · 那一家有阶梯（驱动的 autoTier 给了落点）→ 换成具体型号与档位；
 //       · 那一家自己会解析 auto:<档>（autoTier 回 { native: true }，dimensio：harness 按它自己的子 agent 调用策略换）→ 原样交过去；
 //       · 都没有 → 不给型号（= 那一家的默认模型），思考档按难度取（top→xhigh / hard→high / normal→medium / light→low，
-//         夹到这一家有的档位里；同 harness 一个评分都没有时的退路），在结果的 note 里写明「没有配档位阶梯，按默认模型开的」。
+//         夹到这一家有的档位里；同 harness 一个评分都没有时的退路），在结果的 note 里写明「没有生效的档位阶梯，按默认模型开的」。
 //     调用方自己写了 effort 的，压过按档位算出来的（同 Claude start_session：协调者给的 effort 压过档位）。
 //
 // 驱动的两个可选钩子（同步、只读内存，见 drivers.mjs 文件头）：
@@ -162,7 +162,7 @@ export function agentModels(ctx, d) {
   } else {
     const tiers = {};
     for (const k of TIER_KEYS) { const e = fallbackEffort(ctx, d, k); tiers[k] = e ? { effort: e } : {}; }
-    out.auto = { mode: 'default', note: `${label} 没有配档位阶梯：auto:<档> 按它的默认模型开，思考档按难度取`, tiers };
+    out.auto = { mode: 'default', note: `${label} 没有生效的档位阶梯：auto:<档> 按它的默认模型开，思考档按难度取`, tiers };
   }
   return out;
 }
@@ -189,7 +189,7 @@ export function resolveAutoFor(ctx, agent, { model, effort } = {}, d = getDriver
   const e = own || fallbackEffort(ctx, d, tier);
   return {
     model: undefined, effort: e || undefined,
-    note: `${label} 没有配档位阶梯，auto:${tier} 按它的默认模型开的${e ? `（思考档 ${e}）` : ''}。`,
+    note: `${label} 没有生效的档位阶梯，auto:${tier} 按它的默认模型开的${e ? `（思考档 ${e}）` : ''}。`,
     auto: { tier, mode: 'default' },
   };
 }

@@ -68,11 +68,37 @@ export function computeDiffLines(oldText = '', newText = '', maxLines = 360) {
   }
 
   const truncated = rawOps.length > maxLines;
+  // 折叠时从第一处改动前几行显示起：整份大文件里只改了后面几行时，照开头截下来全是没改的内容
+  const from = truncated ? Math.max(0, rawOps.findIndex((op) => op.type !== 'ctx') - 3) : 0;
   return {
-    lines: truncated ? rawOps.slice(0, maxLines) : rawOps,
+    lines: truncated ? rawOps.slice(from, from + maxLines) : rawOps,
     added,
     removed,
     truncated,
     totalLines: rawOps.length,
   };
+}
+
+const hasStat = (d) => Number.isFinite(d?.added) && Number.isFinite(d?.removed);
+
+/** 一处改动的显示行。服务端剥过首尾公共行、截过长内容的，行号按原文件算，增删行数用服务端数好的。 */
+export function toolDiffLines(d, maxLines) {
+  const out = computeDiffLines(d?.oldText ?? '', d?.newText ?? '', maxLines);
+  if (hasStat(d)) { out.added = d.added; out.removed = d.removed; }
+  const o = (Number(d?.oldStart) || 1) - 1;
+  const n = (Number(d?.newStart) || 1) - 1;
+  if (o || n) out.lines = out.lines.map((ln) => ({ ...ln, oldNo: ln.oldNo && ln.oldNo + o, newNo: ln.newNo && ln.newNo + n }));
+  return out;
+}
+
+/** 一个工具增删了几行。活动概要里的工具没有正文，只带服务端数好的 diffStat。 */
+export function diffStatOf(tool) {
+  if (tool?.diffStat) return { added: tool.diffStat.added || 0, removed: tool.diffStat.removed || 0 };
+  const sum = { added: 0, removed: 0 };
+  for (const d of Array.isArray(tool?.diffs) ? tool.diffs : []) {
+    const s = hasStat(d) ? d : computeDiffLines(d?.oldText ?? '', d?.newText ?? '', 1);
+    sum.added += s.added;
+    sum.removed += s.removed;
+  }
+  return sum;
 }

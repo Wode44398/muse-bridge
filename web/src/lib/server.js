@@ -112,6 +112,10 @@ export function apiUrl(path) { return (lanAlive && lanBase ? lanBase : base) + w
 let lanMedia = null;          // null 没探过 / true 媒体可以走 LAN / false 不行（只对当前这个 lanBase）
 let lanMediaFor = '';
 let lanMediaProbing = false;
+let lanMediaCheckedAt = 0;
+let lanMediaRetry = null;
+const LAN_MEDIA_RECHECK_GAP = 3000;
+const LAN_MEDIA_RETRY_MS = 15000;
 
 // 新 apk（v9.46 起）的局域网媒体代理：https://appassets.androidplatform.net/__lan/<path> 由原生转发到局域网地址。
 // 对页面是同源 https，不算混合内容——实测 WebView 157 对 <img>/<video> 直连 http 局域网一律拦（0ms 失败、请求都不发），
@@ -131,10 +135,18 @@ function lanProxyOn() {
   return !!(lanAlive && lanBase && lanProxyBase() && !(lanMediaFor === lanBase && lanMedia === false));
 }
 
-function probeLanMedia() {
+function probeLanMedia({ recheck = false } = {}) {
   if (!lanAlive || !lanBase || lanMediaProbing || typeof Image === 'undefined') return;
-  if (lanMediaFor === lanBase && lanMedia !== null) return;
+  if (!recheck && lanMediaFor === lanBase && lanMedia !== null) return;
+  const wait = recheck ? lanMediaCheckedAt + LAN_MEDIA_RECHECK_GAP - Date.now() : 0;
+  if (wait > 0) {   // 刚探过：到点补一次，别丢掉这次失败的线索
+    clearTimeout(lanMediaRetry);
+    lanMediaRetry = setTimeout(() => probeLanMedia({ recheck: true }), wait);
+    return;
+  }
   lanMediaProbing = true;
+  lanMediaCheckedAt = Date.now();
+  clearTimeout(lanMediaRetry);
   const target = lanBase;
   const img = new Image();
   let done = false;
@@ -143,6 +155,8 @@ function probeLanMedia() {
     done = true; lanMediaProbing = false; clearTimeout(t);
     if (target !== lanBase) return;   // 期间换了局域网地址：作废
     lanMediaFor = target; lanMedia = ok;
+    // 代理探不通多半是一时的（正在加载大图、刚切网络）：局域网还在就隔一阵再探，免得之后的图一直绕隧道
+    if (!ok && lanProxyBase()) lanMediaRetry = setTimeout(() => probeLanMedia({ recheck: true }), LAN_MEDIA_RETRY_MS);
     try { console.info('[address] 局域网媒体直连' + (ok ? '可用' : '不可用，媒体改走 ' + (base || '同源'))); } catch {}
   };
   const t = setTimeout(() => finish(false), 3000);
@@ -212,18 +226,19 @@ export function realUrl(url) {
 }
 
 // 资源元素（<img>/<video>/<audio>）加载失败时调用：这条是 LAN 地址就把它改写成隧道 / 同源版返回供重试，
-// 并记下「这台设备媒体走不了 LAN」，之后新渲染的媒体直接走隧道。只降级媒体，不动 API 的 LAN 直连
+// 只降级这一张；整条线路通不通由探测小图说了算——一张图失败也可能只是文件没了（404），
+// 据此就判「这台设备媒体走不了 LAN」，后面所有图都会跟着绕隧道。没有代理的旧壳先判不通再复查。不动 API 的 LAN 直连
 // （以前这里调 noteNetFail 把整个 app 踢回隧道，8 秒后探活又切回 LAN，新渲染的图又失败，来回反复）。
 // 返回值 === 入参时表示本就走的隧道/同源（非 LAN）——属真失败，调用方据此重试或展示失败态。
 export function mediaFallbackUrl(url) {
   const px = lanProxyBase();
   if (px && typeof url === 'string' && url.startsWith(px + '/')) {
-    if (lanBase) { lanMediaFor = lanBase; lanMedia = false; }
-    try { console.info('[address] 局域网媒体代理没取到，媒体改走 ' + (base || '同源')); } catch {}
+    probeLanMedia({ recheck: true });
     return base + url.slice(px.length);
   }
   if (lanBase && typeof url === 'string' && url.startsWith(lanBase)) {
-    lanMediaFor = lanBase; lanMedia = false;
+    // 有代理时直连 http 被拦是必然的，说明不了代理那条通不通
+    if (!px) { lanMediaFor = lanBase; lanMedia = false; probeLanMedia({ recheck: true }); }
     return base + url.slice(lanBase.length);
   }
   return url;

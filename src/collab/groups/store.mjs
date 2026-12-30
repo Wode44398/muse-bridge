@@ -26,7 +26,7 @@ import { readJson, writeJson } from '../../jsonfile.mjs';
 export const GROUPS_FILE = 'collab-groups.json';
 export const GROUP_RE = /^grp_[0-9a-f]{8}$/;
 export const LIMITS = Object.freeze({
-  GOAL: 200, PLAN: 4000, PHASE: 80,
+  GOAL: 32_000, PLAN: 4000, PHASE: 80,
   DECISION: 300, DECISIONS: 30,
   SUGGESTION: 300, SUGGESTIONS_OPEN: 20, SUGGESTIONS_DONE: 20,
   HISTORY: 30, HISTORY_TEXT: 200,
@@ -260,6 +260,29 @@ export function upsertRecord(ctx, id, mutate, create = null) {
   } catch (e) {
     console.log('[collab] 改组记录失败：', e && e.message);
     return null;
+  }
+}
+
+/**
+ * 组里已经没有组员时调：这条记录除了成员进出、暂停过又恢复，没记过别的，就丢掉（组随之解散，规划者再派活会照常成组）。
+ * 写过目标 / 看板、开过严格模式、归档过、换过规划者、正暂停着的一律留着。返回丢没丢。
+ */
+export function dropBareRecord(ctx, id) {
+  try {
+    const st = storeOf(ctx);
+    const r = st?.byId.get(id);
+    if (!r || !r.planner || r.goal || r.board.rev || r.strict || r.archived || r.paused || r.formerPlanners.length || r.orphans.length) return false;
+    if (r.roots.some((x) => refOf(x.agent, x.sid) !== refOf(r.planner.agent, r.planner.sid))) return false;
+    if (r.history.some((h) => h.field !== 'member' && h.field !== 'paused')) return false;
+    st.list = st.list.filter((x) => x !== r);
+    st.byId.delete(id);
+    st.rev = ++revSeq;
+    persistSoon(st);
+    notify(ctx, null);
+    return true;
+  } catch (e) {
+    console.log('[collab] 丢弃空的组记录失败：', e && e.message);
+    return false;
   }
 }
 

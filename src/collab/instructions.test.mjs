@@ -176,6 +176,21 @@ test('resultText：开会话 / 发消息的成功与失败文案，引用看的�
   assert.equal(resultText('nope', {}, 'claude'), '');
 });
 
+test('resultText：对方停在卡片上时照实说，不说「插进它当前这一轮」就算完；工具名用看的那一家的；全组暂停时先说暂停', () => {
+  const need = { kind: 'question', text: '用哪个端口？' };
+  for (const agent of Object.keys(TOOLS)) {
+    const s = resultText('send', { ok: true, how: 'inserted', need, callId: 'call_1234abcd', relation: 'child' }, agent);
+    assert.match(s, /对方停在一张卡片上（等待回答：用哪个端口？）/);
+    assert.doesNotMatch(s, /插进它当前这一轮/);
+    assert.ok(s.includes(TOOLS[agent].manage) && s.includes('call_1234abcd'));
+    assert.match(s, /这一轮结束时你会收到它的汇报/);
+  }
+  assert.doesNotMatch(resultText('send', { ok: true, how: 'held', paused: true, need }, 'claude'), /停在一张卡片上/);
+  const own = resultText('send', { ok: true, how: 'inserted', need: { kind: 'permission', text: '允许发布？', userOnly: true }, relation: 'child' }, 'claude');
+  assert.match(own, /等待用户本人处理（助手无法代答）.*请提醒用户打开该会话处理/);
+  assert.ok(!own.includes('允许发布') && !own.includes(TOOLS.claude.manage), '不写内容，也不叫它代答');
+});
+
 test('组员版（member:true，12-09）：短得多；保留汇报规矩、信封真伪、再往下派的门槛；不带规划者那几条；空间外照样是空串', () => {
   setSpace(ctx, { path: space, on: true, limits: { maxChildren: 4 } });
   for (const agent of Object.keys(TOOLS)) {

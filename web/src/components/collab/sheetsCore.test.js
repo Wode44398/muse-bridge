@@ -18,12 +18,12 @@ const COLLOQUIAL = /了|在跑|等你|搞|一下/;
 const UNC = (a) => `规划者会话状态未确认，可到 ${a} 分页查看。该会话若在 2 分钟内写入看板，将自动归入此目标。`;
 
 test('目标：归一与校验', () => {
-  assert.equal(normGoal('  把登录页\n\n  的报错  修好 '), '把登录页 的报错 修好');
+  assert.equal(normGoal('  把登录页\n\n  的报错  修好 '), '把登录页\n\n  的报错  修好');
   assert.equal(goalProblem(''), 'empty');
   assert.equal(goalProblem(' \n\t '), 'empty');
   assert.equal(goalProblem('a'.repeat(GOAL_MAX)), '');
   assert.equal(goalProblem('a'.repeat(GOAL_MAX + 1)), 'long');
-  assert.equal(goalProblem('a  '.repeat(80)), '', '多余空白不算字数（服务端同样折叠）');
+  assert.equal(goalProblem('a  '.repeat(11000)), 'long');
 });
 
 test('能新建目标的协作空间：开了协作、有路径，临时对话不算', () => {
@@ -79,7 +79,7 @@ test('提交状态机：合格才提交；等待中不接编辑与重复提交�
   const moved = goalStep(f, { type: 'space', ws: KEY.docs, planner: 'claude' });
   assert.equal(moved.ws, KEY.docs);
   assert.equal(goalStep(f, { type: 'space', ws: KEY.docs }).planner, 'claude', '不给规划者就沿用');
-  assert.deepEqual(goalRequest({ ...f, goal: ' 整理  测试 ', planner: 'agy' }, BB), { path: BB.path, goal: '整理 测试', agent: 'agy' });
+  assert.deepEqual(goalRequest({ ...f, goal: ' 整理  测试 ', planner: 'agy' }, BB), { path: BB.path, goal: '整理  测试', agent: 'agy' });
 });
 
 test('新建目标失败的文案：按状态码与原文归类，写中性的话', () => {
@@ -98,7 +98,7 @@ test('新建目标失败的文案：按状态码与原文归类，写中性的�
     [err(409, { error: 'Codex 的严格模式还没做' }), 'codex', '创建工作组失败：与当前设置冲突'],
     [err(500, { error: '工作组没能保存' }), 'claude', '创建工作组失败：服务器异常'],
     [err(400, { error: '这个文件夹还没开协作：先把它设成协作空间' }), 'claude', '此文件夹未开启协作'],
-    [err(400, { error: 'goal 要 1–200 字' }), 'claude', '目标需为 1–200 字'],
+    [err(400, { error: 'goal 要 1–32000 字' }), 'claude', '目标需为 1–32000 字'],
     [err(429, { error: 'x' }), 'claude', '用量已达上限'],
     [err(418, null), 'claude', '创建工作组失败（418）'],
     // 开规划者会话明确失败（服务端不再附「工作组还没建」、不锁目标）：原始的 4xx / 5xx，归普通的失败，不归「状态未确认」
@@ -130,7 +130,7 @@ test('工作组详情失败的文案：严格模式、接任、读取', () => {
     [err(503, { error: '确认不了那个会话还在不在，稍后再试' }), 'handover', 'claude', '无法确认会话状态'],
     [err(501, { error: '内核还没有改挂父子的口' }), 'handover', 'claude', '当前服务器不支持接任'],
     [err(500, { error: '接任没完成：组记录没能保存' }), 'handover', 'claude', '接任失败'],
-    [err(400, { error: 'goal 最多 200 字' }), 'goal', '', '目标需为 1–200 字'],
+    [err(400, { error: 'goal 最多 32000 字' }), 'goal', '', '目标需为 1–32000 字'],
     [err(500, { error: '工作组没能保存' }), 'archive', '', '保存失败'],
     [err(500, null), 'load', '', '工作组读取失败'],
     [new TypeError('Failed to fetch'), 'strict', '', '无法连接服务器'],

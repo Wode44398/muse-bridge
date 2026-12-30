@@ -110,6 +110,13 @@ for (const [sid, recs] of Object.entries(transcripts)) {
   fs.utimesSync(file, t, t);
 }
 
+// 盘符每台机器不一样，插拔一块盘就会变：只留一条代表这一类
+const oneDrive = (v) => {
+  const isDrive = (l) => /^drive-/.test(l.id);
+  const first = v.locations.findIndex(isDrive);
+  return { ...v, locations: v.locations.filter((l, i) => !isDrive(l) || i === first).map((l) => (isDrive(l) ? { ...l, id: 'drive-<盘>', name: '<盘>:', path: '<盘>:\\' } : l)) };
+};
+
 async function freePort(start) {
   for (let p = start; p < start + 40; p++) {
     const ok = await new Promise((r) => { const s = net.createServer(); s.once('error', () => r(false)); s.listen(p, '127.0.0.1', () => s.close(() => r(true))); });
@@ -146,6 +153,7 @@ test('SR01 会话路由：状态码、内容类型、响应', { timeout: 120_000
     if (/json/.test(type)) { try { value = JSON.parse(buf.toString('utf8')); } catch { value = buf.toString('utf8').slice(0, 3000); } }
     else if (/^text\//.test(type) || type === '') value = buf.toString('utf8').slice(0, 3000);
     else value = { bytes: buf.length };
+    if (name === 'locations') value = oneDrive(value);
     const head = { disposition: res.headers.get('content-disposition'), cache: res.headers.get('cache-control') };
     results.push({ name, status: res.status, type, head: norm.value(head), body: norm.value(value) });
     return value;

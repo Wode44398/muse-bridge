@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { ags, agentById, addAccount, updateAccount } from '../agentSettings.svelte.js';
 import { cs } from '../claudeSettings.svelte.js';
 import { setVal } from '../claudeSettingsView.js';
+import { csAsk } from '../claudeSettingsAsk.js';
 import { dimDispatchLine } from '../dimensioSettings.svelte.js';
 import { cp, loadProviders, canUseCustomApi } from '../claudeProviders.svelte.js';
 import { hub, loadHub } from '../modelHub.svelte.js';
@@ -131,15 +132,16 @@ export function createAcctForm() {
   };
 }
 
-// —— Claude 设置：「允许绕过权限模式」打开前先确认（危险操作的解释放在确认框里，页面上不写）——
-export function createBypass() {
-  let bypassAsk = $state(false);
+// —— Claude 设置：往放宽那边拨要先确认的几项（问什么见 lib/claudeSettingsAsk.js；解释放在确认框里，页面上不写）——
+export function createCsAsk() {
+  let ask = $state.raw(null);   // null | { key, value, title, body, yes, danger? }
   function setCs(key, v) {
-    if (key === 'allowBypass' && v) { bypassAsk = true; return; }
+    const a = csAsk(key, v);
+    if (a) { ask = { ...a, key, value: v }; return; }
     setVal(key, v);
   }
-  function confirmBypass() { bypassAsk = false; setVal('allowBypass', true); }
-  return { get bypassAsk() { return bypassAsk; }, set bypassAsk(v) { bypassAsk = v; }, setCs, confirmBypass };
+  function confirmCs() { const a = ask; ask = null; if (a) setVal(a.key, a.value); }
+  return { get csAsk() { return ask; }, set csAsk(v) { ask = v; }, setCs, confirmCs };
 }
 
 // —— 子 agent 调用策略的入口行（Claude 那份 + dimensio 那份）——

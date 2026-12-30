@@ -72,9 +72,9 @@
     }
   }
 
-  function gotoAgySettings() {
-    openSettings('ag-agy');
-  }
+  const gotoAgySettings = (page = 'agents/agy') => () => {
+    openSettings(page);
+  };
 </script>
 
 {#if stateKind === 'offline'}
@@ -98,7 +98,7 @@
       <div class="st-desc">{tr(agy.daemon.blocked.message)}</div>
     </div>
     <div class="st-acts">
-      <button type="button" class="st-btn primary" onclick={() => openSettings('agents/agy/accounts')}>
+      <button type="button" class="st-btn primary" onclick={gotoAgySettings('agents/agy/accounts')}>
         <span class="msr">tune</span>
         <span>{t('账号设置')}</span>
       </button>
@@ -116,7 +116,7 @@
         <span class="msr">refresh</span>
         <span>{busy === 'check' ? t('正在检测…') : t('重新检测')}</span>
       </button>
-      <button type="button" class="st-btn" onclick={gotoAgySettings}>
+      <button type="button" class="st-btn" onclick={gotoAgySettings()}>
         <span class="msr">tune</span>
         <span>{t('打开设置')}</span>
       </button>
@@ -138,7 +138,7 @@
         <span class="msr">replay</span>
         <span>{busy === 'restart' ? t('正在重启…') : t('重启进程')}</span>
       </button>
-      <button type="button" class="st-btn" onclick={gotoAgySettings}>
+      <button type="button" class="st-btn" onclick={gotoAgySettings('agents/agy/advanced')}>
         <span class="msr">tune</span>
         <span>{t('设置与日志')}</span>
       </button>
@@ -156,7 +156,7 @@
         <span class="msr">refresh</span>
         <span>{busy === 'check' ? t('正在刷新…') : t('刷新')}</span>
       </button>
-      <button type="button" class="st-btn" onclick={gotoAgySettings}>
+      <button type="button" class="st-btn" onclick={gotoAgySettings('agents/agy/accounts')}>
         <span class="msr">tune</span>
         <span>{t('账号设置')}</span>
       </button>

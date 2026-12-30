@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newTurn, applyEvent, applyTool, displayCommand, diffStat, parseTurnDiff, turnSummary, turnFromHistory, mergeHistory, joinAskReplies, keepAsked, relayRow, liveHead, sentByTurn } from './turns.js';
+import { newTurn, applyEvent, applyTool, displayCommand, diffStat, parseTurnDiff, turnSummary, turnFromHistory, mergeHistory, joinTurns, replayed, keepAsked, relayRow, liveHead, sentByTurn } from './turns.js';
 
 test('重放用量快照不多算，重连清空旧值，不用上下文占用冒充整轮用量', () => {
   const turn = newTurn({ live: true });
@@ -450,7 +450,7 @@ test('停下来提问的一轮：续上的那段并回同一轮；提问在更�
   const late = mergeHistory([b], []);
   assert.equal(late.length, 1);
   assert.equal(late[0].user.text, '', '答复的协议原文不当成用户的话');
-  check(joinAskReplies([...mergeHistory([a], []), ...late]));
+  check(joinTurns([...mergeHistory([a], []), ...late]));
   // 停在提问上被停掉：侧车里存的提问正文不再画一遍
   const [stopped] = mergeHistory([a], [{ role: 'user', text: '做吧' }, { role: 'assistant', text: q.text + '\n\n*（任务已停止）*', record: { turnId: 'a' } }]);
   assert.equal(stopped.answer, '');
@@ -480,4 +480,101 @@ test('续上的那一段不换这一轮的编号；几段接起来的改动，�
   assert.deepEqual([turn.id, turn.lastId], ['c', 'c']);
   const d = parseTurnDiff('diff --git a/x b/x\n+1\ndiff --git a/y b/y\n-1\ndiff --git a/x b/x\n+2\n-1');
   assert.deepEqual(d.files.map((f) => [f.path, f.a, f.d]), [['x', 2, 1], ['y', 0, 1]]);
+});
+
+/* ---------------- 没跑成接着跑 ---------------- */
+
+const LIMIT_ERR = { message: 'You’ve hit your usage limit.', codexErrorInfo: 'usageLimitExceeded' };
+const rawTurn = (id, text, rest, more = {}) => ({ id, status: 'completed', ...more, items: [{ type: 'userMessage', id: 'u-' + id, content: [{ type: 'text', text }, { type: 'text', text: '' }] }, ...rest] });
+const rawCmd = (id) => ({ type: 'commandExecution', id, command: 'npm test', status: 'completed', exitCode: 0 });
+const rawSay = (id, text) => ({ type: 'agentMessage', id, phase: 'final_answer', text });
+const NUDGE = '（前面的消息因为额度用尽没有完成，已换到另一个账号。请从中断的地方接着完成。）';
+
+test('没跑成接着跑的并回原来那一轮：没有第二条你的话，换号写在换的地方，附件与答复都在', () => {
+  const raw = [
+    rawTurn('t1', '改一下', [rawCmd('c1')], { status: 'failed', error: LIMIT_ERR }),
+    rawTurn('t2', NUDGE, [rawCmd('c2'), rawSay('m2', '改好了')]),
+    rawTurn('t3', '谢谢', [rawSay('m3', '不客气')]),
+  ];
+  const side = [
+    { role: 'user', text: '改一下', attachments: [{ path: 'a.png' }] }, { role: 'assistant', text: '改好了', attachments: [{ path: 'out.md' }], record: { turnId: 't1', switches: [{ to: 'b', reason: 'removed' }, { to: 'c', reason: 'rate-limit' }] } },
+    { role: 'user', text: '谢谢' }, { role: 'assistant', text: '不客气', record: { turnId: 't3' } },
+  ];
+  const [one, two, ...rest] = mergeHistory(raw, side);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([one.id, one.status, one.error, one.user.text.trim(), one.answer], ['t1', 'done', null, '改一下', '改好了']);
+  assert.deepEqual(one.rows.map((r) => (r.code === 'switch' ? r.data.reason + '>' + r.data.to : r.id)), ['removed>b', 'c1', 'rate-limit>c', 'c2']);
+  assert.deepEqual([one.user.attachments.length, one.attachments.length, two.answer], [1, 1, '不客气']);
+  // 侧车按后一段的编号记的老会话也对得上；没记换到哪个号的只说换了
+  side[1].record = { turnId: 't2' };
+  const [old] = mergeHistory(raw, side);
+  assert.deepEqual([old.attachments.length, old.rows.find((r) => r.code === 'switch').data.to], [1, '']);
+  // 没换号、原号恢复了接着跑的
+  const [same] = mergeHistory([raw[0], rawTurn('t2', NUDGE.replace('，已换到另一个账号', ''), [rawSay('m2', '好')])], []);
+  assert.deepEqual(same.rows.map((r) => r.code || r.kind), ['cmd', 'continued']);
+  // 还在跑的那一段先不并：它由实时事件重放，前一轮要留着
+  const live = mergeHistory([raw[0], rawTurn('t2', NUDGE, [], { status: 'inProgress' })], []);
+  assert.deepEqual(live.map((x) => [x.id, x.status, x.user.text.trim()]), [['t1', 'error', '改一下'], ['t2', 'exec', '']]);
+});
+
+test('重开停在限额上的会话：提醒卡照样给得出是哪个号；失败原因不再当正文写一遍', () => {
+  const raw = [rawTurn('t1', '改一下', [rawCmd('c1')], { status: 'failed', error: LIMIT_ERR })];
+  const say = (text, record) => mergeHistory(raw, [{ role: 'user', text: '改一下' }, { role: 'assistant', text, record: { turnId: 't1', ...record } }])[0];
+  const a = say('做了一半\n\n*（任务失败：You’ve hit your usage limit.）*', { stuck: { accountId: 'b', why: 'limit', until: 9 } });
+  assert.deepEqual([a.answer, a.error.limit.accountId, a.error.limit.until, a.error.limit.kind], ['做了一半', 'b', 9, undefined]);
+  const b = say('*（任务失败：You’ve hit your usage limit.）*', {});
+  assert.deepEqual([b.answer, b.error.limit.accountId, b.error.limit.past], ['', '', true]);
+  assert.equal(say('*（任务失败：x）*', { stuck: { accountId: 'b', why: 'auth' } }).error.limit.kind, 'auth');
+  assert.equal(say('*（任务失败：x）*', { stuck: { accountId: 'hub', why: 'limit' } }).error.limit.reason, 'hub');
+  // 排队时一起撞了、换号后才答上的：答复记在后面那一轮，不在这里再写一遍
+  assert.equal(say('最后的答复', { status: 'done' }).answer, '');
+});
+
+test('接着跑的轮记着原来那一轮的编号：再没跑成时还是接着原来那一轮', () => {
+  const turn = newTurn({ live: true });
+  applyEvent(turn, { type: 'turn', turnId: 't2', root: 't1' });
+  assert.deepEqual([turn.id, turn.root], ['t2', 't1']);
+});
+
+test('换号接着跑的途中重开：实时重放里已经有的前半段和排队消息，历史里那几轮拿掉；单独接着跑的不拿', () => {
+  const past = mergeHistory([
+    rawTurn('t0', '更早的', [rawSay('m0', '好')]),
+    rawTurn('t1', '甲', [rawCmd('c1')], { status: 'failed', error: LIMIT_ERR }),
+    rawTurn('t2', '乙', [], { status: 'failed', error: LIMIT_ERR }),
+  ], []);
+  const live = newTurn({ text: '甲', live: true });
+  const left = () => past.filter((x) => !replayed(live, x)).map((x) => x.id);
+  assert.deepEqual(left(), ['t0', 't1', 't2']);
+  applyEvent(live, { type: 'turn', turnId: 't1' });
+  applyEvent(live, { type: 'steer', id: 'queued:t2', text: '乙' });
+  applyEvent(live, { type: 'turn', root: 't2' });
+  assert.deepEqual([left(), live.id, live.root], [['t0'], 't1', 't2']);
+  const alone = newTurn({ live: true });
+  applyEvent(alone, { type: 'turn', turnId: 't3', root: 't2' });
+  assert.equal(past.some((x) => replayed(alone, x)), false);
+  // 单独接着跑的第一段又撞限额、换号还在跑：历史里它已经并进前一轮，不能连原话一起拿掉
+  const joined = mergeHistory([rawTurn('t1', '甲', [], { status: 'failed', error: LIMIT_ERR }), rawTurn('t2', NUDGE, [], { status: 'failed', error: LIMIT_ERR }), rawTurn('t3', NUDGE, [], { status: 'inProgress' })], []);
+  const second = newTurn({ live: true });
+  applyEvent(second, { type: 'turn', turnId: 't2', root: 't1' });
+  assert.deepEqual([joined[0].parts, joined.some((x) => replayed(second, x))], [['t1', 't2'], false]);
+});
+
+test('就地接上历史里还在跑的那一段之后往上翻页：它不会被并进前一轮', () => {
+  const turns = mergeHistory([rawTurn('t1', '甲', [], { status: 'failed', error: LIMIT_ERR }), rawTurn('t2', NUDGE, [], { status: 'inProgress' })], []);
+  Object.assign(turns[1], { live: true, status: 'write' });
+  assert.deepEqual(joinTurns(turns).map((x) => x.id), ['t1', 't2']);
+});
+
+test('压缩上下文：收到完成才算压完，没压成的不留记录，历史里的都是压完的', () => {
+  const begin = { type: 'tool', tool: { kind: 'compaction', id: 'c', status: 'inProgress' } }, end = { type: 'tool', tool: { kind: 'compaction', id: 'c', status: 'completed' } };
+  const run = (...evs) => { const t = newTurn({ live: true }); for (const ev of evs) applyEvent(t, ev); return t.rows.filter((r) => r.kind === 'compact').map((r) => r.status); };
+  assert.deepEqual(run(begin), ['run']);
+  assert.deepEqual(run(begin, end), ['ok']);
+  assert.deepEqual(run(begin, end, { type: 'compacted', turnId: 't' }), ['ok'], '旧版多报的一次不另起一行');
+  assert.deepEqual(run(begin, { type: 'compacted', turnId: 't' }), ['ok']);
+  assert.deepEqual(run({ type: 'compacted', turnId: 't' }), ['ok']);
+  assert.deepEqual(run(begin, { type: 'interrupted' }), []);
+  assert.deepEqual(run(begin, { type: 'error', message: 'x' }), []);
+  assert.deepEqual(run(begin, { type: 'turn', turnId: 't2', resumed: true }), [], '换号接着跑：上一段没压完的不会再有完成通知');
+  assert.deepEqual(turnFromHistory({ id: 't', status: 'completed', items: [{ type: 'contextCompaction', id: 'c' }] }).rows.map((r) => [r.kind, r.status]), [['compact', 'ok']]);
 });

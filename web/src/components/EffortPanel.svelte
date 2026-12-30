@@ -287,7 +287,7 @@
       <span class="ef-uc-name">Ultracode</span>
       <span class="ef-uc-sub">+ workflows</span>
     </label>
-    {#if ucLocked}<span class="ef-uc-note">{tt('Ultracode 需要动态工作流，请先在「设置 › Claude」中开启。')}</span>{/if}
+    {#if ucLocked}<span class="ef-uc-note">{tt('Ultracode 需要动态工作流，请先在「设置 › Claude Code」中开启。')}</span>{/if}
   {/if}
 </div>
 

@@ -124,6 +124,16 @@ export function renderValue(t, ctx) {
   return t;
 }
 
+/** 这几段里要从答复（submit.$ / poll.$）取的值，逐个回取没取到；取不到但写了缺省值的不列。 */
+export function answerRefs(list, ctx) {
+  return list.flatMap((s) => [...String(s || '').matchAll(ANY_RE)].flatMap((m) => {
+    const e = parseExpr(m[1]);
+    if (!['submit', 'poll'].includes(e.root)) return [];
+    const got = !['', undefined, null].includes(evalExpr({ ...e, fallback: undefined }, ctx));
+    return got || e.fallback === undefined ? [got] : [];
+  }));
+}
+
 /** 把模板里所有占位符解析一遍（保存时校验用）；roots 限定这里能用哪些根（例如请求头里不许取 inputs）。写错抛。 */
 export function checkTemplate(t, { roots = null, where = '' } = {}) {
   const visit = (x) => {

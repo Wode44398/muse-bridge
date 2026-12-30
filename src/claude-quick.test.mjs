@@ -171,6 +171,28 @@ test('回收站放满期限才永久删除（桶 + 对话记录），并通知�
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('onDrop 带上对话记录是不是真删了：进回收站不通知；已经恢复过的桶 removed 为 false、记录还在', async () => {
+  const { root, ctx } = fixture();
+  try {
+    const now = Date.now();
+    const kept = quickProject(ctx);
+    const keptFile = record(ctx, kept.path, sid(8), 31 * DAY, now);
+    age(kept.path, 31 * DAY, now);
+    const lost = quickProject(ctx);
+    const lostFile = record(ctx, lost.path, sid(9), 31 * DAY, now);
+    age(lost.path, 31 * DAY, now);
+    quickProject(ctx);
+    const got = [];
+    const onDrop = (id, info) => got.push([id, info]);
+    assert.equal((await pruneQuick(ctx, { now, onDrop })).recycled, 2);
+    assert.deepEqual(got, [], '进回收站还能恢复');
+    mkdirSync(kept.path, { recursive: true });   // 恢复过：桶回到了列表里，回收站里那份还没清
+    await pruneQuick(ctx, { now: now + 31 * DAY, onDrop, busy: new Set([sid(8)]) });
+    assert.deepEqual(got.sort((a, b) => (a[0] < b[0] ? -1 : 1)), [[sid(8), { removed: false }], [sid(9), { removed: true }]]);
+    assert.ok(existsSync(keptFile) && !existsSync(lostFile));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('pruneQuick 不动在跑的会话、已存为工作空间的桶；继续保留会重置时钟', async () => {
   const { root, ctx } = fixture();
   try {

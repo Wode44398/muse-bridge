@@ -65,6 +65,8 @@ export const studioApi = {
   jobs: () => req('GET', '/api/studio/jobs?active=1'),
   job: (id) => req('GET', '/api/studio/jobs/' + encodeURIComponent(id)),
   createJob: (body) => req('POST', '/api/studio/jobs', body),
+  // 按幂等键查（只读）：提交后没等到回音时，用它确认任务到底有没有受理
+  jobByKey: (key) => req('GET', '/api/studio/jobs' + q({ idempotencyKey: key })),
   cancelJob: (id) => req('POST', '/api/studio/jobs/' + encodeURIComponent(id) + '/cancel', {}),
   resumeJob: (id) => req('POST', '/api/studio/jobs/' + encodeURIComponent(id) + '/resume', {}),
   assets: ({ kind, cursor, q: text, thread } = {}) => req('GET', '/api/studio/assets' + q({ kind, cursor, q: text, thread })),

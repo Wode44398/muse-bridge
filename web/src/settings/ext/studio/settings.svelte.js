@@ -93,7 +93,8 @@ export default {
     if (key.startsWith('defaults.')) return KINDS.includes(key.slice(9)) ? { type: 'choice', label: kindName(key.slice(9)), owner: ss.canEditHost ? 'server' : 'account', def: '' } : undefined;
     const s = STUDIO_SETTING_BY_KEY[key];
     if (!s || key === 'defaults') return undefined;
-    return { type: s.type === 'bool' ? 'toggle' : s.type === 'enum' ? 'choice' : 'text', label: settingLabel(key), owner: s.scope === 'host' ? 'server' : 'account', def: s.default };
+    return { type: s.type === 'bool' ? 'toggle' : s.type === 'enum' ? 'choice' : s.type === 'int' ? 'number' : 'text', label: settingLabel(key), owner: s.scope === 'host' ? 'server' : 'account', def: s.default,
+      ...(s.type === 'int' ? { min: s.min, max: s.max } : {}) };
   },
   // 还没读到时先放行，由值说明是在等还是读取失败
   visible(key) {

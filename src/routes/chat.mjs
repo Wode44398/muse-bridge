@@ -26,14 +26,16 @@ import { noteTurnStart } from '../users.mjs';
 import { writeSseHeaders, sseWrite } from '../runtime/sse.mjs';
 import { UPLOADS, MODEL } from '../config/index.mjs';
 import { contextFor, replayHeadersOf, INTERNAL_IDENTITY } from '../runtime/identity.mjs';
+import { backgroundFor, userSpoke } from '../runtime/background-session.mjs';
+import { leaveBackground } from '../runtime/claude-background.mjs';
 import { crossLane } from '../runtime/principal.mjs';
 import { findExternalHolder, canTakeOver, releaseExternalHolder } from '../runtime/external-holder.mjs';
 import { findGenBySession } from '../runtime/gen.mjs';
-import { setQueueReplayer, fakeRequest, fakeResponse, listQueue, enqueue, enqueueFront, removeItem, moveItem, clearQueue, drain as drainQueue } from '../runtime/claude-queue.mjs';
+import { setQueueReplayer, fakeRequest, fakeResponse, listQueue, enqueue, enqueueFront, peekItem, removeItem, moveItem, clearQueue, drain as drainQueue } from '../runtime/claude-queue.mjs';
 import { getLimitResume, setLimitAutoContinue } from '../runtime/limit-resume.mjs';
 import { FAMILY_REQ } from '../runtime/session-family.mjs';
 import { projectSourceNote } from './project-mode.mjs';
-import { isModeShape, modeFor } from '../runtime/claude-modes.mjs';
+import { isLegacyBlank, isModeShape, modeFor } from '../runtime/claude-modes.mjs';
 import { registerPermissionRoutes } from '../runtime/permissions.mjs';
 import { supersedeOffer } from '../runtime/session-proposals.mjs';
 import { startTurnTiming, markTurn, handedTurn } from '../runtime/turn-timing.mjs';
@@ -108,6 +110,12 @@ export function chatOrigin(ctx, { headers, body, url, family = null }) {
   return describeOrigin({ headers: headers || {}, fromPhone: c.fromPhone, phoneId: c.originDevice || '', phoneModel, computer, capsule: c.source === 'capsule', narrow: c.narrow, family });
 }
 
+/** 这一轮能不能插话。刚登记在跑、插话口还没挂上的先等它挂上（或这一轮收尾）再答。 */
+async function steerable(live) {
+  if (live && !live.done && typeof live.steer !== 'function' && live.ready) await Promise.race([live.ready, live.settled]);
+  return !!live && !live.done && typeof live.steer === 'function';
+}
+
 export function registerChatRoutes(router, { authOk, identify }) {
   // 排队消息的内部重放（claude-queue.mjs）：一轮收尾后把合并好的排队消息当成一条新 POST 走本路由。
   // 成功的状态码在 SSE 头写出那一刻就定了（200 = 已开跑），不必等这一轮跑完；失败的等响应写完，带回正文进日志。
@@ -154,17 +162,29 @@ export function registerChatRoutes(router, { authOk, identify }) {
       const itemId = String(b.id || '');
       const live = findGenBySession(ctx.key, sid);
       if (live && !live.done && crossLane(ctx, live)) return reply(200, { items: listQueue(ctx.key, sid), deferred: true });   // 代发的一轮里来的：不插，照旧排着
-      if (live && !live.done && typeof live.steer === 'function') {
+      const queued = !!peekItem(ctx.key, sid, itemId);
+      if (await steerable(live)) {
+        const it = peekItem(ctx.key, sid, itemId);
+        // 先把附件读好再出队：读的时候这一轮可能收尾、别的设备也可能把它取走
+        const pin = it && await live.steerPin?.(it.text, it.attachments);
+        if (it && live.done) {
+          // 发不出但它已经不在队列里 = 收尾时的自动发送先把它带走了，也算发出去了
+          const ok = await drainQueue(ctx.key, sid, [itemId]) || !peekItem(ctx.key, sid, itemId);
+          if (ok && userSpoke(req)) leaveBackground(ctx, sid);
+          return reply(ok ? 200 : 409, { items: listQueue(ctx.key, sid), sent: ok });
+        }
         const r = removeItem(ctx.key, sid, itemId);
         if (!r.raw) return reply(404, { error: '该排队消息已不存在', items: r.items });
-        const uuid = live.steer({ message: r.raw.text, attachments: r.raw.attachments, origin: chatOrigin(ctx, { headers: r.raw.headers, body: r.raw.body, url: r.raw.url }), client: steerClient(r.raw.headers, r.raw.body, r.raw.url) });
+        const uuid = live.steer({ message: r.raw.text, attachments: r.raw.attachments, pin, origin: chatOrigin(ctx, { headers: r.raw.headers, body: r.raw.body, url: r.raw.url }), client: steerClient(r.raw.headers, r.raw.body, r.raw.url) });
         // 用户在队列里点「立即发送」= 真人在这一轮中途插话：记下，派活方收到的汇报带 driver="user"（session-family 的 turnEndedCore）
-        if (uuid) { live.userTouched = true; return reply(200, { items: r.items, steered: true, uuid }); }
+        if (uuid) { live.userTouched = true; if (userSpoke(req)) leaveBackground(ctx, sid); return reply(200, { items: r.items, steered: true, uuid }); }
         // 插不进（这一轮恰好在收尾 / 挂起等后台任务）：放回队首，收尾后第一个发
         enqueueFront(ctx.key, sid, r.raw);
         return reply(200, { items: listQueue(ctx.key, sid), deferred: true });
       }
-      const ok = await drainQueue(ctx.key, sid, [itemId]);
+      // 等插话口的时候这一轮收了尾：收尾时的自动发送可能已经把它带走，那也算发出去了
+      const ok = await drainQueue(ctx.key, sid, [itemId]) || (queued && !peekItem(ctx.key, sid, itemId));
+      if (ok && userSpoke(req)) leaveBackground(ctx, sid);
       return reply(ok ? 200 : 409, { items: listQueue(ctx.key, sid), sent: ok });
     }
     return reply(400, { error: 'unknown op' });
@@ -293,6 +313,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
         fromPhone: fromPhone === true, fromComputer: fromComputer || '', narrow: narrow === true,
         origin: chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url }),
       };
+      parsed.background = backgroundFor(req, parsed, { sessionId, ctx });
       return handler(req, res, { parsed, message, sessionId, ctx, attachments, client, billed: !!billTo });
     }
     const model = claudeModelOk(parsed.model) ? parsed.model : (MODEL || undefined);
@@ -310,7 +331,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
     // 会话级选择器记忆：记「用户显式选了什么」而非 clamp 后的回落值——没选就存 null，
     // 恢复时选择器回到「默认」态，服务端默认将来变了也跟着走。
     // 新会话草稿里选的形态：项目对话，或插件登记的运行模式（runtime/claude-modes.mjs；这个身份用得了才收，用不了按普通对话）
-    const draftShape = sessionId ? null : parsed.shape === 'project' ? 'project' : isModeShape(parsed.shape) && modeFor(ctx, parsed.shape) ? parsed.shape : null;
+    const draftShape = sessionId ? null : parsed.shape === 'project' ? 'project' : isModeShape(parsed.shape) && !isLegacyBlank(ctx, parsed.shape) && modeFor(ctx, parsed.shape) ? parsed.shape : null;
     const chatPrefs = {
       model: claudeModelOk(parsed.model) ? parsed.model : null,
       effort: effort || null,
@@ -327,6 +348,8 @@ export function registerChatRoutes(router, { authOk, identify }) {
       // 项目模式（运行档位 › 项目，runtime/project-mode.mjs）：新会话草稿里选的形态。同理只收新会话——续聊按 chat-prefs 记的形态。
       ...(draftShape ? { shape: draftShape } : {}),
     };
+    // 新会话草稿里选的系统提示词预设（用量环面板）；续聊按会话记着的，改它走 /api/claude/prompt-presets/session
+    const promptPreset = !sessionId && isLegacyBlank(ctx, parsed.shape) ? 'blank' : !sessionId && typeof parsed.promptPreset === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(parsed.promptPreset) ? parsed.promptPreset : undefined;
     const research = parsed.research === true; // 深度研究模式
     // 输入建议（官方 prompt suggestion）：新前端开着开关才带 suggest:true——老 apk 不带就不生成，
     // 免得白挂进程、白花额度去算一条没人看得见的建议。
@@ -334,8 +357,6 @@ export function registerChatRoutes(router, { authOk, identify }) {
     // 号池智能路由的无缝重发：新前端带 autoRetry:true 表示「撞额度墙被自动换号时，我会自己重发这条」——
     // 服务端这才把失败那条从上下文里分叉掉。老 apk 不带：照旧报错，用户手动重试，上下文不动。
     const autoRetry = parsed.autoRetry === true;
-    // 自动压缩点（用量弹层滑块）：占模型窗口的比例，(0,1) 之外 = 默认。
-    const compactFrac = typeof parsed.compactFrac === 'number' && parsed.compactFrac > 0 && parsed.compactFrac < 1 ? parsed.compactFrac : undefined;
     // 权限模式：新会话草稿里选的（续聊用会话自己的记忆，前端不带）。取值与夹紧在 runtime/permissions.mjs。
     // 只认新会话：限额自动续跑 / 会话唤醒会把首条请求的 body 原样重放、只补上 sessionId，草稿里选的模式（比如计划）
     // 不能跟着它压过会话自己的记忆。
@@ -434,12 +455,14 @@ export function registerChatRoutes(router, { authOk, identify }) {
       if (live && !live.done) supersedeOffer(live);
       // 管理员代发的不插进成员本人正在跑的那一轮（那一轮花得了他自己的 Key）：改成排在它后面，另按代发开一轮
       const later = parsed.priority === 'later' || (!!live && crossLane(ctx, live));
-      if (!later && live && !live.done && typeof live.steer === 'function') {
-        const uuid = live.steer({ message, attachments, origin: chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url }), client: steerClient(req.headers, parsed, req.url) });
+      if (!later && await steerable(live)) {
+        const pin = await live.steerPin?.(message, attachments);
+        const uuid = live.steer({ message, attachments, pin, origin: chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url }), client: steerClient(req.headers, parsed, req.url) });
         if (uuid) {
           // 真人在这一轮中途插话：记下（别的 agent 经 chat.send 代发的插话不算，见 viaAgentFor；bridge 里的会话经 chat.send
           // 给自己插的话也不算——agent-api 只在进程内请求上带 viaSession，见 viaSessionFor；内核自己的插话不走这里）
           if (!viaAgentFor(req, parsed) && !viaSessionFor(req, parsed)) live.userTouched = true;
+          if (userSpoke(req, parsed)) leaveBackground(ctx, sessionId);
           handedTurn(req, sessionId, 'steer');
           return reply(200, { ok: true, steered: true, uuid });
         }
@@ -448,6 +471,7 @@ export function registerChatRoutes(router, { authOk, identify }) {
         const headers = replayHeadersOf(req);
         try {
           const r = enqueue(ctx.key, sessionId, { message, attachments, body: parsed, headers, url: req.url });
+          if (userSpoke(req, parsed)) leaveBackground(ctx, sessionId);
           return reply(200, { ok: true, queued: true, item: r.item, items: r.items });
         } catch (e) {
           return reply(e?.status || 400, { error: e?.message || '排队失败' });
@@ -482,6 +506,8 @@ export function registerChatRoutes(router, { authOk, identify }) {
         return;
       }
     }
+    // 用户本人在后台会话里接着聊：转为普通会话。会话之间派的、服务端替他续跑的都不算。
+    if (sessionId && !family && userSpoke(req, parsed)) leaveBackground(ctx, sessionId);
     // 项目 cwd 生效方式：覆写 ctx.cwd 传入——runClaudeChat 的 query cwd / resume 清理 /
     // 沙箱围栏全部吃 ctx.cwd，一处覆写全链路一致。默认项目 path === ctx.cwd，等价原行为。
     // homeRoot 保留身份原本的文件根（覆写前的 cwd）：产物文件夹卡要靠它算「在文件页里的位置」。
@@ -493,8 +519,8 @@ export function registerChatRoutes(router, { authOk, identify }) {
       res.writeHead(202, { 'Content-Type': 'application/json' });
       res.end('{"ok":true}');
       runClaudeChat(req, null, {
-        message: '', sessionId: undefined, model, effort, ultracode, fast, speed, chatPrefs, attachments: [], research, suggest, compactFrac, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
-        ctx: claudeCtx, prewarm: true, permissionMode, shape,
+        message: '', sessionId: undefined, model, effort, ultracode, fast, speed, chatPrefs, attachments: [], research, suggest, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
+        ctx: claudeCtx, prewarm: true, permissionMode, shape, promptPreset,
       }).catch((e) => console.log('[claude] prewarm failed:', e && e.message));
       return;
     }
@@ -519,13 +545,14 @@ export function registerChatRoutes(router, { authOk, identify }) {
     const pluginOrigin = pluginOriginFor(req, parsed, { sessionId });
     const viaAgent = viaAgentFor(req, parsed);
     return runClaudeChat(req, res, {
-      message: fromNote ? fromNote + '\n\n' + message : message, sessionId, model, effort, ultracode, fast, speed, chatPrefs, attachments, research, suggest, compactFrac, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
+      message: fromNote ? fromNote + '\n\n' + message : message, sessionId, model, effort, ultracode, fast, speed, chatPrefs, attachments, research, suggest, source, fromPhone, narrow, originDevice, fromComputer, autoRetry,
       origin: chatOrigin(ctx, { headers: req.headers, body: parsed, url: req.url, family }),
       limitReplay, limitResume: parsed.limitResume === true || restartResume > 0 || netResume > 0, restartResume, netResume,
       ctx: claudeCtx,
       family,
-      permissionMode, shape,
+      permissionMode, shape, promptPreset,
       ...(pluginOrigin ? { pluginOrigin } : {}),
+      ...(backgroundFor(req, parsed, { sessionId, ctx }) ? { background: true } : {}),
       ...(viaAgent ? { viaAgent } : {}),
     });
   }

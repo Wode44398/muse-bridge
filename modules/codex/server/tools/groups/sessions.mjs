@@ -32,13 +32,15 @@ onCodexUserTurn((ctx, gen) => {
 });
 // 收工：汇报给父会话、结案调用、发回执、收件箱里有东西就送过来。Codex 的状态 → 内核的三种
 const STATUS = { completed: 'done', interrupted: 'stopped' };
-onCodexTurnEnd((ctx, gen, info) => {
+// 撞了限额、换个号马上接着跑的（gen.goesOn，agents/codex/adopt.mjs）还没完：由接着跑的那一轮来报；没跑起来的它再补报
+onCodexTurnEnd((ctx, gen, info) => { if (!gen?.goesOn) familyEnded(ctx, gen, info); });
+export function familyEnded(ctx, gen, info) {
   try {
     if (!gen?.sessionId) return;
     const status = gen.abort?.signal?.aborted && info?.status !== 'completed' ? 'stopped' : (STATUS[info?.status] || 'failed');
     familyAgentTurnEnded(ctx, 'codex', gen, { status, text: String(info?.text || '') });
   } catch {}
-});
+}
 
 export function makeCodexSessionsMcp({ ctx, getGen }) {
   const host = {

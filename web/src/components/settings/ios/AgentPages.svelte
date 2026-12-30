@@ -237,7 +237,7 @@
   {@render ghead(t('更多'))}
   <div class="ig">
     <button class="r" type="button" onclick={() => nav.push('cl-chat')}>
-      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('对话与工作流')}{#if ['enableWorkflows', 'switchModelsOnFlag', 'planClearContext', 'questionTimeout', 'cacheExpiry', 'compactFrac'].some(changed)}{@render cDot('')}{/if}</span></span>{@render chev()}</span>
+      <span class="r-main"><span class="r-tx"><span class="r-lbl">{t('对话与工作流')}{#if ['enableWorkflows', 'phoneOperatorMaxTurns', 'switchModelsOnFlag', 'planClearContext', 'questionTimeout', 'cacheExpiry', 'compactFrac'].some(changed)}{@render cDot('')}{/if}</span></span>{@render chev()}</span>
     </button>
     <button class="r" type="button" onclick={() => nav.push('cl-sessions')}>
       <span class="r-main"><span class="r-tx">{t('会话与项目')}</span><span class="r-d">{val('autoArchiveDays') ? valueLabel('autoArchiveDays') : ''}</span>{@render chev()}</span>
@@ -319,6 +319,7 @@
           </span>
         </div>
       {/if}
+      {@render cPush('phoneOperatorMaxTurns', 'cl-steps')}
       {@render cToggle('switchModelsOnFlag')}
       {@render cToggle('planClearContext')}
       {@render cPush('questionTimeout', 'cl-qto')}

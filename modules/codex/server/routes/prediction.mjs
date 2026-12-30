@@ -49,7 +49,7 @@ export function registerPrediction(router, codexCtx, genFor) {
     if (!gen?.done || (gen.rootTurnId || gen.turnId) !== turnId || gen.events.at(-1)?.type !== 'done' || gen.family || gen.planMode) return empty();
     const accountId = gen.accountId;
     if (!accountId || accountId === HUB_ID || !ownsThread(ctx, sessionId) ||
-        (threadAccount(sessionId) || pool.LOCAL_ID) !== accountId || (boxed(ctx) ? !staysPut(ctx, sessionId) : pool.accountFrozen(accountId))) return empty();
+        (threadAccount(sessionId) || pool.LOCAL_ID) !== accountId || (boxed(ctx) ? !staysPut(ctx, sessionId) : !!pool.mustLeave(accountId))) return empty();
     const user = isOwnId(accountId) ? '' : billingUser(ctx);
     if (user && quotaBlock(user)) return empty();
     try {

@@ -8,7 +8,7 @@ import { S as CS, val, setVal, errText } from '../../../lib/claudeSettingsView.j
 import { branchPrefixError } from '../../../../../src/config/claude-settings.mjs';
 import { ags, loadUsage, loadResets, deleteAccount, pollRouter } from '../../../lib/agentSettings.svelte.js';
 import { MARKS } from '../../../lib/settings/common.js';
-import { createAcctForm, createBypass } from '../../../lib/settings/common.svelte.js';
+import { createAcctForm, createCsAsk } from '../../../lib/settings/common.svelte.js';
 
 // —— 设置 › Claude（2026-10-20 对齐官方 Desktop「Settings → Claude Code」）——
 // 注册表 src/config/claude-settings.mjs、数据面 lib/claudeSettings.svelte.js、取值与文案 lib/claudeSettingsView.js（两套外壳共用）。
@@ -17,7 +17,7 @@ import { createAcctForm, createBypass } from '../../../lib/settings/common.svelt
 // 「自动压缩点」在对话页用量弹层上拖；这里只给一个恢复默认（CLI 自定）的出口
 export const CL_CHOICE = { 'cl-perm': 'permissionMode', 'cl-style': 'outputStyle', 'cl-qto': 'questionTimeout', 'cl-lang': 'replyLanguage', 'cl-cache': 'cacheExpiry',
   'cl-newsess': 'newSessionPolicy', 'cl-inbound': 'crossSessionInbound', 'cl-base': 'worktreeBaseRef', 'cl-attrib': 'attribution', 'cl-archive': 'autoArchiveDays', 'cl-quick': 'quickRetention',
-  'cl-pmax': 'projectMaxLive', 'cl-pdaily': 'projectDailyThreads' };
+  'cl-pmax': 'projectMaxLive', 'cl-pdaily': 'projectDailyThreads', 'cl-steps': 'phoneOperatorMaxTurns' };
 // 分页骨架「更多」里的子页（订阅号池单独一页；原来的「这台电脑」「扩展与记忆」「安全」「调试」并进「高级」）
 export const CL_GROUP = { 'cl-pool': () => t('订阅账号池'), 'cl-chat': () => t('对话与工作流'), 'cl-sessions': () => t('会话与项目'), 'cl-git': () => t('Git 与拉取请求'),
   'cl-notify': () => t('通知'), 'cl-adv': () => t('高级') };
@@ -26,8 +26,8 @@ export function createClaudePrefs() {
   const clErr = $derived(errText(cs.err));
   const GIT_KEYS = ['branchPrefix', 'worktreeBaseRef', 'autoFixPullRequests', 'autoArchiveOnPrClose', 'attribution'];
   // 允许绕过权限模式：打开前先确认（危险操作的解释放在确认框里，页面上不写；状态与确认框的动作两套外壳共用，lib/settings/common.svelte.js）
-  const bypass = createBypass();
-  function toggleCs(key) { bypass.setCs(key, !val(key)); }
+  const asks = createCsAsk();
+  function toggleCs(key) { asks.setCs(key, !val(key)); }
   // 分支前缀：警告框 + 文本框（同服务器地址那种），本地先按注册表校验，服务端再校验一次
   let prefixEdit = $state(null);   // null | { value, err, busy }
   function openPrefix() { cs.err = ''; prefixEdit = { value: val('branchPrefix') === CS.branchPrefix.default ? '' : val('branchPrefix'), err: '', busy: false }; }
@@ -45,7 +45,7 @@ export function createClaudePrefs() {
   function setMark(v) { prefs.claudeMark = v; savePrefs(); }
   return {
     get clErr() { return clErr; }, GIT_KEYS, toggleCs,
-    get bypassAsk() { return bypass.bypassAsk; }, set bypassAsk(v) { bypass.bypassAsk = v; }, confirmBypass: bypass.confirmBypass,
+    get csAsk() { return asks.csAsk; }, set csAsk(v) { asks.csAsk = v; }, confirmCs: asks.confirmCs,
     get prefixEdit() { return prefixEdit; }, set prefixEdit(v) { prefixEdit = v; }, openPrefix, savePrefix,
     MARKS, get markLabel() { return markLabel; }, setMark,
   };

@@ -3,13 +3,14 @@
 // ② 进程死在中途（台账里还留着记录）→ 下次 initInflight 在 transcript 尾部追加一条
 //    与 CLI 自己写的 API Error 记录同构的合成消息，并留下 attach 用的中断标记；
 // ③ 幂等：同一份 transcript 反复收尸只留一条标记；
-// ④ 会话重新开跑 → 中断标记作废（否则 attach 会拿旧标记去掐新一轮）。
+// ④ 死在启动准备阶段（消息还没交给 Claude）→ 留痕改说要重新发送；
+// ⑤ 会话重新开跑 → 中断标记作废（否则 attach 会拿旧标记去掐新一轮）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { initInflight, beginInflight, endInflight, interruptedRun, clearInterrupted } from './runtime/inflight.mjs';
+import { initInflight, beginInflight, endInflight, notePrep, interruptedRun, clearInterrupted } from './runtime/inflight.mjs';
 
 const SESSION = '11111111-2222-3333-4444-555555555555';
 
@@ -75,6 +76,48 @@ test('死在中途 → transcript 留痕 + attach 标记，且幂等', () => {
   beginInflight(rec(w));
   initInflight(w.dataRoot);
   assert.equal(marks(w.file).length, 1);
+});
+
+test('死在启动准备阶段 → 留痕说明最后一条消息没有送达，连着几次只留一条', () => {
+  const w = makeWorld();
+  const die = (extra) => {
+    initInflight(w.dataRoot);
+    beginInflight({ ...rec(w), ...extra });
+    if (extra.prep) notePrep('admin', SESSION, true);
+    initInflight(w.dataRoot);
+  };
+  die({ prep: true });
+  const texts = () => marks(w.file).map((m) => m.message.content[0].text);
+  assert.equal(texts().length, 1);
+  assert.match(texts()[0], /没有送达.*重新发送/);
+  assert.doesNotMatch(texts()[0], /说一句「继续」/);
+  assert.equal(interruptedRun('admin', SESSION).undelivered, true);
+  die({ prep: true });
+  assert.equal(marks(w.file).length, 1);
+});
+
+test('上一条留痕让人说「继续」、接着发的消息又死在启动准备阶段 → 补一条「没有送达」', () => {
+  const w = makeWorld();
+  initInflight(w.dataRoot);
+  beginInflight(rec(w));
+  initInflight(w.dataRoot);
+  beginInflight(rec(w));
+  notePrep('admin', SESSION, true);
+  initInflight(w.dataRoot);
+  const [a, b] = marks(w.file);
+  assert.match(a.message.content[0].text, /说一句「继续」/);
+  assert.match(b.message.content[0].text, /没有送达/);
+  assert.equal(b.parentUuid, a.uuid, '链不断');
+});
+
+test('服务端自动发的「继续」死在启动准备阶段 → 没送达的不是用户的话，照旧说「继续」', () => {
+  const w = makeWorld();
+  initInflight(w.dataRoot);
+  beginInflight({ ...rec(w), auto: true });
+  notePrep('admin', SESSION, true);
+  initInflight(w.dataRoot);
+  assert.match(marks(w.file)[0].message.content[0].text, /说一句「继续」/);
+  assert.equal(interruptedRun('admin', SESSION).undelivered, undefined);
 });
 
 test('会话重新开跑 → 中断标记作废；attach 播过一次即清', () => {

@@ -12,7 +12,7 @@ const tmp = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-prompt-b
 process.env.BRIDGE_DATA_ROOT = path.join(tmp, 'data');
 process.env.AGY_BIN = FAKE_AGENT;
 
-const { buildPromptPlan, buildPromptBlocks, TEXT_INLINE_MAX_BYTES, INLINE_BUDGET_BYTES } = await import('./agents/agy/prompt-blocks.mjs');
+const { buildPromptPlan, buildPromptBlocks, TEXT_INLINE_MAX_BYTES, INLINE_BUDGET_BYTES, QUOTE_INLINE_MAX_BYTES } = await import('./agents/agy/prompt-blocks.mjs');
 const { uploadDirsForAttachments } = await import('./agents/agy/attachment-dirs.mjs');
 const { extractAgyTurns } = await import('./session-quote.mjs');
 const { AcpClient } = await import('./acp/client.mjs');
@@ -74,13 +74,13 @@ test('能力齐全：图片走 image、音频走 audio、视频 / PDF 走 resour
   assert.equal(byUri(blocks, ts).resource.mimeType, 'text/plain', '不认识的扩展名嗅探成文本');
   assert.match(lineOf(text, pdf), /← 已作为文件内容附上/);
 
-  // Office 文档、二进制、引用的对话：不内联，明确叫模型 read_file
+  // Office 文档、二进制：不内联，明确叫模型 read_file
   assert.equal(byUri(blocks, docx), undefined);
   assert.equal(byUri(blocks, bin), undefined);
-  assert.equal(byUri(blocks, quote), undefined);
+  assert.equal(byUri(blocks, quote).resource.text, '# 引用\n');
   assert.match(lineOf(text, docx), /← 未直接送入，请用 read_file 打开该路径查看内容$/);
   assert.match(lineOf(text, bin), /read_file/);
-  assert.match(lineOf(text, quote), /← 引用的对话（未直接送入.*read_file/);
+  assert.match(lineOf(text, quote), /← 引用的对话，完整记录已作为文件内容附上（/);
   assert.match(lineOf(text, folder), /← 文件夹$/);
 
   // 被拒时的退路：只剩文字和图片，内联过的也改标 read_file
@@ -88,17 +88,18 @@ test('能力齐全：图片走 image、音频走 audio、视频 / PDF 走 resour
   assert.deepEqual(fallback.map((b) => b.type), ['text', 'image']);
   assert.match(lineOf(fallback[0].text, mp3), /未直接送入.*read_file/);
   assert.match(lineOf(fallback[0].text, pdf), /未直接送入.*read_file/);
+  assert.match(lineOf(fallback[0].text, quote), /← 引用的对话，完整记录在此文件中，请先用 read_file 读取$/);
   assert.match(lineOf(fallback[0].text, img), /← 本轮图片均已内联压缩/);
 });
 
-test('别家整理的引用对话（新存盘名 <agent>~<id>）也认成引用对话，不内联、标 read_file', () => {
-  const qc = f('1795000000010-chatref-claude~c-1--别家的对话.md', '# 引用\n');
-  const qd = f('1795000000011-chatref-dimensio~d_2--计划.md', '# 引用\n');
+test('引用的对话：短的带正文、长的只给路径，都写明记录完整与条数', () => {
+  const qc = f('1795000000010-chatref-claude~c-1--别家的对话.md', '---\nsession_id: c-1\nmessages: 36\n---\n\n# 引用\n');
+  const qd = f('1795000000011-chatref-dimensio~d_2--计划.md', '---\nmessages: 210\n---\n' + 'x'.repeat(QUOTE_INLINE_MAX_BYTES));
   const { blocks } = buildPromptPlan('看看', [qc, qd], { caps: { image: true, audio: true, embeddedContext: true } });
-  for (const q of [qc, qd]) {
-    assert.equal(byUri(blocks, q), undefined);
-    assert.match(lineOf(blocks[0].text, q), /← 引用的对话（未直接送入.*read_file/);
-  }
+  assert.match(byUri(blocks, qc).resource.text, /# 引用/);
+  assert.match(lineOf(blocks[0].text, qc), /← 引用的对话，完整记录已作为文件内容附上，共 36 条消息（/);
+  assert.equal(byUri(blocks, qd), undefined);
+  assert.match(lineOf(blocks[0].text, qd), /← 引用的对话，完整记录在此文件中，共 210 条消息，请先用 read_file 读取$/);
 });
 
 test('真 agy 的能力（audio:false、embeddedContext:true）：音频改作 resource blob 送入', () => {

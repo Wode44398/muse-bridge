@@ -222,6 +222,22 @@ test('块怎么摆：每个组在本页最靠前的那条会话是锚点，组�
   assert.deepEqual(blockPlan(null, [G1], { agent: 'claude', ids }).anchors.size, 0);
 });
 
+test('块怎么摆：规划者是后台会话的组不顶到文件夹最前、收起时也不计数；有会话等人处理时照样顶上来', () => {
+  const g = { ...trio(), quiet: true };
+  const quietRuns = trioRuns().map(({ need, ...r }) => r);
+  const v = pv({ active: [g], runs: quietRuns }).view;
+  assert.deepEqual(blockPlan(v, [G1], { agent: 'claude', ids: [] }).top, []);
+  assert.deepEqual(pagePlan(v, [BB], { agent: 'dimensio', folders: [{ path: BB.path, ids: [] }] })[0].top, []);
+  assert.deepEqual(statsOfSpace(v, BB), { run: 0, need: 0 });
+  assert.notEqual(statsOfSpace(pv({ active: [trio()], runs: quietRuns }).view, BB).run, 0, '普通的组照数');
+  const asking = pv({ active: [g], runs: quietRuns.map((r, i) => (i ? r : { ...r, need: { kind: 'permission', text: '运行命令' } })) }).view;
+  assert.deepEqual(blockPlan(asking, [G1], { agent: 'dimensio', ids: [] }).top, [G1]);
+  assert.deepEqual(pagePlan(asking, [BB], { agent: 'dimensio', folders: [{ path: BB.path, ids: [] }] })[0].top, [G1]);
+  assert.equal(statsOfSpace(asking, BB).need, 1);
+  assert.deepEqual([...blockPlan(v, [G1], { agent: 'claude', ids: [sid('p1')] }).anchors], [[sid('p1'), G1]]);
+  assert.deepEqual(blockPlan(pv({ active: [trio()], runs: trioRuns() }).view, [G1], { agent: 'claude', ids: [] }).top, [G1]);
+});
+
 test('块怎么摆：本页没有会话参与的组，活动时排在文件夹最前，不活动时不出现；规划者空缺且不活动的不成块', () => {
   const g = trio();
   const live = pv({ active: [g], runs: trioRuns() });

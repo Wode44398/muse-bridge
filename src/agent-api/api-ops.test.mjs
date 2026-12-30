@@ -46,6 +46,7 @@ router.on('GET', '/api/stream-demo', (req, res) => {
 });
 router.on('GET', '/api/bin-demo', (req, res) => { res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])); });
 router.on('POST', '/api/boom', (req, res) => J(res, 500, { error: '炸了' }));
+router.on('POST', '/api/asks-first', () => new Promise(() => {}));   // 像在等用户点头：一直不回应
 router.prefix('GET', '/api/pre/', (req, res) => J(res, 200, { ok: true }));
 setInternalRouter(router);
 
@@ -126,6 +127,12 @@ test('非 2xx 原样回；SSE 收够 events 条就返回；二进制只回大小
   assert.equal(long.truncated, true);
   assert.equal(long.text.length, 1000);
   assert.ok(long.chars > 5000);
+});
+
+test('到点还没回应的路由：成没成还不知道，不报 ok', async () => {
+  const r = await run(member, memberId, 'api.call', { path: '/api/asks-first', timeoutMs: 1000 });
+  assert.deepEqual([r.ok, r.timedOut], [false, true]);
+  assert.match(r.note, /仍在后台跑/);
 });
 
 test('会话里调：带 x-bridge-actor（同 files.*，共用记忆的回执记到那个会话）；外部调用不带', async () => {

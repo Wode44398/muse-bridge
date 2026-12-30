@@ -312,7 +312,7 @@
 {:else if relayed}
   {#if relayCards.length}{@render relayCardList(relayCards, false)}{/if}
 {:else if msg.role === 'user'}
-  <div class="agy-msg user">
+  <div class="agy-msg user" data-agy-msg={msg.id || undefined}>
     {#if userRows[0].length + userRows[1].length > 0}
       <div class="agy-user-atts">
         {#each userRows as row, ri (ri)}
@@ -343,7 +343,7 @@
     {/if}
   </div>
 {:else}
-  <div class="agy-msg ai">
+  <div class="agy-msg ai" data-agy-msg={msg.id || undefined}>
     {#if !isLast && msg.status === 'streaming' && msg.blocks.length === 0 && !msg.permissions?.length && !msg.questions?.length}
       <div class="agy-wait-row">
         <span class="agy-pulse-dot"></span>
@@ -501,7 +501,8 @@
 {/if}
 
 <style>
-  .agy-msg { display: flex; flex-direction: column; }
+  /* 留白给顶端的渐隐条：从活动面板跳过来时不被它盖住 */
+  .agy-msg { display: flex; flex-direction: column; scroll-margin-top: 28px; }
   .agy-msg:not(:last-child) { margin-bottom: 26px; }
 
   /* —— 用户消息：右侧浅底气泡 —— */

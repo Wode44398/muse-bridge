@@ -17,8 +17,8 @@ bridge「应用」的最小示例：一个**纯页面插件**（没有 `index.mj
 
 ## 装上试试
 
-- **本机开发**（改完点「重新加载」即生效）：设置 › 扩展 › 功能扩展 › 添加 › 本机目录，填这个目录的绝对路径。
-- **打包安装**：把这个目录打成 zip，设置 › 扩展 › 功能扩展 › 添加 › 上传 zip。
+- **本机开发**（改完点「重新加载」即生效）：设置 › 管理插件 › 登记本机目录，填这个目录的绝对路径。
+- **打包安装**：把这个目录打成 zip，设置 › 管理插件 › 上传 ZIP。
 - **从它起步**：让 bridge 里的 Claude 调 plugins.scaffold（from 填 hello-app），或者命令行 `npm run plugin:new -- my-app --from hello-app`；
   要一个更干净的起点用模板：template 填 app-page（纯页面）或 app-chat（对话页）。
 
@@ -29,7 +29,7 @@ bridge「应用」的最小示例：一个**纯页面插件**（没有 `index.mj
 - 要服务端接口（存数据、调外部服务）：加一个 `index.mjs`（`export function apply(ctx) { … }`），页面里用 `bridge.json('…')` 调 `/api/plugin/<id>/…`。
 - 要角标或按身份变的应用：在 `apply` 里用 `ctx.ui.app({ id, title, page, badge })` 动态登记，同 id 的盖住清单里的。
 - 只要存点小数据、和 Claude 聊、读写用户的文件，用不着服务端代码：照 `web/app.html` 的三块写，清单里声明用到的页面权限。
-  使用者给过的授权在 设置 › 页面权限 里能看、能撤销。
+  使用者给过的授权在 设置 › 账户 › 页面权限 里能看、能撤销。
 - 界面是常规的列表、表单、统计、图表，不想写前端：做成声明式应用，见示例 `hello-view`。
 
 完整写法见 bridge 项目手册「插件」章的「做一个应用」「应用：主页图标与全屏分页」「页面宿主能力」三节（bridge 里的 Claude 用 bridge 工具的 manual topic=plugins 就能读到；源码在 `src/agent-api/manual/plugins.md`）。

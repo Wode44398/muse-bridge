@@ -394,3 +394,11 @@ test('CARDS 自检：四种各 2–4 张；枚举默认值在选项里；P.json 
   for (const k of ['image', 'video', 'speech', 'music']) assert.ok(byKind[k] >= 2 && byKind[k] <= 4, `${k} 有 ${byKind[k]} 张卡`);
   assert.equal(CARDS['google/gemini-3.1-flash-tts'].params.find((s) => s.type === 'voice').options.length, 30);
 });
+
+test('继续查询：结果过了一小时保留期（data_removed）说清原因；记录里的外来地址不跟随，Key 不发出去', async () => {
+  const { ctx } = makeCtx();
+  await withFetch((c) => (c.url === `${API}/predictions/pred20` ? json({ id: 'pred20', status: 'succeeded', output: null, data_removed: true }) : undefined), async (calls) => {
+    await assert.rejects(replicateAdapter.resume({ via: 'replicate', id: 'pred20', kind: 'image', getUrl: 'https://evil.example/p' }, provider(), ctx), /保留时间/);
+    assert.equal(calls.length, 1);
+  });
+});

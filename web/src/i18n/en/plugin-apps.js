@@ -9,6 +9,7 @@ export default {
   '需更新 Bridge 后才能打开此应用': 'Update The Bridge to open this app',
   // 主页长按菜单（components/Home）
   '已从主页隐藏「{name}」。可在「设置 › 主页」中恢复。': 'Hid “{name}” from the home screen. You can restore it in Settings → Home.',
+  '已从主页隐藏「{name}」。可在「设置 › 外观 › 主页布局」中恢复。': 'Hid “{name}” from the home screen. You can restore it in Settings → Appearance → Home layout.',
   // 命令面板（原 desktop/home/CommandPalette，现在是 components/palette）
   '打开 {name}': 'Open {name}',
 };

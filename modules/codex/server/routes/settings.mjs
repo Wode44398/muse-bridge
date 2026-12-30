@@ -29,7 +29,7 @@ function cliInfo() {
   else if (hit?.appServerArgs) source = 'download';
   else if (under(file, path.join(localapp, 'OpenAI', 'Codex')) || /[\\/]WindowsApps[\\/]OpenAI\.Codex_/i.test(file)) source = 'desktop';   // 后者是商店版
   else if (under(file, path.join(os.homedir(), '.codex'))) source = 'plugin';
-  else if (under(file, path.join(appdata, 'npm'))) source = 'npm';
+  else if (hit?.npm || under(file, path.join(appdata, 'npm'))) source = 'npm';
   let version = null;
   for (const a of [accounts.LOCAL_ID, ...accounts.listAccounts().map((x) => x.id)]) {
     try { version = hostStatus(a)?.version || null; } catch {}

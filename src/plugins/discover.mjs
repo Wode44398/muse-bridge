@@ -111,6 +111,7 @@ const WIDGETS = new Set(['textarea', 'password', 'slider', 'chips', 'segmented',
 // 能力声明的词表（展示用，不强制）：清单 permissions 里写这些名字，安装后详情页按人话列出来
 export const PERMISSIONS = Object.freeze({
   chat: '以你授权的账号运行 Claude',
+  'chat.agy': '以你授权的账号运行 Antigravity',
   sandbox: '在插件专属的隔离工作空间中运行 Claude（使用服务器的 Claude 额度）',
   'claude.tools': '为 Claude 添加工具与提示词',
   files: '读写账号或沙箱工作空间中的文件',

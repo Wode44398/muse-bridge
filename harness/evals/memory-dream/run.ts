@@ -62,7 +62,7 @@ const [providerId, ...modelParts] = modelArg.split("/");
 // local/<型号>：本机模型 12-04 起是 bridge 插件，换成接替它的那张插件服务卡（旧 id 按别名认）
 const picked = resolveLegacyProvider(providerId, modelParts.join("/"));
 if (isLegacyLocal(picked.provider)) {
-  console.error(`${modelArg} 要本机模型插件：在 bridge 的 设置 › 扩展 里打开「本机模型」，并把 DIMENSIO_CUSTOM_PROVIDERS_DIR 指到有它那份 plugin-providers.json 的目录；或者换 --model`);
+  console.error(`${modelArg} 要本机模型插件：在 bridge 的 设置 › 管理插件 里打开「本机模型」，并把 DIMENSIO_CUSTOM_PROVIDERS_DIR 指到有它那份 plugin-providers.json 的目录；或者换 --model`);
   process.exit(2);
 }
 const provider = picked.provider as ProviderId;

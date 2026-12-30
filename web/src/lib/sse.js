@@ -304,10 +304,11 @@ export function startChat(params, handlers, opts) {
         signal: attempt.signal,
       });
       if (res.status === 409) {   // 会话被 Desktop / 终端 CLI 持有：不重连，原因直接报出去
-        let msg = '';
-        try { msg = (await res.json())?.error || ''; } catch {}
+        let msg = '', limit = null, code = '', accountId = '';
+        try { const d = await res.json(); msg = d?.error || ''; limit = d?.limit || null; code = d?.code || ''; accountId = d?.accountId || ''; } catch {}
         w.release();
-        if (handlers.onError) handlers.onError(Object.assign(new Error(msg || 'chat HTTP 409'), { status: 409 }));
+        // limit：会话钉着的账号用不了（Codex），界面据此给「切换账号继续」；accountId：会话实际所在的账号（code 'model-side'）
+        if (handlers.onError) handlers.onError(Object.assign(new Error(msg || 'chat HTTP 409'), { status: 409, limit, code, accountId }));
         return;
       }
       // 服务端开跑前就拒了、且带 JSON 原因（{error}）的（Codex 项目文件夹没了、选号失败、扩展 agent 未授权……）：

@@ -87,7 +87,8 @@ export function parseNL(q, m, now = Date.now()) {
   if (verb) {
     const low = s.toLowerCase();
     const defs = m.settingDefs.filter((d) => d.ctl !== 'go');
-    for (const d of defs) {
+    // 说的是关掉、停用：别去选项里找名字，「关掉跟随系统」会变成选中「跟随系统」
+    for (const d of verb[3] ? [] : defs) {
       for (const [id, label] of d.options || []) {
         const names = [String(label).toLowerCase(), ...String(label).toLowerCase().split(/[\s·]+/)].filter((x) => Array.from(x).length >= 2);
         if (names.some((n) => low.includes(n))) return { steps: [{ name: L.name.setting, args: [[d.sec + ' › ' + d.label, label]] }], run: () => m.changeSetting(d, id) };
@@ -95,11 +96,11 @@ export function parseNL(q, m, now = Date.now()) {
     }
     if (verb[2] || verb[3]) {
       const on = !!verb[2];
-      for (const d of defs) {
-        if (d.ctl !== 'toggle') continue;
-        const names = [d.label, ...String(d.keys || '').split(/\s+/)].map((x) => x.toLowerCase()).filter((x) => Array.from(x).length >= 2);
-        if (names.some((n) => low.includes(n))) return { steps: [{ name: L.name.setting, args: [[d.sec + ' › ' + d.label, on ? L.on : L.off]] }], run: () => m.changeSetting(d, on) };
-      }
+      const toggles = defs.filter((x) => x.ctl === 'toggle'), said = (n) => Array.from(n).length >= 2 && low.includes(n.toLowerCase());
+      // 说了名字的先认，名字长的更准（「通知声音」里既有「通知」也有「声音」）；没说全名再看搜索词
+      const d = toggles.filter((x) => said(x.label)).sort((a, b) => b.label.length - a.label.length)[0]
+        || toggles.find((x) => String(x.keys || '').split(/\s+/).some(said));
+      if (d) return { steps: [{ name: L.name.setting, args: [[d.sec + ' › ' + d.label, on ? L.on : L.off]] }], run: () => m.changeSetting(d, on) };
     }
   }
   return null;

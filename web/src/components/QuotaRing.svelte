@@ -6,7 +6,8 @@
   //   色按官方阈值 ≥90 critical / ≥75 warning，normal 用本页星芒色（彩色只留星芒）。
   // - 弹层 360px：「Context window」行（摘要 + 展开箭头）→ 收起态 4px 进度条 / 展开态
   //   分段计量条与图例（ContextBreakdown）；分隔线；「Plan usage」各桶（4px 条）。
-  //   没会话或没数据：「发一条消息后显示」；分布超过 5 分钟且没在跑：「更新于 …」。
+  //   新对话还没发消息：按眼下的型号、文件夹与提示词预设显示预计占用（lib/claudeDraftContext），压缩点照样能调；
+  //   分布超过 5 分钟且没在跑：「更新于 …」。
   // 数据源：SSE ctx_usage（每轮 done 后 SDK getContextUsage 精确档）+ /api/status?session=
   //（刷新/换设备恢复）；30s 轮询 + 回前台立刷（后台标签页不空转）。
   // - 一键压缩行（官方 c2d611398 Me / ca80fca8d EW，2026-10-08 逆向）：计量条下方一行，左边
@@ -14,8 +15,8 @@
   //   本轮在跑或离线时置灰并给原因，压缩进行中不摆。点了 = 关弹层 + 往本会话发 /compact。
   //   官方只在上下文 ≥50% 时出现，这里有数据就摆（维护者要随手一键压）。
   // - 自动压缩点滑块（bridge 自加，2026-10-10）：计量条上一颗竖条手柄，位置 = 压缩点 / 模型窗口
-  //  （1M 窗口拖到正中 = 500k 压缩）；拖到默认点及以右 = 默认。全局偏好 prefs.compactFrac，随每条
-  //   消息带给服务端换成官方设置项 autoCompactWindow（ctx-usage.mjs compactWindowFor），下条消息起生效。
+  //  （1M 窗口拖到正中 = 500k 压缩）；拖到默认点及以右 = 默认。存服务端设置 compactFrac（见下），
+  //   服务端换算成 CLI 的压缩窗口（ctx-usage.mjs compactPlan），正在跑的会话也当场生效（agents/claude/retune.mjs）。
   // - 12-06 额度贴着「这一条会用的模型」走（维护者：只有用 Fable 时才该看到 Fable 那一行；新对话也要直接显示按所选模型会分到的号）：
   //   model = 输入框所选模型（Composer 递进来），refresh 带上它，服务端按「会话 + 模型家族」认号、新对话预估落位；
   //   各模型独占的周桶（Fable / Opus / Sonnet / model_<名>）只在所选模型是那一家时才摆，共用的 5 小时 / 每周照旧；
@@ -23,9 +24,12 @@
   import { onMount, untrack } from 'svelte';
   import { api } from '../lib/api.js';
   import { status, session, me, ui, prefs, savePrefs } from '../lib/state.svelte.js';
-  import { chat, send } from '../lib/chat.svelte.js';
+  import { chat, prewarmNewChat, send } from '../lib/chat.svelte.js';
+  import { claudeDraft } from '../lib/claudeDraftContext.svelte.js';
   import { relTime } from '../lib/format.js';
-  import { ctxSummary, ctxLevel, fmtResetAt, fmtCompact } from '../lib/ctxUsage.js';
+  import { compactBasis, ctxSummary, ctxLevel, fmtResetAt, fmtCompact } from '../lib/ctxUsage.js';
+  import { compactHint, knobView, lowestAt } from '../lib/compactPoint.js';
+  import CompactKnob from './CompactKnob.svelte';
   import { cp } from '../lib/claudeProviders.svelte.js';
   import { busOn } from '../lib/bus.js';
   import ContextBreakdown from './ContextBreakdown.svelte';
@@ -38,6 +42,7 @@
   //   弹层由 PermissionModePicker 出（上半五档），这里的用量小节当片段递进去。
   import PermissionModePicker from './claude/PermissionModePicker.svelte';
   import { perm, currentMode, clampModeLocal, modeView, modeLabel, isProjectView, modeShapeOf, runModeInfo } from '../lib/permissions.svelte.js';
+  import { currentPreset, presetName } from '../lib/promptPresets.svelte.js';
 
   let { model = '', custom = false } = $props();
 
@@ -46,6 +51,12 @@
   // 插件运行模式（服务端 src/runtime/claude-modes.mjs）：环心一个空心小圈，悬停标题写模式名
   const runMode = $derived(runModeInfo(modeShapeOf(session.id)));
   const runName = $derived(runMode ? (isEn() && runMode.labelEn ? runMode.labelEn : runMode.label) : '');
+  // 系统提示词预设不是「默认」：同一枚空心小圈，标题写预设名
+  const preset = $derived.by(() => {
+    const p = perm.promptPresets && !proj && !runMode ? currentPreset() : null;
+    return p && p.id !== 'default' ? presetName(p) : '';
+  });
+  const presetPart = $derived(preset ? t('提示词预设：{name}', { name: preset }) + ' · ' : '');
   const pending = $derived.by(() => {
     if (!session.id) return null;
     const live = perm.modes[session.id];
@@ -53,17 +64,22 @@
   });
   const modeTitle = $derived(proj ? t('项目对话：仅负责规划与分派，由讨论串执行') + ' · ' + t('讨论串权限模式：{mode}', { mode: modeLabel(mode) })
     : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) })
-    : pending ? t('Claude 完成本轮后将开启绕过权限')
-    : t('权限模式：{mode}', { mode: modeLabel(mode) }) + (mode === 'auto' || mode === 'bypassPermissions' ? ' · ' + t('Claude 可以不经询问修改或删除文件') : ''));
+    : pending ? presetPart + t('Claude 完成本轮后将开启绕过权限')
+    : presetPart + t('权限模式：{mode}', { mode: modeLabel(mode) }) + (mode === 'auto' || mode === 'bypassPermissions' ? ' · ' + t('Claude 可以不经询问修改或删除文件') : ''));
 
   let open = $state(false);
   let expanded = $state(false);
+  const foldable = $derived(!!usage && !usage.unknown);
   let ringBtn = $state();
   let dir = $state('up');
   function toggle() {
     if (!open && ringBtn) { const r = ringBtn.getBoundingClientRect(); dir = (window.innerHeight - r.bottom) >= r.top ? 'down' : 'up'; }
     open = !open;
     if (open) refresh();
+    if (open && !session.id) {
+      claudeDraft.refresh(true);
+      if (!claudeDraft.data?.measured) prewarmNewChat();   // 预热好的进程会把占用实测一遍，量完经总线来叫（claude.draft-context）
+    }
   }
 
   // 官方行名（"5-hour limit" / "Weekly · all models" / "Weekly · Fable"…）的中文同构；
@@ -114,6 +130,7 @@
       const d = await api.status(sid, custom ? '' : model);
       status.limits = d.limits || null;
       status.context = d.context || null;
+      status.contextWindow = Number(d.contextWindow) || 0;
       if (d.context && d.context.sessionId) status.contexts[d.context.sessionId] = d.context;
       // 上下文分布 / 实际生效 effort（/api/status 随会话回）：刷新页面、换设备打开旧会话时恢复。
       if (session.id && d.contextUsage && d.contextUsage.max) status.usages[session.id] = d.contextUsage;
@@ -143,7 +160,10 @@
     const onVis = () => { if (!document.hidden) refresh(); };
     document.addEventListener('visibilitychange', onVis);
     // 成员登录、换了账号，或服主改了提供哪些：下一条消息用谁的跟着变
-    const off = busOn((e) => { if (e?.type === 'own.accounts' && e.agent === 'claude') refresh(); }, { replay: false });
+    const off = busOn((e) => {
+      if (e?.type === 'own.accounts' && e.agent === 'claude') refresh();
+      if (e?.type === 'claude.draft-context' || e?.type === 'claude.prompt-presets') claudeDraft.refresh(true);
+    }, { replay: false });
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); off(); };
   });
 
@@ -164,8 +184,18 @@
   // 成员：这份额度是谁的（服务端只对他回 side）。自己的写账号名，服务器提供的不说是哪个号
   const whose = $derived(custom ? '' : lim.side === 'own' ? t('自己的账号「{name}」', { name: tr(lim.label) }) : lim.side === 'shared' ? t('服务器账号') : lim.label ? (lim.predicted ? t('预计') + ' ' : '') + lim.label : '');
   const managed = $derived(!!cp.models.find((m) => m.id === model)?.managed);
+  let carried = $state('');   // 刚从新对话页发出去的那个会话
+  let seenId = session.id;
+  $effect(() => {
+    const id = session.id;
+    untrack(() => { if (id !== seenId) { carried = !seenId && session.busy ? id : ''; seenId = id; } });
+  });
+  $effect(() => { claudeDraft.refresh(); });   // 换型号、项目、预设时跟着重取；已有对话里不取
   // 正看会话自己的上下文数据；旧 status.context 恰好属于本会话时兜底（多对话并发防串台）。
-  const usage = $derived(session.id ? (status.usages[session.id] || null) : null);
+  // 新对话用预计占用；第一条刚发出去、会话自己的数还没到的那几秒接着用它，不闪回空的。
+  // 什么都没记过的旧会话占了多少不知道，窗口多大知道：条是空的，压缩点照样能调。
+  const blank = $derived(status.contextWindow && !custom ? { draft: true, unknown: true, total: 0, max: status.contextWindow, categories: [], autocompact: { enabled: true, threshold: status.contextWindow - 33_000 } } : null);
+  const usage = $derived(!session.id ? claudeDraft.data : status.usages[session.id] || (ctxRow ? null : carried === session.id ? claudeDraft.data : blank));
   const ctxRow = $derived(session.id
     ? (status.contexts[session.id] || (status.context && status.context.sessionId === session.id ? status.context : null))
     : null);
@@ -188,57 +218,29 @@
     });
     return { ...usage, categories: cats, total: used, pct: usage.max ? Math.round(used / usage.max * 100) : usage.pct };
   });
-  const hasCtx = $derived(!!ctx);
+  const hasCtx = $derived(!!ctx && !usage?.unknown);
   const tightest = $derived(rows.filter((r) => r.pct != null).sort((a, b) => b.pct - a.pct)[0] || null);
   const planPeak = $derived(tightest ? Math.round(tightest.pct) : null);
   // 官方 uI：有上下文数据 → 环画上下文占比；否则画额度桶峰值；都没有 → 空环。
   const pct = $derived(hasCtx ? (ctx.pct ?? 100) : (planPeak ?? 0));
   const level = $derived(ctxLevel(pct));
-  const stale = $derived(usage && !session.busy && Date.now() - (usage.at || 0) > 300_000 ? usage.at : null);
+  const stale = $derived(usage && !usage.draft && !session.busy && Date.now() - (usage.at || 0) > 300_000 ? usage.at : null);
 
   // 一键压缩。剩余量照官方 bW：阈值 = autoCompactThreshold（0 < 阈值 < 窗口）否则 窗口 − buffer 类别；
   // 剩余 < 30k →「即将自动压缩」，否则向下取到两位有效数字（官方 yW：421,735 → 420k）。
   const compacting = $derived(!!chat.messages.at(-1)?.compacting);
-  const showCompact = $derived(!!session.id && hasCtx && !compacting);
+  const showCompact = $derived(!!session.id && hasCtx && !compacting && !usage?.draft);
   const compactBlock = $derived(ui.offline ? t('重新连接后可用') : session.busy ? t('本轮结束后可用') : '');
-  // 默认压缩点 = 原生窗口 − 预留（CLI 的 窗口 − 阈值，实测 33k）。上一轮若带了 autoCompactWindow，
-  // threshold 是按那个窗口算的，预留要用它（autocompact.window）去减，别把覆盖值当成默认。
-  const defaultAt = $derived.by(() => {
-    if (!usage || !usage.max) return 0;
-    const ac = usage.autocompact || {};
-    const th = Number(ac.threshold) || 0, win = Number(ac.window) || usage.max;
-    if (th > 0 && th < win) return usage.max - (win - th);
-    const buf = (usage.categories || []).find((c) => c.kind === 'buffer')?.tokens || 0;
-    return buf > 0 && buf < usage.max ? usage.max - buf : 0;
-  });
-  const defaultFrac = $derived(defaultAt ? defaultAt / usage.max : 1);
-  // 最低压到 100k（再低系统提示词+工具定义就占满，会反复压缩）；200k 窗口即 50%。
-  const minFrac = $derived(usage?.max ? Math.ceil(100_000 / usage.max * 100) / 100 : 1);
-  const canTune = $derived(!!defaultAt && usage.autocompact?.enabled !== false && minFrac < defaultFrac);
-  const isDefault = (f) => f >= defaultFrac - 0.005;
-  let dragFrac = $state(null);   // 拖动中的值，松手（change）才落进 prefs
-  const savedFrac = $derived(claudeCs.values.compactFrac);
-  const curFrac = $derived(dragFrac ?? (savedFrac && !isDefault(savedFrac) ? Math.max(minFrac, savedFrac) : defaultFrac));
-  // 与服务端同口径：压缩点 = round(比例 × 原生窗口)。
-  const compactAt = $derived(isDefault(curFrac) ? defaultAt : Math.round(curFrac * usage.max));
-  function tuneInput(e) { dragFrac = Number(e.currentTarget.value); }
-  function tuneCommit(e) {
-    const v = Number(e.currentTarget.value);
-    setClaudeSetting('compactFrac', isDefault(v) ? null : Math.min(1, Math.max(0.01, v))).catch(() => {});   // 写失败乐观值自动回滚
+  // 默认压缩点 = 原生窗口 − 预留。没有明细的会话（停在半截的）也算得出，滑块照样能调（lib/ctxUsage.js compactBasis）。
+  const basis = $derived(compactBasis(usage, ctxRow));
+  let dragFrac = $state(null);   // 拖动中的值，松手（change）才写进设置
+  // CLI 的压缩窗口最小 100k，即压缩点最低 67k：小窗口型号再往左拖不起作用
+  const knob = $derived(knobView(basis, claudeCs.values.compactFrac, dragFrac, Math.max(67_000, lowestAt(basis?.max || 0))));
+  const hint = $derived(compactHint(basis, knob, { used: usage ? liveUsage.total : ctxRow?.used, dragging: dragFrac != null, fresh: !!usage?.draft }));
+  function tuneCommit(frac) {
+    setClaudeSetting('compactFrac', frac).catch(() => {});   // 写失败乐观值自动回滚
     dragFrac = null;
   }
-
-  const compactHint = $derived.by(() => {
-    if (!usage || !usage.max || usage.autocompact?.enabled === false) return '';
-    if (dragFrac != null) return isDefault(dragFrac) ? t('默认在 {tokens} 时自动压缩', { tokens: fmtCompact(defaultAt) }) : t('达到 {tokens} 时自动压缩', { tokens: fmtCompact(compactAt) });
-    const at = canTune ? compactAt : defaultAt;
-    if (!at) return '';
-    const left = at - (Number(liveUsage.total) || 0);
-    if (left <= 0) return t('下一条消息前自动压缩');
-    if (left < 30_000) return t('即将自动压缩');
-    const n = Math.floor(left), step = 10 ** Math.max(0, String(n).length - 2);
-    return t('距自动压缩还有 {tokens}', { tokens: fmtCompact(Math.floor(n / step) * step) });
-  });
   function compactNow() {
     if (compactBlock) return;
     open = false;
@@ -267,12 +269,12 @@
 
 <div class="qr-wrap" data-stage="quota">
   <button class="qr-btn" bind:this={ringBtn} aria-haspopup="menu" aria-expanded={open}
-    aria-label={[proj ? t('项目对话 · 讨论串权限模式：{mode}', { mode: modeLabel(mode) }) : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) }) : t('权限模式：{mode}', { mode: modeLabel(mode) }), t('用量'), hasCtx ? 'Context ' + ctx.summary : '', planPeak != null ? 'Plan ' + planPeak + '%' : ''].filter(Boolean).join(' · ')}
+    aria-label={[proj ? t('项目对话 · 讨论串权限模式：{mode}', { mode: modeLabel(mode) }) : runMode ? t('运行模式：{name}', { name: runName }) + ' · ' + t('权限模式：{mode}', { mode: modeLabel(mode) }) : presetPart + t('权限模式：{mode}', { mode: modeLabel(mode) }), t('用量'), hasCtx ? 'Context ' + ctx.summary : '', planPeak != null ? 'Plan ' + planPeak + '%' : ''].filter(Boolean).join(' · ')}
     title={modeTitle + ' · ' + t('查看用量') + (coldMin != null ? ' · ' + t('提示缓存可能已过期') : '') + ' · Ctrl+Shift+M'} onclick={toggle}>
     <svg viewBox="0 0 16 16" class="qr m-{mode}" class:pend={!!pending} aria-hidden="true">
       <circle cx="8" cy="8" r={R} class="track" />
       <circle cx="8" cy="8" r={R} class="arc" stroke-dasharray={C} stroke-dashoffset={C * (1 - Math.max(0, Math.min(100, pct)) / 100)} />
-      {#if proj}<circle cx="8" cy="8" r="2" class="core" />{:else if runMode}<circle cx="8" cy="8" r="2.1" class="core-o" />{/if}
+      {#if proj}<circle cx="8" cy="8" r="2" class="core" />{:else if runMode || preset}<circle cx="8" cy="8" r="2.1" class="core-o" />{/if}
     </svg>
     {#if coldMin != null}<span class="qr-cold" aria-hidden="true"></span>{/if}
   </button>
@@ -283,45 +285,40 @@
       <!-- Context window：只认「正看的这个会话」自己的数据；greeting 空态不摆底噪。
            官方：有分布时计量条常显，展开（›）只是多出图例与小节；没分布只有粗填充时是一根 4px 条。 -->
       <div class="qb-sec">
-        <button class="qb-h" aria-expanded={usage ? expanded : undefined} disabled={!usage} onclick={() => (expanded = !expanded)}>
+        <button class="qb-h" aria-expanded={foldable ? expanded : undefined} disabled={!foldable} onclick={() => (expanded = !expanded)}>
           <span class="qb-k">Context window</span>
-          {#if hasCtx}<span class="qb-v">{ctx.summary}</span>{/if}
-          {#if usage}<span class="qb-car" class:on={expanded}><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2l3 3-3 3"/></svg></span>{/if}
+          {#if usage?.unknown}<span class="qb-v">{fmtCompact(usage.max)}</span>{:else if hasCtx}<span class="qb-v">{usage?.draft ? t('预计 {v}', { v: ctx.summary }) : ctx.summary}</span>{/if}
+          {#if foldable}<span class="qb-car" class:on={expanded}><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2l3 3-3 3"/></svg></span>{/if}
         </button>
-        <div class="qb-body" class:tune={canTune}>
-          {#if !hasCtx}
+        <div class="qb-body" class:tune={knob.on}>
+          {#if !hasCtx && !usage}
             <div class="qb-note">{t('发送消息后显示上下文用量')}</div>
-          {:else if usage}
-            <div class="qb-meter">
-              <ContextBreakdown usage={liveUsage} compact={true} legend={expanded} />
-              {#if canTune}
-                <!-- 原生 range 管拖动/键盘/读屏；它只铺在计量条的 [最小值, 100%] 那段上，左右再各外扩半个滑块宽
-                    （7px），滑块中心才与计量条上的百分比位置对齐。看得见的手柄是下面那根竖条，range 本身全透明 -->
-                <input class="qb-range" type="range" style="left:calc({minFrac * 100}% - 7px)" min={minFrac} max="1" step="0.01" value={curFrac}
-                  aria-label={t('自动压缩点')} aria-valuetext={fmtCompact(compactAt)}
-                  oninput={tuneInput} onchange={tuneCommit} />
-                <span class="qb-knob" class:moved={!isDefault(curFrac)} class:drag={dragFrac != null} style="left:{curFrac * 100}%" aria-hidden="true"></span>
-              {/if}
-            </div>
           {:else}
-            <div class="qb-bar" role="progressbar" aria-valuenow={ctx.pct ?? 0} aria-valuemin="0" aria-valuemax="100"><span class="qb-fill {level}" style="width:{Math.min(100, ctx.pct ?? 100)}%"></span></div>
+            <div class="qb-meter">
+              {#if usage}<ContextBreakdown usage={liveUsage} compact={true} legend={expanded && foldable} />
+              {:else}<div class="qb-bar" role="progressbar" aria-valuenow={ctx.pct ?? 0} aria-valuemin="0" aria-valuemax="100"><span class="qb-fill {level}" style="width:{Math.min(100, ctx.pct ?? 100)}%"></span></div>{/if}
+              {#if knob.on}<CompactKnob view={knob} dragging={dragFrac != null} ondrag={(f) => (dragFrac = f)} oncommit={tuneCommit} />{/if}
+            </div>
           {/if}
         </div>
         {#if showCompact}
           <div class="qb-compact">
-            <span class="qb-chint" id="qb-chint">{compactHint}</span>
+            <span class="qb-chint" id="qb-chint">{hint}</span>
             <!-- 禁用的按钮不吃悬停，原因挂在外层（官方 DisabledReason 包一层同理） -->
             <span class="qb-cwrap" title={compactBlock || undefined}>
-              <button class="qb-cbtn" disabled={!!compactBlock} aria-describedby={compactHint ? 'qb-chint' : undefined} onclick={compactNow}>
+              <button class="qb-cbtn" disabled={!!compactBlock} aria-describedby={hint ? 'qb-chint' : undefined} onclick={compactNow}>
                 <span class="qb-cpaint" aria-hidden="true"></span>
                 <span class="qb-clbl">{t('压缩会话')}</span>
               </button>
             </span>
           </div>
+        {:else if usage?.draft && hint}
+          <div class="qb-compact"><span class="qb-chint">{hint}</span></div>
         {/if}
         {#if coldMin != null}
           <div class="qb-note">{t('已空闲 {min} 分钟，提示缓存可能已过期。下一条消息将按全价重新读取整段对话。', { min: coldMin })}</div>
-        {:else if stale}<div class="qb-note">{t('更新于 {time} · 发送消息后刷新', { time: relTime(stale) })}</div>{/if}
+        {:else if stale}<div class="qb-note">{t('更新于 {time} · 发送消息后刷新', { time: relTime(stale) })}</div>
+        {:else if session.id && !session.busy && (usage ? usage.unknown : hasCtx)}<div class="qb-note">{t('发送消息后显示占用明细')}</div>{/if}
       </div>
       <div class="qb-div"></div>
       <!-- 官方「Plan usage limits · Max (20x)」+ 每桶：名字 / 重置时刻 + 百分比 / 4px 条 -->
@@ -396,19 +393,9 @@
   .qb-car.on svg { transform: rotate(90deg); }
   .qb-body { padding: 4px 16px 4px; }
   .qb-body.plan { display: flex; flex-direction: column; gap: 8px; }
-  /* 自动压缩点滑块：手柄 4×14 竖条压在 4px 计量条上（卡片色描边与色段分开），命中区是透明 range 18px 高 */
+  /* 自动压缩点滑块（CompactKnob）压在 4px 计量条上，上下多留一点 */
   .qb-body.tune { padding-top: 8px; padding-bottom: 6px; }
-  .qb-meter { position: relative; }
-  .qb-range { position: absolute; right: -7px; top: 2px; height: 18px; margin: 0; padding: 0; transform: translateY(-50%); z-index: 1; background: none; -webkit-appearance: none; appearance: none; cursor: ew-resize; -webkit-tap-highlight-color: transparent; }
-  .qb-range:focus { outline: none; }
-  .qb-range::-webkit-slider-runnable-track { height: 18px; background: transparent; border: 0; }
-  .qb-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 18px; background: transparent; border: 0; }
-  .qb-range::-moz-range-track { height: 18px; background: transparent; border: 0; }
-  .qb-range::-moz-range-thumb { width: 14px; height: 18px; background: transparent; border: 0; }
-  .qb-knob { position: absolute; top: 2px; width: 4px; height: 12px; border-radius: 2px; transform: translate(-50%, -50%); pointer-events: none; background: var(--muted); box-shadow: 0 0 0 2px var(--q-card); transition: height var(--mo-micro, .12s) ease-out, background-color var(--mo-micro, .12s) ease-out; }
-  .qb-knob.moved { background: var(--text); }
-  .qb-knob.drag, .qb-range:focus-visible + .qb-knob { height: 16px; background: var(--text); }
-  @media (hover: hover) { .qb-range:hover + .qb-knob { height: 16px; } }
+  .qb-meter { position: relative; --ck-bar: 4px; --ck-card: var(--q-card); --ck-dim: var(--muted); --ck-on: var(--text); }
   .qb-note { padding: 2px 16px 4px; font-size: 12px; color: var(--serif); }
   .qb-bar { display: block; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 18%, transparent); overflow: hidden; }
   .qb-fill { display: block; height: 100%; background: var(--coral); border-radius: 999px; transition: width .3s ease; }

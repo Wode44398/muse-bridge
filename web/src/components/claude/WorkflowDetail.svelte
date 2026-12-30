@@ -16,9 +16,10 @@
   import { deriveWorkflow, agentState, agentDotStates, reasonFromSummary, toolTaskStatus, toolTaskTitle } from '../../lib/taskModel.js';
   import { fmtCompact, fmtDurPanel } from '../../lib/toolVerbs.js';
   import { stageTimeScale, stageTickMs } from '../../lib/stage.js';
-  import { cp, ensureCustomModels, agentModelName, agentEffortName, agentAutoTier } from '../../lib/claudeProviders.svelte.js';
+  import { cp, isCustomModel, ensureCustomModels, agentModelParts, agentModelTip, agentEffortName, agentAutoTier } from '../../lib/claudeProviders.svelte.js';
   import { glyph } from '../../lib/claudeIcons.js';
   import AgentDots from './AgentDots.svelte';
+  import ModelName from './ModelName.svelte';
   import TokRate from './TokRate.svelte';
   import RateSpark from './RateSpark.svelte';
   import { prefs } from '../../lib/state.svelte.js';
@@ -89,8 +90,8 @@
   $effect(() => { const id = tool && tool.id; phaseOpen = id && phaseMemo.has(id) ? { ...phaseMemo.get(id) } : {}; });
   const isOpen = (ph) => (ph.index in phaseOpen ? !!phaseOpen[ph.index] : (ph.counts.total > 0 && (running || agentCount <= 8)));
   // 第三方模型的友好名在模型清单里（hello 带来；没到就补拉一次）
-  $effect(() => { if (!cp.modelsReady && wf && wf.phases.some((p) => p.agents.some((a) => String(a.servedModel || a.model || '').startsWith('custom:')))) ensureCustomModels(); });
-  const modelTitle = (a) => [agentModelName(a.model, a.servedModel), agentEffortName(a.effort), agentAutoTier(a.model) || a.model].filter(Boolean).join(' · ');
+  $effect(() => { if (!cp.modelsReady && wf && wf.phases.some((p) => p.agents.some((a) => isCustomModel(a.model) || isCustomModel(a.servedModel)))) ensureCustomModels(); });
+  const modelTitle = (a) => [agentModelTip(a.model, a.servedModel), agentEffortName(a.effort), a.servedModel ? agentAutoTier(a.model) : ''].filter(Boolean).join(' · ');
   const toggle = (ph) => {
     phaseOpen[ph.index] = !isOpen(ph);
     if (tool && tool.id) { phaseMemo.delete(tool.id); phaseMemo.set(tool.id, { ...phaseOpen }); if (phaseMemo.size > 64) phaseMemo.delete(phaseMemo.keys().next().value); }
@@ -206,10 +207,11 @@
                       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
                       <span class="ag-c ag-err" tabindex="0" title={a.error} aria-label={a.error}>Error</span>
                     {:else}
+                      {@const mp = agentModelParts(a.model, a.servedModel)}
                       <!-- 模型友好名 + 档位（档位来自子 agent 转录，收轮后历史重建才补上；放不下先截档位）。
                            窄面板里这一格落到 agent 名下面、横跨整行，同样能点开转录（键盘走 agent 名那一格） -->
                       <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-                      <span class="ag-c ag-model" class:dim class:link title={modelTitle(a)} onclick={() => pick(a)}>{agentModelName(a.model, a.servedModel)}{#if a.effort}<span class="ag-eff">&nbsp;·&nbsp;{agentEffortName(a.effort)}</span>{/if}</span>
+                      <span class="ag-c ag-model" class:dim class:link class:differs={!!mp.actual} title={modelTitle(a)} onclick={() => pick(a)}>{#if mp.actual}<ModelName {...mp} />{:else}{mp.name}{/if}{#if a.effort}<span class="ag-eff">&nbsp;·&nbsp;{agentEffortName(a.effort)}</span>{/if}</span>
                       <span class="ag-c num" class:dim>{a.tokens ? fmtCompact(a.tokens) : ''}</span>
                       {#if showRate}<span class="ag-c num" class:dim>{#if agentTps(a.rate) > 0}<TokRate value={agentTps(a.rate)} unit={false} />{/if}</span>{/if}
                       <span class="ag-c num r" class:dim>{agentTime(a)}</span>
@@ -331,6 +333,9 @@
   .ag-lbl, .ag-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ag-model.link { cursor: pointer; }
   .ag-eff { color: var(--muted); }
+  /* 点名的 → 实际的：两个名字占一格，先截档位，再收点名的（ModelName 里排的次序） */
+  .ag-model.differs { display: flex; }
+  .ag-model.differs .ag-eff { flex: 0 1000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* 窄（手机 / 折叠屏分栏 / 侧栏并排）：五六列摆不下型号名——Model 不再占列，落到 agent 名下面横跨整行。
      靠 dense 回填：型号格占满第二行，后面的 Tokens / Time 回到第一行的空位，不用另写一份 DOM */
   .rd-phases { container-type: inline-size; }

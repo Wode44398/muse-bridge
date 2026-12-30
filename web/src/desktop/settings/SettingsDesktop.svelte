@@ -148,8 +148,8 @@
   };
   provideDesk(D);
   D.ag = createDeskAgents(D);
-  // 弹窗总闸：号池的添加 / 编辑 / 删除 / 重置卡、关最后一个 agent、退出登录、允许绕过权限模式（Claude 页「安全」组，打开前确认）
-  const anyModal = $derived(!!D.ag.acctForm || !!D.ag.acctDel || !!D.ag.acctResets || !!D.ag.agLast || D.acc.logoutAsk || D.clp.bypassAsk);
+  // 弹窗总闸：号池的添加 / 编辑 / 删除 / 重置卡、关最后一个 agent、退出登录、设置项放宽前的确认（允许绕过权限模式、关闭敏感操作须本人批准）
+  const anyModal = $derived(!!D.ag.acctForm || !!D.ag.acctDel || !!D.ag.acctResets || !!D.ag.agLast || D.acc.logoutAsk || !!D.clp.csAsk);
 
   // ═══ 侧栏导航：线稿图标（ico）或品牌标（brand），没有色块 ═══
   // 第三方插件的控制面板（清单 ui.panel）：侧栏单独一组，内容是插件自己的页面（PluginFrame，不透明源 iframe）
@@ -247,6 +247,7 @@
     { sec: 'ag-claude', id: 'cwf', key: 'enableWorkflows', label: t('动态工作流'), keys: t('工作流 并行 Ultracode dynamic workflows') },
     // 子 agent 调用策略：Claude 分区里的就地子页（sub），点了直达子页
     { sec: 'ag-claude', sub: 'dispatch', id: 'cdispatch', label: t('子 agent 调用策略'), keys: t('子 agent 模型 推理强度 effort 性价比 图谱 判定线 策略 档位 工作流 Ultracode 新会话 subagent dispatch policy') },
+    { sec: 'ag-claude', id: 'csteps', key: 'phoneOperatorMaxTurns', label: t('手机操作员步数上限'), keys: t('手机操控 子 agent 轮次 phone operator max turns') },
     { sec: 'ag-claude', id: 'cflag', key: 'switchModelsOnFlag', label: t('消息被拦截时自动切换模型'), keys: t('安全栅门 拒答 暂停 拦截 切换模型 switch models flagged') },
     { sec: 'ag-claude', id: 'cplan', key: 'planClearContext', label: t('批准计划时可清空上下文'), keys: t('计划 清空上下文 plan clear context') },
     { sec: 'ag-claude', id: 'cqto', key: 'questionTimeout', label: t('Claude 提问无人回答时'), keys: t('提问 超时 question timeout') },
@@ -498,7 +499,7 @@
   // home = 侧栏左上角那枚「主页 / 返回」钮：人在子页里也直接关设置，不先退一层（Esc 与系统返回才逐层退）
   function back(home = false) {
     if (closing) return;
-    if (anyModal) { D.ag.acctForm = null; D.ag.acctDel = null; D.ag.acctResets = null; D.ag.agLast = null; D.acc.logoutAsk = false; D.clp.bypassAsk = false; return; }
+    if (anyModal) { D.ag.acctForm = null; D.ag.acctDel = null; D.ag.acctResets = null; D.ag.agLast = null; D.acc.logoutAsk = false; D.clp.csAsk = null; return; }
     // 模型中心的浮层（App 根上，盖在设置上）开着：它自己登记了返回层就轮不到这里；没登记（还在懒加载）时兜底先关它，别把底下的设置一起关掉
     if (hubUi.sheet) { closeHubSheet(); return; }
     // 就地子页（子 agent 调用策略、更新日志）开着：先退回所在分区
@@ -766,12 +767,12 @@
             <DButton variant="ghost" onclick={() => { D.ag.agLast = null; }}>{t('取消')}</DButton>
             <DButton variant="danger" onclick={async () => { const x = D.ag.agLast; D.ag.agLast = null; await setAgentOn(x, false); }}>{tc('开关', '关闭')}</DButton>
           </div>
-        {:else if D.clp.bypassAsk}
-          <h3>{t('允许绕过权限模式？')}</h3>
-          <p>{t('跳过所有权限检查，使 Claude 不间断地工作，适用于修复 lint 错误、生成样板代码等任务。允许 Claude 执行任意命令存在风险，可能导致数据丢失、系统损坏或数据泄露（例如提示注入攻击）。')}</p>
+        {:else if D.clp.csAsk}
+          <h3>{D.clp.csAsk.title}</h3>
+          <p>{D.clp.csAsk.body}</p>
           <div class="dacts">
-            <DButton variant="ghost" onclick={() => { D.clp.bypassAsk = false; }}>{t('取消')}</DButton>
-            <DButton variant="danger" onclick={D.clp.confirmBypass}>{t('允许')}</DButton>
+            <DButton variant="ghost" onclick={() => { D.clp.csAsk = null; }}>{t('取消')}</DButton>
+            <DButton variant="danger" onclick={D.clp.confirmCs}>{D.clp.csAsk.yes}</DButton>
           </div>
         {:else if D.acc.logoutAsk}
           <h3>{t('退出登录？')}</h3>

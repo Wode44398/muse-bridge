@@ -10,6 +10,8 @@
   let failed = $state('');
   let ready = $state('');
   let failedLocal = $state('');
+  // 全局自愈（mediaHeal）换线路重试过、带 _heal 的那次也失败才算坏
+  const lost = (e) => { if (/[?&]_heal=/.test(e.currentTarget.src)) failed = poster; };
 </script>
 
 <i class="video-thumb vt-{size}" aria-hidden="true">
@@ -19,7 +21,7 @@
   {#if poster && failed !== poster}
     {#key poster}
       <img src={poster} alt="" loading="lazy" decoding="async" draggable="false"
-        onload={() => ready = poster} onerror={() => failed = poster} />
+        onload={() => ready = poster} onerror={lost} />
     {/key}
   {:else if size === 'message'}
     <b>{file.name}</b>

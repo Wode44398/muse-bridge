@@ -15,6 +15,7 @@
   import { anim, EASE, reduced, roll } from '../../lib/codex/motion.js';
   import { riseIn } from '../../lib/codex/thread/fx.js';
   import { codexArtifactUrl } from '../../lib/preview.svelte.js';
+  import { mediaFallbackUrl } from '../../lib/server.js';
   import { fmtTime, voiceMsOfName, fallbackPeaks } from '../../lib/codex/voice/level.js';
 
   let { clip, sid = '', fresh = false } = $props();
@@ -36,7 +37,7 @@
 
   const ms = $derived(Math.max(1, clip.ms || voiceMsOfName(clip.name || clip.path) || heard || 0));
   const peaks = $derived(clip.peaks?.length ? clip.peaks : fallbackPeaks(clip.path || clip.name, ms));
-  const src = $derived(clip.url || (clip.path ? codexArtifactUrl(sid, clip.path, { name: clip.name || '' }) : ''));
+  const src = $derived(clip.url || (clip.path ? codexArtifactUrl(sid, clip.path, { name: clip.name || '', media: true }) : ''));
   const barH = (p) => (3 + p * 17).toFixed(1);
 
   function paint() {
@@ -86,15 +87,28 @@
   }
 
   // 刚发完的那几秒 src 是本地那份，之后重开线程是产物接口：地址换了就换一个播放器
+  let detour = '';   // 局域网取不到时换的隧道地址，只顶替当前这个 src
   function player() {
     if (audio && audioSrc === src) return audio;
     try { audio?.pause(); } catch {}
+    if (audioSrc !== src) detour = '';
     audioSrc = src;
-    audio = new Audio(src);
+    const a = audio = new Audio(detour || src);
     audio.preload = 'auto';
-    audio.addEventListener('loadedmetadata', () => { if (Number.isFinite(audio.duration) && audio.duration > 0) heard = Math.round(audio.duration * 1000); });
-    audio.addEventListener('error', () => { failed = true; if (active === api) active = null; rest(); });
+    a.addEventListener('loadedmetadata', () => { if (Number.isFinite(a.duration) && a.duration > 0) heard = Math.round(a.duration * 1000); });
+    audio.addEventListener('error', () => lost(a));
     return audio;
+  }
+  // new Audio() 不在文档里，全局自愈（mediaHeal）管不到：自己换一次隧道，再失败才算不可用
+  function lost(a) {
+    if (a !== audio) return;   // error 事件和 play() 的拒绝会各来一次
+    const used = detour || audioSrc, next = mediaFallbackUrl(used);
+    audio = null;              // 失败过的播放器不会自己好，下次点播放要新建
+    detour = next !== used ? next : '';
+    if (detour) { if (state === 'play') play(); return; }
+    failed = true;
+    if (active === api) active = null;
+    rest();
   }
 
   function play() {
@@ -105,7 +119,7 @@
     if (state === 'rest') pos = 0;
     const a = player();
     try { a.currentTime = pos / 1000; } catch {}
-    a.play().catch(() => { if (state === 'play') { failed = true; rest(); } });
+    a.play().catch(() => { if (state === 'play') lost(a); });
     state = 'play';
     paint();
     if (!raf) raf = requestAnimationFrame(loop);
@@ -153,7 +167,14 @@
       const gap = Math.min(9, 320 / Math.max(1, bars.length));
       bars.forEach((b, i) => anim(b, [{ transform: 'scaleY(.12)', opacity: 0.2 }, { transform: 'scaleY(1)', opacity: 1 }], { dur: 340, ease: EASE.pop, delay: 110 + i * gap }));
     }
-    return () => { stopLoop(); try { audio?.pause(); } catch {} if (active === api) active = null; };
+    return () => {
+      // 先断开引用再暂停：还没加载完的 play() 会因此被拒绝，不断开就会当成取不到、换隧道接着放
+      const a = audio;
+      audio = null; state = 'rest';
+      stopLoop();
+      try { a?.pause(); } catch {}
+      if (active === api) active = null;
+    };
   });
 </script>
 

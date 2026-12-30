@@ -41,7 +41,8 @@
   // dimensio：一个型号能选的档 = 候选里它有的那几档（按思考档的先后排），头上一项「默认」（'' = 用型号默认）
   const DIM_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
   function dimEfforts(model) {
-    const set = new Set(candidates.filter((c) => c.model === model && c.effort).map((c) => c.effort));
+    // 没评分的不在候选里，能选的档由预览另给（Codex / Antigravity）
+    const set = new Set([...candidates.filter((c) => c.model === model && c.effort).map((c) => c.effort), ...(unrated.find((c) => c.model === model)?.efforts || [])]);
     return ['', ...[...set].sort((a, b) => DIM_ORDER.indexOf(a) - DIM_ORDER.indexOf(b))];
   }
   const BASIS = { sub: t('订阅均值'), plan: t('plan 均值'), api: t('API 价'), local: t('本机，不计费') };
@@ -120,7 +121,7 @@
     const key = pop.key, cur = popRow.pick;
     if (pop.kind === 'model') {
       const seen = new Map();
-      for (const c of candidates) if (c && c.model && !seen.has(c.model)) seen.set(c.model, c);
+      for (const c of S.scope === 'dimensio' ? candidates : [...candidates, ...unrated]) if (c && c.model && !seen.has(c.model)) seen.set(c.model, c);
       return {
         title: t('{tier}档的模型', { tier: popRow.meta.title }),
         items: [...seen.values()].map((c) => ({

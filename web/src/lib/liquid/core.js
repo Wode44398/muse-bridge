@@ -108,14 +108,16 @@ export const oklab = ([r, g, b, a = 1]) => {
     1.9779984951 * l - 2.4285922050 * m + .4505937099 * s,
     .0259040371 * l + .7827717662 * m - .8086757660 * s, a];
 };
-export const fromOklab = ([L, A, B, a]) => {
+export const oklabRgb = ([L, A, B, a]) => {
   const l = (L + .3963377774 * A + .2158037573 * B) ** 3;
   const m = (L - .1055613458 * A - .0638541728 * B) ** 3;
   const s = (L - .0894841775 * A - 1.2914855480 * B) ** 3;
   const ch = (v) => Math.round(clamp(toSrgb(clamp(v, 0, 1)), 0, 1) * 255);
-  return `rgba(${ch(4.0767416621 * l - 3.3077115913 * m + .2309699292 * s)},${ch(-1.2684380046 * l + 2.6097574011 * m - .3413193965 * s)},${ch(-.0041960863 * l - .7034186147 * m + 1.7076147010 * s)},${clamp(a, 0, 1).toFixed(4)})`;
+  return [ch(4.0767416621 * l - 3.3077115913 * m + .2309699292 * s), ch(-1.2684380046 * l + 2.6097574011 * m - .3413193965 * s), ch(-.0041960863 * l - .7034186147 * m + 1.7076147010 * s), clamp(a, 0, 1)];
 };
-export const lerpOklab = (A, B, t) => fromOklab(A.map((v, i) => lerp(v, B[i], t)));
+export const fromOklab = (lab) => { const [r, g, b, a] = oklabRgb(lab); return `rgba(${r},${g},${b},${a.toFixed(4)})`; };
+export const mixOklab = (A, B, t) => A.map((v, i) => lerp(v, B[i], t));
+export const lerpOklab = (A, B, t) => fromOklab(mixOklab(A, B, t));
 // 任意 CSS 颜色（#hex、rgb()、rgba()、颜色名）→ [r, g, b, a]（0–1）：交给 2D 画布规整成 #rrggbb / rgba(...)
 let pc = null;
 export function parseColor(str, fallback = [1, 1, 1, 1]) {

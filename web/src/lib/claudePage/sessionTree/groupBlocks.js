@@ -13,6 +13,7 @@
 // 组详情没到也认得出）不缩进挂在父会话下、名下也不挂别家子会话的叶子（solo）；父会话在组里的子会话也不缩进——
 // 组里的父子关系由块来画，块画不出来时（组详情暂缺、规划者空缺）宁可平铺也不退回成树。普通项目照旧。
 import { arrangeRows } from '../../collab/pagesCore.js';
+import { sortByMtime } from '../../sessionsOrder.js';
 
 /** 这一行是不是块的占位行。 */
 export const isBlock = (s) => !!(s && s.block);
@@ -90,7 +91,8 @@ export function nestFamilies(list) {
 // —— 侧栏整条链（全部项目 → 归组 → 折叠 → 分页）的纯函数：sessionTree.svelte.js 按这个顺序串起来 ——
 
 /**
- * 每个项目的【全部】会话（照列表先后；含被收藏、跟去收藏区的），Map<项目 id, 会话 []>。
+ * 每个项目的【全部】会话（按时间新到旧；含被收藏、跟去收藏区的），Map<项目 id, 会话 []>。
+ * 列表末尾接着首页附带的老行（收藏、一家子、别处要留的）与翻页拿回来的行，彼此不全按时间，所以每组重新排一遍。
  * skip(s) 为真的不进任何项目（临时对话）；归属对不上号的（过期缓存里的旧 id）兜进默认工作空间（def 标记，没有就第一个）。
  */
 export function projectRows(projects, listed, skip = () => false) {
@@ -102,6 +104,7 @@ export function projectRows(projects, listed, skip = () => false) {
     const key = (s.projectId && map.has(s.projectId)) ? s.projectId : defId;
     if (key != null) map.get(key).push(s);
   }
+  for (const [id, rows] of map) map.set(id, sortByMtime(rows));
   return map;
 }
 

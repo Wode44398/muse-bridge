@@ -29,12 +29,15 @@ test('S2 / S3：step.act / obj、waiting.obj / tool 带进在跑记录；认不�
   noteHarnessState(key, { sessionId: 'd-a', running: true, step: { kind: 'tool', text: 'X', at: 6, act: 'fly', obj: 'y' }, phase: 'step' });
   [r] = dimensioCollabDriver.live(ctx);
   assert.deepEqual(r.step, { kind: 'tool', text: 'X', at: 6 }, '认不出的 act 不带');
-  noteHarnessState(key, { sessionId: 'd-a', running: true, waiting: { kind: 'permission', text: 'Bash：删除文件', obj: 'rm -rf x', tool: 'Bash' }, phase: 'status' });
+  noteHarnessState(key, { sessionId: 'd-a', running: true, waiting: { kind: 'permission', text: 'Bash：删除文件', obj: 'rm -rf x', tool: 'Bash', id: 'p1' }, phase: 'status' });
   [r] = dimensioCollabDriver.live(ctx);
-  assert.deepEqual(r.need, { kind: 'permission', text: 'Bash：删除文件', obj: 'rm -rf x', tool: 'Bash' });
+  assert.deepEqual(r.need, { kind: 'permission', text: 'Bash：删除文件', obj: 'rm -rf x', tool: 'Bash', id: 'p1' });
   noteHarnessState(key, { sessionId: 'd-a', running: true, waiting: { kind: 'question', text: '用哪个？' }, phase: 'status' });
   [r] = dimensioCollabDriver.live(ctx);
   assert.deepEqual(r.need, { kind: 'question', text: '用哪个？' }, '老 harness / 提问：只有 kind 与 text');
+  noteHarnessState(key, { sessionId: 'd-a', running: true, waiting: { kind: 'question', text: '是否允许？', id: 'a1', userOnly: true }, phase: 'status' });
+  [r] = dimensioCollabDriver.live(ctx);
+  assert.deepEqual(r.need, { kind: 'question', text: '是否允许？', id: 'a1', userOnly: true }, '只能用户本人答的确认卡');
 });
 
 test('S5：收工带 done / error → 最近结局（回答压成一行摘要、新的在前、同一会话只留最新）；被停的、定时任务的、老 harness 不带结局的不记', () => {

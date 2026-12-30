@@ -24,6 +24,10 @@ const backend = http.createServer((req, res) => {
     const send = (o) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, ...o })); };
     if (req.url === '/api/agy/internal/hub/tools') return send({ tools: [{ name: 'browser', description: 'b', inputSchema: { type: 'object', properties: {} } }], local, categories: ['media', 'ui', 'phone', 'hub'] });
     if (req.url === '/api/agy/internal/phone') return send({ entries: [{ name: 'DCIM', isDir: true }] });
+    if (req.url === '/agent/v1/studio.generate') {
+      res.writeHead(429, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, error: { code: 'queue_full', message: '发起生成：等待队列已满', hint: '本次未受理、未扣费，约 30 秒后可重试' } }));
+    }
     if (req.url === '/api/agy/internal/tool-result') return send({ recorded: true });
     return send({});
   });
@@ -67,6 +71,12 @@ test('合并工具 phone_files：按 action 落到原工具，参数照原工具
   assert.equal(nuke.isError, true);
   assert.match(nuke.content[0].text, /list \/ read \/ write \/ scan \/ delete/);
   assert.equal(calls.filter((c) => c.path === '/api/agy/internal/phone').length, 1, '只有第一次真的问了手机');
+});
+
+test('操作失败时把 hint 一并交给模型：生成没受理能看到多久后重试', async () => {
+  const r = await client.callTool({ name: 'media', arguments: { action: 'video', prompt: '海浪' } });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /等待队列已满（本次未受理、未扣费，约 30 秒后可重试）/);
 });
 
 test('服务端没回清单（bridge 正在重启）：退回按类别列，同样合并成族，也不叫模型去查这时列不出来的 tool_docs', async () => {

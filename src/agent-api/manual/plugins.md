@@ -1,6 +1,6 @@
 # 插件（功能扩展）
 
-bridge 的功能都是插件：内置功能（定时任务、分享链接、设备、手机操控、内置浏览器、共享终端……）是默认开着的一组，Media Studio / ChatGPT / dimensio 三个扩展也在同一张表里，第三方插件装进来和它们平起平坐。用户在「设置 › 扩展 › 功能扩展」里逐项开关、改配置、装插件；你用 `plugins.*` 操作做同样的事（只有服务器主机能用）。
+bridge 的功能都是插件：内置功能（定时任务、分享链接、设备、手机操控、内置浏览器、共享终端……）是默认开着的一组，Media Studio / ChatGPT / dimensio 三个扩展也在同一张表里，第三方插件装进来和它们平起平坐。用户在「设置 › 管理插件」里逐项开关、改配置、装插件；你用 `plugins.*` 操作做同样的事（只有服务器主机能用）。
 
 ## 看状态、开关、改配置
 
@@ -14,7 +14,7 @@ bridge 的功能都是插件：内置功能（定时任务、分享链接、设�
   `plugins.rollback {id}` 回退到上一版；`plugins.restore_builtin {id}` 内置功能换回内置版。详见下面「插件市场」。
 - 社区插件市场（任何 bridge 用户投稿、只有自动检查）：`plugins.market` 的 `community` 一块；装用 `plugins.market_install {id, channel:"community", ack?}`，
   含服务端代码的要先把作者与能力告诉用户、用户同意后才带 `ack:true`。把用户写的插件发出去：`plugins.community_check` → `plugins.community_publish` → `plugins.community_status`。详见下面「社区插件市场」。
-- 授权字段（`type:"user"` + `grant:"chat"`）新选了服务器主机或 Pro 档账号时，`plugins.config` 要带 `confirmGrant: true`——先问用户。
+- 授权字段（`type:"user"` + `grant:"chat"`）新选了服务器主机或 Pro 档账号时，`plugins.config` 要带 `confirmGrant: true`——先问用户。`grant:"chat.agy"`（跑 Antigravity）新选任何账号都要。
 
 {{ops:plugins}}
 
@@ -34,7 +34,7 @@ bridge 的功能都是插件：内置功能（定时任务、分享链接、设�
    有面板就让用户去设置里「插件」组点开看；`plugins.status {id}` 看状态块、子进程、回调地址、定时任务；
    `plugins.status {id, logs: "plugin"}` 看插件自己的日志（ctx.log / warn / error，也在详情页「日志」里）。详情页的「清单体检」提示（拼错的字段、用了内部接口……）要修掉。
    插件给 Claude 的工具**要下一条消息才出现**（工具集在这一轮开始时就定了），告诉用户「发下一条消息就能用」。
-5. **交付**：告诉用户插件在哪、怎么开关、设置里要填什么；要给别人用就把目录打成 zip（设置 › 扩展 › 功能扩展 › 添加 › 上传 ZIP），或放到 GitHub 用「GitHub 地址」装。
+5. **交付**：告诉用户插件在哪、怎么开关、设置里要填什么；要给别人用就把目录打成 zip（设置 › 管理插件 ›「上传 ZIP」），或放到 GitHub 用「从 GitHub 安装」装。
 
 六个示例的完整代码就在程序目录 `src/plugins/examples/` 下（`hello-world` 最小；`hello-app` 是没有服务端代码的纯页面插件，主页一个图标、点开一个全屏分页；`hello-view` 是声明式应用，不写页面、bridge 按积木画；`power-tools` 用到「改到核心」那一节的事件、钩子、审批策略、卡片工具与界面扩展；`qq-onebot` 用到以账号跑 Claude、收外部推送、托管外部程序、分组表单、状态块、控制面板；`workspace-demo` 用到「往界面里加东西 › 文件夹」的外观、菜单项、确认框与撤销），不知道某个能力怎么写时先读对应示例。
 聊天平台机器人（QQ、微信、飞书、Telegram……）的完整写法参考官方插件「QQ 机器人」（qqchatbot）：每个聊天一个沙箱、群聊记录、单轮工具发文件、看门狗、每日上限、热更新设置。
@@ -64,7 +64,8 @@ page.kv  page.grants  page.chat  page.files  page.nav  page.host
 ui.app.view  ui.refresh  ui.blocks
 ui.fileHandler  ui.command.palette  ui.app.pin  market.app
 ui.workspaceDecor  ui.workspaceAction  ui.refreshDecor  claude.memory  events.agy  prompt.agy.cwd
-ops.call  claude.permission.ask  events.via  claude.permission.agy  claude.ensureProject  claude.input.hint
+ops.call  claude.permission.ask  events.via  claude.permission.agy  claude.permission.user-only  claude.ensureProject  claude.input.hint
+chat.agy  chat.archive  chat.background
 claude.mode  chat.clean  chat.fresh  claude.instructions  claude.input.drop  claude.mode.spawn
 dispose.reason  models.codex  models.agentHeader  models.local  models.takeover  models.takeover.studio
 ```
@@ -93,10 +94,10 @@ weather/
 | `requires` | 依赖的插件 id 列表：依赖没开时本插件记成「缺依赖」，依赖开了自动跟上；关掉依赖会先停掉本插件 |
 | `restart` | `true` = 运行中不热插拔（开关、改配置、换版本都等重启服务）。只有包着不能撤销的东西时才用 |
 | `defaultEnabled` | 缺省 `true`；`false` 装上后先不启用 |
-| `category` | 分类；写 `"app"` 的插件在设置 › 扩展 › 功能扩展里归进「应用」一组 |
+| `category` | 分类；写 `"app"` 的插件在设置 › 管理插件里归进「应用」一组 |
 | `ui` | 插件页面：`{ "panel": { "page": "web/index.html", "title": "控制台", "icon": "chat" }, "settings": "web/settings.html", "who": "host" }`（见「插件页面」）；旧写法 `web.page` 等同 `ui.panel.page`。主页图标与全屏分页写在 `apps` 里（见「应用：主页图标与全屏分页」） |
 | `engines` | 兼容要求：`{ "bridge": ">=7.02", "pluginApi": 3 }`。不满足就拒装、拒加载并说明原因。写法：`>= > <= < =`、`^`（同主版本）、`~`（同主次版本）、空格 = 且、`\|\|` = 或 |
-| `permissions` | 这个插件会用到的能力（展示用，不强制）：`chat`（以授权账号跑 Claude）、`sandbox`（在插件自己的沙箱里跑 Claude）、`claude.tools`、`files`、`share`、`process`、`webhook`、`network`、`notify`、`schedule`、`routes`、`models`（给 Claude / dimensio 提供模型服务、改模型请求）、`events`、`claude.control`（钩子 / 审批策略 / 消息改写 / 每轮参数）、`ui`（卡片、菜单项、命令、工作台标签和主页应用；清单 ui 里写了 apps 的插件要声明它）、`auth`；另有两个**强制的**页面权限 page.chat（页面里以使用者身份和 Claude 对话）、page.files（读写使用者选中的文件），没声明调不了，见「页面宿主能力」。详情页按人话列给用户看 |
+| `permissions` | 这个插件会用到的能力（展示用，不强制）：`chat`（以授权账号跑 Claude）、`"chat.agy"`（以授权账号跑 Antigravity）、`sandbox`（在插件自己的沙箱里跑 Claude）、`claude.tools`、`files`、`share`、`process`、`webhook`、`network`、`notify`、`schedule`、`routes`、`models`（给 Claude / dimensio 提供模型服务、改模型请求）、`events`、`claude.control`（钩子 / 审批策略 / 消息改写 / 每轮参数）、`ui`（卡片、菜单项、命令、工作台标签和主页应用；清单 ui 里写了 apps 的插件要声明它）、`auth`；另有两个**强制的**页面权限 page.chat（页面里以使用者身份和 Claude 对话）、page.files（读写使用者选中的文件），没声明调不了，见「页面宿主能力」。详情页按人话列给用户看 |
 
 清单里写了不认识的字段（多半是拼错）、不认识的 `widget`、没写 `engines.pluginApi`、代码里 import 了 `@bridge/core/*`，详情页「清单体检」都会提示，不影响安装。
 
@@ -120,7 +121,7 @@ bridge 内部模块（`@bridge/core/…` = 程序的 `src/`）技术上能 impor
 - **登记 `ctx.onConfig((next, prev) => …)` 就不重启**：只调它，`ctx.config` 换成新值。返回 `false`（或抛错）= 这次还是整个重启（比如改了端口、要重新拉起子进程）。
   apply 的第二个参数是**启用那一刻**的配置——登记了 onConfig 就从 `ctx.config` 读，或在回调里更新自己的变量。
 - `await ctx.setConfig(patch)`：插件改**自己**的配置（合并进当前配置、按 schema 校验、落盘、走同一条生效路）。群里发「暂停」、面板上的开关都用它。
-  apply / onConfig 里别 await 它（会等自己，直接报错）。
+  apply / onConfig 里别 await 它（会等自己，直接报错）。`grant:"chat.agy"` 的字段不能用它新增账号，只有管理员在插件详情里选才算数。
 - `ctx.meta.previousVersion`：上一次成功启用时的版本号（第一次装是 `null`），升级时据此迁移数据。
 
 ## 配置 schema
@@ -164,6 +165,10 @@ bridge 内部模块（`@bridge/core/…` = 程序的 `src/`）技术上能 impor
 - `map`：按键编辑的表（键是字符串，`key.pattern` 约束格式）；`value` 写一个字段 spec，或直接写一组子字段。
 - `user`：选一个 bridge 账号（值是登录名）。`grant: "chat"` = **选中即授权**插件以这个账号跑 Claude（见 `ctx.chat`）；
   `allowHost: true` 才能选服务器主机本人。新授权主机本人或 Pro 档账号时设置页会再要一次确认。
+  `grant: "chat.agy"` = 授权以这个账号跑 Antigravity，与 `"chat"` 是两份授权，互不代替，两样都要就写两个字段。每个账号都要确认；
+  不能写 `default` 预选，`ctx.setConfig` 和插件自己的设置页（清单 `ui` 里的 `settings`）也加不了，只能在 设置 › 管理插件 › 插件详情 里选。
+  授权跟着确认走：插件更新把一个已有字段改成这种授权字段，或账号删掉后同名重建，原来存着的值都不算数，详情页显示成没选，要管理员重新选择并确认。
+  旧版 bridge 不认识 `"chat.agy"`，清单校验就不通过、装不上，`ctx.has` 来不及判断：用了它的插件在清单里写 `engines.bridge`，不低于开发时用的版本。
 - 存着的值坏了（比如升级后改了 schema）会退回默认值并在详情里提示，不会让插件起不来。
 - 改配置后热插件当场按新配置重启（先撤掉旧的，再 `apply` 一遍）；登记了 `ctx.onConfig` 就只热更新、不重启（见「配置怎么生效」）。
 
@@ -281,7 +286,7 @@ svc.update({ agents: ['claude'] });   // 合并改动、各 agent 当场换；sv
 ctx.models.agents();                  // [{ id: 'claude', label, available }, { id: 'dimensio', … }, { id: 'codex', … }]（available = 那个扩展开着没）
 ```
 
-- 模型的能力字段和档位表与「设置 › Claude › 模型服务」同一套：`efforts` 每档的 `value` 深合并进请求体（或写进 `effortField`）；dimensio 只有七级思考档，档位 id 用 off / minimal / low / medium / high / xhigh / max 最省事。
+- 模型的能力字段和档位表与「设置 › 模型中心」同一套：`efforts` 每档的 `value` 深合并进请求体（或写进 `effortField`）；dimensio 只有七级思考档，档位 id 用 off / minimal / low / medium / high / xhigh / max 最省事。
 - 每个模型可以单独定给谁：`models: [{ id: 'a', agents: ['claude'] }, { id: 'b', agents: ['dimensio'] }, { id: 'c' }]`——
   取与服务级 `agents` 的交集（`protocol: 'gemini'` 照样去掉 claude），不写 = 跟服务级。某个 agent 下一个模型都不剩，那一侧整条服务不出现；
   服务 id（Claude 的 `custom:p-<10 位>:<模型>`、dimensio 的服务卡）不因此改变，老会话照样认得。默认模型不给某一侧时，那一侧用剩下的第一个。
@@ -336,7 +341,7 @@ owner：`{ kind: 'admin', login: 'host' }`、`{ kind: 'user', login, id }`、`{ 
 同一轮的消息改写（`ctx.claude.input`）、提示与钩子拿到的 turn 里也有 `turn.via`。排队之后才发出去的那条不带。能力名 events.via。
 要告诉 Claude「这条不是用户本人说的」，在消息改写里回 `{ hint: '这条来自 Antigravity……' }`：核心把它包进 `<session-hint>` 放在消息最前面，
 模型看得到，会话标题、搜索、历史气泡都不带它（别用 prepend，那会进标题）。能力名 claude.input.hint。
-Antigravity（agent 'agy'，能力名 events.agy）：一次发送 = 一轮，各发一次 turn.start / turn.end（kind 恒为 chat；中途插话、后台子代理回报续接都算在这一轮里；
+Antigravity（agent 'agy'，能力名 events.agy）：一次发送 = 一轮，各发一次 turn.start / turn.end（kind 为 chat，插件经 ctx.chat.run 发起的是 plugin、另带 plugin 与 source；中途插话、后台子代理回报续接都算在这一轮里；
 排队消息接着跑、后台唤醒各算新的一轮，唤醒的 source 是 'wake'；agy 自己的子代理不发）。新会话的 turn.start 里 sessionId 为空，turn.end 里有；costUsd 恒为 0。
 
 ### 拦截与改写 Claude（ctx.claude.hook / permission / input / options）
@@ -350,8 +355,13 @@ ctx.claude.hook('PreToolUse', (input, turn) => {
 ctx.claude.hook('UserPromptSubmit', () => ({ context: '今天的值班人：小王' }));
 ctx.claude.hook('Stop', (input) => (needsMore(input) ? { block: true, reason: '还没跑测试，接着做' } : undefined));
 
-// 审批策略：Claude 要审批时（当前权限模式要求）先问插件，第一个表态的说了算；不表态就照常弹审批卡
+// 审批策略：Claude 要审批时（当前权限模式要求）先问插件，第一个表态的定结果（多个插件怎么合并见下）；不表态就照常弹审批卡
 ctx.claude.permission(({ tool, input }) => (tool === 'Bash' && /^git (status|diff|log)\b/.test(input.command) ? 'allow' : undefined));
+
+// 这一类必须由用户本人批，助手不能代答：策略里标 userOnly，再配一个同条件的钩子把调用送进审批。
+// 登记时也声明 userOnly，计划模式里才会来问
+ctx.claude.permission(({ tool }) => (tool === 'mcp__shop__pay' ? { ask: true, message: '这一步会付款', userOnly: true } : undefined), { userOnly: true });
+ctx.claude.hook('PreToolUse', () => ({ decision: 'ask', reason: '付款需要确认' }), { matcher: 'mcp__shop__pay' });
 
 // 消息改写：只改发给 Claude 的那份（界面上显示的仍是用户原话）；另可回 hint = 只给模型看的旁注（见「订阅 bridge 事件」末尾）、
 // dropAttachments = 从这条消息的附件里拿掉的路径（比如已经把文本附件展开进了消息；能力名 claude.input.drop）
@@ -376,9 +386,26 @@ ctx.claude.options((turn) => ({
 - 审批策略回 `'ask'`（或 `{ ask: true, message }`）= **一定要用户本人批**：照常弹审批卡，绕过权限、bridge 自家工具的免审批都不越过它；
   无人值守的轮（定时任务、`ctx.chat` 代跑）没人能批，按拒绝处理。绕过权限 / 自动模式下 CLI 根本不来问，所以要配一个同条件的
   PreToolUse 钩子回 `{ decision: 'ask', reason }` 把调用送进审批（钩子的 reason 会写在卡上）。能力名 claude.permission.ask。
+- **只能用户本人答的审批**：策略返回 `{ ask: true, message, userOnly: true }`（能力名 claude.permission.user-only）。普通的 ask 卡，别的会话里的助手经 bridge 操作可以代答；
+  标了 `userOnly` 的不行：不出现在 `chat.pending` 与会话协作的待答清单里（只提示有一张卡在等用户本人处理，不给内容与编号），代答会被拒绝：
+  操作 `chat.answer` 与 `sessions.manage` 返回 `forbidden`，直接调答卡接口与会话工具 `manage_session` 的 answer 返回 `user_only`；卡上也没有「始终允许」和「切换到自动模式」，每次调用都要重新批准。
+  - `userOnly` 标在**审批策略的返回值**上，而且只认布尔值 `true`、只在 ask 时有效；钩子只负责送审，钩子返回里写它没有作用。`message` 会显示在卡上。
+  - 计划模式平时不问审批策略，所以还要在登记时声明：`ctx.claude.permission(fn, { userOnly: true })`。声明过的策略在计划模式里也会来问，但那时只认 `userOnly` 的 ask，
+    其它回值（包括别的插件先回的 deny）不生效，也不影响它。审批卡要等声明过的策略都返回才弹，这类策略应尽快返回；没声明的在计划模式里、以及前面已有插件表态时都不问，标了 `userOnly` 也不生效。
+  - 无人值守的轮按拒绝处理。
+  - 用户可以关掉这层区分：设置 › 协作 › 审批 ›「敏感操作须本人批准」（缺省开，按账号）。关着时 `userOnly` 按普通 ask 处理，助手可以代答，计划模式也不来问声明过的策略；对之后弹出的卡片生效。
+    这个开关助手关不掉：经接口关闭时，在发起的 Claude 会话里弹一张仅限本人的确认卡，用户同意了才写；其他来源一律拒绝，须由用户在设置里关。
+  - 目前接了审批策略的只有 Claude 与 Antigravity（后者要写 `agents`，见下），Codex、dimensio 与通用协作的审批不经过这里。
+  - 用 agent 密钥登录的界面同样答不了，要用扫码、访问令牌或账号密码登录。管理员在成员开启协助时，仍可以本人身份经控制台的代答接口答成员的卡；控制台界面目前只列提问，不显示工具审批卡。
+  - 它防的是助手经 bridge 接口代答，不是安全隔离：拿到用户登录凭据的程序、替用户点浏览器 / 手机 / 桌面的助手、同进程运行的插件代码都不在防护范围内；
+    本机以无鉴权方式启动的服务分不出命令行请求和用户本人。
+- 多个插件都表态时，按登记顺序：第一个表态的定结果；它是 deny 就立即拒绝；它是 allow 或普通 ask 时，只接着问登记时声明过 `userOnly` 的策略（没声明的不再问，也不等它），
+  而且只接受 `userOnly` 的 ask，后来的 deny、allow 与普通 ask 都不算。被 `userOnly` 压过的 allow，它改过的参数也一并作废。
 - **Antigravity 的审批**：`ctx.claude.permission(fn, { agents: ['agy'] })`（缺省只管 Claude；写 `['claude', 'agy']` 两边都管）。agy 的每个审批请求在
   自动放行（bridge 自家工具免审批、完全放行模式）**之前**先问它：fn 收到 `{ tool: agy 的工具名（如 mcp_bridge_call）, input: 工具参数, title, agent: 'agy', sessionId }`
-  与 turn（`turn.agent === 'agy'`、`turn.cwd` = 会话目录）。回值同上：allow 直接放、deny 直接拒、'ask' 完全放行也弹卡；后台唤醒这类没人在的轮 'ask' 按拒绝。
+  与 turn（`turn.agent === 'agy'`、`turn.cwd` = 会话目录）。回值同上：allow 直接放、deny 直接拒、'ask' 完全放行也弹卡；无人值守的轮 'ask' 按拒绝。
+  只有在一轮里的审批才问策略：后台唤醒、这一轮收尾之后子代理还在跑时来的审批不问，按原来的口径弹卡或自动放行（`ctx.chat.run` 起的会话没人接手过就直接拒），`userOnly` 在那里不生效。
+  `userOnly` 的卡只留单次批准与拒绝；agy 这次没给单次批准的选项时不弹卡，直接按拒绝答复，原因写在这一步上（重新打开会话后仍在）。
   只按工具名与参数判断，别看 title（agy 跑命令时 title 就是命令原文）。agy 单次工具调用有 180 秒硬上限，策略最多等 30 秒，超时当没表态。能力名 claude.permission.agy。
 - who：`'host'`（缺省）/ `'members'`（成员的会话也管）/ `'all'`（再加插件沙箱跑的轮）。
 - 钩子、子 agent、env、附加目录在 Claude 进程起来时就定了：插件改了这些，下一条消息自动冷起新进程。
@@ -386,7 +413,7 @@ ctx.claude.options((turn) => ({
 ### 运行模式（ctx.claude.mode）
 
 在 Claude 输入框的档位菜单里加一项（排在「项目」下面）。和项目对话一样**只能在新对话里选**，之后一直跟着这个会话；侧栏的会话行、档位环上都有标记。
-现在只有一种底座 `base: 'clean'`（净室）：这一轮的系统提示词整段由插件给，下面这些**一概不进来**——Claude Code 的预设系统提示词、bridge 的各段提示与内置工具（浏览器、终端、会话协作、手机……）、媒体工具、扩展中心的技能 / 连接器 / Claude Code 插件、子 agent 与调度说明、别的插件的提示 / 工具 / 消息改写 / 每轮参数，以及 CLI 自己往上下文里塞的 CLAUDE.md、自动记忆和附件提醒，本机 settings 与 `.mcp.json` 也不读。
+现在只有一种底座 `base: 'clean'`（净室）：这一轮的系统提示词整段由插件给，下面这些**一概不进来**——Claude Code 的预设系统提示词、bridge 的各段提示与内置工具（浏览器、终端、会话协作、手机……）、媒体工具、「技能与连接器」里的技能 / 连接器 / Claude 插件、子 agent 与调度说明、别的插件的提示 / 工具 / 消息改写 / 每轮参数，以及 CLI 自己往上下文里塞的 CLAUDE.md、自动记忆和附件提醒，本机 settings 与 `.mcp.json` 也不读。
 
 ```js
 ctx.claude.mode('blank', {
@@ -407,9 +434,10 @@ ctx.claude.mode('blank', {
 - **留着的**：权限模式与审批卡、各插件的审批策略、核心的沙箱围栏与停进程闸；**本插件**的钩子与消息改写（`ctx.claude.input` 在净室轮只问本插件，
   适合把附件里的文本展开进消息——净室里多半没有 Read）。`ctx.claude.prompt` 在净室轮一律不拼，本插件的也不例外。
 - **去不掉的**：订阅鉴权要的一行身份声明与计费块、一段环境信息（工作目录、平台、模型、日期）、一段账号邮箱提醒，合计约 570 token。
+- 只是想要一个没有工具、背景自定的对话，不用写插件：内置的「空白」提示词预设就是（见 Claude 章节「系统提示词预设」）。用运行模式开的会话不套预设。
 - 插件停用 / 卸载后，用这个模式开的会话发消息会报「运行模式不可用」（界面上菜单顶上写明插件没开）；重新启用就能接着聊。
 - 一次性的净室调用（不进会话列表、不需要用户选）用 `ctx.chat.run({ clean, fresh })`，见「以某个身份做事」。能力名 claude.mode。
-- 普通对话里的 Claude 开子会话时也能点名这个模式（`mcp__sessions__start_session` 的 `mode`，写模式 id 或完整形态；只对全新开的子会话），
+- 普通对话里的 Claude 开子会话时也能点名这个模式（`mcp__sessions__start_session` 的 `mode`，写模式 id 或完整形态，和提示词预设重名时写完整形态，预设写 `preset:<id>`；只对全新开的子会话），
   `files` 再把一组文本文件的全文放进子会话的第一条消息——净室子会话多半没有读文件的工具，要看的东西就这样带进去。这种子会话的 `launch(turn)`
   照常被调（`turn.cwd` = 子会话的目录）。能力名 claude.mode.spawn。
 
@@ -588,7 +616,7 @@ ws.send(JSON.stringify({ t: 'tap', x: 0.5, y: 0.5 }));
   像密钥的文件名（config.json、*.pem、token、.env…）和 `hide` 里的子路径一律不给读，搜索的目录里含着 hide 项也拒（让它往具体子目录搜）。核心会在系统提示里告诉 Claude 有哪些资料目录。
   资料对能跟机器人说话的所有人都可读——别挂含私密内容的目录。最多 8 个，不存在的跳过。
 - **账号**：设置里 `type:'user'` + `grant:'chat'` 字段选过的账号（`as: config.runAs`），Claude 在那个账号的工作区里、按它的档位和额度干活。
-  多用户模式关着时只能用「服务账号」。
+  轻量共享（多用户）关着时只能用「服务账号」。
 
 ```js
 const ws = ctx.sandbox('g774176839');
@@ -600,14 +628,16 @@ const turn = ctx.chat.run({
   model, effort, fast: true,   // 可选，缺省跟 bridge 默认；fast = 快速模式（支持的模型才生效）
   format: 'plain',             // 可选：聊天软件不渲染 Markdown——核心注入统一的纯文本提示（写进文件的不受限）
   prompt: '你在 QQ 群里答问…', // 可选：追加的系统提示
+  agent: 'claude',             // 可选：'agy' = 交给 Antigravity（见下「交给 Antigravity」）；写别的名字报错
   tools: [{                    // 可选：只在这一轮可用的工具（沙箱也给），模型看到 mcp__<插件 id>__send_file
     name: 'send_file', description: '把文件发进当前聊天', params: { path: { type: 'string', required: true } },
     handler: async ({ path }, turn) => { … },   // turn = { plugin, as, session, from, sessionId }
   }],
   from: { id: '42', name: '小明', role: 'admin' },   // 可选：提问人（传给工具的 turn.from）
-  label: 'QQ · 某群',          // 可选：会话列表里的来源标签
+  label: 'QQ · 某群',          // 可选：来源标签，记在会话列表接口的 originLabel 里；侧栏不单独显示
   clean: { tools: [] },        // 可选：净室（同运行模式）——系统提示词只有上面的 prompt，不拼核心的运行环境说明；tools = 内置工具（缺省没有），插件工具只剩这一轮的 tools
   fresh: true,                 // 可选：一次性对话——不续写、也不记会话（session 键照样用来排队）
+  background: true,            // 可选：后台会话——不进用户的最近列表、做完不通知；Claude 与 agent:'agy' 都行
 });
 for await (const ev of turn.events) { /* queued / start / text / tool / note / done */ }
 const { ok, code, text, notes, files, sessionId, usage } = await turn.result;
@@ -616,7 +646,7 @@ turn.stop();
 
 结果：`text` 是干净的回答（模型侧的通知——比如安全栅门换了模型——单独在 `notes` 里，别发给外人）；`files` = 回答里链接到的真实文件；
 `usage = { costUsd, durationMs }`；`code`：`ok` / `cancelled`（stop 了）/ `quota`（账号额度用完）/ `budget`（插件每日上限）/
-`session_lost`（记着的会话找不到，已自动开新对话重试仍失败）/ `engine`（Claude 出错，`text` 是原因）/ `disabled`（插件停用了）。`isError` = `!ok`（旧写法）。
+`session_lost`（记着的会话找不到，已自动开新对话重试仍失败）/ `engine`（Claude / Antigravity 出错，`text` 是原因）/ `forbidden`（这个账号用不了 Antigravity，`text` 说明怎么办）/ `disabled`（插件停用了）。`isError` = `!ok`（旧写法）。
 
 - `clean` / `fresh` 的能力名 chat.clean、chat.fresh。净室的底座同运行模式（约 570 token 去不掉）；`format: 'plain'` 照样把纯文本提示接在 prompt 后面。
 - 执行器与定时任务同一份：沙箱围栏、额度、计费、号池换号照常生效；**无人值守**：不出审批卡（工具按身份档位直接放行或拒绝）、
@@ -626,6 +656,31 @@ turn.stop();
 - `ctx.chat.usage()` → `{ today: { turns, costUsd }, total, days: [{ day, turns, costUsd }], byKey }`。用过 ctx.chat 的插件，详情页自动有「用量」块。
 - `await ctx.chat.history(as, session, { limit })` → 这段会话的转录 `[{ role, text, ts, attachments?, tools? }]`（控制台用）。
 - `ctx.chat.reset(as, session)` 忘掉记着的会话（下次开新对话）；`ctx.chat.sessionOf(as, session)` 查真实会话 id；`ctx.chat.running` 在跑 / 排队的轮数。
+- `await ctx.chat.archive(as, session, { agent, archived: true })` 把这段会话收进归档，`archived: false` 恢复；返回是否成了（没有这段会话 = false）。
+  只认本插件自己起的会话，给的是 session 键。`fresh: true` 的、第一轮就被取消或出错的会话不记键，第二个参数给 `{ sessionId }`（`turn.result` 或 start 事件里的那个）。
+  沙箱里的会话不进会话列表，调它报错。归档后再用同一个键聊，会话自动回到列表；用户自己归档的 Claude 会话不会，插件续聊也留在归档里。
+  Antigravity 的会话正在运行、或后台任务还没结束时不归档，返回 false（归档会关掉会话，把正在进行的一轮打断），过一会儿再调。能力名 chat.archive。
+- `background: true` 开的是**后台会话**：不进用户的最近列表，只在侧栏的「后台」分组里，做完、出错都不通知；等审批、等提问照常通知并临时回到列表。
+  只在开新会话时生效；`session` 键已经有会话时不改动，结果带 `background: false` 和一句 `note`。用户自己在里面发消息、或点「取消后台」之后，它变回普通会话。
+  用户可以关闭这个功能：设置 › 协作 › 会话 ›「允许后台会话」（旧版设置里没有；缺省开，按 `as` 的账号）。关着时照常执行，开成普通会话，结果同样是 `background: false` 和一句 `note`；不要当成失败重试。
+  Claude 与 `agent: 'agy'` 都支持。能力名 chat.background。
+
+**交给 Antigravity**（能力名 chat.agy）：`ctx.chat.run({ as: config.agyAs, agent: 'agy', session, message, … })`，`as` 是 `type:"user"` + `grant:"chat.agy"` 字段选过的账号；
+没授权直接抛错。其余用法与返回同上，不同的地方：
+
+- **谁能用**：插件沙箱不行。服务器启用了成员沙箱时，成员账号和服务账号都在沙箱里运行，一样不行，只能选**服务器主机**（授权字段要写 `allowHost: true`）；Linux 安装脚本装的系统服务默认启用成员沙箱。
+  没启用成员沙箱时：账号要勾选 Antigravity，且为完全信任；普通成员还要服务器主机先打开「向成员提供 Antigravity」，服务账号不用。
+  不满足时 `code: 'forbidden'`，`text` 里写着该怎么办，可以原样转给管理员。
+- **参数**：`message` / `session` / `attachments` / `model` / `effort` / `format` / `prompt` / `label` / `from` / `fresh` / `background` 可用；`tools` / `clean` / `fast` 传了报错，`ctx.chat.history` 也还不支持 agy。
+  `reset` / `sessionOf` / `archive` 末位给 `{ agent: 'agy' }`：同一个 session 键，两家各记各的会话。`ctx.files.put` 对授权过 agy 的账号同样可用。
+- **事件**：`text` 是**增量片段**，按到达顺序拼起来才是正文（Claude 的是整段）。`done` 之后后台子代理的续接会写进会话，不再回到这次的 `result`。
+- **额度**：agy 不报价格，`costUsd` 恒为 0，`configure({ daily })` 里只有 `turns` 管得住它。
+- **无人值守**：每一轮都用默认权限模式，用户在 Antigravity 里设的完全放行不带进来。要审批的一律拒：跑命令、写文件、看别的会话、给别的会话发消息、操作电脑；
+  只有生成媒体、画图表、搜网、查手册，和本插件自己登记给 agy 的只读工具（`access: 'read'`）免审批，提问直接取消。要放开某几样，用 `ctx.claude.permission(fn, { agents: ['agy'], who: 'all' })` 按工具名与参数回 allow。
+  例外：这个账号在 Antigravity 里点过「始终允许」的操作，agy 不再来问，bridge 拦不到，插件轮里会直接执行。请选没有点过「始终允许」的账号。
+  agy 读文件不经审批，工作区以外的也读得到：`message` 来自外人（群聊、网页、邮件）时按不可信内容对待，别挂到存着私密文件的账号上。
+- `prompt`、`format` 和核心的运行环境说明跟在 `message` 后面发给模型，用户看到的气泡和标题里没有。
+- 会话出现在那个账号的 Antigravity 分页里，这类轮次不推通知；用户自己在里面发过话之后，他那几轮照常通知、照常出审批卡。
 
 文件（`as` 同上；路径都相对工作区根，越界报错，`.bridge/` 不能写）：
 
@@ -701,7 +756,7 @@ ctx.notify({ title: 'QQ 掉线了', body: '到 WebUI 扫码', level: 'warn' }); 
 
 `web/` 下的文件由 bridge 在 `/plugins/<id>/web/` 提供（插件开着才给）。清单 `ui` 声明放在哪：
 
-- `ui` 的 `panel`：控制面板。设置侧栏（手机是设置首页）多一组「插件」，一个插件一行，点进去全幅显示。`title` 是行名，英文界面另用 `titleEn`（不给就照中文显示）。
+- `ui` 的 `panel`：控制面板。设置首页多一组「插件」，一个插件一行，点进去全幅显示。`title` 是行名，英文界面另用 `titleEn`（不给就照中文显示）。
 - `ui` 的 `settings`：嵌在插件详情页、自动表单下面的自定义设置区（高度跟内容走）。
 - `ui` 的 `who`：`host`（缺省，只有服务器主机看得到）/ `members`（成员也能开面板，接口里 `ctx.http.user` 拿到的就是成员自己）。
 
@@ -789,7 +844,7 @@ const f = bridge.form(el, { fields?, exclude?, sections?, onChange? });   // 在
 
 - 一个插件最多 8 个应用。id、标题、page 不合格的那个应用不登记，图标不合格的退回内置图标——都写进详情页「清单体检」，不影响安装。
 - 插件关着时它的应用从主页消失，开了立刻出现（在线页面当场刷新）；改了清单调 `plugins.reload` 生效。
-- 主页一共摆 8 格（含 bridge 自带的入口），多出来的收进「更多」。用户可以在设置 › 主页里调顺序、隐藏某个，图标长按 / 右键也能「从主页隐藏」；这些只存在用户那台设备上，插件管不着。
+- 主页一共摆 8 格（含 bridge 自带的入口），多出来的收进「更多」。用户可以在 设置 › 外观 › 主页布局 里调顺序、隐藏某个，图标长按 / 右键也能「从主页隐藏」；这些只存在用户那台设备上，插件管不着。
 
 ### ctx.ui.app
 
@@ -902,7 +957,7 @@ page.files   读写你在选择器里选中的文件
 - 声明了没同意：回 403，响应带 `needGrant`（权限名）。SDK 的 `bridge.chat.start` 与 `bridge.pick.file` 会先自动弹授权框；别的地方自己调 `bridge.requestGrant(perm)`，用户点「允许」才回 true。
 - 授权框由 bridge 自己画（「<应用>」想要……；来自插件「<插件>」），插件盖不住也改不了文案。写授权、签文件句柄、手机 App 中转这三组接口在 `/api/plugins/` 下，
   只认 bridge 自己界面发出的请求（带 `X-Bridge-UI: 1` 头），别的来路一律 403「只能从 bridge 自己的界面调用」——插件页面、插件票、外部脚本都够不着，授权只能由使用者亲手给。
-- 授权按「插件 × 使用者」记，每人各自同意；在 **设置 › 页面权限** 里随时撤销（主机与成员都有这一页，各撤各的；插件详情里也列着，应用页「⋯」菜单有「页面权限」直达）。撤销文件权限时，这个插件给这个人发过的文件句柄当场作废；
+- 授权按「插件 × 使用者」记，每人各自同意；在 **设置 › 账户 › 页面权限** 里随时撤销（主机与成员都有这一页，各撤各的；插件详情里也列着，应用页「⋯」菜单有「页面权限」直达）。撤销文件权限时，这个插件给这个人发过的文件句柄当场作废；
   撤销对话权限（或插件停用）时，正连着的对话事件流当场断开，`bridge.chat.on` 收到一条带 `needGrant`（停用时带 `status`）的 `error` 事件后不再重连。
 - 页面查现状：`bridge.grants()` 回 `{ declared: [{ id, label }], granted: { 权限名: 同意时间 } }`。
 
@@ -1301,7 +1356,7 @@ ctx.ui.app({ id: 'board', title: '看板', page: 'web/board.html', pin: 'sidebar
 - **palette**：模板命令在面板里选中后开新对话、填好模板、不代发；带 handler 的命令回的 insert 同样交给新对话。
 - **pin**：只认 `'sidebar'`，别的值写一条 warn 后忽略。页面型在侧栏里像工作台标签一样嵌入，`bridge.context()` 带当前会话；声明式照样按积木画；
   手机 App 里页面型走原生独立页。
-- **市场分类**：清单写 `"category": "app"` 的插件在设置 › 扩展 › 功能扩展里归进「应用」一组；官方市场索引条目的 `category: 'app'` 与 `icon`（只认 https 地址）
+- **市场分类**：清单写 `"category": "app"` 的插件在设置 › 管理插件里归进「应用」一组；官方市场索引条目的 `category: 'app'` 与 `icon`（只认 https 地址）
   让它出现在市场的「应用」分类里（分类筛选：全部 / 应用 / 其它）。
 
 ## 英文界面（locales/en.json）
@@ -1329,9 +1384,9 @@ ctx.ui.app({ id: 'board', title: '看板', page: 'web/board.html', pin: 'sidebar
 ## 安装与分发
 
 - **本机目录**：开发时用，代码直接从那儿加载，改了点「重新加载」。
-- **zip**：把插件目录打成 zip（清单在包根，或唯一的一层子目录里——GitHub 下载的 zip 就是这样），在功能扩展 › 添加 › 上传 ZIP。
+- **zip**：把插件目录打成 zip（清单在包根，或唯一的一层子目录里——GitHub 下载的 zip 就是这样），在 设置 › 管理插件 ›「上传 ZIP」。
   覆盖安装同 id 的插件 = 升级，旧版进数据根 `plugins/.trash/`（留最近 3 份）。
-- **GitHub 地址**：功能扩展 › 添加 › GitHub 地址，填 `owner/repo`、`owner/repo@ref` 或仓库网址。没写 ref 装最新 Release
+- **GitHub**：设置 › 管理插件 ›「从 GitHub 安装」，填 `owner/repo`、`owner/repo@ref` 或仓库网址。没写 ref 装最新 Release
   （有 .zip 资产用资产，没有用该 tag 的源码包），没发过 Release 用默认分支。详情页「检查更新」比最新 Release 的版本号。
   只从 github.com / codeload / 资产域下载，重定向逐跳校验，包最大 50MB。
 - **插件市场**：见下一节；任何人都能投稿的**社区插件市场**见再下一节。
@@ -1343,12 +1398,12 @@ ctx.ui.app({ id: 'board', title: '看板', page: 'web/board.html', pin: 'sidebar
 
 ## 插件市场
 
-设置 › 扩展 › 功能扩展里的「插件市场」分「官方」与「社区」两栏。这一节讲官方：bridge 官方发布的插件，第三方作者的插件在社区那一栏（见下一节）。不用升级 bridge 就能装新插件、更新插件，
+设置 › 管理插件里的「插件市场」分「官方」与「社区」两栏。这一节讲官方：bridge 官方发布的插件，第三方作者的插件在社区那一栏（见下一节）。不用升级 bridge 就能装新插件、更新插件，
 **也能更新内置功能**。
 
 - 市场是一份签过名的索引（仓库 Wode44398/bridge-plugins 的 Release「index」），列出每个插件的各个版本：下载地址、sha256、大小、engines、更新说明。
   bridge 验过签（公钥写死在程序里）才采用；下载的包按索引里的 sha256 逐字节核对；索引版本号（seq）只升不降。
-- **只提示，不自动装**：正式实例每 6 小时查一次，有更新时功能扩展页顶上列出来、设置里出角标；用户点「更新」才装。
+- **只提示，不自动装**：正式实例每 6 小时查一次，有更新时 设置 › 管理插件 顶上的「可更新」列出来、首页这一行带件数；用户点「更新」才装。
 - 一个插件的版本列表里，这台 bridge 装不了的（engines 不满足）标着原因；默认装能装的最新版，也可以装指定的旧版（降级）。
 - **内置功能的市场版**（索引里 `builtin: true`）：id 等于内置功能的 id，装进 `plugins/.overrides/<id>/` 盖住内置实现——
   开关、配置、分组都不变，详情里显示「市场版 vX」。它起不来（加载失败 / apply 抛错）就自动退回内置实现，详情里写明原因；
@@ -1378,7 +1433,7 @@ ctx.ui.app({ id: 'board', title: '看板', page: 'web/board.html', pin: 'sidebar
 - `config.json` 的 `pluginMarket.community: false` 只关社区市场；`pluginMarket.community.index` / `publicKeys` 换成自建的社区索引。
 
 **发布的人这边**（只有服务器主机能发）
-- 设置 › 扩展 › 功能扩展 › 插件详情 › 「发布到社区」：自己装的或本机开发目录里的插件都能发。用作者自己的 GitHub 账号：
+- 设置 › 管理插件 点开插件详情，「发布到社区」：自己装的或本机开发目录里的插件都能发。用作者自己的 GitHub 账号：
   这台电脑 gh 登录过就直接用；否则在面板里用 GitHub 设备码登录，或粘贴一个有 public_repo 权限的令牌（令牌只存在服务器上，不经过对话）。
 - 流程：本地预检（与市场仓库 CI 同一份规则）→ 以作者的账号 fork 市场仓库、把插件目录提交到 `community/<id>/`、开拉取请求 →
   CI 自动检查，通过就自动合并、打包、签名上架（几分钟）；没通过会在拉取请求里留言写原因，改完重新发布即可（同一个拉取请求会更新）。
@@ -1411,9 +1466,10 @@ ctx.ui.app({ id: 'board', title: '看板', page: 'web/board.html', pin: 'sidebar
 | phone-control / phone-files | 手机操控 / 手机文件 | Claude 操作安卓手机 / 读写手机文件 |
 | perf-watch | 性能监控 | 接收安卓 app 记录的耗电、帧率与卡顿，供 perf.report 分析 |
 | browser / terminal | 内置浏览器 / 共享终端 | Claude 页右侧面板与对应工具 |
+| blank-call | 空白调用 | Claude 把一组文件放进干净的上下文单独问一次（默认关） |
 | workspace-tools / session-tools / visualize / edge | 工作区协同 / 会话协作 / 内嵌图表 / 主机的 Edge | Claude 的对应工具 |
 
-核心（登录、对话、会话、文件、上传、设置、扩展中心……）不在表里，永远在。
+核心（登录、对话、会话、文件、上传、设置、技能与连接器……）不在表里，永远在。
 
 ## 注意
 

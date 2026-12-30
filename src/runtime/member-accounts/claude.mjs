@@ -77,10 +77,10 @@ export function sideDown(ctx, pick, model) {
   return !a || !!accountBlock(a.id, model, { soft: false, plan: a.plan });
 }
 
-const NO_OWN = { title: '自己的 Claude 账号均不可用', message: '在设置 › Claude › 账号中添加或解冻账号，或改用服务器账号。' };
-const closed = (shared) => ({ title: '无法使用自己的 Claude 账号', message: shared ? '管理员已停用成员自带账号。可在设置 › Claude › 账号中改用服务器账号。' : '管理员已停用此项功能。' });
+const NO_OWN = { title: '自己的 Claude 账号均不可用', message: '在设置 › Claude Code › 账号中添加或解冻账号，或改用服务器账号。' };
+const closed = (shared) => ({ title: '无法使用自己的 Claude 账号', message: shared ? '管理员已停用成员自带账号。可在设置 › Claude Code › 账号中改用服务器账号。' : '管理员已停用此项功能。' });
 const FOREIGN = { title: '无法使用服务器的 Claude 账号', message: '当前项目或个人设置中指定了其他 Claude 凭据。请移除后重试。' };
-const noShared = (ctx) => ({ title: '服务器未提供 Claude 账号', message: ranByAdmin(ctx) ? '管理员可在设置 › 服务器 › 成员 › 注册与默认额度中允许成员使用服务器的 Claude 订阅，或为服务器配置 Anthropic API Key。' : ownGate(ctx).ok ? '可在设置 › Claude › 账号中添加自己的账号，或改用模型服务中的模型。' : '请联系管理员，或改用模型服务中的模型。' });
+const noShared = (ctx) => ({ title: '服务器未提供 Claude 账号', message: ranByAdmin(ctx) ? '管理员可在设置 › 服务器 › 成员 › 注册与默认额度中允许成员使用服务器的 Claude 订阅，或为服务器配置 Anthropic API Key。' : ownGate(ctx).ok ? '可在设置 › Claude Code › 账号中添加自己的账号，或改用模型服务中的模型。' : '请联系管理员，或改用模型服务中的模型。' });
 
 /**
  * 这一轮用谁的。

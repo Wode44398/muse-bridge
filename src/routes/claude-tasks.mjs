@@ -79,7 +79,7 @@ export function readAgentTranscript(file, { from = 0 } = {}) {
   const start = Number.isFinite(from) && from > 0 && from <= size ? Math.floor(from) : 0;
   const delta = start > 0;
   if (size - start > MAX_BYTES) throw Object.assign(new Error('too large'), { status: 413 });
-  if (delta && start === size) return { entries: [], model: '', effort: '', prompt: '', mtime, size, offset: size, delta };
+  if (delta && start === size) return { entries: [], model: '', servedModel: '', effort: '', prompt: '', mtime, size, offset: size, delta };
   const buf = Buffer.alloc(size - start);
   const fd = openSync(file, 'r');
   try { readSync(fd, buf, 0, buf.length, start); } finally { closeSync(fd); }
@@ -118,7 +118,7 @@ export function readAgentTranscript(file, { from = 0 } = {}) {
       else if (b.type === 'tool_use') pushEntry(entries, { kind: 'tools', tools: [{ name: b.name || '', summary: toolSummary(b.name, b.input || {}) }] });
     }
   }
-  return { entries, model: model || reqModel, effort, prompt, mtime, size, offset: start + used, delta };
+  return { entries, model: model || reqModel, servedModel: model, effort, prompt, mtime, size, offset: start + used, delta };
 }
 
 export function registerClaudeTaskRoutes(router, { identify }) {

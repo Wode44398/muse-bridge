@@ -1,5 +1,5 @@
 // 会话的建、查、排空、停止、逐出与删除；生命周期按会话 id 串行。
-import { forgetFamilySession } from "../session-family.ts";
+import { announceFamilyGone, forgetFamilySession } from "../session-family.ts";
 import { forgetProjectSession, type SessionShape } from "../project-mode.ts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -292,7 +292,13 @@ export function deleteSession(id: string): Promise<{ deleted: boolean; stopped: 
     await deleteCheckpoints(id);
     await deleteTraceLog(id); // Q12：这个会话的运行事件日志
     clearRunMarker(id); // M13：删掉的会话不再自动续跑
-    forgetFamilySession(id); // 会话协作：它的父子关系一并清掉（它开的子会话升为顶层）、收件箱作废
+    // 会话协作：它的父子关系一并清掉（它开的子会话升为顶层）、收件箱作废；和 bridge 那边有关系的告诉 bridge。
+    // 记录还在盘上（文件被占用、没有权限）= 会话没删成，关系留着，等下次删成了再清：清了找不回来
+    const left = sessionFilePath(id);
+    if (deleted || !left || !existsSync(left)) {
+      announceFamilyGone(id);
+      forgetFamilySession(id);
+    }
     forgetProjectSession(id); // 项目对话：台账与项目记忆一并删掉（讨论串被删只清它的「已解决」标记）
     await deleteSessionDiagnostics(rec?.config?.workspace ?? workspaceRoot(), id); // Q13：这个会话导出过的诊断包
     if (rec) {

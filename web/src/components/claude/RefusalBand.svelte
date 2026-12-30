@@ -136,7 +136,7 @@
   const canOpenSettings = canOpenSettingsFromChat;
   function openClaudeSettings() {
     dismiss();
-    openSettingsFromChat('claude');
+    openSettingsFromChat('agents/claude/chat@claude.switchModelsOnFlag');
   }
 </script>
 
@@ -171,7 +171,7 @@
           <span class="band-note">{tt('已关闭自动切换。')}</span>
           {#if canOpenSettings}<button type="button" class="lnk" onclick={openClaudeSettings}>{tt('打开设置')}</button>{/if}
         {:else if switchOff === 'err'}
-          <span class="band-note">{tt('关闭失败，请在「设置 › Claude」中修改。')}</span>
+          <span class="band-note">{tt('关闭失败，请在「设置 › Claude Code」中修改。')}</span>
           {#if canOpenSettings}<button type="button" class="lnk" onclick={openClaudeSettings}>{tt('打开设置')}</button>{/if}
         {:else if canOptOut}
           <button type="button" class="lnk" disabled={switchOff === 'busy'} onclick={stopAutoSwitch}>{tt('关闭自动切换模型')}</button>

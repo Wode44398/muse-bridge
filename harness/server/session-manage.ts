@@ -229,6 +229,12 @@ const ANSWER_ASK = 'answers：每个问题一项，写选项名或自己的回�
 const ANSWER_PERMISSION = 'decision："once"（允许这一次）/ "always"（本会话都允许）/ "deny"（拒绝，feedback 写原因）';
 const ANSWER_PLAN = 'decision："accept"（批准，它切到自主模式接着做）/ "reject" 或 "revise"（退回，feedback 写要改什么）';
 
+// 同 bridge 核心 src/runtime/user-only.mjs 的 USER_ONLY_WAITING
+const USER_ONLY_WAITING = "有一张卡只能用户本人在界面上答，请提醒用户打开该会话处理。";
+/** 有没有只能用户本人答的卡在等：pendingOf 不列它们，只据此说一句，不带内容与编号。 */
+export const userOnlyPending = (sid: string): boolean =>
+  [...(getSession(sid)?.pendingAsks.values() ?? [])].some((p) => (p.questions ?? []).some((q) => q.userOnly));
+
 /** 这个会话此刻在等人回答的卡（只有在内存里、在跑的会话才会有）。 */
 export function pendingOf(sid: string): Pending[] {
   const s = getSession(sid);
@@ -287,6 +293,7 @@ function answerCard(sid: string, args: Record<string, unknown>): ActionOk | Fail
   // 要点名：替它答卡等于替用户做决定，不按「只有一张」猜（同 bridge 内核）
   if (!id) {
     const all = pendingOf(sid);
+    if (!all.length && userOnlyPending(sid)) return { ok: false, code: "refused", reason: `这个 dimensio 会话：${USER_ONLY_WAITING}` };
     if (!all.length) return { ok: false, code: "not_found", reason: "这个 dimensio 会话现在没有在等人回答的卡。" };
     return { ok: false, code: "bad_args", reason: `answer 要给 id：在等的卡有 ${all.map((p) => `${p.id}（${clip(p.title, 40)}）`).join("、")}。` };
   }
@@ -438,7 +445,7 @@ export async function inboundManage(sid: string, action: string, args: Record<st
     const r = await configureLocal(sid, patch);
     return r.ok ? { ok: true, applied: r.applied, changed: r.changed, note: r.note } : r;
   }
-  if (action === "pending") return { ok: true, pending: pendingOf(sid) };
+  if (action === "pending") return { ok: true, pending: pendingOf(sid), ...(userOnlyPending(sid) ? { userOnlyPending: true } : {}) };
   if (action === "read") {
     const r = await readMessages(sid, Number(args.limit) || 20);
     return r ? { ok: true, ...r } : { ok: false, code: "not_found", reason: "这个会话读不出来" };
@@ -509,6 +516,7 @@ async function describeLocal(t: { id: string; title: string; relation: string })
     lines.push('在等人回答的卡（ManageSession action:"answer" 替它答）：');
     for (const p of pending.slice(0, 10)) lines.push(`- ${p.id}：${p.kind}，${clip(p.title, 160)}${p.detail ? ` — ${clip(p.detail, 200)}` : ""}（${p.answerWith}）`);
   }
+  if (userOnlyPending(t.id)) lines.push(USER_ONLY_WAITING);
   lines.push(`别的操作：${API_HINT}`);
   return lines.join("\n");
 }

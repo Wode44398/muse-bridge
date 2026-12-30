@@ -72,7 +72,7 @@ function settled(key, ctx = null) {
 }
 
 // —— 自备 OAuth 应用 ——
-const NEEDS_APP = '此连接器的授权服务器不支持动态客户端注册，需由服务器管理员先在「设置 › 扩展 › 连接器」中为其配置 OAuth 应用。';
+const NEEDS_APP = '此连接器的授权服务器不支持动态客户端注册，需由服务器管理员先在「设置 › 技能与连接器 › 连接器（旧版为『扩展 › 连接器』）」中为其配置 OAuth 应用。';
 const DCR_ERR = /动态注册|dynamic client registration/i;
 
 // 授权服务器不开放动态注册 → 走自备应用：{ d, app, appError }。null = 照旧交给 CLI（不要 OAuth、支持动态注册、探不到）

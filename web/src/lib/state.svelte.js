@@ -185,7 +185,7 @@ export function singleMode() { return rootScreen() !== 'home'; }
 //（/api/status?session= 的 session 字段、流式 limits 帧的 session 字段）。智能分派下各会话各绑各的号，用量弹层看它，没有才退回激活号。
 // draftLimits：新对话（还没有会话 id）按输入框所选模型预估会分到的号的那一份（/api/status?model=，带 model / predicted）。
 const lastStatus = recall('status') || {};
-export const status = $state({ limits: lastStatus.limits || null, sessionLimits: {}, draftLimits: null, context: null, contexts: {}, usages: {}, efforts: {}, models: {}, suggestions: {}, commands: null, plan: lastStatus.plan || null, noFiveHour: !!lastStatus.noFiveHour, updatedAt: 0, fast: null });
+export const status = $state({ limits: lastStatus.limits || null, sessionLimits: {}, draftLimits: null, contextWindow: 0, context: null, contexts: {}, usages: {}, efforts: {}, models: {}, suggestions: {}, commands: null, plan: lastStatus.plan || null, noFiveHour: !!lastStatus.noFiveHour, updatedAt: 0, fast: null });
 $effect.root(() => { $effect(() => { const v = { limits: status.limits, plan: status.plan, noFiveHour: status.noFiveHour }; if (v.limits) remember('status', v); }); });
 
 // 任务详情（Agent 子转录 / Workflow 阶段面板）2026-09-05 起住进右侧工作台的「任务」视图

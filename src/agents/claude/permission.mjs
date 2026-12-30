@@ -32,7 +32,11 @@ export function makeRefusalDialog(run) {
     const from = String(p.originalModel || ''), to = String(p.fallbackModel || '');
     // 被拒的用户消息此刻已落盘：先把它的 uuid 作为回滚锚点发下去（「编辑并重试」回滚到它）
     if (sid) {
-      try { const sp = sessionPaths(sid, ctx.cwd, ctx.configDir); const a = sp ? lastRealUserUuid(sp.file) : null; if (a) run.send({ type: 'anchor', uuid: a, sessionId: sid }); } catch {}
+      const gen = run.gen, sp = sessionPaths(sid, ctx.cwd, ctx.configDir);
+      const a = sp ? await lastRealUserUuid(sp.file) : null;
+      // 读的时候这一轮被停下了：卡没有人要答了
+      if (run.gen !== gen || run.userStopped || run.bgFinalized || opts?.signal?.aborted) return { behavior: 'cancelled' };
+      if (a) run.send({ type: 'anchor', uuid: a, sessionId: sid });
     }
     run.send({ type: 'refusal_prompt', qid, sessionId: sid || null, from, to, category: p.apiRefusalCategory ?? null, at: Date.now() });
     // pending 按「这个会话还有没有别的在等」算：同一会话可能同时挂着审批卡（sessionQuestions 一会话多条）
@@ -115,8 +119,8 @@ export function armPermGate(run) {
     // 没有真人发起的轮（会话间 / 跨会话 / Auto-fix 开的、额度重置后的自动续跑）：审批卡等 30 分钟没人答就收掉这一轮
     unattended: () => !!(run.gen && (run.gen.family || run.gen.autoTurn)),
     // 插件的审批策略（ctx.claude.permission）：插件沙箱不问
-    pluginPolicy: snap ? null : (name, input, o) => pluginPermission({ kind: 'chat', ctx, snap: null, sessionId: run.gen.sessionId || null, source },
-      { tool: name, input, mode: run.runPermMode, agentID: o && o.agentID, signal: o && o.signal }),
+    pluginPolicy: snap ? null : (name, input, o, { planMode = false } = {}) => pluginPermission({ kind: 'chat', ctx, snap: null, sessionId: run.gen.sessionId || null, source },
+      { tool: name, input, mode: run.runPermMode, agentID: o && o.agentID, signal: o && o.signal, planMode }),
     // 协作空间的「先问我」（落地方案 3.1）：开会话（真会开的那种）、给别的会话发消息、bridge 的 chat.send 逐次弹卡。
     // 只有挂了会话工具或 bridge 工具的轮才可能命中；collabAskHit 自己先按工具名筛（常数级），出错按不拦
     collabAsk: snap || !(sessionsOn || bridgeOn) ? null : (name, input) => collabAskHit(ctx, name, input, {

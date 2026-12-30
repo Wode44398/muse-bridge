@@ -347,7 +347,7 @@ function statusOfMember(m, tr, db) {
   // 有 SQLite 时，前台运行步直接说明成员在工作中；若 DB 已静默且 transcript 明确收尾，则进入 waiting
   if (db?.exists) {
     if (db.hasRunning) return 'working';
-    if (tr?.idle === true) return 'waiting';
+    if (tr?.idle === true || db.orphaned) return 'waiting';   // 随旧进程断掉的，文字记录没有收尾，不能据此算在干活
   }
   if (typeof tr?.idle === 'boolean') return tr.idle ? 'waiting' : 'working';
   if (m.wake_mode === 'mentions' || m.wake_mode === 'anything') return 'waiting';

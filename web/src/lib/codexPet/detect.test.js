@@ -14,7 +14,8 @@ test('跑着时按最后一条工作记录定心情', () => {
   assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'edit', status: 'ok' }] })), 'edit');   // 刚改完也算
   assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'explore', status: 'run' }] })), 'search');
   assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'web', status: 'run' }] })), 'search');
-  assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'compact' }] })), 'compact');
+  assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'compact', status: 'run' }] })), 'compact');
+  assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'compact', status: 'ok' }] })), 'thinking');
   assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'say', text: '我先看看' }] })), 'reply');
   assert.equal(liveMood(turn({ status: 'exec', rows: [{ kind: 'cmd', status: 'run' }, { kind: 'note', code: 'switch' }] })), 'command');   // 提醒不算
   assert.equal(liveMood(turn({ status: 'write' })), 'reply');

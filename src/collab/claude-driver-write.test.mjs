@@ -146,3 +146,16 @@ test('集成修补 E3：normalize 按 Claude 的模型清单（含自定义模�
   assert.deepEqual(claudeDriver.normalize(ctx, {}), { model: undefined, effort: undefined });
   assert.deepEqual(claudeDriver.normalize(ctx, { model: 42 }), { model: undefined, effort: undefined, note: 'Claude 不认 model「42」，按默认模型开。' });
 });
+
+test('traces：项目表读坏、项目被移除时按项目找不到会话，但对话记录还在盘上；记录删了才没有', () => {
+  const id = 'abcdef01-0000-4000-8000-0000000000e1';
+  const p = sessionPaths(id, path.join(tmp, 'elsewhere'), ctx.configDir);   // 表里没有的项目
+  mkdirSync(p.dir, { recursive: true });
+  writeFileSync(p.file, '{}\n');
+  assert.equal(claudeDriver.exists(ctx, id), false, '前提：回的是明确的 false');
+  assert.equal(claudeDriver.traces(ctx, id), true);
+  rmSync(p.file);
+  assert.equal(claudeDriver.traces(ctx, id), false);
+  assert.throws(() => claudeDriver.traces({ ...ctx, configDir: path.join(tmp, 'not-mounted') }, id), '目录读不了：没有结论');
+  assert.equal(claudeDriver.traces(ctx, '../x'), false);
+});

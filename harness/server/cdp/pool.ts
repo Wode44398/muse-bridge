@@ -45,21 +45,24 @@ export async function shutdownOwnedBrowser({ bws, child, tmp, profileDir, browse
     /* ignore */
   }
   if (!inTime && child.exitCode === null) killTree(child);
-  if (launcherOnly || !inTime) await reapProfileProcesses(profileDir, browser);
+  // 没连上过浏览器的（启动失败）：spawn 到的进程退了也可能只是启动壳刚好这时退出，照样按配置档收一遍
+  if (launcherOnly || !inTime || !socketClosed) await reapProfileProcesses(profileDir, browser);
   if (tmp) await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
 }
 
 // A persistent profile left behind by a crashed harness: Chromium allows one process per user-data-dir (a second one
 // forwards its args to the first and exits), so ask the orphan to quit over CDP (Browser.close flushes cookies),
 // then reap whatever still holds the profile, and drop its stale DevToolsActivePort.
+// The port may since have been taken by another browser (the user's own included), so only the one whose id is in the
+// port file is asked to quit; anything we cannot identify is left alone and the profile reaper decides.
 export async function retireOrphanProfile(profileDir: string, browser: string): Promise<void> {
   const file = path.join(profileDir, "DevToolsActivePort");
-  const port = existsSync(file) ? readDevToolsPortFile(file) : null;
-  if (port) {
+  const at = existsSync(file) ? readDevToolsFile(file) : null;
+  if (at?.wsPath) {
     try {
-      const v = (await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) })).json()) as any;
+      const v = (await (await fetch(`http://127.0.0.1:${at.port}/json/version`, { signal: AbortSignal.timeout(1500) })).json()) as any;
       const wsUrl = String(v?.webSocketDebuggerUrl ?? "");
-      if (wsUrl) {
+      if (wsUrl && new URL(wsUrl).pathname === at.wsPath) {
         const ws = new WebSocket(wsUrl);
         await new Promise<void>((resolve) => {
           const done = () => resolve();
@@ -104,6 +107,8 @@ export interface HostLease {
 
 interface HostEntry {
   key: string;
+  // 从开始启动就记着：进程退出时要能收掉还没起完的那一个（keeper 起好了才有）
+  anchor: CdpSession | null;
   keeper: CdpSession | null;
   launching: Promise<CdpSession> | null;
   refs: number;
@@ -128,10 +133,11 @@ export async function acquireHost(profileDir: string): Promise<HostLease> {
   }
   let e = hosts.get(key);
   if (!e) {
-    const fresh: HostEntry = { key, keeper: null, launching: null, refs: 0, closing: null };
+    const fresh: HostEntry = { key, anchor: null, keeper: null, launching: null, refs: 0, closing: null };
     hosts.set(key, fresh);
     fresh.launching = (async () => {
       const k = new CdpSession();
+      fresh.anchor = k;
       try {
         await k.launch("about:blank", { ...(key ? { profileDir: key } : {}), desktop: false });
       } catch (err) {
@@ -176,12 +182,13 @@ export async function acquireHost(profileDir: string): Promise<HostLease> {
 
 // exiting：进程退出处理器里（同步）——只能当场杀，体面退出留给下次启动时的孤儿驱逐（retireOrphanProfile）。
 function retireHost(entry: HostEntry, exiting = false): Promise<void> {
+  if (exiting) {
+    // 等着体面退出的（closing）也照收：已经交出去收尾的 killNow 不做事，还在启动的只有这一次机会
+    entry.anchor?.killNow();
+    return (entry.closing ??= Promise.resolve());
+  }
   if (entry.closing) return entry.closing;
   entry.closing = (async () => {
-    if (exiting) {
-      entry.keeper?.killNow();
-      return;
-    }
     const keeper = entry.keeper ?? (await entry.launching?.catch(() => null));
     await keeper?.close();
   })().finally(() => {
@@ -193,7 +200,12 @@ function retireHost(entry: HostEntry, exiting = false): Promise<void> {
 // #113：Chrome 正在写 DevToolsActivePort 的那一瞬间去读，Windows 上会撞 EBUSY / EPERM（共享冲突）——以前直接抛出、
 // 整次启动失败。读不了、读到半截都当作「还没写好」，由调用方接着等：端口那一行要以换行收尾才算写完（只写出「639」的
 // 那一刻不能当成端口 639）。
-export function readDevToolsPortFile(file: string, read: (f: string) => string = (f) => readFileSync(f, "utf8")): number | null {
+export function readDevToolsPortFile(file: string, read?: (f: string) => string): number | null {
+  return readDevToolsFile(file, read)?.port ?? null;
+}
+
+// 第二行是写下这个文件的浏览器自己的标识（/devtools/browser/<id>），还没写出来就是空串
+function readDevToolsFile(file: string, read: (f: string) => string = (f) => readFileSync(f, "utf8")): { port: number; wsPath: string } | null {
   let text: string;
   try {
     text = read(file);
@@ -203,7 +215,7 @@ export function readDevToolsPortFile(file: string, read: (f: string) => string =
   const nl = text.indexOf("\n");
   if (nl < 0) return null;
   const p = Number(text.slice(0, nl).trim());
-  return Number.isInteger(p) && p > 0 && p < 65536 ? p : null;
+  return Number.isInteger(p) && p > 0 && p < 65536 ? { port: p, wsPath: text.slice(nl + 1).split("\n")[0].trim() } : null;
 }
 
 // 共享无头宿主用持久配置档：用户在面板里登录过的站点，下一个会话照样是登录态（对齐 bridge 10-26 的无头持久登录）。

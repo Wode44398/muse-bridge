@@ -24,8 +24,9 @@ import { familyAgentTurnStart, familyAgentTurnEnded } from '@bridge/core/runtime
 // familyAgentSettled 是内核后加的出口：按命名空间取、可选调用，内核还没有它时不报错
 import * as sessionFamily from '@bridge/core/runtime/session-family.mjs';
 import { AGY_LABEL, agyGenKey, pendingOf, runView, publishAgySessions } from './presence.mjs';
-import { getSessionMeta, readSessionMetaMap, loadAgySessionDetail, noteSessionMeta, sessionTitleOf, rebaseSessionDirs } from './sessions.mjs';
+import { getSessionMeta, isSessionDeleted, readSessionMetaMap, loadAgySessionDetail, noteSessionMeta, sessionTitleOf, rebaseSessionDirs } from './sessions.mjs';
 import { within as pathWithin } from '@bridge/core/collab/paths.mjs';
+import { backgroundOn } from '@bridge/core/runtime/background-session.mjs';
 import { listProjects, authorizeProjectPath } from './projects.mjs';
 import { foldAgyPath } from './paths.mjs';
 import { collabMonitors, backgroundWorking } from './subagent-monitor.mjs';
@@ -38,6 +39,8 @@ import { deliverToAgy, passiveGen, RELAY_NOTE, RELAY_AUTH_NOTE } from './mcp/del
 import { agyWording } from './mcp/wording.mjs';
 import { sourceOfEnvelope } from '@bridge/core/runtime/session-family/envelopes.mjs';
 import { agyNeedMeta } from './collab-step.mjs';
+import { userOnlyCard } from './mcp/approval.mjs';
+import { agyAutoTier } from './dispatch.mjs';
 import { CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
 
 // 会话元数据（侧车表 sessions-meta.json）。scope = 协作内核一次汇总的记忆化作用域（presence.mjs summaryScope，可无）：
@@ -69,6 +72,12 @@ function firstPermission(gen) {
   return gen?.pendingPermission || null;
 }
 
+// 审批卡的对象、工具名，加上「只能用户本人答」的标记
+function permissionNeed(gen) {
+  const perm = firstPermission(gen);
+  return { ...agyNeedMeta(perm), ...(userOnlyCard(perm) ? { userOnly: true } : {}) };
+}
+
 /** 一个 agy gen → 在跑记录（原始形状，核心 presence.mjs normRun 再规整）。mon = 该会话监视器概况（可无）。 */
 export function agyCollabRun(ctx, gen, mon = null, scope = null) {
   const v = runView(gen);
@@ -82,7 +91,7 @@ export function agyCollabRun(ctx, gen, mon = null, scope = null) {
     startedAt: v.startedAt,
     state: 'running',
     // obj / tool：审批卡要批的命令或路径原文、工具名（collab-step.mjs agyNeedMeta；提问卡不带）
-    need: pend ? { kind: pend.kind === 'permission' ? 'permission' : 'question', text: pend.text, ...(pend.kind === 'permission' ? agyNeedMeta(firstPermission(gen)) : {}) } : null,
+    need: pend ? { kind: pend.kind === 'permission' ? 'permission' : 'question', text: pend.text, ...(pend.kind === 'permission' ? permissionNeed(gen) : {}), ...(pend.id ? { id: String(pend.id) } : {}) } : null,
     step: gen.collabStep || null,
     bg: mon?.bg || 0,
     subagents: mon?.subagents || 0,
@@ -211,6 +220,9 @@ function agyCollabWrite() {
         return !!(m && !m.deleted);
       } catch { return false; }
     },
+    // 彻底删除会在侧车表里留墓碑（session-purge.mjs）；没有墓碑只说明表里没它——表读坏、读坏后被重写过都会这样
+    traces: (ctx, sid) => !isSessionDeleted(ctx?.agyDir, sid),
+    inBackground: (ctx, sid) => getSessionMeta(ctx?.agyDir, sid)?.background === true && backgroundOn(ctx),
     available,
     // 同步、不发请求：这一轮在 gen 表里没收尾就是在跑（working）。本体已经说完、后台（子代理 / 后台任务）还在跑——后台监视挂着被动轮，
     // 或监视器说后台在跑、此刻没有主轮——是 'background'（集成修补 E1）：内核等「子会话都停下」时把它算进去，
@@ -257,10 +269,11 @@ function agyCollabWrite() {
       return { title: titleOf(ctx, sid) || title, running: !!liveGen(ctx, sid), messages };
     },
     // 可选的模型与思考档（collab.agents 用）：agy 报过的配置项（进程缓存的目录），还没拿到就用静态表。
-    // agy 没有按难度的档位阶梯（没有 autoTier）：auto:<档> 由内核按默认模型 + 按难度取的思考档开（collab/models.mjs）
     models(ctx) {
       return agyModelChoices(ctx);
     },
+    // auto:<档>：子代理调用策略的「发起新会话」范围开着才有落点，没开由内核按默认模型 + 按难度取的思考档开（collab/models.mjs）
+    autoTier: agyAutoTier,
     // 模型 / 档位按 agy 的口径认：认不出的丢掉、在 note 里说一声。
     // 思考档的可选集随模型变，目录里那份只是最近碰过的那个会话的模型的（只认它的话，给 Carbon 的目录认 xhigh 会把「换成 Hydrogen + xhigh」整个拒掉）：
     // 再并上静态表里的全部档位；目标模型到底给不给这一档，由开会话 / configure 时按那个会话自己的配置项把关
@@ -307,6 +320,7 @@ function agyCollabWrite() {
           message, sessionId: null, cwd, projectId: project ? project.id : null,
           ...(req.model ? { model: String(req.model).slice(0, 120) } : {}),
           ...(req.effort ? { thoughtLevel: String(req.effort).slice(0, 40) } : {}),
+          ...(req.quiet === true ? { background: true } : {}),
           ctx, family, onSession,
         });
       } catch (e) { return { ok: false, code: 'start', reason: `Antigravity 没开成：${e?.message || e}` }; }

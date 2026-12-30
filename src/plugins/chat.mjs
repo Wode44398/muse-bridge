@@ -1,29 +1,34 @@
-// 插件的「以某个身份做事」服务：ctx.chat（跑一轮 Claude）、ctx.sandbox（插件自管的隔离工作区）、
+// 插件的「以某个身份做事」服务：ctx.chat（跑一轮 Claude 或 Antigravity）、ctx.sandbox（插件自管的隔离工作区）、
 // ctx.files（读写身份的工作区）、ctx.share（公开只读分享）。
 //
 // 身份 as（所有接口同一套写法）：
 //   · 账号：管理员在插件设置里用 { type:'user', grant:'chat' } 字段选过的登录名，或 '@host'（选中即授权；pro 档 / 主机本人设置页要二次确认）。
+//     跑 Antigravity 是另一种授权：{ type:'user', grant:'chat.agy' }，每个账号都要二次确认。两种互不包含。
 //   · 沙箱：ctx.sandbox(key) 返回的句柄，或简写 { sandbox: key }。每个 key 一个独立工作区 <插件数据目录>/sandboxes/<key>/，
 //     无命令行、只能读写自己的目录、碰不到主机文件和别的 key；不用建账号、不用开多用户（身份 kind:'snap'，runtime/identity.mjs；它只由这里的 sandboxRef 造）。
 //     沙箱不记任何账号的额度——插件自己的用量由这里记账（ctx.chat.usage），上限用 ctx.chat.configure({ daily }) 设。
 //     ctx.sandbox(key, { readDirs: [绝对路径 | { dir, hide }] }) 再挂几个只读资料目录（主机上的文档、知识库）：只能 Read / Glob / Grep，
 //     像密钥的文件名和 hide 里的子路径不给读（围栏见 agents/claude.mjs readRootDecision）。
 //
-// ctx.chat.run({ as, session?, message, attachments?, model?, effort?, fast?, prompt?, format?, tools?, from?, label?, clean?, fresh? }) → turn
+// ctx.chat.run({ as, session?, message, attachments?, model?, effort?, fast?, prompt?, format?, tools?, from?, label?, clean?, fresh?, agent?, background? }) → turn
+//   agent         'claude'（缺省）| 'agy'（Antigravity）。写别的当场报错；agy 用不上 tools / clean / fast，也不能用沙箱身份
+//   background    true = 新会话开成后台会话（不进用户的会话列表，做完不通知）。这个键已有会话、这次是续聊时不起作用，用户关闭了后台会话（设置 › 协作）时照常执行但开成普通会话，两种都在结果里给 background:false 和一句 note
 //   turn.events   异步可迭代：queued / start { sessionId } / text / tool / note / done（同 result）
 //   turn.result   Promise<{ ok, code, text, notes, files, sessionId, usage: { costUsd, durationMs }, isError }>
-//                 code：ok / cancelled / quota（账号额度）/ budget（插件用量上限）/ session_lost / engine / disabled
+//                 code：ok / cancelled / quota（账号额度）/ budget（插件用量上限）/ session_lost / engine / disabled / forbidden（这个身份用不了这家 agent，text 里写着怎么办）
 //   turn.stop()   停掉（排队中的直接取消）
-// 执行器是 runtime/headless-turn.mjs（与定时任务同一份）：无人值守、不出审批卡、不顶掉该账号在前端进行中的对话。
+// 执行器见 chat-engine.mjs。Claude 用 runtime/headless-turn.mjs（与定时任务同一份）：无人值守、不出审批卡、不顶掉该账号在前端进行中的对话。
 // 排队：同一个 (身份, session) 串行；同一账号最多 maxParallel 路并行，所有沙箱合用一个 maxParallel（缺省 2，configure 可调 1–4）。
 // 会话：session 是插件自己的键（如 'qq:774176839'，缺省 'default'）；核心记下对应的真实 sessionId
-//       （plugin-data/<id>/chat-sessions.json），下次同键续写；ctx.chat.reset(as, session) 忘掉它 = 下次开新对话。
+//       （plugin-data/<id>/chat-sessions.json），下次同键续写；ctx.chat.reset(as, session) 忘掉它 = 下次开新对话；
+//       ctx.chat.archive(as, session | { sessionId }) 把它收进归档。两家 agent 的会话各记各的，reset / sessionOf / archive 末位给 { agent }。
 
 import { mkdirSync, writeFileSync, existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { mkdir, writeFile, readFile, readdir, stat, rm, appendFile } from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { kernel } from './state.mjs';
+import { BACKGROUND_IGNORED, BACKGROUND_OFF, backgroundOn } from '../runtime/background-session.mjs';
 import { readJson, writeJson } from '../jsonfile.mjs';
 import { getUser, accountId, noteTurnStart } from '../users.mjs';
 import { userIdentity, contextFor } from '../runtime/identity.mjs';
@@ -31,18 +36,17 @@ import { FEATURES } from '../config/index.mjs';
 import { billingUser, quotaBlock } from '../runtime/quota.mjs';
 import { holdKeepAwake } from '../runtime/keep-awake.mjs';
 import { markPluginSession } from '../runtime/gen.mjs';
-import { runHeadlessTurn } from '../runtime/headless-turn.mjs';
 import { cleanTools } from '../runtime/claude-modes.mjs';
 import { sessionPaths } from '../runtime/paths.mjs';
 import { internalRequest, setInternalRouter } from '../agent-api/internal.mjs';
 import { checkTool } from './claude-tools.mjs';
+import { engineOf } from './chat-engine.mjs';
 import { makeShareFileMethods } from './share-file.mjs';
 import { setUsageProvider } from './panel.mjs';
 
 export const HOST_ACCOUNT = '@host';
-// 单测换掉执行器（不真起 Claude）
-let runner = runHeadlessTurn;
-export function _setTestRunner(fn) { runner = fn || runHeadlessTurn; }
+export { _setTestRunner } from './chat-engine.mjs';
+const GRANT_LABEL = { 'chat.agy': 'Antigravity' };
 const MAX_UPLOAD = 50 * 1024 * 1024;
 const SANDBOX_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
 
@@ -59,28 +63,60 @@ export function normAccount(ref) {
   return accountId(getUser(r));
 }
 
-// schema 里所有授权字段（type:'user' + grant:'chat'，或 array 且 items 是这样的）
-export function grantFields(schema) {
+// schema 里某一种授权的所有字段（type:'user' + grant，或 array 且 items 是这样的）。grant：'chat'（Claude）| 'chat.agy'（Antigravity）
+export function grantFields(schema, grant = 'chat') {
   const out = [];
   for (const [k, s] of Object.entries(schema || {})) {
-    if (s.type === 'user' && s.grant === 'chat') out.push({ key: k, spec: s, multi: false });
-    else if (s.type === 'array' && s.items && s.items.type === 'user' && s.items.grant === 'chat') out.push({ key: k, spec: s.items, multi: true });
+    if (s.type === 'user' && s.grant === grant) out.push({ key: k, spec: s, multi: false });
+    else if (s.type === 'array' && s.items && s.items.type === 'user' && s.items.grant === grant) out.push({ key: k, spec: s.items, multi: true });
   }
   return out;
 }
 
 // 某份配置里授权了哪些账号（规范化后的 id）。
-export function grantedIn(schema, config) {
+export function grantedIn(schema, config, grant = 'chat') {
   const set = new Set();
-  for (const f of grantFields(schema)) {
+  for (const f of grantFields(schema, grant)) {
     const v = config ? config[f.key] : undefined;
     for (const ref of f.multi ? (Array.isArray(v) ? v : []) : [v]) { const a = normAccount(ref); if (a) set.add(a); }
   }
   return set;
 }
 
-// 这个账号要不要二次确认（主机本人 / pro 档：有命令行，权限大）
-export function grantNeedsConfirm(acct) {
+// Antigravity 的授权跟着管理员的确认走，不只看字段里眼下的值：插件更新能把一个旧字段改成授权字段，删掉的账号能被同名重建，
+// 这两种情况值都还在，却没有人确认过。确认过的账号 id 与配置同一次落盘，任何一次保存只留下还选着的，只有带 confirmGrant 的保存才会加。
+const CONFIRMED = 'chat.agy';
+kernel.onSaveConfig(({ schema, config, stored, options }) => {
+  const had = new Set(stored.confirmed?.[CONFIRMED] || []);
+  const now = [...grantedIn(schema, config, CONFIRMED)].filter((a) => options.confirmGrant === true || had.has(a));
+  return now.length || stored.confirmed ? { confirmed: { ...stored.confirmed, [CONFIRMED]: now } } : {};
+});
+const confirmedFor = (pluginId) => new Set(kernel.readState().plugins[pluginId]?.confirmed?.[CONFIRMED] || []);
+
+// 插件此刻真正有授权的账号（id）。
+export function authorizedFor(pluginId, config, grant = 'chat') {
+  const chosen = grantedIn(kernel.schemaOf(pluginId), config, grant);
+  if (grant !== CONFIRMED) return chosen;
+  const ok = confirmedFor(pluginId);
+  return new Set([...chosen].filter((a) => ok.has(a)));
+}
+
+// 给设置页看的配置：没确认过的 Antigravity 账号不显示成已选，管理员重新选一次就会走到确认。
+export function confirmedConfig(pluginId, config) {
+  const fields = grantFields(kernel.schemaOf(pluginId), CONFIRMED);
+  if (!fields.length || !config) return config;
+  const ok = confirmedFor(pluginId);
+  const out = { ...config };
+  for (const f of fields) {
+    if (f.multi) { if (Array.isArray(out[f.key])) out[f.key] = out[f.key].filter((ref) => ok.has(normAccount(ref))); }
+    else if (out[f.key] && !ok.has(normAccount(out[f.key]))) delete out[f.key];
+  }
+  return out;
+}
+
+// 这个账号要不要二次确认（主机本人 / pro 档：有命令行，权限大；Antigravity 的授权每个账号都要确认）
+export function grantNeedsConfirm(acct, grant = 'chat') {
+  if (grant !== 'chat') return true;
   if (acct === HOST_ACCOUNT) return true;
   const u = getUser(acct);
   return !!u && u.tier !== 'user';
@@ -92,14 +128,23 @@ export function accountLabel(acct) {
   return u ? u.name : acct;
 }
 
-// 插件此刻能不能以这个账号做事：返回身份；不行抛人话错误。
-export function identityFor(pluginId, as) {
+// 插件此刻能不能以这个账号做事：返回身份；不行抛人话错误。grant 给数组 = 有其中任一种授权就行。
+export function identityFor(pluginId, as, grant = 'chat') {
   const acct = normAccount(as);
   if (!acct) throw new Error(`没有账号「${as}」`);
   const schema = kernel.schemaOf(pluginId);
   const config = kernel.configOf(pluginId);
-  if (!grantedIn(schema, config).has(acct)) {
-    throw new Error(`账号「${accountLabel(acct)}」没有授权给插件「${pluginId}」——在设置 › 扩展 › 功能扩展 › 插件详情里选它`);
+  const wanted = [grant].flat();
+  if (!wanted.some((g) => authorizedFor(pluginId, config, g).has(acct))) {
+    if (wanted.includes(CONFIRMED) && grantedIn(schema, config, CONFIRMED).has(acct)) {
+      throw new Error(`账号「${accountLabel(acct)}」没有授权给插件「${pluginId}」使用 Antigravity：插件更新了授权字段，或账号重建过，原来的选择不再有效——在设置 › 管理插件 › 插件详情里重新选择并确认`);
+    }
+    if (GRANT_LABEL[wanted[0]]) {
+      throw new Error(grantFields(schema, wanted[0]).length
+        ? `账号「${accountLabel(acct)}」没有授权给插件「${pluginId}」使用 ${GRANT_LABEL[wanted[0]]}——在设置 › 管理插件 › 插件详情里选它（grant:'${wanted[0]}' 的字段；Claude 的授权不包含它）`
+        : `插件「${pluginId}」没有授权使用 ${GRANT_LABEL[wanted[0]]}：配置里要有一个 { type:'user', grant:'${wanted[0]}' } 字段，再由管理员在插件详情里选账号`);
+    }
+    throw new Error(`账号「${accountLabel(acct)}」没有授权给插件「${pluginId}」——在设置 › 管理插件 › 插件详情里选它`);
   }
   if (acct === HOST_ACCOUNT) return { kind: 'admin', user: null };
   const u = getUser(acct);
@@ -138,13 +183,13 @@ function normReadDirs(list) {
   return out;
 }
 
-export function resolveAs(ctx, as) {
+export function resolveAs(ctx, as, grant = 'chat') {
   if (as && typeof as === 'object') {
     if (as.kind === 'sandbox' && typeof as.name === 'string') return sandboxRef(ctx, as.name, as.options || {});
     if (typeof as.sandbox === 'string') return sandboxRef(ctx, as.sandbox, as);
     throw new Error('as 要么是授权的账号名，要么是 ctx.sandbox(名字) 的返回值');
   }
-  const identity = identityFor(ctx.id, as);
+  const identity = identityFor(ctx.id, as, grant);
   const acct = normAccount(as);
   // proxied：插件代他跑的，只能花服主的账号，不能动成员自己登录的（member-accounts/claude.mjs）
   return { kind: 'account', key: acct, name: acct, lane: acct, identity, uctx: { ...contextFor(identity), proxied: true }, label: accountLabel(acct), web: true };
@@ -238,8 +283,13 @@ export function makeChatService(ctx) {
   const mapFile = () => path.join(ctx.dataDir, 'chat-sessions.json');
   const readMap = () => readJson(mapFile(), {}) || {};
   const writeMap = (m) => { try { mkdirSync(ctx.dataDir, { recursive: true }); writeJson(mapFile(), m, 1); } catch (e) { ctx.warn('会话映射写不进去：', e?.message || e); } };
-  const mkey = (key, session) => key + '\u0000' + session;
+  // Claude 的键不带前缀（老记录照用）；别家放在最前面——账号 id 不会以 @ 加 agent 名开头，session 里塞分隔符也拼不出来
+  const mkey = (key, session, engine) => (engine && engine.id !== 'claude' ? '@' + engine.id + '\u0000' : '') + key + '\u0000' + session;
   const sessionKey = (s) => String(s ?? '').slice(0, 200) || 'default';
+  const resolveFor = (engine, as) => {
+    if (as && typeof as === 'object' && !engine.sandbox) throw new Error(`${engine.label} 不能在插件沙箱里跑，as 要写已授权的账号名`);
+    return resolveAs(ctx, as, engine.grant);
+  };
 
   // 用过 ctx.chat 的插件，详情页自动多一块「用量」（核心记账，插件不用配合）
   const markUsed = () => { if (!used) { used = true; setUsageProvider(ctx.id, () => usage.view()); } };
@@ -274,7 +324,8 @@ export function makeChatService(ctx) {
 
   function run(opts = {}) {
     if (disposed || !ctx.alive) throw new Error('插件已停用');
-    const who = resolveAs(ctx, opts.as);   // 没授权 / 沙箱名不对当场抛
+    const engine = engineOf(opts.agent);   // 不认识的 agent 当场抛，不当成 Claude
+    const who = resolveFor(engine, opts.as);   // 没授权 / 沙箱名不对当场抛
     const session = sessionKey(opts.session);
     const message = String(opts.message ?? '');
     const attachments = Array.isArray(opts.attachments) ? opts.attachments.filter((p) => typeof p === 'string' && p) : [];
@@ -288,6 +339,9 @@ export function makeChatService(ctx) {
     if (opts.clean != null && opts.clean !== false && opts.clean !== true && (typeof opts.clean !== 'object' || Array.isArray(opts.clean))) throw new Error('clean 只能是 true 或 { tools: [内置工具名] }');
     const clean = opts.clean ? { tools: cleanTools(opts.clean === true ? [] : opts.clean.tools) } : null;
     const fresh = opts.fresh === true;
+    if (opts.background != null && typeof opts.background !== 'boolean') throw new Error('background 只能是 true 或 false');
+    const background = opts.background === true;
+    engine.check?.({ ...opts, tools, clean });
     markUsed();
 
     const events = channel();
@@ -295,6 +349,8 @@ export function makeChatService(ctx) {
     let settle;
     const result = new Promise((r) => { settle = r; });
     let sid = null;
+    let resumed = false;   // 这一轮续的是已有会话
+    let bgAllowed = true;   // 用户允许后台会话吗：排队可能很久，开跑那一刻才问
     const turn = {
       id: crypto.randomBytes(6).toString('hex'),
       events,
@@ -302,7 +358,7 @@ export function makeChatService(ctx) {
       stop() { try { ac.abort(); } catch {} },
     };
     live.add(turn);
-    const key = mkey(who.key, session);
+    const key = mkey(who.key, session, engine);
     const startedAt = Date.now();
     const finish = (code, out = {}) => {
       const r = {
@@ -311,6 +367,7 @@ export function makeChatService(ctx) {
         sessionId: out.sessionId || null,
         usage: { costUsd: round4(out.costUsd || 0), durationMs: Date.now() - startedAt },
         isError: code !== 'ok',
+        ...(background ? { background: !!out.sessionId && !resumed && bgAllowed, ...(resumed ? { note: BACKGROUND_IGNORED } : bgAllowed || !out.sessionId ? {} : { note: BACKGROUND_OFF }) } : {}),
       };
       events.push({ type: 'done', ...r }); events.close(); live.delete(turn); settle(r);
       try { ctx.status?.refresh?.(); } catch {}   // 详情页的「用量」跟着刷新
@@ -331,6 +388,9 @@ export function makeChatService(ctx) {
       try {
         if (ac.signal.aborted) return cancelled();
         if (disposed) return finish('disabled', { text: '插件已停用' });
+        // 这个身份用不了这家 agent：先于记账判断，没跑的一轮不算额度
+        const refused = engine.refusal(who.uctx);
+        if (refused) return finish('forbidden', { text: [refused.title, refused.message].filter(Boolean).join('：') });
         // 插件自己的用量上限（沙箱和账号都算）
         const over = overBudget();
         if (over) return finish('budget', { text: over });
@@ -356,7 +416,7 @@ export function makeChatService(ctx) {
           owner: ctx.id,
           tools: tools.map((t) => ({ ...t, handler: (args) => t.handler(args, turnInfo) })),
         } : null;
-        const attempt = (resume) => runner(who.uctx, {
+        const attempt = (resume) => engine.run(who.uctx, {
           prompt: message,
           attachments,
           resume,
@@ -367,11 +427,13 @@ export function makeChatService(ctx) {
           runTools,
           ...(clean ? { clean } : {}),
           disallowedTools: who.web ? [] : ['WebSearch', 'WebFetch'],
+          ...(background && bgAllowed && !resume ? { background: true } : {}),
           turn: { kind: 'plugin', plugin: ctx.id },
           source: 'plugin:' + ctx.id,
           label: 'plugin:' + ctx.id,
+          ...(engine.id === 'claude' ? {} : { title: label }),   // 别家把来源名记在自己的会话侧车里；Claude 的记在 markPluginSession
           signal: ac.signal,
-          onInit: (s) => { sid = s; markPluginSession(s, { plugin: ctx.id, label }); events.push({ type: 'start', sessionId: s }); },
+          onInit: (s) => { sid = s; if (engine.id === 'claude') markPluginSession(s, { plugin: ctx.id, label }); events.push({ type: 'start', sessionId: s }); },
           onEvent: (ev) => events.push(ev),
         });
         const unhold = holdKeepAwake();
@@ -379,13 +441,16 @@ export function makeChatService(ctx) {
         let lost = false;
         try {
           const prev = fresh ? null : readMap()[key];
-          out = await attempt(prev && prev.sid ? prev.sid : null);
+          resumed = !!(prev && prev.sid);
+          bgAllowed = backgroundOn(who.uctx);
+          out = await attempt(resumed ? prev.sid : null);
           // 记着的会话被删了（换机器、清了历史）：忘掉它，开新对话重来一次
           // 新 CLI 带原因（resume_target_not_found）；旧 CLI 只有那句英文原话
           const missing = (r) => !!r.isError && (r.startupReason === 'resume_target_not_found' || /no conversation found/i.test(r.text || ''));
           if (prev && prev.sid && missing(out) && !ac.signal.aborted) {
             ctx.warn(`会话 ${prev.sid} 找不到了，开新对话重试`);
             const m = readMap(); delete m[key]; writeMap(m);
+            resumed = false;
             out = await attempt(null);
             lost = missing(out);
           }
@@ -407,7 +472,8 @@ export function makeChatService(ctx) {
   }
 
   // 这段会话的转录（最近 limit 条）：user { role, text, ts, attachments? } / assistant { role, text, ts, tools? }
-  async function history(as, session, { limit = 50 } = {}) {
+  async function history(as, session, { limit = 50, agent } = {}) {
+    if (engineOf(agent).id !== 'claude') throw new Error('ctx.chat.history 暂不支持 ' + engineOf(agent).label + '，要留对话记录请自己存 turn.result');
     const who = resolveAs(ctx, as);
     const rec = readMap()[mkey(who.key, sessionKey(session))];
     if (!rec || !rec.sid) return [];
@@ -427,9 +493,24 @@ export function makeChatService(ctx) {
     });
   }
 
+  // 归档 / 恢复本插件自己开的会话：给 session 键；fresh、被取消、出错的轮不记键，给 { sessionId }（结果里的那个），归属按会话自己记着的来源认。
+  // 返回是否成了：不是本插件的、会话没了、Antigravity 会话正在运行 → false
+  async function archive(as, session, { agent, archived = true } = {}) {
+    const engine = engineOf(agent);
+    const who = resolveFor(engine, as);
+    if (who.kind === 'sandbox') throw new Error('沙箱里的会话不进任何账号的会话列表，不用归档');
+    let target;
+    if (session && typeof session === 'object') {
+      if (typeof session.sessionId !== 'string' || !session.sessionId) throw new Error('ctx.chat.archive 要 session 键，或 { sessionId }');
+      target = engine.opened(who.uctx, session.sessionId, ctx.id) ? session.sessionId : '';
+    } else target = readMap()[mkey(who.key, sessionKey(session), engine)]?.sid;
+    return target ? !!(await engine.archive(who.uctx, target, archived !== false)) : false;
+  }
+
   return {
     run,
     history,
+    archive,
     configure({ maxParallel: n, daily: d } = {}) {
       if (n != null) maxParallel = Math.max(1, Math.min(4, Math.floor(Number(n)) || 2));
       if (d && typeof d === 'object') {
@@ -438,11 +519,15 @@ export function makeChatService(ctx) {
       return { maxParallel, daily: { ...daily } };
     },
     usage: () => usage.view(),
-    reset(as, session) {
-      const who = resolveAs(ctx, as);
-      const m = readMap(); const k = mkey(who.key, sessionKey(session)); const had = !!m[k]; delete m[k]; writeMap(m); return had;
+    reset(as, session, { agent } = {}) {
+      const engine = engineOf(agent);
+      const who = resolveFor(engine, as);
+      const m = readMap(); const k = mkey(who.key, sessionKey(session), engine); const had = !!m[k]; delete m[k]; writeMap(m); return had;
     },
-    sessionOf(as, session) { return readMap()[mkey(resolveAs(ctx, as).key, sessionKey(session))]?.sid || null; },
+    sessionOf(as, session, { agent } = {}) {
+      const engine = engineOf(agent);
+      return readMap()[mkey(resolveFor(engine, as).key, sessionKey(session), engine)]?.sid || null;
+    },
     get running() { return live.size; },
   };
 }
@@ -461,7 +546,8 @@ function within(root, rel, { write = false } = {}) {
 export function makeFilesService(ctx) {
   const v3 = (ctx.meta.pluginApi || 2) >= 3;
   const putSync = (as, data, name = 'file') => {
-    const who = resolveAs(ctx, as);
+    // 只授权了 Antigravity 的插件也得能备附件；读写工作区仍要 chat 授权
+    const who = resolveAs(ctx, as, ['chat', 'chat.agy']);
     const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
     if (buf.length > MAX_UPLOAD) throw new Error(`文件太大（上限 ${MAX_UPLOAD / 1024 / 1024}MB）`);
     const dir = who.uctx.uploads;

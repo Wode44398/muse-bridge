@@ -42,7 +42,7 @@ export function serverUpdateView(st, live = updateInfo.serverRestart) {
   if (st.form === 'script') {
     const u = st.script || {};
     if (u.running) return { sub: t('正在更新：拉取代码、安装依赖、重新构建前端…'), action: null, label: '', tone: '', how: '' };
-    if (u.exitCode != null && u.exitCode !== 0) return { sub: t('上次更新失败（退出码 {code}），请在「服务器管理 › 运行与网络」中查看最近日志。', { code: u.exitCode }), action: 'script', label: t('检查并更新'), tone: 'warn', how: '' };
+    if (u.exitCode != null && u.exitCode !== 0) return { sub: t('上次更新失败（退出码 {code}），请在「设置 › 服务器 › 运行状况」中查看最近日志。', { code: u.exitCode }), action: 'script', label: t('检查并更新'), tone: 'warn', how: '' };
     if (u.result === 'updated') return { sub: t('新代码已就绪'), action: null, label: '', tone: '', how: '' };
     if (u.result === 'unchanged') return { sub: t('已是最新版本'), action: 'script', label: t('检查并更新'), tone: '', how: '' };
     return { sub: cur ? 'v' + cur : '', action: 'script', label: t('检查并更新'), tone: '', how: '' };

@@ -51,8 +51,14 @@ export const sa = $state({
   direct: false,         // 从设置「服务器」分组的某一行直接打开到某一页：手机上直接是那一页，返回即关控制台
 });
 
-// 设置「服务器」分组（公网访问 / 成员与额度里的几行）直接打开控制台的某一页；page 留空 = 从头进（「服务器管理」那一行，手机上是根列表）
-export function openServerAdmin(page, section = '') {
+// 新版设置里没有单独的服务端控制台，各页都在「服务器」一组里：登记的换算口回真就是已经带过去了（settings/host.svelte.js）
+let route = null;
+export function setAdminRoute(fn) { route = fn; return () => { if (route === fn) route = null; }; }
+/** 打开服务器管理的某一页：用着新版设置的去对应的设置页，用着旧版的叠上控制台 */
+export function openServerAdmin(page, section = '') { if (!route?.(page, section)) showServerAdmin(page, section); }
+
+// 直接打开控制台的某一页；page 留空 = 从头进（「服务器管理」那一行，手机上是根列表）
+export function showServerAdmin(page, section = '') {
   sa.page = page || 'overview';
   sa.section = section;
   sa.direct = !!page;

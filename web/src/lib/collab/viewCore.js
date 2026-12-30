@@ -91,6 +91,11 @@ function wsInfoMap(v) {
   return out;
 }
 
+function goalSummary(goal) {
+  const line = String(goal || '').replace(/\s+/g, ' ').trim();
+  return line.length > 200 ? line.slice(0, 199).replace(/[\uD800-\uDBFF]$/, '') + '…' : line;
+}
+
 // 别家被转来消息开的会话，标题没有时服务端回落到 userText——是「转发前缀 + 信封」的半截原文，这里剥成正文开头
 function plainTitle(title, userText, words) {
   const raw = String(title || '');
@@ -140,7 +145,7 @@ function applyRun(r, run, was, { now, words }) {
     // 不把服务端给审批卡用的原句（Claude wants to use … / Claude proposed a plan / 计划待批准）接在标签后面
     const byTool = !obj && raw === 'permission' && !!tool;
     const text = obj || (raw === 'plan' ? words.plan() : byTool ? toolLabel(tool) : words.tr(String(run.need.text || '')));
-    r.need = { kind: NEED_KIND[raw] || 'question', text, mono: !!obj || byTool, raw, tool };
+    r.need = { kind: NEED_KIND[raw] || 'question', text, mono: !!obj || byTool, raw, tool, ...(run.need.id ? { id: String(run.need.id) } : {}), ...(run.need.userOnly ? { userOnly: true } : {}) };
     r.t0 = num(run.need.at) || enteredAt(was, 'need', r._turn, now, started);
   } else if (run.state === 'background') {
     r.st = 'bg';
@@ -275,10 +280,11 @@ export function deriveView(input = {}, prev = null) {
     const pSid = vacant ? `planner:${g.id}` : keyOf(p.ref);
     const prevG = prev && prev.groups ? prev.groups[g.id] : null;
     const G = {
-      id: g.id, ws, goal: String(g.goal || ''), planner: pSid, members: [], open: foldG[g.id] !== false, vacant,
+      id: g.id, ws, goal: goalSummary(g.goal), planner: pSid, members: [], open: foldG[g.id] !== false, vacant,
       kind: g.kind || 'goal', strict: !!g.strict, createdAt: num(g.createdAt),
       progress: { done: num(counts.reported), total: num(counts.sent) },
       ...(g.paused === true ? { paused: true, pausedAt: num(g.pausedAt) } : {}),
+      ...(g.quiet === true ? { quiet: true } : {}),   // 规划者是后台会话
       _unread: [],
       _gone: [],   // 会话已经没了、不画那一行的直属成员：各自在环上那一段的状态（segsOf 用，环的段数才和「已回报 / 派出」对得上）
     };

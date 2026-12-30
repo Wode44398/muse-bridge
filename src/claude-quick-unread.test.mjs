@@ -8,6 +8,8 @@ import { noteQuickDone, noteQuickOrphans, noteQuickOutcome, readQuick } from './
 import { quickProject } from './claude-quick.mjs';
 import { markCollabSeen } from './collab/service.mjs';
 import { busTap } from './runtime/bus.mjs';
+import { setClaudeSettings } from './runtime/claude-settings.mjs';
+import { clearBackgroundSession, markBackgroundSession } from './runtime/gen.mjs';
 import { setNoticeSuppressor } from './runtime/notices.mjs';
 import { _resetActivityCache, forgetActivity, getActivity } from './runtime/session-activity.mjs';
 
@@ -48,6 +50,16 @@ test('人按的停止、胶囊、插件页面正开着的算看过；没有结�
   t.after(() => setNoticeSuppressor(null));
   assert.equal(noteQuickOutcome(ctx, gen(A)), 0);
   assert.deepEqual(unread(ctx), []);
+});
+
+test('后台会话不记未读；用户关闭了后台会话时照常记', (t) => {
+  const ctx = setup(t);
+  markBackgroundSession(A);
+  t.after(() => clearBackgroundSession(A));
+  assert.equal(noteQuickOutcome(ctx, gen(A)), null);
+  setClaudeSettings(ctx, { backgroundSessions: false });
+  assert.ok(noteQuickOutcome(ctx, gen(A)) > 0);
+  assert.deepEqual(unread(ctx), [A]);
 });
 
 test('项目里的会话不管；删会话一并清', (t) => {

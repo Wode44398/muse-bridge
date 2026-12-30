@@ -36,6 +36,8 @@
   import AgySendCluster from './AgySendCluster.svelte';
   import { agyContextPct, gaugeQuota, quotaGroupOfModel } from '../../lib/agy/usage.js';
   import { refreshAgyQuota } from '../../lib/agy/store.svelte.js';
+  import { agyHostAdmin } from '../../lib/agy/settings.svelte.js';
+  import { agyPresets } from '../../lib/agy/promptPresets.svelte.js';
   import BrandLogo from '../modelhub/BrandLogo.svelte';
   import AgyGauge from './AgyGauge.svelte';
   import { drag, dragPayload, dragShown, dropZone } from '../../lib/dragdrop.svelte.js';
@@ -175,6 +177,9 @@
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
   });
+
+  // 打开面板时已有当前预设名；换会话、换项目时跟着重取
+  $effect(() => { if (ui.screen === 'agy' && agyHostAdmin()) agyPresets.loadPick(); });
   const gaugeTitle = $derived([
     t('运行模式：{mode}', { mode: modeShort.label }),
     ctxPct != null ? t('上下文 {pct}%', { pct: ctxPct }) : '',

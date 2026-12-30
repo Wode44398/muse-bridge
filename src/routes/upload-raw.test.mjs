@@ -67,6 +67,29 @@ test('原文件：200 带长度与 Accept-Ranges；Range 返回 206 与正确的
   await bad.arrayBuffer();
 }));
 
+test('带校验头：没下完的能凭 If-Range 接着下；文件换过就整份重发', () => withServer(async ({ uploads, base }) => {
+  const name = '1763000000000-clip.mp4';
+  fs.writeFileSync(path.join(uploads, name), '0123456789abcdefghij');
+  const full = await fetch(raw(base, name, '&dl=1'));
+  const etag = full.headers.get('etag');
+  assert.match(etag || '', /^"/, '续传只认强校验');
+  assert.ok(full.headers.get('last-modified'));
+  await full.arrayBuffer();
+
+  const rest = await fetch(raw(base, name, '&dl=1'), { headers: { Range: 'bytes=5-', 'If-Range': etag } });
+  assert.equal(rest.status, 206);
+  assert.equal(await rest.text(), '56789abcdefghij');
+
+  const same = await fetch(raw(base, name), { headers: { 'If-None-Match': etag } });
+  assert.equal(same.status, 304);
+  assert.match(same.headers.get('cache-control') || '', /immutable/);
+
+  fs.writeFileSync(path.join(uploads, name), 'ABCDEFGHIJ-换过的内容');
+  const fresh = await fetch(raw(base, name, '&dl=1'), { headers: { Range: 'bytes=5-', 'If-Range': etag } });
+  assert.equal(fresh.status, 200, '两份内容不能拼在一起');
+  assert.equal(await fresh.text(), 'ABCDEFGHIJ-换过的内容');
+}));
+
 test('dl=1：attachment，下载名去掉时间戳前缀（中文名按 RFC 5987 编码）', () => withServer(async ({ uploads, base }) => {
   fs.writeFileSync(path.join(uploads, '1763000000001-季度报告.pdf'), '%PDF-1.4 test');
   const r = await fetch(raw(base, '1763000000001-季度报告.pdf', '&dl=1'));

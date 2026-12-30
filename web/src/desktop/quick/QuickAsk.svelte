@@ -149,6 +149,7 @@
     if (e.key === 'Escape') { e.preventDefault(); if (typing) m.key(e); else desktop?.quick?.close?.(); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
+      if (e.repeat) return;   // 按住不放只算一下，不然确认那一步会被重复按键答应掉
       const it = listing ? m.cur : null;
       if (m.flow) { if (it) m.enter(false); return; }
       if (answers(it)) submit(); else m.enter(e.ctrlKey || e.metaKey);

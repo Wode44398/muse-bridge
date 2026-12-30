@@ -38,12 +38,12 @@ docker compose exec bridge node src/cli.mjs pair --origin=http://192.168.1.10:87
 
 | 段 | 变量 | 说明 |
 |---|---|---|
-| 0 给谁用 | `BRIDGE_AUDIENCE` | 留空（或 `self`）= 只给我自己（默认）：只有管理员与配对过的设备能登录，注册与邀请码关着。`shared` = 也给别人用：打开注册与邀请码，给家人朋友各开账号，各自的数据互相看不到，共用你配的 Anthropic API Key 与标为「与成员共享」的模型服务（订阅默认不给成员用；成员登录自己的账号要开成员沙箱，Docker 部署目前用不了；都见 `deploy-linux.md` 第 5 节）。只管默认值，之后以「服务器管理 › 用户」的「多用户模式」开关为准；留空时已有的老数据卷照旧按老规矩（第 6 节） |
-| 1 Claude 认证 | `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` | 二选一，也可以留空、登录后在「设置 › Claude › 订阅账号池」里加。订阅令牌在任意装了 Claude Code 的电脑上 `claude setup-token` 生成。使用者需自行遵守所用服务的条款 |
+| 0 给谁用 | `BRIDGE_AUDIENCE` | 留空（或 `self`）= 只给我自己（默认）：只有管理员与配对过的设备能登录，注册与邀请码关着。`shared` = 也给别人用：打开注册与邀请码，给家人朋友各开账号，各自的数据互相看不到，共用你配的 Anthropic API Key 与标为「与成员共享」的模型服务（订阅默认不给成员用；成员登录自己的账号要开成员沙箱，Docker 部署目前用不了；都见 `deploy-linux.md` 第 5 节）。只管默认值，之后以「设置 › 服务器 › 成员」的「轻量共享」开关为准；留空时已有的老数据卷照旧按老规矩（第 6 节） |
+| 1 Claude 认证 | `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` | 二选一，也可以留空、登录后在「设置 › Claude Code › 账号」里加。订阅令牌在任意装了 Claude Code 的电脑上 `claude setup-token` 生成。使用者需自行遵守所用服务的条款 |
 | 2 对外访问 | `BRIDGE_BIND` / `BRIDGE_PUBLISH_PORT` | 宿主机上监听的地址与端口，默认 `127.0.0.1:8787`。改成 `0.0.0.0` 同一个 Wi-Fi 的手机能直连（明文 http，只在自己的网络里用，记得看防火墙） |
 | | `BRIDGE_PUBLIC_ORIGIN` | 你的公网地址（如 `https://bridge.example.com`），分享链接与配对二维码用它 |
 | | `TUNNEL_TOKEN` | Cloudflare 隧道侧车容器用（第 4 节） |
-| 3–4 可选功能 | dimensio 厂商 key、Vertex | 留空就是不开；Vertex 凭据也可以登录后在「设置 › Media Studio › Google 云凭据」里上传，不用改这里 |
+| 3–4 可选功能 | dimensio 厂商 key、Vertex | 留空就是不开；Vertex 凭据也可以登录后在「设置 › 模型中心 › Vertex AI」里上传，不用改这里 |
 | 5 Codex | `BRIDGE_CODEX_CLI_DOWNLOAD` / `BRIDGE_CODEX_CLI_SOURCES` | 留空 = Codex 运行组件第一次用到时自动下载（第 3 节）；`0` = 不下载；镜像站 URL 模板逗号分隔、排在官方源前面 |
 | 构建 | `WITH_OFFICE` | `1` = 装 LibreOffice，Office 文档能在线预览（镜像约大 600MB） |
 | | `WITH_CLAUDE_CLI` | 见第 3 节 |
@@ -54,7 +54,7 @@ docker compose exec bridge node src/cli.mjs pair --origin=http://192.168.1.10:87
 
 ## 3. Claude Code 运行组件
 
-镜像默认**不预装** Claude Code 运行组件（Anthropic 的专有二进制，约 250MB，公开发布的镜像不带它）。服务端第一次启动时从官方 npm 源下载到数据卷 `/data/.bin/claude-code`，按 SDK 自带的 sha256 校验，只下一次；官方源慢时自动换到 npmmirror，进度在「设置 › Claude」里看。
+镜像默认**不预装** Claude Code 运行组件（Anthropic 的专有二进制，约 250MB，公开发布的镜像不带它）。服务端第一次启动时从官方 npm 源下载到数据卷 `/data/.bin/claude-code`，按 SDK 自带的 sha256 校验，只下一次；官方源慢时自动换到 npmmirror，进度在「设置 › Claude Code」里看。
 
 - 服务器连不上 npm 源：`.env` 里设 `WITH_CLAUDE_CLI=1` 后 `docker compose up -d --build`，构建时就把它留在镜像里（自己构建、自己用）。
 - 关掉自动下载：`config.json` 里 `"claudeCliDownload": false`，再用 `"claudeCliPath"` 指向你放进卷里的二进制。
@@ -69,20 +69,20 @@ Codex 分页用的 Codex 运行组件（OpenAI 的独立 codex-app-server 发行
 
 三选一（同一条隧道别两边同时开）：
 
-- **「服务器管理 › 运行与网络 › 公网访问」（推荐）**：用令牌登录后打开（桌面客户端：设置 › 连接与更新 › 服务器管理；手机和浏览器：设置 › 服务器管理），选临时地址（trycloudflare，免注册，每次重启会换）、Cloudflare 命名隧道（地址固定；Public Hostname 的服务填 `http://localhost:8787`）或自己的域名。服务端在容器里自己托管 cloudflared。
+- **「设置 › 服务器 › 网络 › 公网访问」（推荐）**：用令牌登录后打开，选临时地址（trycloudflare，免注册，每次重启会换）、Cloudflare 命名隧道（地址固定；Public Hostname 的服务填 `http://localhost:8787`）或自己的域名。服务端在容器里自己托管 cloudflared。
 - **Cloudflare Tunnel 侧车容器**：Cloudflare 控制台 Zero Trust → Networks → Tunnels 新建隧道，Public Hostname 的服务填 `http://bridge:8787`；`.env` 里填 `TUNNEL_TOKEN` 与 `BRIDGE_PUBLIC_ORIGIN`，然后 `docker compose --profile tunnel up -d`。
 - **自己的反向代理**（Caddy / Nginx）转发到 `127.0.0.1:8787`：保留原始 `Host` 头、写上访客来源头（`X-Forwarded-For`、`X-Forwarded-Proto`，漏写会让外部访问被当成本机访问）、支持长连接（对话是 SSE 流；Nginx 要 `proxy_buffering off;`）。Nginx 与 Caddy 的完整写法见 README「从外网访问」。
 
 ## 5. 给朋友开账号
 
-先把「给谁用」切到「也给别人用」（新卷：`.env` 里 `BRIDGE_AUDIENCE=shared` 后 `docker compose up -d`；已有的卷：在「服务器管理 › 用户」打开「多用户模式」），然后：
+先把「给谁用」切到「也给别人用」（新卷：`.env` 里 `BRIDGE_AUDIENCE=shared` 后 `docker compose up -d`；已有的卷：在「设置 › 服务器 › 成员」打开「轻量共享」），然后：
 
 ```bash
 docker compose exec bridge node src/cli.mjs invite      # 一次性普通档邀请码（默认 7 天有效），对方在登录页选「注册」填它
 docker compose exec bridge node src/cli.mjs users       # 已有账号与未用的邀请码
 ```
 
-也可以在「服务器管理 › 用户」发邀请码、直接建号、按人定额度。邀请与账号管理的命令只能在服务器本机执行。
+也可以在「设置 › 服务器 › 成员」发邀请码、直接建号、按人定额度。邀请与账号管理的命令只能在服务器本机执行。
 
 普通档没有命令行，只能在自己的目录里读写。「完全信任」档有命令行、终端和浏览器，等同管理员——能读到服务器上所有人的对话、文件和全部凭据，只发给你完全信任的人：`… invite full --ack`（`--ack` 表示你知道这一点）。
 

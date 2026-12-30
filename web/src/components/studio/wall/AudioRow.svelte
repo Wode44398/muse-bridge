@@ -5,6 +5,7 @@
   import { onMount, onDestroy, untrack } from 'svelte';
   import { t } from '../../../lib/i18n.js';
   import { studio, modelLabelOf, jobElapsed, cancelJob, retryJob, resumeJob, dismissJob } from '../../../modules/studio/media.svelte.js';
+  import { isWaiting, queueText } from '../../../modules/studio/jobs.js';
   import { assetDrag } from '../../../modules/studio/assetDrag.js';
   import { icon } from '../../../modules/studio/icons.js';
   import Mark from '../ui/Mark.svelte';
@@ -42,6 +43,8 @@
   // —— 阶段 ——
   let revealDone = $state(false);
   const phase = $derived(!take ? (job?.state === 'error' ? 'err' : 'run') : startedDev && job && !revealDone ? 'reveal' : 'done');
+  // 还在等并发名额：标不转、波不走，计时的位置写排到哪了
+  const waiting = $derived(phase === 'run' && isWaiting(job));
   let beat = $state(0);
   $effect(() => {
     if (phase !== 'reveal') return;
@@ -94,8 +97,8 @@
     ctx.strokeStyle = col; ctx.globalAlpha = 0.85; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke(); ctx.globalAlpha = 1;
     if (!still) kick();
   }
-  function kick() { if (!raf && alive && visible && !paused && !document.hidden && phase === 'run') raf = requestAnimationFrame(drawRun); }
-  $effect(() => { phase; paused; cv; untrack(() => { if (phase === 'run') kick(); }); });
+  function kick() { if (!raf && alive && visible && !paused && !document.hidden && phase === 'run' && !waiting) raf = requestAnimationFrame(drawRun); }
+  $effect(() => { phase; waiting; paused; cv; untrack(() => { if (phase === 'run') kick(); }); });
 
   // —— 闪一下（素材架点了这一件 / 打开它）——
   $effect(() => {
@@ -177,7 +180,7 @@
     disabled={phase === 'run' || phase === 'err' || phase === 'reveal'}
     aria-label={player.failed && mine ? t('重新加载') : mine && player.playing ? t('暂停') : t('播放')}
     onclick={() => ctl.toggle(take)}>
-    {#if phase !== 'done'}<Mark state={phase === 'run' ? 'work' : 'idle'} {beat} size={24} />
+    {#if phase !== 'done'}<Mark state={phase === 'run' && !waiting ? 'work' : 'idle'} {beat} size={24} />
     {:else}{@html icon(player.failed && mine ? 'reload' : mine && player.playing ? 'pause' : 'play')}{/if}
   </button>
   <div class="sw-amain">
@@ -214,7 +217,7 @@
       {#if take && !(compact && page === 'voice' && takes.length > 1)}<span class="sw-am">{modelLabelOf(take)}</span>{/if}
       <span class="sw-sp"></span>
       {#if phase === 'run' && job}
-        <span class="mono sw-at">{jobElapsed(job)}</span>
+        {#if waiting}<span class="sw-aq" role="status">{queueText(job, studio.jobs)}</span>{:else}<span class="mono sw-at">{jobElapsed(job)}</span>{/if}
         {#if !job.uncancelable}<button class="sw-x" type="button" data-nodrag aria-label={t('取消')} title={t('取消')} onclick={() => cancelJob(job.id)}>{@html icon('close')}</button>{/if}
       {:else if take}
         {#if player.failed && mine}

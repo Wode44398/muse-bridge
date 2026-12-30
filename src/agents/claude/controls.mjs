@@ -13,12 +13,13 @@ import { splitAttachments, toClientAtt } from '../../runtime/client-atts.mjs';
 import { recordChatPrefs } from '../../runtime/chat-prefs.mjs';
 import { isCustomModelId } from '../../runtime/claude-providers.mjs';
 import { stricterMode } from '../../runtime/permissions.mjs';
+import { expandAttachments } from '../../runtime/claude-prompt.mjs';
 import { closeTurn, emitDone, retireTurn, newGen, setTurnOrigin, announceStart } from './turn-ledger.mjs';
 import { composeTurnPrompt } from './turn-input.mjs';
 import { pluginTap } from './emit.mjs';
 import { liveBgTasks, releaseHold, noteUserStop } from './bg-hold.mjs';
 import { notePermMode } from './permission.mjs';
-import { retuneRun } from './retune.mjs';
+import { retuneRun, retuneCompact } from './retune.mjs';
 
 // 单条停止后台任务（工作台任务面板的 ⏹）：控制请求 stop_task 走同一条活着的控制通道，
 // 所以必须挂在这一轮的 gen 上（悬停期间通道正是活的，这也是能停的前提）。
@@ -83,6 +84,7 @@ function hardStop(run) {
     genEmit(run.gen, { type: 'interrupted', sessionId: run.gen.sessionId || null });
     pluginTap(run, { type: 'interrupted', sessionId: run.gen.sessionId || null });
     run.gen.stopping = run.procExited;
+    if (!run.gen.hurry) run.finHurry = new Promise((r) => { run.gen.hurry = r; });   // 下一条已经在等：收尾不再等上下文用量（seedLanded）
     closeTurn(run);
   }
   if (run.heldResult || run.bgFinalized) { try { run.abort.abort(); } catch {} return true; }
@@ -190,6 +192,9 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
   // 档位以前一律沿用旧的，setModel 还会把档位重置成新模型的默认档——12-09 实例：一个常年挂着后台任务的会话，Fable·High 起的进程里
   // 切到 Opus 5.5，此后每条消息都接力进同一进程，API 请求一直是 Opus 的默认 medium（芯片只能点线标「实际 Medium」）。细节见 retune.mjs
   await retuneRun(run, nmodel, neff, 'handoff');
+  // 自动压缩点同理：12-27 实例，压缩点改回默认后，挂着后台任务的会话每条消息都接力进旧进程，一直按旧窗口反复压缩
+  await retuneCompact(run, 'handoff');
+  if (run.userStopped || run.abort.signal.aborted) return true;   // 等控制请求期间点了停止：这条不再送进去（界面已按中断收尾）
   // 后台子 agent 还在等的审批卡：重发进新一轮的缓冲、待回答点重新亮（retireTurn 刚把旧轮的清掉）
   if (run.permGate) run.permGate.rehome();
   // 权限模式：这一轮要的与进程眼下的不同（会话里切过 / 绕过权限待生效）→ 先切再推消息
@@ -203,14 +208,14 @@ async function handoff(run, { res: nres, message: nmsg, attachments: natts, pin:
 // CLI 做完手头这一步就读到，不打断、不另起一轮。界面上它是这一轮回答流里的一个插话气泡（steer 事件，
 // 进可重放缓冲，别的设备 attach 也看得见）；CLI 读到 / 这轮答完时发 steer_state。
 // 返回 uuid；返回 null = 现在插不进（这一轮已定局 / 进程在收尾 / 真人的消息撞上挂起），调用方按普通发送处理。
-function steer(run, { message: smsg, attachments: satts, origin: sorigin, client: sclient }) {
+function steer(run, { message: smsg, attachments: satts, pin: spin, origin: sorigin, client: sclient }) {
   const { ctx, turnInput } = run.plan;
   // 挂起过的轮：真人的消息交给接力（另起一轮、各有各的结局）；会话间消息没有接力可走，照插——CLI 闲着等后台时收到会当场开一段，
   // 正在续跑的那一段会在下一步读到，后台任务不受影响
   if (run.heldResult && sorigin) return null;
   if (run.doneEmitted || run.bgFinalized || run.turnClosed || run.userStopped || run.abort.signal.aborted) return null;
   const uuid = randomUUID();
-  const next = composeTurnPrompt(smsg, satts || []);
+  const next = composeTurnPrompt(spin ? spin.message : smsg, spin ? spin.attachments : (satts || []));   // spin = 附件已展开进正文的那份（steerPin）
   // 带 origin 的是真人在输入框里插的话；没有的是服务端替别人送进来的（会话间消息、子会话汇报、Auto-fix），标 synthetic
   if (!turnInput.push(next.prompt, next.imageBlocks, uuid, 'next', sorigin ? 'human' : 'synthetic')) return null;
   run.awaitingUser.add(uuid);
@@ -270,7 +275,10 @@ export function armGen(run, g) {
   g.hardStop = () => hardStop(run);
   g.handoff = (...a) => handoff(run, ...a);
   g.steer = (...a) => steer(run, ...a);
+  // 系统提示词预设开了「文本附件展开」：插话带的附件也要先读进来（steer 本身是同步的，调用方先等这一步）
+  g.steerPin = async (message, attachments) => (run.plan.applied?.attach && attachments?.length ? expandAttachments(run.plan.ctx.cwd, message || '', attachments) : null);
   g.unsteer = (...a) => unsteer(run, ...a);
   // 说完话、只在等后台任务（没有在作答，也没有插进去还没读的话）
   g.idleHold = () => !!run.heldResult && !run.heldBusy && !run.awaitingUser.size && !run.doneEmitted && !run.bgFinalized && !run.turnClosed;
+  g.markReady?.();
 }

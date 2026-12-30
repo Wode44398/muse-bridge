@@ -68,6 +68,14 @@ function agentFlags(identity) {
 // 只认 identify 的路由生效；直接拿 authOk / adminCredential 判身份的（控制台 /api/admin/* 等）不认它。
 export const INTERNAL_IDENTITY = Symbol('bridge.internalIdentity');
 
+// 进程内请求出自哪个会话：头 x-bridge-actor: <agent>:<会话 id>（agent-api/caller-origin.mjs actorHeaders 写）→ { agent, sid }，没写或写得不对回 null。
+// 只对进程内请求认：外面带同名头的照样不算
+const ACTOR_RE = /^([a-z][a-z0-9-]{1,15}):([A-Za-z0-9_-]{8,100})$/;
+export function requestActor(req) {
+  const m = req && req[INTERNAL_IDENTITY] ? ACTOR_RE.exec(String(req.headers?.['x-bridge-actor'] || '').trim()) : null;
+  return m ? { agent: m[1], sid: m[2] } : null;
+}
+
 // 服务端重放（排队消息、额度重置后自动续跑、会话间消息、PR 叫醒，见 runtime/claude-queue.mjs）靠记下的身份头重发
 // /api/chat。进程内身份没有身份头，就在重放头里记一个标记：值是 owner 键（'admin' / 'u:<账号 id>'），重放时现查账号
 // （停用了就不给身份）。这个标记只由 replayHeadersOf 从 Symbol 写入、绝不从网络请求头抄——客户端带同名头不起作用。

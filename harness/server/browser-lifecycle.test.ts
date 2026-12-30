@@ -11,10 +11,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import cp, { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
-import { CdpSession } from "./cdp.ts";
-import { findBrowser } from "./headless.ts";
+import { CdpSession, closeAllBrowserSessions } from "./cdp.ts";
+import { acquireHost } from "./cdp/pool.ts";
+import { findBrowser, screenshot } from "./headless.ts";
 
 const WIN = process.platform === "win32";
 const EDGE = [
@@ -102,4 +104,81 @@ test(
       else process.env.__COMPAT_LAYER = saved.compat;
     }
   },
+);
+
+// 换掉环境与跳过参数，强制 Edge 走「自我重启」：不能指望每台机器、每个版本都认得那个参数。
+async function relaunching(run: (dirs: string[], children: cp.ChildProcess[]) => Promise<void>): Promise<void> {
+  const saved = { spawn: cp.spawn, browser: process.env.HEADLESS_BROWSER };
+  const dirs: string[] = [];
+  const children: cp.ChildProcess[] = [];
+  cp.spawn = ((file: string, args: string[], o: cp.SpawnOptions) => {
+    if (file !== EDGE) return saved.spawn(file, args, o);
+    dirs.push(args.find((a) => a.startsWith("--user-data-dir="))!.slice("--user-data-dir=".length));
+    const env = { ...o.env, __COMPAT_LAYER: "DetectorsAppHealth" };
+    const child = saved.spawn(file, args.filter((a) => a !== "--edge-skip-compat-layer-relaunch"), { ...o, env });
+    children.push(child);
+    return child;
+  }) as typeof cp.spawn;
+  syncBuiltinESMExports();
+  process.env.HEADLESS_BROWSER = EDGE!;
+  try {
+    await run(dirs, children);
+  } finally {
+    cp.spawn = saved.spawn;
+    syncBuiltinESMExports();
+    if (saved.browser === undefined) delete process.env.HEADLESS_BROWSER;
+    else process.env.HEADLESS_BROWSER = saved.browser;
+    // 失败时也不留进程：只认这次的临时配置档
+    for (const p of dirs.flatMap(profileProcesses)) spawnSync("taskkill", ["/PID", String(p.pid), "/F"], { windowsHide: true });
+    for (const d of dirs) fs.rmSync(path.dirname(d), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+test(
+  "Edge 真的自我重启了：接管新进程，照样能用、关干净",
+  { skip: !WIN || !EDGE ? "需要 Windows + Edge" : false, timeout: 120_000 },
+  () =>
+    relaunching(async (dirs, children) => {
+      const s = new CdpSession();
+      try {
+        await s.launch("about:blank", { desktop: false });
+        await s.navigate("data:text/html,<title>relaunched</title><p>ok</p>");
+        assert.equal(await s.title(), "relaunched");
+        assert.equal(children[0].exitCode, 0, "启动器确实先退了，浏览器是另一个进程");
+        assert.deepEqual([s.alive, s.processAlive], [true, true]);
+      } finally {
+        await s.close();
+      }
+      assert.deepEqual(profileProcesses(dirs[0]), [], "关掉之后这个配置档的进程一个都不许剩");
+      assert.equal(fs.existsSync(path.dirname(dirs[0])), false, "临时目录应已删掉");
+    }),
+);
+
+test(
+  "一次性截图遇上 Edge 自我重启：等新进程把图写完，再收干净",
+  { skip: !WIN || !EDGE ? "需要 Windows + Edge" : false, timeout: 120_000 },
+  () =>
+    relaunching(async (dirs) => {
+      const shot = await screenshot("data:text/html,<body style='background:teal'>ok", { width: 320, height: 240, settleMs: 300 });
+      assert.equal(shot.png.subarray(1, 4).toString("latin1"), "PNG");
+      assert.equal(shot.png.subarray(-8, -4).toString("latin1"), "IEND", "图是写完整的");
+      assert.deepEqual(profileProcesses(dirs[0]), []);
+      assert.equal(fs.existsSync(path.dirname(dirs[0])), false, "临时目录应已删掉");
+    }),
+);
+
+test(
+  "共享宿主启动途中进程要退出、Edge 又已经自我重启：另起的那个浏览器也当场收掉",
+  { skip: !WIN || !EDGE ? "需要 Windows + Edge" : false, timeout: 120_000 },
+  () =>
+    relaunching(async (dirs, children) => {
+      const opening = acquireHost("").then(() => null, (e: Error) => e);
+      // 启动器一退就动手：这时真浏览器已经起来，会话还没接上它
+      while (!children[0]) await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => children[0].once("exit", r));
+      closeAllBrowserSessions({ exiting: true });
+      const left = profileProcesses(dirs[0]).map((p) => p.pid);
+      assert.match(String((await opening)?.message), /closed while it was starting/);
+      assert.deepEqual(left, [], "退出处理器跑完就一个都不许剩");
+    }),
 );

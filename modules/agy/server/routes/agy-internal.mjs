@@ -64,7 +64,7 @@ function checkCategoryAllowed(settings, category) {
     return '已在 Antigravity 设置中关闭「界面协同」工具';
   }
   if (category === 'phone') {
-    if (!pluginOn('phone-files')) return '尚未在扩展中心开启「手机文件」插件';
+    if (!pluginOn('phone-files')) return '「手机文件」插件未启用（设置 › 管理插件）';
     if (bt.phoneFiles === false) return '已在 Antigravity 设置中关闭「手机文件收发」工具';
   }
   return null;

@@ -33,9 +33,11 @@
 // 结构（12-06 拆分，纯搬动、行为不变）：本文件只做导出，实现都在同名目录 runtime/session-family/ 下——
 //   state.mjs   共享状态与落盘：常量、跨模块共用的表、收件箱 / 连续计数落盘与重启读回、父子表读写、重放身份、测试钩子
 //   links.mjs   父子链接与寻址：链接、名字、关系、agentOf、驱动、协作空间与工作目录、resolveTarget*
+//   gone.mjs    会话没了的收尾与移出会话树：inFamily / sessionGone / removeFromTree
 //   status.mjs  状态、标题与汇报：stateOf / titleOf / lastReport / reportOf / linkedSessions
 //   turn.mjs    轮边界：familyTurnStart / familyTurnEnded / familyAgentTurn* / turnEndedCore / closeCalls / familyAgentSettled
 //   wake.mjs    收件箱与唤醒：push / insertRunning / scheduleWake / wake / 在跑计数
+//   needs.mjs   子会话停在待批准 / 提问卡上时告诉派它的会话：watchTurn / reminderLive
 //   launch.mjs  在服务端开一轮：bodyFor / startTurn / launchTurn
 //   limits.mjs  上限与层数：limitsFor / depthOf / spawnLimit
 //   spawn.mjs   开会话：spawnChild* / spawnAway / openSessionFor / spawnFromAgent / claudeForForeign / openForeign
@@ -70,6 +72,7 @@ import './project-mode.mjs';
 export {
   FAMILY_REQ, FAMILY_MAX_MSG, _setReplayWakeDelay, ensureFamilyLoaded, _resetFamily, _reloadFamily, _inbox, _limits,
 } from './session-family/state.mjs';
+export { inFamily, sessionGone, removeFromTree } from './session-family/gone.mjs';
 export {
   familyLink, childrenOf, rootOfFamily, familySnapshot, familyMaps, addLink, removeLink, forgetSession, agentOf, _claudeOwnCached,
   isClaudeSession, _setDriverForTest, resolveTarget, reportModeOf, REPORT_PARAM_DESC,
@@ -83,6 +86,9 @@ export {
 export {
   wakeSoon, clearStreak, wakeDue, _setWakeTiming, _wakeTimerOf,
 } from './session-family/wake.mjs';
+export {
+  watchTurn, _setNeedTiming,
+} from './session-family/needs.mjs';
 export {
   _bodyFor,
 } from './session-family/launch.mjs';

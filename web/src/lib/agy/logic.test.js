@@ -13,6 +13,7 @@ import {
   wireModelOf,
   computeDiffLines,
   classifyToolKind,
+  clippedOutput,
   stripWorkspaceCdPrefix,
   createEmptyAssistantTurn,
   applyAgyStreamEvent,
@@ -1073,4 +1074,28 @@ test('agyTitleAllowed：agy 自己起的名只写到没改过名、不是被派�
   assert.equal(agyTitleAllowed(null, 'a-2', links), false, '还不在列表里，但父子关系里它是被派活开出来的');
   assert.equal(agyTitleAllowed({ title: '核对首页计数' }, 'a-2', links), false, '在跑表插的占位行不带 familyTitle');
   assert.equal(agyTitleAllowed(null, 'cx-1', links), true, '别家的子会话不算');
+});
+
+test('clippedOutput：省略处写明少了多少；没省略、已清空、不带位置的原样给', () => {
+  const output = 'head\n\n…\n\ntail';
+  assert.equal(clippedOutput({ output, clipped: { output: 1008, at: 4 } }), 'head\n\n…… 已省略中间 1000 个字符 ……\n\ntail');
+  assert.equal(clippedOutput({ output }), output, '输出里自带的省略号不是记号');
+  assert.equal(clippedOutput({ output, clipped: { args: true } }), output);
+  assert.equal(clippedOutput({ output: '', clipped: { output: 1008, at: 4 } }), '');
+  assert.equal(clippedOutput(null), '');
+});
+
+test('审批事件：userOnly 卡带上说明与插件名、普通卡不带；直接拒绝的把原因记到工具卡上', () => {
+  const turn = createEmptyAssistantTurn();
+  const base = { type: 'permission', sessionId: 's1', options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] };
+  applyAgyStreamEvent(turn, { ...base, requestId: '1', toolCall: { toolCallId: 'a', name: 'run_command' }, userOnly: true, note: '本人过目', by: 'guard' });
+  applyAgyStreamEvent(turn, { ...base, requestId: '2', toolCall: { toolCallId: 'b', name: 'run_command' } });
+  assert.deepEqual(turn.permissions.map((p) => [p.userOnly, p.note, p.by]), [[true, '本人过目', 'guard'], [false, '', '']]);
+
+  const t2 = createEmptyAssistantTurn();
+  applyAgyStreamEvent(t2, { type: 'tool', tool: { toolCallId: 'c', name: 'run_command', status: 'pending' } });
+  applyAgyStreamEvent(t2, { type: 'permission-resolved', requestId: '9', toolCallId: 'c', outcome: 'selected', optionId: 'deny', auto: true });
+  assert.equal(t2.toolsById.c.approvalState, null, '自动应答不挂标记');
+  applyAgyStreamEvent(t2, { type: 'permission-resolved', requestId: '9', toolCallId: 'c', outcome: 'selected', optionId: 'deny', auto: true, reason: '无法执行' });
+  assert.deepEqual([t2.toolsById.c.approvalState, t2.toolsById.c.approvalNote], ['denied', '无法执行']);
 });

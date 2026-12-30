@@ -752,7 +752,7 @@ scenario('启动参数：深度研究 + Ultracode + fast + 手机 App 发起 + �
   }, CONTROL);
   const call = h.chat(chatArgs(ctx, '研究一下这个', {
     research: true, ultracode: true, fast: true, effort: 'xhigh', fromPhone: true, narrow: true, originDevice: 'dev-1', source: 'capsule',
-    compactFrac: 0.5, chatPrefs: { model: MODEL, effort: 'xhigh', ultracode: true, fast: true, outputStyle: 'Explanatory' },
+    chatPrefs: { model: MODEL, effort: 'xhigh', ultracode: true, fast: true, outputStyle: 'Explanatory' },
     origin: { kind: 'phone', id: 'dev-1', model: 'Pixel' },
   }));
   await h.at(cli, 'user#2');

@@ -14,6 +14,7 @@
 import { collabPolicy, UNLIMITED } from './spaces.mjs';
 import { spawnTargets, labelOf } from './drivers.mjs';
 import { hintOf } from './strengths.mjs';
+import { needHow, needLine } from './need.mjs';
 import { CALL_TOOL } from './groups/board.mjs';
 import { groupOfSession, groupRaw } from './groups/derive.mjs';
 
@@ -62,7 +63,7 @@ const groupLines = (T) => [
   '- 工作组：这个文件夹里按目标分组。你在这里第一次派活（或者先用 collab.board_set 写下目标），就成了这件事的「规划者」：组员的汇报都回到你这里，别的组有事也找你。你要对「这件事做到哪了、谁在干什么」有数：派活前用 collab.board_set 写下目标和计划，定下来的事用它的 decide 记一笔；被汇报唤醒时会附上看板摘要（<group-board>）。',
   `- 分阶段推进时，换阶段就用 collab.board_set 的 phase 写一句当前阶段；同一份指令要发给本组全部组员，${T.send} 的 to 写 grp_…:members（只有规划者能发）。`,
   '- 要全组先停下用 collab.group_pause（停下每个人、扣住消息），恢复用 collab.group_resume；本来就开着的会话要归到这个组，用 collab.group_add。用户说「先停一下」而你手下有人在跑时，指的通常是全组。',
-  '- 看板上每个人的最近答复、在等什么是自动更新的，你只要写目标、计划和决定。组员答复了、后台任务还没完时，你会先收到阶段回报（status="background"），可以按内容往下推进，最终回报另外送到；停滞提醒（stalled）只表示后台一段时间没有新进展。都不要因此轮询或重复派活。确认该轮所有后台任务均不再需要后，规划者可用 collab.release_wait 结束等待，参数取阶段通知或 collab.board。',
+  '- 看板上每个人的最近答复、在等什么是自动更新的，你只要写目标、计划和决定。组员答复了、后台任务还没完时，你会先收到阶段回报（status="background"），可以按内容往下推进，最终回报另外送到；停滞提醒（stalled）只表示后台一段时间没有新进展。组员停在待批准或提问的卡片上时，你会收到 status="waiting" 的通知，看板也会写明在等什么。都不要因此轮询或重复派活。确认该轮所有后台任务均不再需要后，规划者可用 collab.release_wait 结束等待，参数取阶段通知或 collab.board。',
   '- 你是别人派出来的组员时：结论写在最后一条回复开头，正常结束这一轮就会自动交回，不用另发消息；对计划有意见用 collab.board_set 的 suggest 提，不要自己改计划。',
   `- 想知道这里还有哪些组在干什么用 collab.groups，看本组看板用 collab.board；找别的组就给它的规划者发消息（to 写 grp_…）。这几个都是 bridge 操作，经 ${T.call} 调。`,
 ];
@@ -238,6 +239,8 @@ export function resultText(kind, r, agent = 'claude') {
     const after = res.relation === 'child' ? '它这一轮结束时你会收到它的汇报，不用轮询。'
       : res.receipt ? '对方这一轮处理完你会收到一条回执；它要回话会另发一条消息过来，不用轮询。'
       : '对方要回话会另发一条消息过来，不用轮询。';
+    if (res.need && !res.paused) return `消息已送到，但对方停在一张卡片上（${needLine(res.need)}），那张卡处理之后它才会读到这条消息、继续往下做。${needHow(res.need, T.manage)}。`
+      + (res.callId ? `（调用号 ${res.callId}，to 也可以写它）` : '') + after;
     return ((res.paused ? HOW.paused : res.idle && res.how === 'inserted' ? HOW.idle : HOW[res.how]) || '已送达。') + (res.callId ? `（调用号 ${res.callId}，to 也可以写它）` : '') + after;
   }
   return '';

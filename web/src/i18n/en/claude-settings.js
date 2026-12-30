@@ -77,6 +77,8 @@ export default {
   '动态工作流': 'Dynamic workflows',
   '复杂任务让 Claude 并行调度多个 agent。工作流会很快用掉额度': 'On complex tasks, Claude can orchestrate several agents in parallel. Workflows use up your usage limits quickly.',
   '处理复杂任务时，Claude 可并行调度多个 agent。工作流将快速消耗额度。': 'On complex tasks, Claude can orchestrate several agents in parallel. Workflows use up your usage limits quickly.',
+  '手机操作员步数上限': 'Phone operator step limit',
+  '手机操控 子 agent 轮次 phone operator max turns': 'phone control subagent turns steps operator max turns',
   '子 agent 调度偏好': 'Subagent dispatch preference',
   '派子 agent 时怎么挑模型和推理强度。空着时由 Claude 按任务难度自己定，不再照搬主会话': 'How Claude picks a model and effort for each subagent. Leave empty to let Claude match effort to each task instead of copying the main session.',
   '派子 agent 时怎么挑模型和推理强度，用大白话写就行。空着时由 Claude 按任务难度自己定，不再照搬主会话。': 'How Claude should pick a model and effort for each subagent, in plain words. Leave empty to let Claude match effort to each task instead of copying the main session.',
@@ -128,6 +130,15 @@ export default {
   '不弹出选择卡片，由 Claude 判断后自动开启新会话，并显示可停止的卡片。': 'No prompt. Claude starts a session when appropriate and shows a card where you can stop it.',
   'Claude 不主动提议，只有你明说才开': 'Claude doesn’t suggest new sessions. It starts one only when you ask.',
   '其它会话发来的消息': 'Messages from other sessions',
+  '敏感操作须本人批准': 'Sensitive actions need your own approval',
+  '包括插件标明须由本人批准的操作，以及删除会话、放宽权限。关闭后，助手可以代为批准。':
+    'Covers actions a plugin marks as requiring your approval, plus deleting sessions and loosening permissions. When off, assistants can approve them for you.',
+  'confirm::关闭': 'Turn off',
+  '关闭「敏感操作须本人批准」？': 'Turn off “Sensitive actions need your own approval”?',
+  '允许后台会话': 'Allow background sessions',
+  '助手与插件可以开启后台会话：不进入最近列表，完成后不发送通知，在侧栏「后台」分组中查看。关闭后，后台会话按普通会话处理。':
+    'Assistants and plugins can start background sessions, which stay out of the recent list, send no notification when they finish, and appear under Background in the sidebar. When off, background sessions behave like regular ones.',
+  '审批 代答 代批 本人 助手 插件 approval': 'approval consent assistant plugin only me',
   '其他会话发来的消息': 'Messages from other sessions',
   '同一台机器上别的 Claude 会话（官方 Claude Desktop、终端或这里的其它会话）发给这里的消息': 'Messages from other Claude sessions on the same computer, including Claude Desktop, the terminal, and other sessions in The Bridge',
   '来自同一电脑上其他 Claude 会话的消息，包括 Claude Desktop、终端与 Bridge 中的其他会话。': 'Messages from other Claude sessions on the same computer, including Claude Desktop, the terminal, and other sessions in The Bridge',
@@ -266,10 +277,12 @@ export default {
 
   // —— 强度面板 / 安全栅门横条 ——
   'Ultracode 需要动态工作流，请先在「设置 › Claude」中开启。': 'Ultracode needs dynamic workflows. Turn them on in Settings → Claude.',
+  'Ultracode 需要动态工作流，请先在「设置 › Claude Code」中开启。': 'Ultracode needs dynamic workflows. Turn them on in Settings → Claude Code.',
   '关闭自动切换模型': 'Don’t switch models automatically',
   '已关闭自动切换。': 'Automatic switching is off.',
   '打开设置': 'Open settings',
   '关闭失败，请在「设置 › Claude」中修改。': 'Couldn’t turn it off. Change it in Settings → Claude.',
+  '关闭失败，请在「设置 › Claude Code」中修改。': 'Couldn’t turn it off. Change it in Settings → Claude Code.',
 
   // —— 分类型通知（lib/notify.js notifyKind）——
   'Claude · 待批准': 'Claude · Awaiting approval',

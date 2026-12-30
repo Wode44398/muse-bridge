@@ -8,6 +8,7 @@
 import { genEmit } from '@bridge/core/runtime/gen.mjs';
 import { busPublish } from '@bridge/core/runtime/bus.mjs';
 import { CAPABILITIES } from '@bridge/core/config/capabilities.mjs';
+import { USER_ONLY_CODE, USER_ONLY_REASON } from '@bridge/core/runtime/user-only.mjs';
 import { agyGenKey } from '../presence.mjs';
 import { getSessionMeta, rememberSessionConfig } from '../sessions.mjs';
 import { loadAgySettings } from '../settings.mjs';
@@ -16,7 +17,7 @@ import { retuneQueued } from '../queue.mjs';
 import { AGY_SESSION_ID_RE } from '../purge-files.mjs';
 import { acpFor } from '../acp/index.mjs';
 import { BYPASS_MODE } from '../acp/bypass.mjs';
-import { isConsentTool } from '../mcp/approval.mjs';
+import { userOnlyCard } from '../mcp/approval.mjs';
 import { available, liveGen, configValues, catalogOptions, agyModelChoices } from './common.mjs';
 import {
   hideAgySession, restoreAgySession, renameAgySession, purgeAgySession, applyAgyConfig,
@@ -238,9 +239,6 @@ export async function configureAgySession(ctx, sid, patch = {}) {
 // ── pending ─────────────────────────────────────────────────────────────────
 
 const PERM_ANSWER = 'decision: once（允许这一次）/ always（始终允许）/ deny（拒绝）/ cancel（取消）';
-// 管会话里要用户点头的卡（删除会话、改权限类设置）：卡本身就是用户的同意，agent 不能替他答，也不列给 agent
-export const USER_ONLY_REASON = '这张卡只能用户本人在界面上答。';
-const userOnly = (p) => { try { return isConsentTool(p?.toolCall || {}); } catch { return true; } };
 const QUESTION_ANSWER = 'answers: 每个问题一项——选项文字或 {selected:[…], custom:"…"}；或 decision:"cancel"';
 
 // 这一轮挂着的审批卡（可能好几张）与表单提问
@@ -255,7 +253,7 @@ export function agyPending(ctx, sid) {
   const g = liveGen(ctx, sid);
   if (!g) return [];
   const { perms, question } = cardsOf(g);
-  const out = perms.filter((p) => !userOnly(p)).map((p) => {
+  const out = perms.filter((p) => !userOnlyCard(p)).map((p) => {
     const tc = p.toolCall || {};
     const opts = (p.options || []).map((o) => o.name || o.optionId).filter(Boolean);
     return {
@@ -318,22 +316,23 @@ async function answerAction(ctx, sid, args = {}) {
   const perm = perms.find((p) => String(p.requestId) === rid) || null;
   const q = !perm && question && String(question.requestId) === rid ? question : null;
   if (!perm && !q) return fail('not_found', `这个会话没有在等的卡「${clip(rid, 40)}」（已经答过、超时，或不是这个会话的）。`);
-  if (perm && userOnly(perm)) return fail('forbidden', USER_ONLY_REASON);
+  if (perm && userOnlyCard(perm)) return fail(USER_ONLY_CODE, USER_ONLY_REASON);
   const decision = String(args.decision ?? '').trim().toLowerCase();
   let r;
   if (perm) {
     const choice = permissionChoice(perm.options, decision);
     if (!choice) return fail('bad_args', `审批要给 ${PERM_ANSWER}。`);
     if (choice.error) return fail('failed', choice.error);
-    r = answerAgyPermission(ctx, rid, choice);
+    r = answerAgyPermission(ctx, rid, { ...choice, assistant: true, sessionId: s.id });
+    if (r?.code === USER_ONLY_CODE) return fail(USER_ONLY_CODE, USER_ONLY_REASON);
   } else if (decision === 'cancel') {
-    r = answerAgyQuestion(ctx, rid, { action: 'cancel' });
+    r = answerAgyQuestion(ctx, rid, { action: 'cancel', sessionId: s.id });
   } else {
     let answers = Array.isArray(args.answers) ? args.answers : null;
     // 只有一个问题、只写了 feedback：当成对它的文字回答
     if (!answers && typeof args.feedback === 'string' && args.feedback.trim()) answers = [args.feedback.trim()];
     if (!answers) return fail('bad_args', `提问要给 ${QUESTION_ANSWER}。`);
-    r = answerAgyQuestion(ctx, rid, { action: 'accept', content: questionContent(q.fields, answers) });
+    r = answerAgyQuestion(ctx, rid, { action: 'accept', sessionId: s.id, content: questionContent(q.fields, answers) });
   }
   if (!r?.ok) return fail('not_found', r?.error ? `没答上：${r.error}` : '这张卡已经答过或超时。');
   return { ok: true };
@@ -357,6 +356,7 @@ export function agyManageHooks() {
     configure: (ctx, sid, patch) => configureAgySession(ctx, sid, patch),
     actions: agyActions,
     pending: (ctx, sid) => agyPending(ctx, sid),
+    userOnlyPending: (ctx, sid) => available(ctx) && cardsOf(liveGen(ctx, sid)).perms.some(userOnlyCard),
     apiHint: AGY_API_HINT,
   };
 }

@@ -25,27 +25,30 @@ export const HUB_HINTS = Object.freeze({
   search: '联网检索实时网页信息可用 bridge_search.web_search（按模型中心配置的中英文搜索链自动选路与回退）；若内置 web_search 已关闭则优先用它。',
 });
 
+// 组 key 与段名不一样的（段名各家分页统一，手机文件那段叫 phoneFs）
+const HINT_PART = { phone: 'phoneFs' };
 const TAIL = 'bridge.call 涉及删除、花钱、不可撤回操作先征得同意；用户拒绝审批后禁止换工具绕过。';
 
 /**
  * @param {object} ctx 身份
  * @param {string[]} groupKeys 这个线程实际下发了的组（hub 的 key；扩展给的组也按 key）
  * @param {{ cwd?: string }} [o] cwd = 这个线程的工作目录：在协作空间里（且下发了会话协作组）时末尾拼协作说明（collabBrief）
+ * @returns {[string, string][]} [段名, 文字]：段名是系统提示词预设逐段开关用的（prompt/sections.mjs），一行一段
  */
-export function buildInstructions(ctx, groupKeys, { cwd = '' } = {}) {
+export function instructionParts(ctx, groupKeys, { cwd = '' } = {}) {
   const keys = new Set(groupKeys || []);
-  if (!keys.size) return '';
-  const parts = [HEAD];
-  for (const k of keys) if (HUB_HINTS[k]) parts.push(HUB_HINTS[k]);
-  parts.push(TAIL);
+  if (!keys.size) return [];
+  const parts = [['identity', HEAD]];
+  for (const k of keys) if (HUB_HINTS[k]) parts.push([HINT_PART[k] || k, HUB_HINTS[k]]);
+  parts.push(['identity', TAIL]);
   // 插件写给 Codex 的说明（ctx.claude.prompt 的 agents 含 'codex'）：不一定带工具，所以不看有没有插件组
   const extra = pluginPromptsForCodex(ctx);
-  if (extra) parts.push(codexWording(extra));
+  if (extra) parts.push(['plugins', codexWording(extra)]);
   // 协作说明（随线程冻结；协作空间开关之后老线程靠每轮 additionalContext 的 bridge.collab 知道，见 context.mjs）
   if (keys.has('sessions') && cwd) {
     let brief = '';
     try { brief = collabBrief(ctx, { agent: 'codex', cwd }); } catch { brief = ''; }
-    if (brief) parts.push(codexWording(brief));
+    if (brief) parts.push(['collab', codexWording(brief)]);
   }
-  return parts.join('\n');
+  return parts;
 }

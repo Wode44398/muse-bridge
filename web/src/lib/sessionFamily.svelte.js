@@ -86,9 +86,11 @@ export function noteFamilyLink(ev) {
 // 总线 family 事件里的子会话：{ sessionId: 父会话, child, title, agent?, toolUseId? }。别家的一直记；Claude ⇄ Claude 的（不带 agent）
 // 也记——不是本页发起的那一轮（规划者被回报唤醒后再派活、别的客户端发的）没有 family_link 帧，派出卡要靠这一条按 toolUseId
 // 认出开出来的是哪条会话，否则那一项要等刷新才并进卡。「被别家派活开出来的 Claude 会话」自己登记的那一帧（sessionId 就是 child）不算父子。
+// 带 gone 的是移出（会话删了、或用户移出会话树）：不是新开的，不记；已有的那条留着，对话里的派出卡是历史，照样要点得开。
 function noteBusFamily(ev) {
   if (!ev.child || !ev.sessionId || ev.child === ev.sessionId) return;
   if (ev.agent && !foreignAgent(ev.agent)) return;
+  if (ev.gone) return;
   upsertLink(linkRec({ ...ev, name: '' }, ev.sessionId));
 }
 
@@ -230,6 +232,8 @@ function peerSoon() {
   clearTimeout(peerTimer);
   peerTimer = setTimeout(loadPeerFamily, 400);
 }
+/** 当场重拉一次（刚在侧栏移出了一条：不等总线事件，事件流断着时那一行也得消失）。 */
+export const reloadPeerFamily = () => loadPeerFamily();
 /** 侧栏挂载时调一次，返回撤销函数。 */
 export function usePeerFamily() {
   peerUsers++;

@@ -155,6 +155,44 @@ test('collab.groups / collab.board：会话里调缺省 = 自己的协作空间 
   assert.ok(ag.agents.every((a) => typeof a.hint === 'string' && a.hintBy));
 });
 
+test('组员停在卡上：总览、工作组、看板给助手时，仅限本人的不写内容与编号，普通卡照旧写明；不论从会话里调还是外部调', async () => {
+  const { sessionQuestions } = await import('../runtime/questions.mjs');
+  const { recordStep } = await import('../collab/step.mjs');
+  const { collabOverview } = await import('../collab/service.mjs');
+  const kid = 'bbbbbbbb-0000-4000-8000-0000000000b9';
+  spawnLink(P, kid, '停在卡上的组员');
+  live(kid, space);
+  const gen = findGenBySession(ctx.key, kid);
+  recordStep(gen, 'tool', 'Bash：机密命令', ctx.key, { act: 'shell', obj: '机密命令' });
+  const show = (userOnly) => sessionQuestions.set(kid, { qid: 'q-机密编号', kind: 'question', ownerKey: ctx.key, questions: [{ question: '要彻底删除会话「机密项目」吗？', options: [] }], ts: Date.now(), ...(userOnly ? { userOnly: true } : {}) });
+  const seen = async (env) => [
+    await callOp(ctx, 'collab.overview', {}, env),
+    await callOp(ctx, 'collab.groups', { full: true }, env),
+    await callOp(ctx, 'collab.board', { group: gid }, env),
+  ];
+  try {
+    for (const env of [fromSession(P), fromSession(''), external]) {
+      show(true); G.invalidateGroups(ctx);
+      const [ov, gs, bd] = await seen(env);
+      const label = JSON.stringify(env);
+      assert.doesNotMatch(JSON.stringify([ov, gs, bd]), /机密/, label);
+      const mine = (g) => g.members.find((m) => m.sessionId === kid);
+      const want = { kind: 'question', text: '', userOnly: true };
+      assert.deepEqual([ov.runs.find((r) => r.sessionId === kid).need, mine(ov.groups.find((g) => g.id === gid)).need, mine(gs.groups.find((g) => g.id === gid)).need, mine(bd.group).need], [want, want, want, want], label);
+      assert.equal(ov.runs.find((r) => r.sessionId === kid).state, 'needs-you');
+      show(false); G.invalidateGroups(ctx);
+      assert.equal((await seen(env)).filter((x) => /机密项目/.test(JSON.stringify(x))).length, 3, label + ' 普通卡照旧写明');
+    }
+    // 入组的回执里也有这个组员
+    show(true); F.removeLink(ctx, kid); G.invalidateGroups(ctx);
+    const added = await callOp(ctx, 'collab.group_add', { group: gid, session: 'claude:' + kid }, external);
+    assert.deepEqual(added.member.need, { kind: 'question', text: '', userOnly: true });
+    assert.doesNotMatch(JSON.stringify(added), /机密/);
+    show(true); G.invalidateGroups(ctx);
+    assert.match(JSON.stringify(await collabOverview(ctx)), /机密项目/, '界面用的那一份仍有原文');
+  } finally { sessionQuestions.delete(kid); gen.done = true; }
+});
+
 test('collab.group_new（外部调用）：Claude 这个文件夹还没项目 → 自动登记、chat.send 带项目 id 以用户身份开规划者；开不了新会话的那一家 501', async () => {
   const routed = [];
   setInternalRouter({
@@ -223,4 +261,14 @@ test('12-09 给会话的回执精简：collab.groups 只有自己的组给全文
   assert.equal(w.board.phase, '阶段 2');
   const d = await op('collab.board_set', { decide: '只记决定' }, fromSession(P));
   assert.equal(typeof d.board.plan, 'string', '没写 plan：照旧带计划');
+});
+
+test('会话读看板只给一份长目标全文，计划仍在工具回执内', async () => {
+  const goal = '甲'.repeat(32000);
+  await op('collab.board_set', { group: gid, goal, plan: '核对末段' }, external);
+  const r = await op('collab.board', { group: gid }, fromSession(P));
+  assert.equal(r.board.goal, goal);
+  assert.equal(r.board.plan, '核对末段');
+  assert.ok(r.group.goal.length <= 200);
+  assert.ok(JSON.stringify(r, null, 1).length < 60000);
 });

@@ -4,6 +4,7 @@
   //   矢量：task svg（回一份 SVG + 一张 PNG 预览，不带链上的历史）；这一版已经是 SVG 时主键换成下载。
   import { untrack } from 'svelte';
   import { t } from '../../../../lib/i18n.js';
+  import { saveInPage } from '../../../../lib/save.js';
   import { mediaSrc } from '../../../../modules/studio/media.svelte.js';
   import { bw, defaultPrompt } from '../../../../modules/studio/bench/state.svelte.js';
   import { isSvg } from '../../../../modules/studio/bench/versions.js';
@@ -27,6 +28,7 @@
     return onrun?.(tool, tool === 'cutout' ? { prompt, params: { background: 'transparent' } } : { prompt, params: { task: 'svg' } });
   }
   function save(a, name) {
+    if (saveInPage({ url: mediaSrc(a), name })) return;
     const el = document.createElement('a');
     el.href = mediaSrc(a); el.download = name;
     document.body.appendChild(el); el.click(); el.remove();

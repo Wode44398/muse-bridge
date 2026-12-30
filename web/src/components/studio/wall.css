@@ -83,6 +83,8 @@
 .studio-root .sw-tm, .studio-root .sw-at { font-family: var(--sd-font-mono); font-variant-numeric: tabular-nums; }
 /* 计时后面的阶段（本机图像模型：排队等显卡 / 加载模型 42%）：窄格里让它省略，计时与取消不让位 */
 .studio-root .sw-stage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 5px; border-left: 1px solid var(--sd-border2); font-variant-numeric: tabular-nums; }
+/* 排队时没有计时，状态文字紧跟错拍标 */
+.studio-root .sd-mk + .sw-stage { padding-left: 1px; border-left: 0; }
 .studio-root .sw-x { position: relative; flex: none; width: 18px; height: 18px; margin-left: 1px; border-radius: 5px; display: grid; place-items: center; color: var(--sd-text3); }
 .studio-root .sw-x svg { width: 12px; height: 12px; }
 .studio-root .sw-x::after { content: ''; position: absolute; inset: -9px -7px; }
@@ -101,18 +103,21 @@
 .studio-root .sw-err-h { margin: 0; max-width: 24em; font-size: var(--sd-fs-md); line-height: 1.45; color: var(--sd-text); }
 .studio-root .sw-err-more { font-size: var(--sd-fs-sm); color: var(--sd-text3); text-decoration: underline; text-underline-offset: 3px; }
 .studio-root .sw-err-d { max-width: 100%; max-height: 7.5em; overflow: auto; font-size: var(--sd-fs-xs); line-height: 1.5; color: var(--sd-text3); white-space: pre-wrap; word-break: break-word; text-align: left; }
+/* 重试没成的原因：矮格里别的说明会收起，这一句要留着，改由它顶掉标题 */
+.studio-root .sw-err-a { max-width: 100%; max-height: 4.5em; overflow: auto; font-size: var(--sd-fs-xs); line-height: 1.5; color: var(--sd-text2); word-break: break-word; }
 .studio-root .sw-err-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 2px; }
 .studio-root .sw-err-x { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--sd-text3); }
 .studio-root .sw-err-x svg { width: 15px; height: 15px; }
 @media (hover: hover) { .studio-root .sw-err-x:hover { color: var(--sd-text); background: var(--sd-hover); } }
 /* 格子太矮（手机两列里的横图）：卡片压成一行半，详情不展开 */
-@container (max-height: 150px) { .studio-root .sw-err-ic, .studio-root .sw-err-more, .studio-root .sw-err-d { display: none; } }
+@container (max-height: 150px) { .studio-root .sw-err-ic, .studio-root .sw-err-more, .studio-root .sw-err-d, .studio-root .sw-err-h:has(~ .sw-err-a) { display: none; } }
 .studio-root .sw-tb {
   position: relative; height: 2.3em; padding: 0 12px; border-radius: 9px; font-size: var(--sd-fs-md); font-weight: 500; color: var(--sd-text);
   background: var(--sd-w-soft); transition: background-color var(--sd-t-fast) var(--sd-ease), transform 160ms var(--sd-ease-out);
 }
 @media (hover: hover) { .studio-root .sw-tb:hover { background: var(--sd-w-soft2); } }
 .studio-root .sw-tb:active { transform: scale(.95); }
+.studio-root .sw-tb:disabled { opacity: .5; pointer-events: none; }
 .studio-root .sw-tb.pri { background: var(--sd-w-ink); color: var(--sd-w-on-ink); }
 @media (pointer: coarse) {
   .studio-root .sw-tb::after { content: ''; position: absolute; inset: -5px -2px; }
@@ -179,6 +184,7 @@
 /* 失败的那一行没有音色、没有计时：元信息一行是空的，别白占一行高 */
 .studio-root .sw-ameta:not(:has(> :not(.sw-sp))) { display: none; }
 .studio-root .sw-at { flex: none; font-size: var(--sd-fs-xs); color: var(--sd-text2); }
+.studio-root .sw-aq { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--sd-fs-xs); color: var(--sd-text2); font-variant-numeric: tabular-nums; }
 .studio-root .sw-am { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .studio-root .sw-vtag { flex: none; display: inline-flex; align-items: center; height: 1.85em; padding: 0 8px; border-radius: 7px; font-weight: 500; color: var(--sd-text2); background: var(--sd-w-soft); }
 /* 同一段文字的几个音色：并成一张卡，用一排音色名切换（同类只一个入口）；选中的是一块浮起的纸 */

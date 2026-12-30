@@ -5,7 +5,8 @@
 //   lens.hold             这份明暗里有多少由滤镜外面的底来铺：[靠边一圈, 中间]。背景滤镜在手机上可能整个不出、又查不到，
 //                         托字的底要是全调在滤镜里，那时卡就是透明的，字和页面的字叠在一起。底铺多少，滤镜就少做多少（throughHold），合起来不变。
 //                         暗色铺不厚：滤镜给出的颜色最亮只到 1，再被底压暗，铺得越厚背后鲜艳的颜色越灰
-//   cover / tone / edge / band  透镜用不了时的退路：背后抬到浅色区间再透上来，盖一层厚底，靠边一圈底薄一点
+//   （lens 这一份在画不出透镜的内核上也用：两层磨砂叠出同样的层次，见 haze.js）
+//   cover / tone / edge / band  机器带不动时的退路：背后抬到浅色区间再透上来，盖一层厚底，靠边一圈底薄一点
 export const LIGHT = {
   base: [255, 255, 254], cover: 0.88, blur: 26, tone: 'contrast(.18) brightness(1.74) saturate(5.4)', edge: 0.1, band: 6,
   lens: { band: 16, bend: 24, frost: 9, edgeFrost: 2, sat: 2.3, pass: 1, edgePass: 1, milk: [0.86, 0.875, 0.9, 0.94, 1], edgeMilk: [0.62, 0.71, 0.8, 0.89, 1], hold: [0.62, 0.86] },
@@ -21,7 +22,7 @@ export const DARK = {
   base: [0, 0, 0], cover: 0.5, edge: 0, band: 0,
   ink: [0.85, 0.5, 0.54, 0.1],                  // 墨：顶、拐点位置、拐点、底
   lens: { band: 20, bend: 24, frost: 10, edgeFrost: 3, sat: 1.8, pass: 0.5, edgePass: 0.86, hold: [0, 0.34] },
-  blur: 16, tone: 'saturate(1.8)',   // 不支持滤镜折射的浏览器用这个；吸掉的一半光由 cover 那层底来做
+  blur: 16, tone: 'saturate(1.8)',   // 机器带不动透镜时用这个；吸掉的一半光由 cover 那层底来做
   hair: null,                                   // 暗色不描外沿：贴着深色背景会变成一圈黑环
   rim: { from: -112, peak: 0.62, base: 0.07, back: 0.34, wrap: 0.05, soft: 0.2, core: 0.75, along: 0.42 },
   shadow: { y: 14, blur: 36, a: 0.46, c: [0, 0, 0] }, contact: { y: 1.5, blur: 5, a: 0.3 },

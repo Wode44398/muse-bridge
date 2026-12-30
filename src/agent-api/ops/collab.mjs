@@ -10,7 +10,8 @@ import {
   collabGroupPause, collabGroupResume, collabGroupMember,
 } from '../../collab/service.mjs';
 import { getDriver } from '../../collab/drivers.mjs';
-import { groupById, groupOfSession, groupForSession, verifySessionCaller } from '../../collab/groups.mjs';
+import { rowForSession } from '../../collab/need.mjs';
+import { GROUP_LIMITS, groupById, groupOfSession, groupForSession, verifySessionCaller } from '../../collab/groups.mjs';
 import { spaceFor } from '../../collab/spaces.mjs';
 import { calledFromSession, sessionCaller } from '../caller-origin.mjs';
 
@@ -22,6 +23,15 @@ const MEMBERS_IN_OP = 20;
 // 给会话的组视图：members 只给前 20 个（多了另给 membersMore）
 const trimGroup = (g) => (g && Array.isArray(g.members) && g.members.length > MEMBERS_IN_OP
   ? { ...g, members: g.members.slice(0, MEMBERS_IN_OP), membersMore: g.members.length - MEMBERS_IN_OP } : g);
+// 外部调用（agent 密钥等）拿的也是助手看的那一份：卡片同样过一遍，其余字段原样
+const groupForAgent = (g) => (g && Array.isArray(g.members) ? { ...g, members: g.members.map(rowForSession) } : g);
+// 带 group / member / board 的回执同理（board.roster 就是组员表）
+const forAgent = (r) => (r ? {
+  ...r,
+  ...(r.group ? { group: groupForAgent(r.group) } : {}),
+  ...(r.member ? { member: rowForSession(r.member) } : {}),
+  ...(r.board && Array.isArray(r.board.roster) ? { board: { ...r.board, roster: r.board.roster.map(rowForSession) } } : {}),
+} : r);
 // 会话里调却认不出是哪个会话（Claude 新会话的第一轮还没有会话 id）：读看板时没法定「你所在的组」
 const NO_CALLER = '认不出是哪个会话在调（这一轮还没有会话 id）：等这一轮有了会话 id 再调，或者给出 group';
 // 给会话的回执默认精简（12-09 协作反馈第 10 条：collab.groups 一次约 1.2 万字、board_set 每次回整份看板，roster 与 group.members 重复）。
@@ -41,7 +51,7 @@ const callerBy = (ctx, env) => {
   return { agent: me.agent, sid: me.sid };
 };
 const forCaller = (env, r) => {
-  if (!calledFromSession(env)) return r;
+  if (!calledFromSession(env)) return forAgent(r);
   const g = r.group;
   return { ...r, group: g ? { id: g.id, paused: g.paused === true, counts: g.counts } : null,
     ...(r.member ? { member: { ref: r.member.ref, name: r.member.name, title: groupForSession({ planner: {}, members: [r.member] }).members[0].title } } : {}) };
@@ -62,11 +72,15 @@ defineOp({
   desc: '返回 { rev, agents, workspaces, runs, recent, groups }。agents 每家 { id, label, hint（适合派什么活，用户可改，collab.agents） }；groups = 此刻有动静、没归档的工作组（形状同 collab.groups）。'
     + 'runs 每条：ref（<agent>:<会话 id>，新会话还没 id 时 <agent>:new:<开跑时刻>）、agent、sessionId、title、userText（这一轮开头那句）、'
     + 'cwd、ws（工作空间键）、startedAt、state（running 在跑 / needs-you 卡在等人 / background 本体停了但后台任务或子 agent 还在跑）、'
-    + 'need（等人的是什么：permission / question / plan / offer / peer + 一句话）、step（最近一步：think / tool / write / wait + 一句话 + 时刻）、bg、subagents、source、model。'
+    + 'need（等人的是什么：permission / question / plan / offer / peer + 一句话；userOnly = 只能用户本人处理的卡，不写内容）、step（最近一步：think / tool / write / wait + 一句话 + 时刻）、bg、subagents、source、model。'
     + 'recent = 最近的结局（做完 / 出错，取自会话消息通知，30 分钟内）：unread=false 表示用户已经看过（collab.seen），之后又有新结局会重新变 true。workspaces = 四个分页的项目表按文件夹并成的一张（key、path、name、temp 临时对话桶、collab 开了协作才有、projects 各家的项目 id）。'
     + '要去看某个会话，用 sessions.read（agent 参数填 runs 里的 agent）。',
   handler: async (ctx) => {
-    try { return await collabOverview(ctx); } catch (e) { throw asOpError(e); }
+    // 界面用的那一份有卡片原文；给助手的这份，只能用户本人答的卡不写内容
+    try {
+      const o = await collabOverview(ctx);
+      return { ...o, runs: o.runs.map(rowForSession), groups: o.groups.map(groupForSession) };
+    } catch (e) { throw asOpError(e); }
   },
 });
 
@@ -185,7 +199,7 @@ defineOp({
     }
     try {
       const r = collabGroups(ctx, { path, archived: args.archived });
-      if (!fromSession) return r;
+      if (!fromSession) return { ...r, groups: r.groups.map(groupForAgent) };
       // 给会话的：组员标题等过伪造标签改写（审查 A2）；默认只有自己的组给全文（12-09 协作反馈第 10 条）
       const me = sessionCaller(ctx, env);
       const mine = me ? groupOfSession(ctx, me.agent, me.sid) : null;
@@ -220,7 +234,10 @@ defineOp({
     }
     try {
       const r = collabBoard(ctx, id, { forSession: fromSession });
-      return fromSession ? { ...r, group: trimGroup(r.group), board: boardForSession(r.board, { history: args.history === true }) } : r;
+      if (!fromSession) return forAgent(r);
+      // 同一目标回两遍会挤掉 MCP 回执里的计划和决定，全文只在看板里给。
+      const group = trimGroup(r.group);
+      return { board: boardForSession(r.board, { history: args.history === true }), group: { ...group, goal: clip(group.goal, 200) } };
     } catch (e) { throw asOpError(e); }
   },
 });
@@ -254,13 +271,13 @@ defineOp({
   desc: '谁能写什么：规划者能写 goal（用户定的目标改不了）、plan（整段覆盖）、phase（当前阶段，一句话，换阶段时改它；空串 = 清掉）、decide（追加一条决定）、resolveSuggestion（把一条建议标成处理过）；'
     + '组员只能 suggest（追加一条建议给规划者）；组外的会话（给了别的组的 group）和用户（外部调用）一样全都能写。'
     + '协作空间里还没成组的顶层会话写看板 = 以自己为规划者建一个组。group 不给 = 你所在的组。'
-    + '上限：goal 200 字、plan 4000 字、一条决定 / 建议 300 字、没处理的建议 20 条。带 ifRev（读到的 board.rev）时，看板在这之间被别人改过就回 conflict，先 collab.board 重读再改。'
+    + '上限：goal 32000 字、plan 4000 字、一条决定 / 建议 300 字、没处理的建议 20 条。带 ifRev（读到的 board.rev）时，看板在这之间被别人改过就回 conflict，先 collab.board 重读再改。'
     + '写看板不开会话、不发消息，不过「先问我」——换阶段要组员知道，另用 send_message 发给 grp_xxxxxxxx:members。'
     + '返回 { ok, group, created, board }；从会话里调时 board 不带 roster、history 只给条数，这次写了 plan 的不再回显计划全文（给 planChars）。',
   access: 'write',
   params: {
     group: { type: 'string', max: 20, desc: '组 id；不给 = 你所在的组' },
-    goal: { type: 'string', max: 400, desc: '目标（≤ 200 字）' },
+    goal: { type: 'string', max: GROUP_LIMITS.GOAL, desc: '目标（≤ 32000 字）' },
     plan: { type: 'string', max: 8000, desc: '计划全文（≤ 4000 字，整段覆盖；太长就写进文件、这里给路径）' },
     phase: { type: 'string', max: 200, desc: '当前阶段（≤ 80 字，如「阶段 2：交叉评审」；空串 = 清掉）' },
     decide: { type: 'string', max: 600, desc: '追加一条决定（≤ 300 字）' },
@@ -277,7 +294,7 @@ defineOp({
       else if (!args.group) throw new OpError('bad_args', NO_CALLER);
     }
     // 给会话的回执精简（12-09 协作反馈第 10 条）
-    const shape = (r) => (by === 'user' || !r || !r.board ? r : { ...r, board: boardForSession(r.board, { dropPlan: typeof args.plan === 'string' }) });
+    const shape = (r) => (by === 'user' || !r || !r.board ? forAgent(r) : { ...forAgent(r), board: boardForSession(r.board, { dropPlan: typeof args.plan === 'string' }) });
     try { return shape(collabBoardSet(ctx, args, by)); } catch (e) {
       if (!(e && e.needsVerify)) throw asOpError(e);
       // 要以这个会话为规划者建记录：先核实它真是那一家的会话（审查 A6），核实过再写
@@ -292,7 +309,7 @@ defineOp({
     + 'models?（[{ id, label, efforts?, default? }]：开这一家会话时 model 能写的型号 id 与它支持的档位；拿不到就没有这一项，如 dimensio 的型号在它自己的实例里）, '
     + 'efforts?（[{ id, label }]：effort 能写的档位，label 是厂商原名，如 Codex 的 Light / Medium / High / Extra High / Max / Ultra）, '
     + 'auto（{ mode, note, tiers? }：model 写 auto:top / auto:hard / auto:normal / auto:light 时怎么落——ladder = 按调用策略的阶梯落到具体模型与档位，tiers 给四档落点 { model, label, effort }；'
-    + 'native = 交给那一家按它自己的调用策略换算；default = 这一家没有配档位阶梯，按它的默认模型开、思考档按难度取，tiers 给四档的 effort。三种都不会因为 auto:<档> 开不成） }] }，只含你能用的几家。'
+    + 'native = 交给那一家按它自己的调用策略换算；default = 这一家没有生效的档位阶梯，按它的默认模型开、思考档按难度取，tiers 给四档的 effort。三种都不会因为 auto:<档> 开不成） }] }，只含你能用的几家。'
     + '给别家开会话（start_session / sessions 的 agent 参数）按难度派活时直接写 auto:<档>，要点名具体型号再从 models 里挑。擅长表用 collab.agents_set 改。',
   handler: async (ctx) => {
     try { return collabAgents(ctx); } catch (e) { throw asOpError(e); }
@@ -308,7 +325,7 @@ defineOp({
   access: 'write', slow: true,
   params: {
     path: { type: 'string', required: true, max: 1000, desc: '协作空间的文件夹绝对路径' },
-    goal: { type: 'string', required: true, max: 400, desc: '目标（1–200 字）' },
+    goal: { type: 'string', required: true, max: GROUP_LIMITS.GOAL, desc: '目标（1–32000 字）' },
     agent: { type: 'string', max: 16, desc: '交给哪一家规划：claude（缺省）/ agy / codex' },
     model: { type: 'string', max: 120, desc: '规划者会话的模型（那一家的模型名）' },
     effort: { type: 'string', max: 40, desc: '规划者会话的思考档位' },
@@ -317,7 +334,7 @@ defineOp({
   example: { path: 'E:/projects/demo', goal: '把登录页改成扫码登录', agent: 'claude' },
   // 从会话里调：首条消息照样以用户身份发（和主页一样；会话的 env 会让 chat.send 走会话间信封，把规划者记成调用方派的活）
   handler: async (ctx, args, env) => {
-    try { return await collabGroupNew(ctx, args, calledFromSession(env) ? null : env); } catch (e) { throw asOpError(e); }
+    try { return forAgent(await collabGroupNew(ctx, args, calledFromSession(env) ? null : env)); } catch (e) { throw asOpError(e); }
   },
 });
 
@@ -328,12 +345,12 @@ defineOp({
   access: 'write',
   params: {
     group: { type: 'string', required: true, max: 20, desc: '组 id（grp_xxxxxxxx）' },
-    goal: { type: 'string', max: 400, desc: '新目标（≤ 200 字；空串 = 清掉，显示规划者会话的标题）' },
+    goal: { type: 'string', max: GROUP_LIMITS.GOAL, desc: '新目标（≤ 32000 字；空串 = 清掉，显示规划者会话的标题）' },
     strict: { type: 'boolean', desc: '严格模式开 / 关' },
     archived: { type: 'boolean', desc: '归档 / 取消归档' },
   },
   handler: async (ctx, args) => {
-    try { return collabGroupSet(ctx, args); } catch (e) { throw asOpError(e); }
+    try { return forAgent(collabGroupSet(ctx, args)); } catch (e) { throw asOpError(e); }
   },
 });
 
@@ -373,7 +390,7 @@ defineOp({
 
 defineOp({
   name: 'collab.group_remove', title: '让会话退出工作组', access: 'write',
-  desc: '退出用 collab.group_add 加进来的会话，它回到原来的位置，不停它、不删任何东西。规划者派出去的会话不能退组（不需要了就归档）。返回 { ok, group }。',
+  desc: '退出用 collab.group_add 加进来的会话，它回到原来的位置，不停它、不删任何东西。规划者派出去的会话不能退组（不需要了就归档）。返回 { ok, group }；组里没有别的组员、也没写过目标或看板时，组随之解散，group 为 null。',
   params: {
     group: { type: 'string', max: 20, desc: '组 id；从会话里调时不给 = 你所在的组' },
     session: { type: 'string', required: true, max: 120, desc: REF_DESC },
@@ -392,7 +409,7 @@ defineOp({
     to: { type: 'string', required: true, max: 120, desc: '接任者：<agent>:<会话 id>' },
   },
   handler: async (ctx, args, env) => {
-    try { return await collabHandover(ctx, args, calledFromSession(env) ? null : env); } catch (e) { throw asOpError(e); }
+    try { return forAgent(await collabHandover(ctx, args, calledFromSession(env) ? null : env)); } catch (e) { throw asOpError(e); }
   },
 });
 

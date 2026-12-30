@@ -21,19 +21,19 @@ const admin = { kind: 'admin', key: 'admin', dataDir: path.join(tmp, 'admin'), s
 const user = { kind: 'user', key: 'u:dora', dataDir: path.join(tmp, 'dora'), shell: false, sandbox: true };
 const snap = { kind: 'snap', key: 'c:x', dataDir: path.join(tmp, 'snap'), shell: false, sandbox: true, snap: { token: 'x' } };
 
-test('全默认：暂停二选一、动态工作流开、不写风格 / 语言 / 署名；老客户端请求体的建议与压缩点照用', () => {
+test('全默认：暂停二选一、动态工作流开、不写风格 / 语言 / 署名；老客户端请求体的建议照用、压缩点不认', () => {
   const r = T.turnSettings(admin, { suggest: true, compactFrac: 0.5 });
   assert.equal(r.pauseOnFlag, true);
   assert.deepEqual(r.sdk, { enableWorkflows: true, switchModelsOnFlag: false });
   assert.equal(r.suggest, true);
-  assert.equal(r.compactFrac, 0.5);
+  assert.equal(r.compactFrac, undefined);   // 只认服务端设置：没更新的客户端会一直带着旧值
   assert.equal(r.autoContinue, true);
   // 没带 suggest 的请求（老 apk 本机关掉了）照旧不建议
   assert.equal(T.turnSettings(admin, {}).suggest, false);
 });
 
 test('插件沙箱：一律老行为（自动切换、不建议、不下发偏好）', () => {
-  const r = T.turnSettings(snap, { suggest: true, compactFrac: 0.4 });
+  const r = T.turnSettings(snap, { suggest: true });
   assert.equal(r.pauseOnFlag, false);
   assert.deepEqual(r.sdk, {});
   assert.equal(r.suggest, false);
@@ -46,12 +46,12 @@ test('无 shell 的注册用户：不写 enableWorkflows', () => {
   assert.equal(r.sdk.switchModelsOnFlag, false);
 });
 
-test('设置值翻成 flag 层：风格 / 语言 / 署名 / 工作流 / 安全栅门；服务端改过的建议与压缩点盖过请求体', () => {
+test('设置值翻成 flag 层：风格 / 语言 / 署名 / 工作流 / 安全栅门；服务端改过的建议盖过请求体', () => {
   S.setClaudeSettings(admin, {
     outputStyle: 'Concise', replyLanguage: 'zh', attribution: 'none', enableWorkflows: false,
     switchModelsOnFlag: true, promptSuggestions: false, compactFrac: 0.6, autoContinueOnLimit: false,
   });
-  const r = T.turnSettings(admin, { suggest: true, compactFrac: 0.3 });
+  const r = T.turnSettings(admin, { suggest: true });
   assert.equal(r.pauseOnFlag, false);
   // 开着也必须显式写 true：不写的话 CLI 回落读 ~/.claude/settings.json（维护者本机写着 false），会把回退模型压掉
   assert.equal(r.sdk.switchModelsOnFlag, true, '自动切换时 flag 层显式 true，盖过 user / project 层的 false');
@@ -441,6 +441,38 @@ test('工作流 agent 的档位从子 agent 转录的 api-request 行补', async
   assert.equal(out[2].effort, undefined);
   assert.equal(out[3].effort, undefined);
   assert.equal(annotateWorkflowEfforts(undefined, sub), undefined);
+});
+
+test('工作流里点名型号的 agent 带上实际答话的型号', async () => {
+  const { annotateWorkflowEfforts } = await import('./runtime/tool-summary.mjs');
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const sub = path.join(tmp, 'sess-served', 'subagents');
+  const wf = path.join(sub, 'workflows', 'wf_1');
+  mkdirSync(wf, { recursive: true });
+  const put = (id, ...models) => writeFileSync(path.join(wf, `agent-${id}.jsonl`), [
+    JSON.stringify({ type: 'api-request', params: { model: 'asked', output_config: { effort: 'medium' } } }),
+    ...models.map((model) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', model, content: [] } })),
+  ].join('\n') + '\n');
+  put('a1', 'deepseek-v4');
+  put('a2', 'gpt-5-mini');
+  put('a3', '<synthetic>');
+  put('a4');
+  put('a5', 'claude-opus-5-5');
+  put('a6', 'x');
+  const agent = (agentId, model, more = {}) => ({ type: 'workflow_agent', index: 0, agentId, ...(model ? { model } : {}), ...more });
+  const list = [agent('a1', 'custom:p-1:gpt-6.3-astra'), agent('a2', 'gpt-5', { effort: 'high' }), agent('a3', 'custom:p-1:nope', { state: 'error' }), agent('a4', 'glm-5'), agent('a5', 'fable'), agent('a6', '')];
+  const out = annotateWorkflowEfforts(list, sub);
+  assert.deepEqual(out.map((a) => a.servedModel), ['deepseek-v4', 'gpt-5-mini', undefined, undefined, 'claude-opus-5-5', undefined]);
+  assert.deepEqual(out.map((a) => a.effort), ['medium', 'high', 'medium', 'medium', 'medium', 'medium']);
+  assert.equal(out[1].model, 'gpt-5');
+
+  // 直播：先落空，收尾那一帧不等重读间隔
+  const cache = new Map();
+  const live = [agent('a4', 'glm-5')];
+  assert.equal(annotateWorkflowEfforts(live, sub, null, cache)[0].servedModel, undefined);
+  put('a4', 'glm-5-air');
+  assert.equal(annotateWorkflowEfforts(live, sub, null, cache)[0].servedModel, undefined);
+  assert.equal(annotateWorkflowEfforts(live, sub, null, cache, { final: true })[0].servedModel, 'glm-5-air');
 });
 
 test('直播路径带缓存：读到的档位不再读盘，没读到的稍后重读', async () => {

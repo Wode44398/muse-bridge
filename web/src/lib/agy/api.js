@@ -2,6 +2,13 @@
 
 import { api } from '../api.js';
 
+export const AGY_PAGE_SIZE = 80;
+
+function historyGet(name, q) {
+  const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
+  return api.get(`/api/agy/session-${name}?${qs}`);
+}
+
 export const agyApi = {
   status: (ensure = false, probe = false) => {
     const qs = new URLSearchParams();
@@ -57,23 +64,32 @@ export const agyApi = {
   deleteProject: ({ id = '', path = '' } = {}) =>
     api.post('/api/agy/project/delete', { ...(id ? { id } : {}), ...(path ? { path } : {}) }),
 
-  listSessions: ({ cwd = '', projectId = '', q = '', includeHidden = false, refresh = false } = {}) => {
+  listSessions: ({ cwd = '', projectId = '', q = '', includeHidden = false, background = false, refresh = false } = {}) => {
     const qs = new URLSearchParams();
     if (cwd) qs.set('cwd', cwd);
     if (projectId) qs.set('projectId', projectId);
     if (q) qs.set('q', q);
     if (includeHidden) qs.set('includeHidden', '1');
+    if (background) qs.set('background', '1');
     if (refresh) qs.set('refresh', '1');
     const tail = qs.toString();
     return api.get('/api/agy/sessions' + (tail ? '?' + tail : ''));
   },
-  getSession: (id, cwd = '', fp = '') => {
+  // limit：只取最近这么多条（页首对齐到用户消息，会略多）；旧服务端不认它，照回整条会话
+  getSession: (id, cwd = '', fp = '', limit = AGY_PAGE_SIZE) => {
     const qs = new URLSearchParams();
     if (cwd) qs.set('cwd', cwd);
     if (fp) qs.set('fp', fp);
+    if (limit) qs.set('limit', String(limit));
     const tail = qs.toString();
     return api.get('/api/agy/session/' + encodeURIComponent(id) + (tail ? '?' + tail : ''));
   },
+  // before 是绝对下标，at 是那一条的身份（上一次响应里的 headKey）；对不上回 409 code:'history_changed'
+  sessionPage: (q) => historyGet('page', q),
+  sessionTool: (q) => historyGet('tool', q),
+  sessionOutline: (q) => historyGet('outline', q),
+  sessionChanges: (q) => historyGet('changes', q),
+  backgroundSession: (id, background) => api.post('/api/agy/session/background', { id, background: !!background }),
   hideSession: (id) => api.post('/api/agy/session/delete', { id }),
   hideSessions: (ids) => api.post('/api/agy/sessions/hide', { ids }),
   restoreSession: (id) => api.post('/api/agy/session/restore', { id }),
@@ -93,15 +109,20 @@ export const agyApi = {
   setConfig: (sessionId, configId, value, cwd = '') =>
     api.post('/api/agy/config', { sessionId, configId, value, ...(cwd ? { cwd } : {}) }),
 
-  answerPermission: (requestId, optionId, outcome = 'selected') =>
-    api.post('/api/agy/permission', { requestId, optionId, outcome }),
+  // 编号是每个 agy 进程各自数的，两个会话的卡可能同号：带上会话，服务端才不会答到另一张上
+  answerPermission: (requestId, optionId, outcome = 'selected', sessionId = '') =>
+    api.post('/api/agy/permission', { requestId, optionId, outcome, ...(sessionId ? { sessionId } : {}) }),
 
-  answerQuestion: (requestId, action, content = {}) =>
-    api.post('/api/agy/question', { requestId, action, content }),
+  answerQuestion: (requestId, action, content = {}, sessionId = '') =>
+    api.post('/api/agy/question', { requestId, action, content, ...(sessionId ? { sessionId } : {}) }),
 
   // 新建页打字时让服务端按这个目标预建一个会话备着（服务端 spare.mjs），第一句发出时直接用上
   prewarm: (target = {}) =>
     api.post('/api/agy/prewarm', target),
+
+  // 新对话的预计上下文占用与自动压缩点：目标同上，另带 model / thoughtLevel；带 sessionId 只回压缩点
+  draftContext: (body = {}) =>
+    api.post('/api/agy/draft-context', body),
 
   active: (sessionId = '') =>
     api.get('/api/agy/active' + (sessionId ? '?session=' + encodeURIComponent(sessionId) : '')),

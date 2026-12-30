@@ -24,7 +24,7 @@
   import { calm } from './calm.js';
   import { t } from '../../lib/i18n.js';
   import {
-    GOAL_MAX, SUBMIT_DEADLINE_MS, collabSpaces, plannerChoices, defaultPlanner, goalForm, goalStep, canSubmit, beginSubmit, withDeadline, goalRequest, createErrorText,
+    GOAL_MAX, goalProblem, SUBMIT_DEADLINE_MS, collabSpaces, plannerChoices, defaultPlanner, goalForm, goalStep, canSubmit, beginSubmit, withDeadline, goalRequest, createErrorText,
   } from './sheetsCore.js';
 
   let { ws = '', dark = false, autofocus = true, onclose, oncreated = null } = $props();
@@ -119,7 +119,7 @@
     onconfirm={page === 'main' ? submit : null}>
     {#if page === 'main'}
       <div class="gs">
-        <TextField bind:value={text} multiline rows={3} maxlength={GOAL_MAX} readonly={busy} {autofocus}
+        <TextField bind:value={text} multiline rows={3} readonly={busy} {autofocus}
           placeholder={t('在「{name}」中要达成的目标', { name: space?.name || '' })} aria-label={t('目标')}
           oninput={() => { if (f.error) f = goalStep(f, { type: 'input', value: text }); }} />
         {#if busy}
@@ -129,6 +129,8 @@
             <span class="gs-wait-tx" role="status">{t('正在启动规划者会话…')}</span>
             <span class="gs-wait-n" aria-hidden="true">{t('{n} 秒', { n: elapsed })}</span>
           </div>
+        {:else if goalProblem(text) === 'long'}
+          <p class="gs-err" role="alert">{t('目标需为 1–{n} 字', { n: GOAL_MAX })}</p>
         {:else if f.error}
           <p class="gs-err" role="alert">{f.error}</p>
         {/if}

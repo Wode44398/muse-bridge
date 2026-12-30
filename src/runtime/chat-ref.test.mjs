@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chatRefFileName, chatRefMarkdown, cleanRefTurns, parseChatRef, parseChatRefPath, writeChatRef } from './chat-ref.mjs';
+import { chatRefFileName, chatRefMarkdown, cleanRefTurns, parseChatRef, parseChatRefPath, refCountOf, trimRefTitle, writeChatRef } from './chat-ref.mjs';
 import { splitAttachments, liveUserAtts } from './client-atts.mjs';
+import { trimTitle } from '../routes/sessions/transcript-text.mjs';
 import { composeTurnPrompt } from '../agents/claude/turn-input.mjs';
 
 test('存盘名：新格式带来源，id 里的连续连字符压成一个、斜杠换空格', () => {
@@ -14,6 +15,25 @@ test('存盘名：新格式带来源，id 里的连续连字符压成一个、�
   assert.equal(name, 'A B 方案');
   assert.deepEqual(parseChatRef(file), { agent: 'agy', id: 'abc-def_1', title: 'A B 方案' });
   assert.throws(() => chatRefFileName({ agent: 'gpt', id: 'x' }));
+});
+
+test('标题断在半句上：去掉落单的括号与标点、补省略号；完整的标题不动', () => {
+  assert.equal(trimRefTitle('带领你的工作组，优化游戏资产（'), '带领你的工作组，优化游戏资产…');
+  assert.equal(trimRefTitle('优化游戏资产（主要是人物'), '优化游戏资产（主要是人物…');
+  assert.equal(trimRefTitle('先看这三处，'), '先看这三处…');
+  for (const t of ['优化资产（人物）', '真的吗？', '听《安魂曲》实况', 'a) 第一项', '已截过…', '']) assert.equal(trimRefTitle(t), t);
+  const long = trimRefTitle('字'.repeat(100));
+  assert.equal(long, '字'.repeat(79) + '…');
+  assert.equal(trimRefTitle(long), long, '再收一次不变');
+  const { file, name } = chatRefFileName({ agent: 'codex', id: 'x', title: '😀'.repeat(70), at: 1 });
+  assert.equal(name, '😀'.repeat(44) + '…', '不把表情切成半个，按字节限长');
+  assert.equal(parseChatRef(file).title, name, '存盘名解出来的标题与接口回的一致');
+  assert.equal(chatRefFileName({ agent: 'codex', id: 'x', title: '（', at: 1 }).name, 'conversation');
+});
+
+test('Claude 首条消息原文当标题：附件注入段与绝对路径不进引用标题', () => {
+  const { prompt } = composeTurnPrompt('看看这个（', ['C:\\up\\1795102601189-a.txt']);
+  assert.equal(trimRefTitle(trimTitle(prompt)), '看看这个…');
 });
 
 test('旧格式：Claude 的 UUID 格式算 Claude，「--」格式按调用方那一家', () => {
@@ -30,6 +50,9 @@ test('正文规整与 Markdown', () => {
   assert.deepEqual(turns, [{ role: 'user', text: '你好' }, { role: 'assistant', text: '在' }]);
   const md = chatRefMarkdown(turns, { agent: 'dimensio', id: 's1', title: '标题', at: new Date(2026, 11, 13, 9, 5) });
   assert.match(md, /agent: dimensio/);
+  assert.equal(refCountOf(md), 2);
+  assert.equal(refCountOf('---\ntitle: x\n---\n\nmessages: 9\n'), 0, '正文里的同样一行不算');
+  assert.equal(refCountOf('# 旧整理稿'), 0);
   assert.match(md, /## dimensio\n\n在\n/);
 });
 

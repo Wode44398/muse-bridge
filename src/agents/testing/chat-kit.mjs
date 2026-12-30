@@ -118,7 +118,7 @@ export const CONTROL = {
 export const chatArgs = (ctx, message, extra = {}) => ({
   message, sessionId: undefined, model: MODEL, effort: 'high', ultracode: false, fast: false,
   chatPrefs: { model: MODEL, effort: 'high', ultracode: false, fast: false },
-  attachments: [], research: false, suggest: false, compactFrac: undefined, source: undefined,
+  attachments: [], research: false, suggest: false, source: undefined,
   fromPhone: false, narrow: false, originDevice: undefined, fromComputer: undefined, autoRetry: true,
   origin: { kind: 'web', browser: 'Chrome', os: 'Windows' },
   // note：在跑台账只留请求体里正文以外的部分，靠它认出台账里记的是哪一条请求

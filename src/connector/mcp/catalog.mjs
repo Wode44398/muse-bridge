@@ -80,7 +80,7 @@ export function listShape(conn, specs) {
 const VERDICT_TEXT = {
   deny: (r) => `用户在 bridge 里拒绝了这一步（${r.title}），没有执行。别换个工具绕过去；需要的话在对话里问用户。`,
   expired: (r) => `用户没有在约 2 分钟内在 bridge 里批准这一步（${r.title}），没有执行。请用户打开 bridge（手机通知，或 App 里的「连接器请求」卡片）批准后再试；`
-    + '也可以请用户在 设置 › Agent 接入 › 连接器 里把确认方式改成只在客户端确认。',
+    + '也可以请用户在 设置 › Agent 接入 › MCP 接入 里把确认方式改成只在客户端确认。',
   cancelled: (r) => `这一步（${r.title}）的批准请求被取消了（连接断开或调用被取消），没有执行。`,
 };
 

@@ -10,7 +10,8 @@ import { busPublish } from '../runtime/bus.mjs';
 import { SPEED_TIERS, normSpeed } from '../runtime/speed-tier.mjs';
 import { internalRequest } from '../agent-api/internal.mjs';
 import { identityOfCtx } from '../runtime/identity.mjs';
-import { pendingOf, answerCard } from '../runtime/claude-pending.mjs';
+import { pendingOf, answerCard, userOnlyWaiting } from '../runtime/claude-pending.mjs';
+import { USER_ONLY_CODE, USER_ONLY_REASON } from '../runtime/user-only.mjs';
 import { locateSessionPaths, identityCtx } from '../claude-projects.mjs';
 
 // 权限模式从严到宽（同 runtime/permissions.mjs 的 MODE_RANK）；显示名同前端 lib/permissions.svelte.js
@@ -162,6 +163,7 @@ export const claudeActions = {
     },
   },
   answer: async (ctx, sid, args = {}) => {
+    if (userOnlyWaiting(ctx, sid, args.id)) return { ok: false, code: USER_ONLY_CODE, reason: USER_ONLY_REASON };
     const card = pendingOf(ctx, sid).find((p) => p.id === args.id);
     if (!card) return { ok: false, code: 'not_found', reason: `它没有 id 为 ${args.id} 的卡在等（可能已经答过或超时）。` };
     const r = await answerCard(ctx, args, { card });

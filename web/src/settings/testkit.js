@@ -52,7 +52,7 @@ export function describe(ref) {
     if (!s || (s.type === 'defaults') !== !!part || (part && !STUDIO_KINDS.includes(part))) return undefined;
     const base = { label: part ? STUDIO_KIND_LABEL[part] : s.label, owner: s.scope === 'host' ? 'server' : 'account', def: part ? null : s.default };
     if (part) return { type: 'choice', ...base, options: [] };
-    return s.type === 'bool' ? { type: 'toggle', ...base } : s.type === 'enum' ? { type: 'choice', ...base, options: opts(s.options, s.optionLabels) } : { type: 'text', ...base };
+    return s.type === 'bool' ? { type: 'toggle', ...base } : s.type === 'enum' ? { type: 'choice', ...base, options: opts(s.options, s.optionLabels) } : s.type === 'int' ? { type: 'number', ...base, min: s.min, max: s.max } : { type: 'text', ...base };
   }
   const p = PREF_BY_KEY[key];
   if (!p) return undefined;

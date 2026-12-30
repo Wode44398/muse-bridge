@@ -13,6 +13,7 @@ import { loadConversation, setTitle, listConversations } from '../codex-history.
 import { listProjects, deleteProject } from '../codex-projects.mjs';
 import { deleteCodexThread } from '../threads/delete.mjs';
 import { projectOf } from '../agents/codex/chat-entry.mjs';
+import { addLink, familyLink } from '@bridge/core/runtime/session-family.mjs';
 
 function fixture(t) {
   const home = mkdtempSync(path.join(os.tmpdir(),'cx-desktop-'));
@@ -107,6 +108,21 @@ test('自动同步保留初始未选项、手动标题、移除状态和原件�
   const after=add(a).id;
   await sync(ctx);
   assert.ok(!ownsThread(ctx,after));
+});
+
+test('删除会话后移出会话树；没删成的留着', async t => {
+  const {ctx,addProject,add}=fixture(t);
+  ctx.dataDir=ctx.cwd;
+  const {id}=add(addProject('a'));
+  await sync(ctx,[id]);
+  const parent=randomUUID(), other=randomUUID();
+  addLink(ctx,id,{parent,title:'子',agent:'codex'});
+  addLink(ctx,other,{parent,title:'不属于这个账号的',agent:'codex'});
+  assert.equal((await deleteCodexThread(ctx,other)).ok,false);
+  assert.ok(familyLink(ctx,other));
+  assert.equal((await deleteCodexThread(ctx,id)).ok,true);
+  assert.equal(familyLink(ctx,id),null);
+  assert.ok(familyLink(ctx,other));
 });
 
 test('目录缺失保留可读历史，不允许自动绑定默认目录',async t => {

@@ -1,7 +1,6 @@
 import { applySdkUsage, applyContext, limitNotice, classifyError } from '../../runtime/status.mjs';
 import { limitsFrame } from './limits-frame.mjs';
-import { normalizeContextUsage, applyContextUsage, applyEffort } from '../../runtime/ctx-usage.mjs';
-import { claudeCacheTtl } from '../../runtime/claude-cache.mjs';
+import { applyEffort } from '../../runtime/ctx-usage.mjs';
 import { autoContinueDefault } from '../../runtime/claude-turn-settings.mjs';
 import { sessionPaths } from '../../runtime/paths.mjs';
 import { addUsage, noteTurnStart } from '../../users.mjs';
@@ -16,7 +15,8 @@ import { startupFailureCard, startupLimitKind, startupReason, poolLabel } from '
 import { emitDone } from './turn-ledger.mjs';
 import { noteNetOutcome, resultError } from './net-interrupt.mjs';
 import { lastRealUserUuid } from './transcript.mjs';
-import { liveBgTasks, bgPayload, bgDeadline } from './bg-hold.mjs';
+import { liveBgTasks, bgPayload, bgDeadline, segmentEnded } from './bg-hold.mjs';
+import { readContextUsage, usageSink } from './context-usage.mjs';
 
 // result 帧：这一轮怎么定局。
 
@@ -41,36 +41,30 @@ let lastSdkUsageAt = 0;
 // 见 result 分支：定局后、break 前经控制通道取本轮的上下文分布。8s 兜底——控制请求在
 // 子进程异常退出时可能永不回，绝不能把收尾卡死。插件沙箱没有环形面板，跳过。
 export async function captureContextUsage(run, rmsg) {
-  const { model, ctx, snap, cpOwner, effModel, usageAcct, compactAuto } = run.plan;
+  const { snap, usageAcct } = run.plan;
   const sid = rmsg.session_id || run.gen.sessionId;
   if (!sid || snap) return;
   // 'full' 首次要逐类真打 count_tokens（10-25 实测 5.8s，之后有缓存 4ms）；这期间同会话的下一条在 fin-wait 里干等。
   // 它一喊（gen.hurry）就不等了：控制请求在 CLI 里与新一轮并发无碍（实测），结果晚到照样记账、推给界面。
   const HURRIED = Symbol('hurried'), LATE = Symbol('late');
-  const apply = (raw) => {
-    const usage = normalizeContextUsage(raw, effModel || model || '', { autoWindow: !!compactAuto });
-    if (!usage) return;
-    // 提示缓存多久变冷（分钟；null = 没有会过期的缓存）：用量环的「缓存冷了」小点与空闲压缩都按它算（runtime/claude-cache.mjs）
-    try { usage.cacheTtlMin = claudeCacheTtl(run.runModel || model, cpOwner).minutes; } catch {}
-    applyContextUsage(ctx.key, sid, usage);
-    run.send({ type: 'ctx_usage', sessionId: sid, usage });
-  };
+  const apply = usageSink(run, sid);
   try {
-    const p = run.q.getContextUsage({ detail: 'full' });
-    const raw = await Promise.race([
+    // 轮中先取的那份（seedContextUsage）还在路上就排在它后面：晚回来的旧数不能盖掉这一份
+    const p = run.usageSeed ? run.usageSeed.p.then(() => readContextUsage(run)) : readContextUsage(run);
+    const got = await Promise.race([
       p,
       new Promise((resolve) => setTimeout(() => resolve(LATE), 8000)),
       ...(run.finHurry ? [run.finHurry.then(() => HURRIED)] : []),
     ]);
-    if (raw === HURRIED) {
+    if (got === HURRIED) {
       console.log('[claude] next message waiting — context usage finishes in background');
       p.then(apply, () => {});
       return;   // 额度窗口也留给下一轮收尾
     }
     // 大上下文（几十万 token）首次逐类 count_tokens 可能超 8s：不再卡收尾，但晚到的结果照样记账
     //（以前直接丢掉 → 这个会话一直没有分布）。停放的 CLI 还活着，结果会到；进程已关就静默作罢。
-    if (raw === LATE) { console.log('[claude] context usage slow (>8s) — applying when it lands'); p.then(apply, () => {}); }
-    else apply(raw);
+    if (got === LATE) { console.log('[claude] context usage slow (>8s) — applying when it lands'); p.then(apply, () => {}); }
+    else apply(got);
   } catch (e) {
     console.log('[claude] getContextUsage failed:', e && e.message);
   }
@@ -142,28 +136,21 @@ export function holdPhantomResult(run, msg) {
   return false;
 }
 
-// result 一到先记的账：会话 id、接力消息对账、回滚锚点、按人的用量、上下文与额度条。
-export function noteResult(run, msg) {
-  const { ctx, snap, custom, selfPaid, modelFor, billTo, servedAcct, pick } = run.plan;
-  run.gen.sessionId = msg.session_id;
-  clearTimeout(run.interruptTimer);   // 软停止等的就是这个 result
-  if (msg.origin && msg.origin.kind === 'task-notification') run.notifyOwed = false;   // 通知开的那一轮收了：欠的轮已还（见 bg-hold noteTaskNotification）
-  // 接力消息对账：result 的 user_message_uuids 就是这一轮消化掉的用户消息（SDK 0.3.280 实测带回我们给的 uuid）。
-  // 不回 uuid 的老 CLI：非通知来源的 result 当作答了最早那条。
-  {
-    const answered = Array.isArray(msg.user_message_uuids) ? msg.user_message_uuids : (msg.user_message_uuid ? [msg.user_message_uuid] : []);
-    for (const u of answered) { run.awaitingUser.delete(u); run.gen.familyUnread?.delete(u); }
-    if (!answered.length && run.awaitingUser.size && !(msg.origin && msg.origin.kind === 'task-notification')) {
-      run.awaitingUser.delete(run.awaitingUser.values().next().value);
-    }
+// 接力消息对账：result 的 user_message_uuids 就是这一轮消化掉的用户消息（SDK 0.3.280 实测带回我们给的 uuid）。
+// 不回 uuid 的老 CLI：非通知来源的 result 当作答了最早那条——gen 已经换过就不能这么认，最早那条可能是刚接力进来的。
+function settleAnswered(run, msg, gen) {
+  const notified = !!msg.origin && msg.origin.kind === 'task-notification';
+  if (notified) run.notifyOwed = false;   // 通知开的那一轮收了：欠的轮已还（见 bg-hold noteTaskNotification）
+  const answered = Array.isArray(msg.user_message_uuids) ? msg.user_message_uuids : (msg.user_message_uuid ? [msg.user_message_uuid] : []);
+  for (const u of answered) { run.awaitingUser.delete(u); run.gen.familyUnread?.delete(u); }
+  if (!answered.length && run.awaitingUser.size && !notified && run.gen === gen) {
+    run.awaitingUser.delete(run.awaitingUser.values().next().value);
   }
-  // 回滚锚点：把本轮用户消息的 transcript uuid 发给前端（用户气泡「回滚到此」入口用）。
-  // 插件沙箱没有回滚 UI，跳过这次文件读。事件进缓冲，attach 重放同样能重建。
-  if (!snap) {
-    const sp = sessionPaths(msg.session_id, ctx.cwd, ctx.configDir);
-    const anchor = sp ? lastRealUserUuid(sp.file) : null;
-    if (anchor) run.send({ type: 'anchor', uuid: anchor, sessionId: msg.session_id });
-  }
+}
+
+// gen = 这个 result 所属的那一轮（读锚点期间可能已经换成下一轮了）。
+function billResult(run, msg, gen) {
+  const { ctx, custom, selfPaid, modelFor, billTo, servedAcct } = run.plan;
   // Per-user usage accounting（admin 不记账）。花费按这个 CLI 进程上一次报的累计值取差（costMeter），
   // 不再把整段会话的累计花费每轮加一遍；tokens 本来就是这一轮的。
   if (billTo) {
@@ -176,13 +163,51 @@ export function noteResult(run, msg) {
     // 他自己的（自己的 Key、自己登录的账号）不进额度账本。管理员共享的服务进账本，但第三方型号的价钱 CLI 算不准，花费记 0、只记轮数与 token
     if (!selfPaid) try { addUsage(billTo, lent ? {} : { tokens: toks, costUsd: custom ? 0 : turnCost }); } catch {}
     // 主对话是他自己的，子 agent 却用了服主共享的服务：这一轮也算花了服主的一轮
-    else if (lent?.tokens && !run.gen.lentCounted) { run.gen.lentCounted = true; try { noteTurnStart(billTo); addUsage(billTo, {}); } catch {} }
+    else if (lent?.tokens && !gen.lentCounted) { gen.lentCounted = true; try { noteTurnStart(billTo); addUsage(billTo, {}); } catch {} }
     // 用量事件流（开源路线 C12，runtime/audit-log.mjs）：同一口径再落一条带维度的元数据——谁发的、归谁、记谁的账、
     // 哪个号、哪个模型。只追加写 _system/usage-events，不读、不影响额度与界面；是将来按组 / 按号分摊的底账。
     // 他自己的只记一个数：哪个账号、哪个服务、哪个模型都不写（这份记录是服主的）
     if (selfPaid) try { noteTurnUsage(ctx, { own: true, tokens: toks }); if (lent?.tokens) noteTurnUsage(ctx, { billTo, tokens: lent.tokens, cost: lent.costUsd, source: 'chat' }); } catch {}
-    else try { noteTurnUsage(ctx, { billTo, accountId: custom ? '' : servedAcct(run.gen.sessionId), model: custom ? custom.model.id : modelFor(run.runModel), tokens: toks, cost: custom ? 0 : turnCost, source: ctx.actor && ctx.actor !== ctx.key ? 'proxy' : 'chat' }); } catch {}
+    else try { noteTurnUsage(ctx, { billTo, accountId: custom ? '' : servedAcct(gen.sessionId), model: custom ? custom.model.id : modelFor(run.runModel), tokens: toks, cost: custom ? 0 : turnCost, source: ctx.actor && ctx.actor !== ctx.key ? 'proxy' : 'chat' }); } catch {}
   }
+}
+
+// 回滚锚点：把本轮用户消息的 transcript uuid 发给前端（用户气泡「回滚到此」入口用）。
+// 插件沙箱没有回滚 UI，跳过这次文件读。事件进缓冲，attach 重放同样能重建。
+// 读的时候读循环停着，控制口照样能进来：停止、挂起接力（换 gen）、插话。前两种这一轮已经收了；插话的那条是前端眼下
+// 最近的用户气泡，锚点会挂到它上面。都不发。
+export async function sendAnchor(run, msg) {
+  const { ctx, snap } = run.plan;
+  clearTimeout(run.interruptTimer);   // 软停止等的 result 已经到了：读得再久也不能让兜底把这一轮掐掉
+  if (snap) return;
+  const gen = run.gen, waiting = run.awaitingUser.size;
+  const sp = sessionPaths(msg.session_id, ctx.cwd, ctx.configDir);
+  const anchor = sp ? await lastRealUserUuid(sp.file) : null;
+  if (!anchor || run.gen !== gen || run.awaitingUser.size > waiting) return;
+  if (run.userStopped || run.bgFinalized || run.doneEmitted) return;
+  run.send({ type: 'anchor', uuid: anchor, sessionId: msg.session_id });
+}
+
+// 处理 msg 时等了一下读盘，回来先问一句：它所属的那一轮（gen）是不是已经收了。
+// 'stop' = 被停止或被看门狗定局，收尾；'next' = 被挂起接力换到下一轮，接着读；'' = 没变，照常往下走。
+// 收了的那一轮只补与轮无关的账（已经记过的传 billed），判错、出卡、发帧一概不做——那些会落到新一轮头上。
+export function overtaken(run, msg, gen, { billed = false } = {}) {
+  const over = run.userStopped || run.bgFinalized;
+  if (!over && run.gen === gen) return '';
+  if (!billed) { settleAnswered(run, msg, gen); billResult(run, msg, gen); }
+  if (over) return 'stop';
+  // 这一段若在答别的会话发来的话，答复现在就交回去：那些调用已随接力转到新一轮，留到它收尾就会拿用户的答复去交差
+  segmentEnded(run, msg, true);
+  return 'next';
+}
+
+// result 一到先记的账：会话 id、接力消息对账、按人的用量、上下文与额度条。
+export function noteResult(run, msg) {
+  const { ctx } = run.plan;
+  run.gen.sessionId = msg.session_id;
+  clearTimeout(run.interruptTimer);   // 软停止等的就是这个 result；读锚点期间按的停止也在这里销掉
+  settleAnswered(run, msg, run.gen);
+  billResult(run, msg, run.gen);
   const ctxInfo = applyContext(msg.modelUsage, msg.session_id, run.lastMainUsage || msg.usage, ctx.key);
   if (ctxInfo) {
     run.send({ type: 'context', used: ctxInfo.used, total: ctxInfo.total, pct: ctxInfo.pct, sessionId: ctxInfo.sessionId, at: ctxInfo.at });
@@ -234,26 +259,34 @@ export function judgeResult(run, msg) {
   return { apiStatus, errored, hasText, limitKind, lim, refused };
 }
 
-// 出错的轮发哪张错误卡。返回 false = 没出错，按正常收轮走。
-export function reportTurnError(run, msg, { apiStatus, errored, hasText, limitKind, lim, failover, refused }) {
-  const { model, autoRetry, ctx, snap, custom, ownKey, pick } = run.plan;
+// 换了号之后前端怎么接着跑（见 judgeResult 里的两种）。
+function retryKind(run) {
+  if (!run.plan.autoRetry) return '';
+  return run.turnOut === 0 && !run.taskGuard.mainTools.size ? 'resend' : 'continue';
+}
+
+// 原样重发时从哪里分叉。要读转录，所以在 reportTurnError 之前单独算好：前端收到错误卡就重发，分叉点得先记下。
+// 会话首条消息前面没有可锚的回答 → null：不分叉，原样重发（transcript 里会留一条重复的提问，无害）。
+export async function findResendAnchor(run, msg) {
+  const { ctx, snap } = run.plan;
+  const sid = msg.session_id || run.gen.sessionId;
+  // 启动就失败的轮，这条消息没进 transcript：最后那条用户消息是上一轮的，按它分叉会把上一轮整个丢掉
+  if (retryKind(run) !== 'resend' || !sid || snap || startupReason(msg)) return null;
+  const sp = sessionPaths(sid, ctx.cwd, ctx.configDir);
+  const failedUuid = sp ? await lastRealUserUuid(sp.file) : null;
+  return failedUuid ? findRetryAnchor(sp.file, failedUuid) : null;
+}
+
+// 出错的轮发哪张错误卡。resendAnchor 来自 findResendAnchor。返回 false = 没出错，按正常收轮走。
+export function reportTurnError(run, msg, { apiStatus, errored, hasText, limitKind, lim, failover, refused, resendAnchor }) {
+  const { model, ctx, snap, custom, ownKey, pick } = run.plan;
   const settledSid = msg.session_id || run.gen.sessionId;
   // 换了号、撞了限额、断在门上的各有自己的续法，不算断网
   if (errored) noteNetOutcome(run, msg, failover || lim || refused ? '' : msg.result || resultError(msg));
   if (errored && !snap && settledSid && !(lim && !failover)) noteLimitTurnSettled(ctx.key, settledSid);
   if (failover) {
-    const quiet = run.turnOut === 0 && !run.taskGuard.mainTools.size;
-    let retry = '';
-    if (autoRetry && quiet) {
-      retry = 'resend';
-      const sid = msg.session_id || run.gen.sessionId;
-      const sp = sid && !snap ? sessionPaths(sid, ctx.cwd, ctx.configDir) : null;
-      // 启动就失败的轮，这条消息没进 transcript：最后那条用户消息是上一轮的，按它分叉会把上一轮整个丢掉
-      const failedUuid = sp && !startupReason(msg) ? lastRealUserUuid(sp.file) : null;
-      const anc = failedUuid ? findRetryAnchor(sp.file, failedUuid) : null;
-      // 会话首条消息前面没有可锚的回答：不分叉，原样重发（transcript 里会留一条重复的提问，无害）。
-      if (anc) setPendingRewind(sid, anc);
-    } else if (autoRetry) retry = 'continue';
+    const retry = retryKind(run);
+    if (retry === 'resend' && resendAnchor) setPendingRewind(settledSid, resendAnchor);
     const why = failover.crossed ? sideReason(failover.reason) : reasonText(failover.reason);
     // 成员：自己的号之间换，说得出是哪个；跨到另一边（他打开了那个开关），说清楚从谁的换到谁的
     const title = failover.changed ? refused.title : failover.crossed ? (failover.crossed === 'shared' ? `自己的账号不可用（${why}），已改用服务器账号` : `服务器账号不可用（${why}），已改用自己的账号「${failover.toLabel}」`)
@@ -294,8 +327,8 @@ export function reportTurnError(run, msg, { apiStatus, errored, hasText, limitKi
   } else if (errored && pick && (limitKind === 'auth' || apiStatus === 401)) {
     // 进沙箱的成员：登录失效要他去的地方和服主不一样，按用的是谁的说
     const c = pick.side === 'own'
-      ? { title: `自己的 Claude 账号「${pick.label}」登录已失效`, hint: '请在设置 › Claude › 账号中重新登录。' }
-      : { title: '服务器的 Claude 账号无法使用', hint: ownGate(ctx).ok ? '请联系管理员，或在设置 › Claude › 账号中改用自己的账号。' : '请联系管理员，或改用模型服务中的模型。' };
+      ? { title: `自己的 Claude 账号「${pick.label}」登录已失效`, hint: '请在设置 › Claude Code › 账号中重新登录。' }
+      : { title: '服务器的 Claude 账号无法使用', hint: ownGate(ctx).ok ? '请联系管理员，或在设置 › Claude Code › 账号中改用自己的账号。' : '请联系管理员，或改用模型服务中的模型。' };
     run.send({ type: 'error', kind: 'auth', title: c.title, hint: c.hint, resetsAt: 0, message: c.title + ' — ' + c.hint });
   } else if (errored && custom && (apiStatus != null || run.authFailed || run.limitFrame || !hasText)) {
     // 自定义 API 的错：代理已把上游的 404 / 401 / 403 / 非 JSON 改写成人话（claude-providers-proxy.mjs upstreamError），

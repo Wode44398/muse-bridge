@@ -2,7 +2,7 @@
 // 不把某个哈希缓存进配置。CODEX_BIN 显式指定且文件还在时优先。
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,22 +29,6 @@ function extraCandidate() {
   } catch {
     return null;
   }
-}
-
-function findExeIn(dir, depth = 3) {
-  if (depth < 0) return null;
-  let entries;
-  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return null; }
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isFile() && /^codex.*\.exe$/i.test(entry.name)) return full;
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const hit = findExeIn(path.join(dir, entry.name), depth - 1);
-    if (hit) return hit;
-  }
-  return null;
 }
 
 function findNewestExeIn(dir, depth = 3) {
@@ -168,11 +152,63 @@ export function resolveCodex() {
   return _resolved;
 }
 
-// 桌面版更新可能把程序挪走：进程退出、启动失败后下次重新找（商店版的包目录也重新查）。
+// 桌面版更新可能把程序挪走：进程退出、启动失败后下次重新找（商店版的包目录、用户自己装的那份也重新查）。
 export function forgetResolvedCodex() {
   _resolved = null;
   _store = null;
+  _own = null;
 }
+
+// —— 用户自己装的 Codex（公开库 #41）：npm / pnpm 全局装的，或 PATH 上的原生程序 ——
+// npm 主包只有启动脚本，原生程序在平台包的 vendor/<目标>/bin/ 下（规则见它的 bin/codex.js），这里直接起原生程序。
+const NPM_TARGET = `${{ x64: 'x86_64', arm64: 'aarch64' }[process.arch] || process.arch}-${{ win32: 'pc-windows-msvc', darwin: 'apple-darwin' }[process.platform] || 'unknown-linux-musl'}`;
+const OWN_TTL_MS = 60_000;   // 扫一遍 PATH 不便宜，而 codexInstalled 会被频繁调
+let _own = null;
+
+/** npm 主包 @openai/codex 的目录 → { file, viaShell, version, npm }；里面没有本机能跑的原生程序回 null。 */
+export function npmCodex(pkg) {
+  const plat = `codex-${process.platform}-${process.arch}`;
+  // 平台包嵌在主包里，或与主包同一层；更早的版本没有平台包，原生程序就在主包里、子目录叫 codex
+  for (const root of [path.join(pkg, 'node_modules', '@openai', plat), path.join(pkg, '..', plat), pkg]) {
+    for (const sub of ['bin', 'codex']) {
+      const file = path.join(root, 'vendor', NPM_TARGET, sub, process.platform === 'win32' ? 'codex.exe' : 'codex');
+      if (!existsSync(file)) continue;
+      let version = null;
+      try { version = /\d+\.\d+\.\d+/.exec(JSON.parse(readFileSync(path.join(pkg, 'package.json'), 'utf8')).version)?.[0] || null; } catch {}
+      return { file, viaShell: false, version, npm: true };
+    }
+  }
+  return null;
+}
+
+/** PATH 上那个 codex 是 npm / pnpm 的启动脚本时，它指着的主包目录；不是回 ''。 */
+export function npmPackageOf(shim) {
+  try {
+    const real = realpathSync(shim);
+    const direct = /^(.*[\\/]@openai[\\/]codex)[\\/]bin[\\/]codex\.js$/i.exec(real)?.[1];
+    if (direct) return direct;
+    if (statSync(real).size > 65_536) return '';   // 启动脚本只有几百字节，大的是原生程序
+    const rel = /(?:%~?dp0%?|\$basedir)[\\/]+([^"\r\n]*?@openai[\\/]codex)[\\/]bin[\\/]codex\.js/i.exec(readFileSync(real, 'utf8'))?.[1];
+    return rel ? realpathSync(path.join(path.dirname(shim), ...rel.split(/[\\/]+/))) : '';
+  } catch { return ''; }
+}
+
+function ownCodex() {
+  // 找到的那份要还在：卸载或升级途中文件会先消失，不能让它一直顶着别的能用的
+  if (_own && Date.now() - _own.at < OWN_TTL_MS && (!_own.hit || existsSync(_own.hit.file))) return _own.hit;
+  const win = process.platform === 'win32';
+  // 服务的 PATH 里不一定有 npm 的全局目录，默认位置单独看一眼
+  const shims = [whichSync('codex'), win ? whichSync(path.join(npmDir(), 'codex.cmd')) : null].filter(Boolean);
+  let hit = null;
+  for (const file of shims) {
+    const pkg = npmPackageOf(file);
+    hit = pkg ? npmCodex(pkg) : (!win || /\.exe$/i.test(file)) ? { file, viaShell: false } : null;
+    if (hit) break;
+  }
+  _own = { at: Date.now(), hit };
+  return hit;
+}
+const npmDir = () => path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'npm');
 
 // 离线扩展包自带的 Codex（<扩展目录>/bin/codex.exe 及其辅助程序、rg.exe）——客户端机器上没装 Codex 也能跑。
 export const BUNDLED_CODEX_DIR = fileURLToPath(new URL('../../bin/', import.meta.url));
@@ -182,41 +218,35 @@ export const bundledCodex = () => {
 };
 
 // 纯查找、不缓存：resolveCodex 的本体，也给「装没装」探测用（codexInstalled）。
-// 顺序：CODEX_BIN（存在才用）> {扩展包自带、下载器已装版本、Windows 桌面版（商店版 / 旧 bin / 插件，取最新）}里版本最新的 > npm 全局 > PATH。
-// 返回 { file, viaShell, appServerArgs?, version? }（version 只在比过版本时有）。
+// 顺序：CODEX_BIN（存在才用）> {扩展包自带、下载器已装版本、Windows 桌面版（商店版 / 旧 bin / 插件，取最新）、用户自己装的（npm 全局 / PATH）}里
+// 版本最新的 > 只剩启动脚本时经命令行起。返回 { file, viaShell, appServerArgs?, version?, npm? }（version 只在比过版本或来自 npm 时有）。
 export function locateCodex() {
   const override = process.env.CODEX_BIN;
   if (override && existsSync(override)) return { file: override, viaShell: /\.(cmd|bat)$/i.test(override) };
-  // 扩展包自带、下载器装的、本机桌面版三者都在时按版本号取最新（同版本按这个顺序）：桌面版没跟上时下载器会装新版顶上
+  // 几份都在时按版本号取最新（同版本按这个顺序）：桌面版没跟上时下载器会装新版顶上；下载不了的网络里，用户自己装的可能才是最新的
   const cands = [];
   const bundled = bundledCodex();
   if (bundled) cands.push({ file: bundled, viaShell: false });
   const downloaded = extraCandidate();
   if (downloaded) cands.push({ file: downloaded.file, viaShell: false, appServerArgs: downloaded.args, version: downloaded.version });
-  if (process.platform !== 'win32') return pickNewestVersion(cands) || { file: 'codex', viaShell: false };
+  const own = ownCodex();
+  if (process.platform !== 'win32') {
+    if (own) cands.push(own);
+    return pickNewestVersion(cands) || { file: 'codex', viaShell: false };
+  }
 
   // 本机装的桌面版：商店版包里的、旧安装方式的 bin\<哈希>\、插件目录里的，三处一起比，取最新的那份
   const localapp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-  let exe = newestOf([
+  const exe = newestOf([
     ...storeCodexExes(),
     findNewestExeIn(path.join(localapp, 'OpenAI', 'Codex', 'bin'), 2),
     findNewestExeIn(path.join(os.homedir(), '.codex', 'plugins', '.plugin-appserver'), 1),
   ]);
   if (exe) cands.push({ file: exe, viaShell: false });
+  if (own) cands.push(own);
   if (cands.length) return pickNewestVersion(cands);
 
-  const appdata = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-  const scope = path.join(appdata, 'npm', 'node_modules', '@openai');
-  try {
-    for (const entry of readdirSync(scope, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      exe = findExeIn(path.join(scope, entry.name));
-      if (exe) break;
-    }
-  } catch {}
-  if (exe) return { file: exe, viaShell: false };
-
-  const cmd = path.join(appdata, 'npm', 'codex.cmd');
+  const cmd = path.join(npmDir(), 'codex.cmd');
   if (existsSync(cmd)) return { file: cmd, viaShell: true };
   return { file: 'codex', viaShell: true };
 }
@@ -257,8 +287,11 @@ const APP_SERVER_SUBCOMMAND = ['app-server'];
 /** 换个地方起它时用（成员沙箱）：程序的绝对路径与参数；找不到回 null。 */
 export function appServerCommand() {
   const { file, appServerArgs } = resolveCodex();
-  const bin = path.isAbsolute(file) ? file : whichSync(file);
-  return bin ? { file: bin, args: appServerArgs || APP_SERVER_SUBCOMMAND } : null;
+  let bin = path.isAbsolute(file) ? file : whichSync(file);
+  if (!bin) return null;
+  // PATH 上的可能是一条链接（官方安装脚本就这么装）。沙箱只把程序所在的目录挂进去，要给真程序的位置
+  try { bin = realpathSync(bin); } catch {}
+  return { file: bin, args: appServerArgs || APP_SERVER_SUBCOMMAND };
 }
 
 /** 起 app-server 进程（stdio JSON-RPC）。 */

@@ -14,7 +14,7 @@ const TERMINAL = new Set(['done', 'error', 'interrupted']);
 const clip = (s, n) => { const v = String(s || '').replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, n - 1) + '…' : v; };
 
 export function noticeCodexEnd(ctx, gen) {
-  if (!ctx?.key || !gen?.sessionId || ctx.snap) return;
+  if (!ctx?.key || !gen?.sessionId || ctx.snap || gen.goesOn) return;   // goesOn：换个号马上接着跑，这一轮还没完
   const events = Array.isArray(gen.events) ? gen.events : [];
   let ev = null;
   for (let i = events.length - 1; i >= 0; i--) if (TERMINAL.has(events[i]?.type)) { ev = events[i]; break; }

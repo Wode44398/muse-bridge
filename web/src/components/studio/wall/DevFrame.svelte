@@ -6,7 +6,8 @@
   // 离屏、页面隐藏、被焦点盖住（paused）时不画；手机 grid 64 + 30fps；减少动态效果时不画墨，只留静态框和计时。
   import { onMount, onDestroy, untrack } from 'svelte';
   import { t } from '../../../lib/i18n.js';
-  import { jobElapsed, cancelJob, retryJob, resumeJob, dismissJob, mediaSrc } from '../../../modules/studio/media.svelte.js';
+  import { studio, jobElapsed, cancelJob, retryJob, resumeJob, dismissJob, mediaSrc } from '../../../modules/studio/media.svelte.js';
+  import { isWaiting, queueText } from '../../../modules/studio/jobs.js';
   import { create as inkCreate } from '../../../modules/studio/ink.js';
   import Mark from '../ui/Mark.svelte';
   import ErrCard from '../ui/ErrCard.svelte';
@@ -23,12 +24,16 @@
   let rv = { img: null, r0: 0, mid: false, state: '' };   // 显影
   const seed = untrack(() => seedOf(job?.id));
   // 本机图像模型被「本机模型」插件接管时，真开始出图前多两段：排队等显卡、加载模型（job.detail 由 local 方言的进度给，只在 running 时有）
+  // 占不到并发名额的任务还没提交给服务商：标不转、不计时，只写排到哪了
+  const waiting = $derived(phase === 'run' && isWaiting(job));
   const stage = $derived.by(() => {
+    if (waiting) return queueText(job, studio.jobs);
     const d = phase === 'run' ? job?.detail : null;
     if (d?.phase === 'queued') return t('排队等待 GPU');
     if (d?.phase === 'loading') return Number.isFinite(d.pct) ? t('正在加载模型 {pct}%', { pct: d.pct }) : t('正在加载模型…');
     return '';
   });
+  const brief = $derived(String(job?.prompt || '').slice(0, 40));
   const rx = $derived(compact ? 9.5 : 11.5);
 
   const still = () => quiet(root);
@@ -124,15 +129,15 @@
   }
 </script>
 
-<div class="sw-dev" class:err={phase === 'err'} bind:this={root} role="img" aria-label={phase === 'err' ? t('生成失败') : t('生成中：{prompt}', { prompt: String(job?.prompt || '').slice(0, 40) })}>
+<div class="sw-dev" class:err={phase === 'err'} bind:this={root} role="img" aria-label={phase === 'err' ? t('生成失败') : waiting ? t('排队中：{prompt}', { prompt: brief }) : t('生成中：{prompt}', { prompt: brief })}>
   <canvas bind:this={cv} aria-hidden="true"></canvas>
   <svg class="sw-line" bind:this={lineEl} viewBox="0 0 {Math.max(1, w)} {Math.max(1, h)}" aria-hidden="true">
     <rect x=".5" y=".5" width={Math.max(0, w - 1)} height={Math.max(0, h - 1)} rx={rx} pathLength="100" />
   </svg>
   {#each ['tl', 'tr', 'bl', 'br'] as c (c)}<span class="sw-corner {c}" data-c={c} aria-hidden="true">{@html CORNER}</span>{/each}
   <span class="sw-meta" bind:this={metaEl}>
-    <Mark state={phase === 'run' ? 'work' : 'idle'} {beat} size={18} />
-    <span class="mono sw-tm">{job ? jobElapsed(job) : '0:00'}</span>
+    <Mark state={phase === 'run' && !waiting ? 'work' : 'idle'} {beat} size={18} />
+    {#if !waiting}<span class="mono sw-tm">{job ? jobElapsed(job) : '0:00'}</span>{/if}
     {#if stage}<span class="sw-stage">{stage}</span>{/if}
     {#if job && !job.uncancelable && phase === 'run'}
       <button class="sw-x" type="button" aria-label={t('取消')} title={t('取消')} onclick={() => cancelJob(job.id)}>{@html icon('close')}</button>

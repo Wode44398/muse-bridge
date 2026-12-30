@@ -1,5 +1,5 @@
 // 卡的形状与画法。形状 = 圆角矩形 + 四条边各自鼓出 / 吸进多少；水珠、胶囊、卡片是同一个函数在不同尺寸下的样子。
-// 投影、补厚、边光画在同一张画布上，底由同一条路径裁出来，同一帧提交。
+// 投影、补厚、边光画在同一张画布上；底是画布下面的圆角矩形（slab.js），鼓出它的那几像素也由画布补，同一帧提交。
 const H = Math.PI / 2, ARC = 10, EDGE = 6;
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -21,13 +21,20 @@ export function outline({ cx, cy, hw, hh }, r, bow) {
   return pts;
 }
 
-/** 点连成光滑闭合曲线：过每两点的中点、以点为控制点。dx, dy 平移 */
-export function svgPath(pts, dx = 0, dy = 0) {
+/** 形状里最大的那个圆角矩形：往里吸的边跟着收，往外鼓的边不跟。box = [cx, cy, hw, hh] */
+export function innerBox([cx, cy, hw, hh], r, bow) {
+  const cap = Math.min(hw, hh) * 0.3, B = bow.map((b) => Math.min(0, cap * Math.tanh(b / cap)));
+  const w = hw * 2 + B[0] + B[1], h = hh * 2 + B[2] + B[3];
+  return { x: cx - hw - B[0], y: cy - hh - B[2], w, h, r: Math.min(r, w / 2, h / 2) };
+}
+
+/** 点连成光滑闭合曲线：过每两点的中点、以点为控制点 */
+export function svgPath(pts) {
   const n = pts.length, f = (v) => v.toFixed(2);
-  const mid = (i) => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2 + dx, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2 + dy];
+  const mid = (i) => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2];
   const s = mid(n - 1);
   let d = `M${f(s[0])} ${f(s[1])}`;
-  for (let i = 0; i < n; i++) { const m = mid(i); d += `Q${f(pts[i][0] + dx)} ${f(pts[i][1] + dy)} ${f(m[0])} ${f(m[1])}`; }
+  for (let i = 0; i < n; i++) { const m = mid(i); d += `Q${f(pts[i][0])} ${f(pts[i][1])} ${f(m[0])} ${f(m[1])}`; }
   return d + 'Z';
 }
 
@@ -62,12 +69,15 @@ export function painter(canvas, capW, capH, pad) {
   return {
     d,
     clear() { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); },
-    /** 底本身是画布下面那个元素的背景色（画布丢了字也还有底可看），这里画影子、边光和中间补厚的那一层。
-     *  box / r / pts：形状（画布内的 CSS 像素）；core：中间再补多厚；ring：靠边多宽一圈不补，[左右, 上下]（透镜的那一圈；没有透镜时用材质的 band 化开）；lift：离底多高（投影大小）；touch：{ x, y, k }；dim：叠在后面时暗多少 */
-    draw({ box, r, pts, m, core = 0, ring = null, lift = 1, turn = 0, gain = 1, touch = null, dim = 0 }) {
+    /** 底本身是画布下面那个元素的背景色（画布丢了字也还有底可看），这里画影子、边光、中间补厚的那一层，和形状鼓出那个元素的几像素底。
+     *  box / r / pts：形状（画布内的 CSS 像素）；base、solid：底多厚、那个元素的圆角矩形；core：中间再补多厚；ring：靠边多宽一圈不补，[左右, 上下]（透镜的那一圈；没有透镜时用材质的 band 化开）；lift：离底多高（投影大小）；touch：{ x, y, k }；dim：叠在后面时暗多少 */
+    draw({ box, r, pts, m, core = 0, base = 0, solid = null, ring = null, lift = 1, turn = 0, gain = 1, touch = null, dim = 0 }) {
       this.clear();
       g.setTransform(d, 0, 0, d, 0, 0);
       const path = new Path2D(svgPath(pts));
+      // 只在形状加投影够得到的范围里画：水珠很小，不该按整张卡的面积算模糊
+      const x0 = Math.floor(box.cx - box.hw - pad), y0 = Math.floor(box.cy - box.hh - pad);
+      g.save(); g.beginPath(); g.rect(x0, y0, Math.ceil(box.hw * 2 + pad * 2) + 1, Math.ceil(box.hh * 2 + pad * 2) + 1); g.clip();
       // 投影：形状画到画布外，只留影子
       const drop = (s, c, a, k) => {
         g.save(); g.shadowColor = rgba(c, a); g.shadowBlur = s.blur * k * d; g.shadowOffsetX = far; g.shadowOffsetY = s.y * k * d;
@@ -79,6 +89,10 @@ export function painter(canvas, capW, capH, pad) {
       g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; g.fill(path);
       g.globalCompositeOperation = 'source-over';
       g.save(); g.clip(path);
+      if (solid && base > 0.004) {
+        const rest = new Path2D(); rest.rect(0, 0, capW + pad * 2, capH + pad * 2); rest.roundRect(solid.x, solid.y, solid.w, solid.h, solid.r);
+        g.fillStyle = rgba(m.base, base); g.fill(rest, 'evenodd');
+      }
       // 里侧两道一次成形的高斯内阴影，往里连续化开，没有台阶：中间补厚、靠边留薄（玻璃的透），下沿沉一点（一滴的厚）
       const inner = (mode, color, blur, dy) => {
         const inv = new Path2D(); inv.rect(-pad, -pad, capW + pad * 4, capH + pad * 4); inv.addPath(path);
@@ -110,7 +124,7 @@ export function painter(canvas, capW, capH, pad) {
       const rim = rimPaint(g, box, r, m.rim, turn, gain);
       g.strokeStyle = rim;
       for (const [w, a] of [[m.rim.core || 1, 1], [2.4, m.rim.soft * 0.5], [4.2, m.rim.soft * 0.3], [6.4, m.rim.soft * 0.2]]) { g.globalAlpha = a; g.lineWidth = w * 2; g.stroke(path); }
-      g.restore(); g.globalAlpha = 1;
+      g.restore(); g.restore(); g.globalAlpha = 1;
     },
   };
 }

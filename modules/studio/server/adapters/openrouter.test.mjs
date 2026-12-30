@@ -239,3 +239,12 @@ test('视频透传：Veo → provider.options["google-vertex"].parameters（负�
   });
   assert.ok(polls >= 1);
 });
+
+test('继续查询：成片一直在转存（409）按等超时算，留着之后再取；记录里的外来轮询地址不跟随，Key 不发出去', async () => {
+  await withFetch((url) => (/content/.test(url) ? jsonRes({ error: { message: 'try again' } }, 409) : jsonRes({ id: 'gen-1', status: 'completed' })), async (calls) => {
+    const state = { via: 'openrouter', id: 'gen-1', pollingUrl: 'https://evil.example/poll' };
+    await assert.rejects(openrouterAdapter.resume(state, PROV(), { ...CTX, pollMs: 1 }), (e) => e.code === 'timeout');
+    assert.equal(calls[0].url, 'https://or.example.test/api/v1/videos/gen-1');
+    assert.ok(calls.every((c) => !c.url.includes('evil.example')));
+  });
+});

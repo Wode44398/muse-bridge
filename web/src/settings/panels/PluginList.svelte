@@ -1,5 +1,6 @@
 <script>
   // 管理插件的几节：可更新、已安装、插件市场、Bridge 自带。正文与旧外壳共用（components/ext/PluginsPanel），一节画一份，数据共用一份
+  import '../../components/ext/cz.css';
   import PluginsPanel from '../../components/ext/PluginsPanel.svelte';
   import '../../components/ext/look.css';
   import { Act, Btn, Empty, Pick, Pop, Row, Said, Seg, Switch, ToggleRow } from '../ui.js';

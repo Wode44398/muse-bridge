@@ -6,6 +6,7 @@ import { genEmit } from './gen.mjs';
 import { busPublish } from './bus.mjs';
 import { sessionQuestions, waitForAnswer, pendingFor } from './questions.mjs';
 import { takeToolApproval } from './tool-approvals.mjs';
+import { userOnlyOn } from './user-only.mjs';
 
 export const ALLOW = '允许';
 export const SKIP = '跳过此步骤';
@@ -18,8 +19,9 @@ export function _setConfirmWait(ms) { WAIT_MS = ms == null ? 300_000 : ms; }
  * userOnly：只能用户本人在界面上答（agent 经内部请求来答被拒，也不进 agent 看到的「在等的卡」）——放宽权限、删除会话的同意卡用它。
  * 返回 true = 用户点了「允许」。没有会话、轮已经结束、超时、点「不允许」、出错都按 false。
  */
-export async function confirmInSession(ctx, gen, { question, detail = '', header = '派发确认', toolUseId = '', toolName = '', userOnly = false } = {}) {
+export async function confirmInSession(ctx, gen, { question, detail = '', header = '派发确认', toolUseId = '', toolName = '', userOnly: wanted = false } = {}) {
   try {
+    const userOnly = wanted && userOnlyOn(ctx);
     // 审批卡上批过这一次就不再问；只能用户本人答的同意卡不认这一条（审批卡别的会话也答得了）
     if (!userOnly && toolUseId && toolName && takeToolApproval(toolUseId, toolName, ctx.key)) return true;
     if (!gen || gen.done || !gen.sessionId) return false;
@@ -30,7 +32,7 @@ export async function confirmInSession(ctx, gen, { question, detail = '', header
     sessionQuestions.set(sid, { qid, kind: 'question', ownerKey: ctx.key, questions, ts: Date.now(), ...(userOnly ? { userOnly: true } : {}) });
     busPublish(ctx.key, { type: 'question', sessionId: sid, pending: true });
     let ans = null;
-    try { ans = await waitForAnswer(qid, gen.abort && gen.abort.signal, WAIT_MS, ctx.key); } catch {}
+    try { ans = await waitForAnswer(qid, gen.abort && gen.abort.signal, WAIT_MS, ctx.key, { userOnly }); } catch {}
     sessionQuestions.delete(sid, qid);
     busPublish(ctx.key, { type: 'question', sessionId: sid, pending: pendingFor(sid, ctx.key) });
     const answers = ans && !ans.cancelled && Array.isArray(ans.answers) ? ans.answers : null;

@@ -388,4 +388,28 @@ export default {
   'API Key 余额不足或额度已用尽（{status}）。请到服务商处充值后重试。': 'The API key is out of balance or credit ({status}). Top up with the provider and try again.',
   '「{model}」这一档没有可用的模型（「设置 › 模型中心」中启用的模型均无评分）': '“{model}” has no available models (none of the models enabled in Settings → Model Hub have a score)',
   '档位 {id}：{result}': 'Tier {id}: {result}',
+  // 子 agent 点名的型号用不了（src/runtime/subagent-target.mjs）；最后一条把可选型号接在前面各句之后，{msg} 会再翻一次；带原因的那句会先被整句匹配走，所以另有一条带型号的
+  '指定的模型「{model}」不存在，请求未发送。请在「设置 › 模型中心」中核对模型名称。': 'The requested model “{model}” doesn’t exist. No request was sent. Check the model name in Settings → Model Hub.',
+  '指定的模型「{model}」不存在，请求未发送。请更换模型名称。': 'The requested model “{model}” doesn’t exist. No request was sent. Use a different model name.',
+  '指定的模型「{model}」已停用，请求未发送。请在「设置 › 模型中心」中启用。': 'The requested model “{model}” is disabled. No request was sent. Enable it in Settings → Model Hub.',
+  '指定的模型「{model}」已停用，请求未发送。请更换模型名称。': 'The requested model “{model}” is disabled. No request was sent. Use a different model name.',
+  '指定的模型「{model}」无法使用，请求未发送。原因：{reason}。': 'The requested model “{model}” isn’t available. No request was sent. Reason: {reason}.',
+  '模型「{model}」不支持对话，请求未发送。': 'The model “{model}” doesn’t support chat. No request was sent.',
+  '模型标识「{model}」格式无效，请求未发送。正确格式为 custom:p-<服务标识>:<型号>。': 'The model identifier “{model}” is invalid. No request was sent. Use custom:p-<provider id>:<model>.',
+  '「{model}」不是有效的档位，请求未发送。可用档位：auto:top、auto:hard、auto:normal、auto:light。': '“{model}” isn’t a valid tier. No request was sent. Available tiers: auto:top, auto:hard, auto:normal, auto:light.',
+  '多个服务提供模型「{model}」，请求未发送。请指定其中一个：{names}': 'More than one provider offers “{model}”. No request was sent. Specify one of: {names}',
+  '指定的模型「{model}」无法使用，请求未发送。原因：{reason}。可用模型包括：{names}。': 'The requested model “{model}” isn’t available. No request was sent. Reason: {reason}. Available models include: {names}.',
+  '{msg}可用模型包括：{names}。': '{msg} Available models include: {names}.',
+  // 任务卡：子 agent 点名的型号与实际答话的型号
+  '请求的模型：{a}；实际使用的模型：{b}': 'Requested model: {a}. Model used: {b}',
+  '请求的模型：{a}；请求未完成': 'Requested model: {a}. The request didn’t complete',
+  '请求的模型：{a}': 'Requested model: {a}',
+  // 改道 Responses 的请求与 ChatGPT 订阅通道（src/runtime/model-hub/pro-mode.mjs、chatgpt/）：
+  '此模型不支持音频输入': 'This model doesn’t accept audio input',
+  'OpenAI 的回复流断了：{msg}': 'The response stream from OpenAI was interrupted: {msg}',
+  'OpenAI 的回复流没说完就断了': 'The response stream from OpenAI ended before it was complete',
+  'OpenAI 没有回任何内容': 'OpenAI returned no content',
+  'ChatGPT 的回复流断了：{msg}': 'The response stream from ChatGPT was interrupted: {msg}',
+  'ChatGPT 的回复流没说完就断了': 'The response stream from ChatGPT ended before it was complete',
+  'ChatGPT 没有回任何内容': 'ChatGPT returned no content',
 };

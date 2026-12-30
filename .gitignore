@@ -193,3 +193,9 @@ claude-net-resume.json
 claude-net-resume.json.tmp
 # 手机性能监控传上来的记录（src/runtime/perf/）
 /perf-log/
+
+# 新对话的预计上下文占用、Codex 与 Antigravity 的调用策略、后台会话名单（运行时数据）
+/draft-context.json
+/dispatch-policy.codex.json
+/dispatch-policy.agy.json
+/background-sessions.json

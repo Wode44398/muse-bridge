@@ -327,7 +327,7 @@ function adopt(owner, id, hubRef) {
   hubRef = checkRef(hubRef);
   const p = getProvider(String(id ?? ''), owner);
   if (!p) throw bad('没有这个媒体服务', 404);
-  if (p.dialect === 'vertex') throw bad('Vertex 服务用的是 Google 云凭据，不能收编进模型中心（在 设置 › 模型中心 的 Vertex 卡里管）');
+  if (p.dialect === 'vertex') throw bad('Vertex 服务用的是 Google 云凭据，不能收编进模型中心（在 设置 › 模型中心 › Vertex AI 里管）');
   if (p.dialect === 'local') throw bad('本机图像模型不用地址和 Key，不能收编进模型中心');
   if (isManaged(p) && p.hubRef !== hubRef) throw bad('这个媒体服务已经由模型中心的另一个服务管理');
   const other = findManaged(owner, hubRef);

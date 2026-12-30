@@ -210,4 +210,5 @@ export default {
   '「{name}」已安装': '“{name}” is already installed',
   // —— 服务端下发与运行时拼接的文案 ——
   '扩展分类::测试': 'Testing',
+  '此连接器的授权服务器不支持动态客户端注册，需由服务器管理员先在「设置 › 技能与连接器 › 连接器（旧版为『扩展 › 连接器』）」中为其配置 OAuth 应用。': 'This connector’s authorization server doesn’t support dynamic client registration. A server admin must first set up an OAuth app for it in Settings → Skills & connectors → Connectors (“Extensions → Connectors” in the old settings).',
 };

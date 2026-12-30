@@ -18,6 +18,7 @@ export default {
   '插件 页面 授权 权限 撤销 文件 对话 grants permissions': 'plugin page grant permission revoke file chat grants permissions',
   // 授权框底下那句（指到这一页）
   '可随时在「设置 › 页面权限」中撤销。': 'You can revoke this anytime in Settings → Page permissions.',
+  '可随时在「设置 › 账户 › 页面权限」中撤销。': 'You can revoke this anytime in Settings → Account → Page permissions.',
 
   // —— 主页 › 新建应用（交给 Claude，不替人发） ——
   '新建应用': 'New app',

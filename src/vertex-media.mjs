@@ -9,6 +9,7 @@ import { ID_RE, writeJson } from './jsonfile.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { DATA_ROOT } from './runtime/paths.mjs';
+import { renderImage } from './runtime/image-pool.mjs';
 import { toolSpawn, withToolOutput } from './runtime/member-box.mjs';
 
 const ROOT = DATA_ROOT;
@@ -39,7 +40,11 @@ export function save(id, buf, ext, meta, dir = MEDIA) {
   try { mkdirSync(dir, { recursive: true }); } catch {}
   writeFileSync(mediaPath(id, ext, dir), buf);
   const rec = { id, ext, kind: 'video', created: Date.now(), ...meta };
-  writeJson(metaFile(id, dir), rec);
+  // 没有侧车，文件在盘上也列不出来，等于把付过费的结果弄丢：占用多是一瞬间的事，重试几次；还不行就抛，不能当成存好了
+  for (let i = 1; !writeJson(metaFile(id, dir), rec); i++) {
+    if (i === 4) throw new Error('作品记录写入失败');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
   // 预热缩略图（fire-and-forget）：生成完成时顺手出两档衍生图，首次打开历史不用现做
   derivedFor(id, dir, 'thumb').catch(() => {});
   derivedFor(id, dir, 'preview').catch(() => {});
@@ -213,7 +218,7 @@ export function removeImageChat(key, dir = MEDIA) {
 // —— 衍生缩略图（sharp，懒生成 + 落盘缓存）——
 // 背景：4K PNG 单张 ~20MB，历史网格 28 张 = 手机瞬间拉 ~500MB，WebView 直接全员碎图。
 // 两档：thumb=320px(webp q70, ~10-30KB, 网格用) / preview=1280px(webp q80, ~100-400KB, 对话流大图用)。
-// sharp 懒 import；任何失败返回 null → 调用方回退原图（行为退化为现状，不致命）。
+// 解码在子进程里做（runtime/image-pool.mjs）；任何失败返回 null → 调用方回退原图。
 // gif 跳过（缩略会丢动画，?v=thumb 回退原图）；并发请求同一张图用 in-flight Map 去重；tmp+rename 原子落盘。
 // svg（上游生成的不可信文本）也栅格化成 webp：从内存喂给 sharp（没有基准路径，librsvg 不去读旁边的文件），
 // 限输入像素与超时、文件过大不做；失败回 null → 调用方回退原图（原图直出带沙箱 CSP，见 routes/media-file.mjs）。
@@ -251,7 +256,6 @@ export async function derivedFor(id, dir = MEDIA, variant) {
   if (_deriving.has(out)) return _deriving.get(out);
   const job = (async () => {
     try {
-      const sharp = (await import('sharp')).default;
       let input = src;
       let frameTmp = null;
       if (isVid) {
@@ -268,11 +272,11 @@ export async function derivedFor(id, dir = MEDIA, variant) {
       const makeOne = async (s) => {
         const o = path.join(dir, id + s.suffix);
         if (existsSync(o)) return;
-        const img = isSvg ? sharp(input, { limitInputPixels: SVG_MAX_PIXELS }).timeout({ seconds: SVG_TIMEOUT_S }) : sharp(input).rotate();
-        await img
-          .resize(s.size, s.size, { fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: s.q })
-          .toFile(o + '.tmp');
+        await renderImage(input, [
+          isSvg ? ['timeout', { seconds: SVG_TIMEOUT_S }] : ['rotate'],
+          ['resize', s.size, s.size, { fit: 'inside', withoutEnlargement: true }],
+          ['webp', { quality: s.q }],
+        ], { file: o + '.tmp', options: isSvg ? { limitInputPixels: SVG_MAX_PIXELS } : undefined });
         renameSync(o + '.tmp', o);
       };
       if (isVid) { await makeOne(DERIVED.thumb); await makeOne(DERIVED.preview); }

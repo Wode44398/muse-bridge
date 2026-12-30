@@ -7,14 +7,14 @@ import { t, tc } from '../../lib/i18n.js';
 import { AGENT_ORDER, agentName, isAgent, parseRef } from '../../lib/collab/agents.js';
 
 /** 目标的字数上限（服务端 groups/lifecycle 的 LIMITS.GOAL）。 */
-export const GOAL_MAX = 200;
+export const GOAL_MAX = 32_000;
 /** 能从这里开规划者会话的几家（dimensio 回 501：harness 还没有会话操作）。顺序同 AGENT_ORDER。 */
 export const PLANNER_AGENTS = AGENT_ORDER.filter((a) => a !== 'dimensio');
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 
-/** 目标归一：空白折成一个空格、去首尾（同服务端 createGroup）。 */
-export const normGoal = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+/** 目标归一：保留段落和缩进，只去首尾空白（同服务端 createGroup）。 */
+export const normGoal = (s) => String(s ?? '').trim();
 /** 目标哪里不对：'' 没问题；'empty' 空的；'long' 超过上限。 */
 export function goalProblem(s) {
   const g = normGoal(s);
@@ -334,7 +334,7 @@ export function sortSuggestions(list) {
 // 竖排与兼容形式、全角字母数字与标点、全角符号、补充平面的表意文字。弯引号、间隔号、省略号、带变音的拉丁字母不在里面
 const WIDE_RE = /[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꥠ-꥿가-힣豈-﫿︐-︙︰-﹯！-｠￠-￦\u{20000}-\u{3FFFD}]/u;
 /**
- * 菜单标题截短：目标可能很长（200 字），菜单头最多两行。按显示宽度算（全宽字符记 1，其余记 0.55），
+ * 菜单标题截短：目标可能很长，菜单头最多两行。按显示宽度算（全宽字符记 1，其余记 0.55），
  * 超过 max 就截断加省略号。max 缺省 27：菜单宽 240、标题字号 13，一行约 14 个汉字。
  */
 export function clipTitle(s, max = 27) {

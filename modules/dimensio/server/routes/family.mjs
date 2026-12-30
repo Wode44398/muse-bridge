@@ -3,6 +3,7 @@
 //   POST /agent/family/send    dimensio 会话给 bridge 这边的会话发消息 / 子会话（dimensio）给父会话汇报 / 回执 / 「用户插手」通报
 //   POST /agent/family/state   dimensio 子会话（父会话在 bridge 这边的）开工 / 收工
 //   POST /agent/family/info    问几个 bridge 这边会话的标题 / 状态 / 最新回答（只答跟 dimensio 会话有父子关系或调用往来的）
+//   POST /agent/family/gone    { id }：dimensio 的一个会话删了，把它从这边的会话树里清掉（只认会话树或调用台账里标着 dimensio 的那些 id）
 //   POST /agent/family/config  第 3 期：harness 起来时（之后每 5 分钟）拉协作配置 { v, agents, spaces }（../collab.mjs dimensioCollabConfig）
 //   POST /agent/family/manage     dimensio 会话管 bridge 这边的一个会话 { from, to, action, args?, settings?, model?, effort?, confirmed?, cwd? }
 //                                 （harness/server/session-manage.ts）：action = info / configure / stop / read / 驱动实现的操作（rename、delete、answer …）。
@@ -19,12 +20,12 @@
 // 运行时在核心 runtime/session-family.mjs（spawnFromForeign / deliverFromForeign / foreignState / foreignInfo）。
 import { instanceCaller } from '@bridge/core/agent-api/instance-auth.mjs';
 import { readBody } from '@bridge/core/runtime/body.mjs';
-import { spawnFromForeign, deliverFromForeign, foreignState, foreignInfo, configureFor, stopFor } from '@bridge/core/runtime/session-family.mjs';
+import { spawnFromForeign, deliverFromForeign, foreignState, foreignInfo, configureFor, stopFor, inFamily, agentOf, sessionGone } from '@bridge/core/runtime/session-family.mjs';
 import { manageFromDimensio } from './family-manage.mjs';
 import { spawnTargets } from '@bridge/core/collab/drivers.mjs';
 import { CLAUDE_MODELS } from '@bridge/core/config/capabilities.mjs';
 import { isCustomModelId } from '@bridge/core/runtime/claude-providers.mjs';
-import { dimensioCollabConfig, noteHarnessCollabV } from '../collab.mjs';
+import { dimensioCollabConfig, dimensioCollabDriver, noteHarnessCollabV } from '../collab.mjs';
 import { claudeDriver } from '@bridge/core/collab/claude-driver.mjs';
 import { tierOf } from '@bridge/core/collab/models.mjs';
 
@@ -33,7 +34,7 @@ const reply = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'appli
 const str = (v, n) => String(v ?? '').slice(0, n);
 const claudeModelOk = (m) => typeof m === 'string' && m.length <= 120 && (CLAUDE_MODELS.has(m) || isCustomModelId(m));
 const AGENT_RE = /^[a-z][a-z0-9-]{1,15}$/;
-const OPS = ['spawn', 'send', 'state', 'info', 'config', 'configure', 'stop', 'manage'];
+const OPS = ['spawn', 'send', 'state', 'info', 'config', 'configure', 'stop', 'manage', 'gone'];
 export const FAMILY_PATHS = OPS.map((op) => '/agent/family/' + op);
 
 // 开别家时那一家挂载新会话要一阵子：harness 那边要拿到会话 id 才登记父子关系、才认得它的汇报，所以不收 pending——
@@ -60,6 +61,19 @@ export async function handleFamily(op, req, res) {
     try { noteHarnessCollabV(who.ctx.key, 2); } catch {}
     try { return reply(res, 200, { ok: true, ...dimensioCollabConfig(who.ctx) }); }
     catch (e) { return reply(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+  }
+  // 删了的是 dimensio 自己的会话，清的是这个身份自己的表，和他此刻有没有 Claude 无关：Claude 被收回之后也要清得掉
+  if (op === 'gone') {
+    const id = str(b.id, 100);
+    try {
+      // 规划者先删的话，组员的链接已经跟着没了，只剩工作组记录与调用台账还认得它，也要清
+      if (!inFamily(who.ctx, id, 'dimensio') && agentOf(who.ctx, id) !== 'dimensio') return reply(res, 200, { ok: false, error: '会话树里没有这个 dimensio 会话' });
+      // 先按收工记一笔：父会话在等「子会话都停下」的，别再等一个已经删了的
+      dimensioCollabDriver.noteState(who.ctx, id, false);
+      foreignState(who.ctx, { sid: id, working: false });
+      sessionGone(who.ctx, id, { agent: 'dimensio' });
+      return reply(res, 200, { ok: true });
+    } catch (e) { return reply(res, 500, { ok: false, error: String((e && e.message) || e) }); }
   }
   const target = AGENT_RE.test(String(b.agent || '')) ? String(b.agent) : 'claude';
   // 开 Claude 会话、以及原来那几条（给 Claude 会话发消息、报状态、问情况）要这个身份有 Claude；开别家由内核按那一家的驱动判能不能用

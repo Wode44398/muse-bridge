@@ -6,6 +6,7 @@
 import { applyParams, toOpenAI, openAIReasoning, OpenAIStream } from '@bridge/core/runtime/claude-providers-transform.mjs';
 import { toGemini, GeminiStream } from '@bridge/core/runtime/claude-providers-gemini.mjs';
 import { upstreamFetch, upstreamError, authHeaders, customHeaders } from '@bridge/core/runtime/claude-providers-proxy.mjs';
+import { officialChat } from '@bridge/core/runtime/model-hub/official-direct.mjs';
 import { applyModelMiddleware, hasModelMiddleware } from '@bridge/core/runtime/model-services.mjs';
 import { anthropicUrl, openaiUrl, geminiUrl } from '@bridge/core/model-knowledge/knowledge.mjs';
 import { vendorText } from '@bridge/core/model-knowledge/diagnose.mjs';
@@ -94,7 +95,9 @@ export async function openUpstream({ entry, tier = '', speed = '', body, signal 
 
   let up;
   try {
-    up = await upstreamFetch(provider, url, { method: 'POST', headers, body: JSON.stringify(upBody) }, signal);
+    up = kind === 'openai'
+      ? await officialChat(provider, upBody, headers, (sub, init) => upstreamFetch(provider, openaiUrl(provider.baseUrl, sub), init, signal), signal)
+      : await upstreamFetch(provider, url, { method: 'POST', headers, body: JSON.stringify(upBody) }, signal);
   } catch (e) {
     if (e?.aborted) throw e;
     return { ok: false, status: e?.status || 502, message: String(e?.message || e) };

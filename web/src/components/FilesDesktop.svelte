@@ -621,7 +621,9 @@
     // initialOpen：列表就位后自动打开指定文件的预览（产物卡「在工作区里打开」走它）。同一个定位目标只开一次（见 claimInitialOpen）
     if (initialOpen) Promise.resolve(first).then(() => {
       if (!claimInitialOpen(sessKey)) return;
-      const it = rows.find((f) => !f.isDir && f.name === initialOpen);
+      // 收起来的「.」开头文件不在 rows 里；目录太大、列表只给了前一批时按路径直接开
+      const named = (f) => !f.isDir && f.name === initialOpen;
+      const it = rows.find(named) || items.find(named) || (truncated && !items.some((f) => f.name === initialOpen) ? withRel([{ name: initialOpen, isDir: false }], path)[0] : null);
       if (it) P.openItem(it);
     }).catch(() => {});
     if (!nativeAny) return;

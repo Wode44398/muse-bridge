@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   AppServerClient, CLIENT_CAPABILITIES, backoffDelay, defaultServerResponse, isMethodNotFound,
 } from './client.mjs';
+import { getAppServer, listAppServers, removeAppServer } from './instances.mjs';
 import { forgetResolvedCodex } from './binary.mjs';
 
 const FAKE = fileURLToPath(new URL('../testing/fake-app-server.mjs', import.meta.url));
@@ -403,6 +404,76 @@ test('真进程：优雅停止窗口内来的请求等旧进程退干净后在�
     assert.equal(client.status().state, 'ready');
   } finally {
     client.killSync();
+    await waitFor(() => pids.every((p) => !pidAlive(p)), 5000);
+    fake.cleanup();
+  }
+});
+
+test('真进程：移出实例表的，停止窗口内来的请求不再把它起回来（删号后留下没人管的进程）', { timeout: 60_000 }, async () => {
+  const fake = fakeCodex();
+  const client = getAppServer('gone', { env: { FAKE_LOG: fake.log } });
+  let pid = 0;
+  try {
+    pid = (await client.request('test/pid', {})).pid;
+    const removing = removeAppServer('gone');
+    assert.equal(client.status().state, 'stopping');
+    const during = assert.rejects(client.request('test/pid', {}), (e) => e.code === 'CODEX_RETIRED');
+    assert.equal(await removing, true);
+    await during;
+    await assert.rejects(client.ensureStarted(), (e) => e.code === 'CODEX_RETIRED');
+    assert.equal(client.proc, null);
+    assert.ok(!listAppServers().includes(client));
+    assert.equal(fake.messages().filter((m) => m.method === 'initialize').length, 1, '只起过一次');
+    // 有轮在跑、没停成的：还在表里，照常能用
+    const busy = getAppServer('busy');
+    busy.turns.set('t', {});
+    assert.equal(await removeAppServer('busy'), false);
+    assert.equal(busy.retired, false);
+    busy.turns.clear();
+    await removeAppServer('busy');
+  } finally {
+    client.killSync();
+    await waitFor(() => !pidAlive(pid), 5000);
+    fake.cleanup();
+  }
+});
+
+test('真进程：刚停用又启用（停止窗口里又要这个号的进程）：等旧的停完起新的；停的时候出错也不会一直用不了', { timeout: 60_000 }, async () => {
+  const fake = fakeCodex();
+  const old = getAppServer('back');
+  let fresh = null;
+  const pids = [];
+  try {
+    pids.push((await old.request('test/pid', {})).pid);
+    const removing = removeAppServer('back');
+    fresh = getAppServer('back');
+    assert.notEqual(fresh, old);
+    const pid = (await fresh.request('test/pid', {})).pid;
+    pids.push(pid);
+    assert.notEqual(pid, pids[0]);
+    assert.equal(pidAlive(pids[0]), false, '旧的退干净了才起新的');
+    assert.equal(await removing, true);
+    assert.equal(getAppServer('back'), fresh, '收尾时不误删接替的那个');
+
+    // 一个停止窗口里来回切：停用→启用→停用→启用，最后那个也要等最早的停完
+    const first = removeAppServer('back'), second = getAppServer('back'), dropped = removeAppServer('back'), third = getAppServer('back');
+    assert.equal(new Set([fresh, second, third]).size, 3);
+    const last = (await third.request('test/pid', {})).pid;
+    pids.push(last);
+    assert.equal(pidAlive(pid), false, '同一个目录同时只有一个进程');
+    assert.deepEqual(await Promise.all([first, dropped]), [true, true]);
+    assert.equal(second.proc, null);
+    assert.equal(getAppServer('back'), third);
+    third.killSync();
+
+    const bad = getAppServer('bad');
+    bad.stop = async ({ retire }) => { bad.retired = retire; throw new Error('停不下来'); };
+    await assert.rejects(removeAppServer('bad'), /停不下来/);
+    assert.notEqual(getAppServer('bad'), bad);
+    await removeAppServer('bad');
+  } finally {
+    for (const s of [old, fresh]) s?.killSync();
+    await removeAppServer('back', { graceful: false });
     await waitFor(() => pids.every((p) => !pidAlive(p)), 5000);
     fake.cleanup();
   }

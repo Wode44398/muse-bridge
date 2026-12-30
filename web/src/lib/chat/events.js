@@ -13,7 +13,8 @@ import { runPhoneCmd } from '../phonecmd.js';
 import { promoteComposerDraft } from '../composerDrafts.svelte.js';
 import { mergeProgress, settleProgress, workflowNameFromInput, usageOf, normTaskStatus } from '../taskModel.js';
 // 权限模式 / 逐次审批卡 / 计划审批卡（2026-10-20）：帧处理与状态都在 permissions.svelte.js，这里只转发
-import { onPermEvent, permOnAttach, adoptDraftShape } from '../permissions.svelte.js';
+import { onPermEvent, permOnAttach, adoptDraftShape, draftShape } from '../permissions.svelte.js';
+import { adoptPresetDraft } from '../promptPresets.svelte.js';
 import { t as tt, tr } from '../i18n.js';   // 本文件的 t 是工具行/任务局部变量，翻译函数取别名 tt
 import { noteFamilyLink, noteCollabEvent } from '../sessionFamily.svelte.js';
 import { applyWidgetEvent } from '../widgetSeg.js';   // 对话内嵌交互图表（widget_* 帧 → widget 段；窄屏按手机宽度出图）
@@ -22,7 +23,7 @@ import { chat } from './store.svelte.js';
 import { rememberSession, notePrefsNow, rememberCurrentPrefs, adoptServerPrefs } from './prefs.js';
 import { toUiAttachments, toDeliverAtts } from './attachments.js';
 import { trackRun } from './runHint.js';
-import { textSeg, findToolByIndex, findMedia, toolById, taskById, resetToolIndex, cardOfTool, applyCompact, pushTool, ensureTask, applyTaskSpec, findTaskEntry, reviveTask, appendAgentEntry, noticeFromEvent, settleTurn, retractTurn, hasBody, lastText, flushText, dropText, queueText } from './turn.js';
+import { textSeg, findToolByIndex, findMedia, toolById, taskById, resetToolIndex, cardOfTool, applyCompact, pushTool, ensureTask, applyTaskSpec, applyAgentMsgSpec, findTaskEntry, reviveTask, appendAgentEntry, noticeFromEvent, settleTurn, retractTurn, hasBody, lastText, flushText, dropText, queueText } from './turn.js';
 import { pendingNew, dropPendingNew } from './pending.svelte.js';
 import { mcpState, noteLimitResume } from './queue.svelte.js';
 import { scheduleAutoRetry } from './kernel.js';
@@ -116,7 +117,7 @@ export function applyEvent(m, ev) {
     case 'session':
       if (ev.sessionId) {
         // 新会话首轮：id 此刻才定下来——把发送时的选择器记忆补绑到这个会话上。
-        if (!session.id) { notePrefsNow(ev.sessionId); promoteComposerDraft(ev.sessionId); adoptOutputStyleSent(ev.sessionId); adoptDraftShape(ev.sessionId); }   // 输入栏草稿跟着改名，不当成切会话；随第一条带的输出风格转记成会话覆盖；项目草稿转记成项目对话
+        if (!session.id) { notePrefsNow(ev.sessionId); promoteComposerDraft(ev.sessionId); adoptOutputStyleSent(ev.sessionId); adoptDraftShape(ev.sessionId); if (!draftShape()) adoptPresetDraft(ev.sessionId); }   // 输入栏草稿跟着改名，不当成切会话；随第一条带的输出风格转记成会话覆盖；项目草稿转记成项目对话；选的提示词预设同样转记
         session.id = ev.sessionId; rememberSession(ev.sessionId);
         dropPendingNew(pendingNew.mine);   // id 到了：侧栏的占位换成真行
         if (ev.wt && ev.wt.cwd) sessionWt[ev.sessionId] = ev.wt;   // worktree 会话：工作台当场切过去
@@ -311,9 +312,9 @@ export function applyEvent(m, ev) {
         backgrounded: typeof ev.backgrounded === 'boolean' ? ev.backgrounded : null, depth: ev.depth,
         status: 'running', startedAt: ev.at || Date.now(),
       });
-      if (prev && prev !== entry && prev.task) applyTaskSpec(t, prev.task.model, prev.task.effort);
+      if (prev && prev !== entry && prev.task) applyTaskSpec(t, prev.task.model, prev.task.effort, { servedModel: prev.task.servedModel });
       if (entry.input && typeof entry.input === 'object') applyTaskSpec(t, entry.input.model, entry.input.effort);
-      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true });
+      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true, servedModel: ev.servedModel });
       if (ev.agentStop) t.agentStop = true;   // 这一版 CLI 能单停工作流里的一个 agent（任务面板 agent 表的停止钮）
       if (ev.taskId) taskById.set(ev.taskId, entry);
       if (tuid) taskById.set(tuid, entry);
@@ -332,7 +333,7 @@ export function applyEvent(m, ev) {
       // workflow_progress 整快照透传：按 `${type}:${index}` 合并、补 startedAt（taskModel.mergeProgress）
       if (Array.isArray(ev.progress)) t.progress = mergeProgress(t.progress, ev.progress, ev.at || Date.now());
       if (ev.rate && typeof ev.rate === 'object') t.rate = ev.rate;
-      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true });
+      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true, servedModel: ev.servedModel });
       if (!t.startedAt) t.startedAt = ev.at || Date.now();
       break;
     }
@@ -362,7 +363,7 @@ export function applyEvent(m, ev) {
       if (Array.isArray(ev.progress) && ev.progress.length) t.progress = mergeProgress(t.progress, ev.progress, at);
       if (t.progress.length) t.progress = settleProgress(t.progress, t.status);   // 官方 _t：残留 progress 态的 agent → error
       if (ev.rate && typeof ev.rate === 'object') t.rate = ev.rate;
-      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true });
+      applyTaskSpec(t, ev.model, ev.effort, { overwriteEffort: true, servedModel: ev.servedModel });
       t.endedAt = at;
       break;
     }
@@ -381,7 +382,7 @@ export function applyEvent(m, ev) {
       } else if (entry.task) {
         // 历史接回的行（刷新/跨轮）：只补 model / effort，不往 entries 塞半截尾巴，
         // 避免 AgentTranscript 误判已有完整直播转录而跳过磁盘 jsonl 拉取。
-        applyTaskSpec(entry.task, ev.model, ev.effort);
+        applyAgentMsgSpec(entry.task, ev);
       }
       break;
     }
@@ -434,7 +435,7 @@ export function applyEvent(m, ev) {
         reviveTask(entry.task);
         if (t.command && !entry.task.command) entry.task.command = t.command;
         if (t.kind && !entry.task.kind) entry.task.kind = t.kind;
-        applyTaskSpec(entry.task, t.model, t.effort, { overwriteEffort: true });
+        applyTaskSpec(entry.task, t.model, t.effort, { overwriteEffort: true, servedModel: t.servedModel });
       }
       break;
     }

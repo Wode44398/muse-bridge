@@ -1,6 +1,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync, utimesSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -11,6 +11,7 @@ import {
 } from './user-media.mjs';
 import { stepsToAcpUpdates } from './subagents.mjs';
 import { reconstructHistoryMessages } from './events.mjs';
+import { messageKey } from './session-page.mjs';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-usermedia-'));
 after(() => { rmSync(tmp, { recursive: true, force: true }); });
@@ -243,6 +244,14 @@ test('applyUserMedia：无 transcript 时走 meta.userMedia 兜底并校边界�
 });
 
 test('stepsToAcpUpdates（includeUser:true）：剥离 USER_REQUEST 包装并保留用户图片块', () => {
+  // 送了 resource 块的附件：agy 在原文末尾接的 @[路径] 不算用户说的；用户自己写的留着
+  const q = 'C:\\up\\1-chatref-codex~t--优化[一]….md';
+  const head = `本轮附加文件路径：\n- ${q}  ← 引用的对话，完整记录已作为文件内容附上\n\n`;
+  const wrap = (s) => extractUserRequestText(`<USER_REQUEST>\n${s}\n</USER_REQUEST>`).trim();
+  assert.equal(wrap(`${head}继续@[${q}]@[${q} (editor contents)]`), `${head}继续`);
+  assert.equal(wrap(`${head}看 @[C:\\别的.md]@[${q}]`), `${head}看 @[C:\\别的.md]`);
+  assert.equal(wrap('看 @[a.md]'), '看 @[a.md]');
+  assert.equal(wrap(`${head}- a.md\n看 @[a.md]`), `${head}- a.md\n看 @[a.md]`, '正文里的列表项不算附件清单');
   assert.equal(extractUserRequestText('<USER_REQUEST>\n你好\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>').trim(), '你好');
 
   const steps = [
@@ -298,4 +307,75 @@ test('buildPromptBlocks：图片同时输出 ACP image 块与无损原图路径�
   assert.ok(imgOnly[0].text.startsWith(`本轮附加文件路径：\n- ${img}  ← 本轮图片均已内联压缩`), imgOnly[0].text);
   assert.equal(imgOnly[0].text.split('\n').length, 2);
   assert.equal(imgOnly[1].type, 'image');
+});
+
+function mediaSession(name, sid, lines, imgs = []) {
+  const dataDir = path.join(tmp, name);
+  const brainDir = path.join(dataDir, 'brain', sid);
+  const upDir = path.join(brainDir, '.user_uploaded');
+  const logDir = path.join(brainDir, '.system_generated', 'logs');
+  mkdirSync(upDir, { recursive: true });
+  mkdirSync(logDir, { recursive: true });
+  const paths = imgs.map((n) => { const p = path.join(upDir, n); writeFileSync(p, PNG_1X1); return p; });
+  const file = path.join(logDir, 'transcript_full.jsonl');
+  writeFileSync(file, lines(paths).map((o) => (typeof o === 'string' ? o : JSON.stringify(o))).join('\n'));
+  return { dataDir, file, paths };
+}
+
+test('readTranscriptUserInputs：32MB 以上的转录也读得到；坏行、正文里提到类型名、末行没有换行都不影响', () => {
+  const sid = '40f83b20-95f2-4abf-b61f-a0504d1cd344';
+  const pad = 'x'.repeat(1024 * 1024);
+  const { dataDir, file } = mediaSession('big', sid, ([img]) => [
+    { step_index: 0, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '<USER_REQUEST>第一句</USER_REQUEST>', media: [{ uri: img }] },
+    ...Array.from({ length: 33 }, (_, i) => ({ step_index: i + 1, type: 'PLANNER_RESPONSE', content: pad })),
+    { step_index: 40, type: 'GENERIC', content: '日志里写着 USER_INPUT', name: 'USER_INPUT', note: 'USER_INPUT' },
+    '{"type":"USER_INPUT", 坏行',
+    { step_index: 41, type: 'USER_INPUT', source: 'USER_EXPLICIT', content: '<USER_REQUEST>最后一句</USER_REQUEST>' },
+  ], ['a.png']);
+  assert.ok(statSync(file).size > 33 * 1024 * 1024);
+  const got = readTranscriptUserInputs(dataDir, sid);
+  assert.deepEqual(got.map((e) => [e.stepIndex, e.text, e.images.length]), [[0, '第一句', 1], [41, '最后一句', 0]]);
+});
+
+test('readTranscriptUserInputs：记录没变时不重读，图片还在不在每次都重新核对', () => {
+  const sid = '50f83b20-95f2-4abf-b61f-a0504d1cd344';
+  const line = (word, img) => ({ step_index: 0, type: 'USER_INPUT', content: `<USER_REQUEST>${word}</USER_REQUEST>`, media: [{ uri: img }] });
+  const { dataDir, file, paths } = mediaSession('cached', sid, ([img]) => [line('甲', img)], ['a.png']);
+  const at = new Date(1_700_000_000_000);
+  utimesSync(file, at, at);
+  const first = readTranscriptUserInputs(dataDir, sid);
+  assert.equal(first[0].images.length, 1);
+  first[0].images.length = 0;
+  first[0].text = '改过';
+
+  // 同大小、同修改时间换了内容：读到的还是上一次的，说明没有重读
+  writeFileSync(file, JSON.stringify(line('乙', paths[0])));
+  utimesSync(file, at, at);
+  const again = readTranscriptUserInputs(dataDir, sid);
+  assert.deepEqual([again[0].text, again[0].images.length], ['甲', 1]);
+
+  rmSync(paths[0]);
+  assert.equal(readTranscriptUserInputs(dataDir, sid)[0].images.length, 0);
+
+  const later = new Date(at.getTime() + 5000);
+  utimesSync(file, later, later);
+  assert.equal(readTranscriptUserInputs(dataDir, sid)[0].text, '乙');
+});
+
+test('首条是纯图时，非 live 的消息数组比 live 多一条：同一下标不是同一条，要靠消息键认出来', () => {
+  const sid = '60f83b20-95f2-4abf-b61f-a0504d1cd344';
+  const { dataDir } = mediaSession('first-image', sid, ([img]) => [
+    { step_index: 0, type: 'USER_INPUT', content: '', media: [{ uri: img }] },
+    { step_index: 2, type: 'USER_INPUT', content: '<USER_REQUEST>第二句</USER_REQUEST>' },
+  ], ['only.png']);
+  const base = () => [
+    { role: 'assistant', text: '图里是一只猫', thinking: '', tools: [], blocks: [{ type: 'text', text: '图里是一只猫' }] },
+    { role: 'user', text: '第二句', images: [], blocks: [{ type: 'text', text: '第二句' }] },
+  ];
+  const settled = applyUserMedia(base(), { dataDir, sessionId: sid });
+  const live = applyUserMedia(base(), { dataDir, sessionId: sid, live: true });
+  assert.equal(settled.length, live.length + 1);
+  assert.equal(settled[0].images.length, 1);
+  assert.notEqual(messageKey(settled[1]), messageKey(live[1]));
+  assert.equal(messageKey(settled[2]), messageKey(live[1]));
 });

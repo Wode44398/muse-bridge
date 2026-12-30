@@ -4,20 +4,20 @@
 // 排队消息接着跑、后台唤醒（internalWake）是新的一次 runAgyChat，各算一轮（唤醒的 source = 'wake'）。agy 自己的子代理不经这里，不发。
 import { emitBridgeEvent, ownerOf, clip } from '@bridge/core/plugins/events.mjs';
 
-export function agyTurnEvents(ctx, gen, { model = '', message = '', isNew = false, wake = false } = {}) {
+export function agyTurnEvents(ctx, gen, { model = '', message = '', isNew = false, wake = false, plugin = '' } = {}) {
   let t0 = 0;
   let started = false;
   let ended = false;
   let curModel = String(model || '');
   const tools = new Set();
-  const base = () => ({ agent: 'agy', kind: 'chat', owner: ownerOf(ctx), sessionId: gen?.sessionId || null, cwd: gen?.cwd || '' });
+  const base = () => ({ agent: 'agy', kind: plugin ? 'plugin' : 'chat', ...(plugin ? { plugin } : {}), owner: ownerOf(ctx), sessionId: gen?.sessionId || null, cwd: gen?.cwd || '' });
   return {
     start() {
       if (started) return;
       started = true;
       t0 = Date.now();
       emitBridgeEvent('turn.start', {
-        ...base(), isNew: !!isNew, model: curModel, effort: '', source: wake ? 'wake' : '',
+        ...base(), isNew: !!isNew, model: curModel, effort: '', source: wake ? 'wake' : plugin ? 'plugin:' + plugin : '',
         message: clip(String(message || ''), 4000),
       });
     },

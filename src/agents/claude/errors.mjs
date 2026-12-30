@@ -1,6 +1,6 @@
+import { classifyError } from '../../runtime/status.mjs';
 import { sessionPaths } from '../../runtime/paths.mjs';
 import { sanitizeSessionThinking } from '../../runtime/session-sanitize.mjs';
-import { classifyError } from '../../runtime/status.mjs';
 import { noteNetOutcome } from './net-interrupt.mjs';
 
 // 一轮出错时怎么认、怎么说。
@@ -29,14 +29,23 @@ export function isThinkingBlockError(s) {
 }
 
 // Both error paths (query throw → catch, and a result message carrying api_error_status)
-// funnel a thinking-block 400 here: strip the dead blocks from this session (in-place,
-// so it lands even while the SDK holds the file open) and surface an actionable hint
-// instead of dumping the raw API error.
+// funnel a thinking-block 400 here and surface an actionable hint instead of the raw API error.
+// 死块不在这里清：旧 CLI 还没退，这时改写会和它同写一份转录（见 cleanAfterThinkingError）。
+// 卡上写着「请重新发送」：stopping 让紧跟着重发的那条等旧 CLI 退干净再起。
 export function emitThinkingError(run) {
+  const { gen } = run;
+  run.deadThinking = true;
+  gen.stopping = run.procExited.then(() => { gen.stopping = null; });
+  run.send({ type: 'error', kind: 'thinking', title: '思考块因 SDK 已知问题损坏，已自动清理', hint: '请重新发送。如仍失败，请调低思考强度或切换到 Opus 4.7 / Sonnet。', resetsAt: 0, message: '本轮思考块因 SDK 已知问题损坏，已自动清理本会话。请重新发送上一条消息。如仍报错，请将思考强度调低一档（例如由 Max 调至 High），或切换到 Opus 4.7 / Sonnet。' });
+}
+
+// 旧 CLI 退干净之后、放行同会话的下一条之前，把死块清掉：接着在终端里续聊的人也不会再撞上同一个错。
+// 下一条要等它做完，所以限时；没做完也不要紧，下一次冷启动还会清。
+export async function cleanAfterThinkingError(run) {
   const { sessionId, ctx } = run.plan;
   const sid = sessionId || run.gen.sessionId;   // 停放后接着用的新会话：开跑时还没有 sessionId
-  if (sid) { const sp = sessionPaths(sid, ctx.cwd, ctx.configDir); if (sp) { try { sanitizeSessionThinking(sp.file); } catch {} } }
-  run.send({ type: 'error', kind: 'thinking', title: '思考块因 SDK 已知问题损坏，已自动清理', hint: '请重新发送。如仍失败，请调低思考强度或切换到 Opus 4.7 / Sonnet。', resetsAt: 0, message: '本轮思考块因 SDK 已知问题损坏，已自动清理本会话。请重新发送上一条消息。如仍报错，请将思考强度调低一档（例如由 Max 调至 High），或切换到 Opus 4.7 / Sonnet。' });
+  const sp = run.deadThinking && sid ? sessionPaths(sid, ctx.cwd, ctx.configDir) : null;
+  if (sp) await sanitizeSessionThinking(sp.file, { signal: AbortSignal.timeout(5_000) });
 }
 
 // 主循环抛出来的异常怎么报：自己制造的收尾不报，被 abort 的报「已中断」，其余按错误分类出卡。

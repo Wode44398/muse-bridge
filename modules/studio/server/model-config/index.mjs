@@ -173,7 +173,7 @@ export function trial(ctx, owner, b) {
   const sink = { entries: [], secrets: [providerSecret(provider).key].filter(Boolean) };
   const draft = hasDraft || b.over !== undefined || !provider.models.some((m) => m.id === entry.id);
   const { job } = startJob(ctx, { kind: entry.kind, key: modelKey(provider.id, entry.id), prompt: b.prompt, negative: b.negative, params: given, inputs: b.inputs },
-    { source: 'trial', autoSave: false, trace: sink, ...(draft ? { resolved: { provider, entry, card } } : {}) });
+    { source: 'trial', autoSave: false, queue: false, trace: sink, ...(draft ? { resolved: { provider, entry, card } } : {}) });
   keepTrace(owner, job.id, sink);
   return { job };
 }

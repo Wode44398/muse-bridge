@@ -10,21 +10,25 @@
 // 没有（本次开机以后没开跑过，比如被跨会话消息扣着、一直停放着的会话）就回退到现有标题链（session-family.mjs sessionTitleOf），
 // 见下面的 titleFor。
 
-import { existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
+import { existsSync, statSync, openSync, readSync, closeSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getLiveGens, findGenBySession } from '../runtime/gen.mjs';
 import { sessionQuestions } from '../runtime/questions.mjs';
 import { peerHoldSessions, peerHoldsOf } from '../runtime/session-peers.mjs';
 import { noticeTitle } from '../runtime/notices.mjs';
 import { netWaiting } from '../runtime/net-resume.mjs';
+import { inBackground } from '../runtime/background-session.mjs';
 import { autoResumeWaiting } from '../runtime/auto-resume.mjs';
 import { listProjects, locateSessionPaths, identityCtx } from '../claude-projects.mjs';
+import { projectsBase } from '../runtime/paths.mjs';
 import { ID_RE } from '../jsonfile.mjs';
 import { CLAUDE_MODELS, CLAUDE_EFFORTS, ULTRACODE, CAPABILITIES } from '../config/capabilities.mjs';
 import { isCustomModelId, isMemberOwner, customOwner, customModelId, customModelsView, listProviders } from '../runtime/claude-providers.mjs';
 import { tierOf, resolveAutoFor, claudeAutoPick } from './models.mjs';
 import { registerCollabDriver } from './drivers.mjs';
 import { pokeCollab } from './step.mjs';
+import { userOnlyPending } from '../runtime/claude-pending.mjs';
 import { claudeSettings, claudeConfigureAll, claudeActions, claudePendingList, CLAUDE_API_HINT } from './claude-manage.mjs';
 
 // ── 标题回退 ────────────────────────────────────────────────────────────
@@ -111,13 +115,15 @@ const visibleTo = (e, key) => (e && e.ownerKey ? e.ownerKey === key : key === 'a
 function needOf(key, sid) {
   if (!sid) return null;
   const mine = sessionQuestions.list(sid).filter((e) => visibleTo(e, key) && (!e.agent || e.agent === 'claude'));
-  const e = mine[mine.length - 1];
+  // 同时挂着几张：取最早一张要用户处理才能往下走的，处理掉再轮到下一张；新会话建议不拦住那一轮，只在没有别的卡时才算
+  const e = mine.find((x) => x.kind !== 'offer') || mine[mine.length - 1];
   if (e) {
     const q = Array.isArray(e.questions) ? e.questions[0] || {} : {};
     // S3：登记卡片时记下的工具名与命令 / 路径原文（runtime/permissions.mjs needExtra）；没有就不带
     return {
       kind: NEED_OF[e.kind] || 'question', text: String(q.question || q.header || ''),
       ...(e.obj ? { obj: String(e.obj) } : {}), ...(e.tool ? { tool: String(e.tool) } : {}),
+      ...(e.userOnly ? { userOnly: true } : {}), ...(e.qid ? { id: String(e.qid) } : {}),
     };
   }
   const held = peerHoldsOf(key, sid);
@@ -209,6 +215,12 @@ export const claudeDriver = {
       return !!(ctx.claudeProjects && existsSync(ctx.claudeProjects) && locateSessionPaths(ctx.claudeProjects, identityCtx(ctx), sid));
     } catch { return false; }
   },
+  // 按项目找不到、对话记录却还在盘上：项目被移除、项目表读坏或读坏后被重写、临时对话进了回收站。目录读不了就抛（没有结论）
+  traces(ctx, sid) {
+    if (!ID_RE.test(String(sid || ''))) return false;
+    const base = projectsBase(ctx.configDir);
+    return readdirSync(base).some((d) => existsSync(path.join(base, d, `${sid}.jsonl`)));
+  },
   // 可选的模型与档位（collab.agents 用）：官方清单 + 这个身份能用的自定义服务（自己的 + 管理员共享的）里开着的对话模型
   models(ctx) {
     const models = CAPABILITIES.claude.models.map((m) => ({ id: m.id, label: m.name, ...(m.id === CAPABILITIES.claude.defaults.model ? { default: true } : {}) }));
@@ -252,6 +264,7 @@ export const claudeDriver = {
   configure(ctx, sid, patch = {}) { return claudeConfigureAll(ctx, sid, patch); },
   actions: claudeActions,
   pending(ctx, sid) { return claudePendingList(ctx, sid); },
+  userOnlyPending(ctx, sid) { return userOnlyPending(ctx, sid); },
   apiHint: CLAUDE_API_HINT,
   // 同步、不发请求：这一轮在 gen 表里没收尾就是在跑（同 session-family stateOf 的 Claude 分支）
   state(ctx, sid) {
@@ -315,6 +328,7 @@ export const claudeDriver = {
   },
   // 因断网停下、在等恢复后自动继续：{ since, attempt }；没有 null
   netWaiting(ctx, sid) { return netWaiting(ctx.key, sid); },
+  inBackground(ctx, sid) { return inBackground(ctx, sid); },
   // 没在跑、但排着自动继续（额度重置、服务重启、网络恢复）
   autoResuming(ctx, sid) { return autoResumeWaiting(ctx.key, sid); },
   // 此刻挂着的后台任务（停下时一起结束，管会话那边据此回话）

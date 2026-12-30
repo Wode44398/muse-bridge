@@ -15,12 +15,14 @@ import { mirrorSessionNow } from '../../runtime/desktop-mirror.mjs';
 import { noteTaskLabel } from '../../runtime/account-router.mjs';
 import { noteSessionMcp } from '../../runtime/session-mcp.mjs';
 import { noteLiveQuery } from '../../runtime/mcp-oauth.mjs';
+import { markRunBackground } from './background.mjs';
 import { ensureChromeNativeHost } from '../../runtime/chrome-native-host.mjs';
 import { clearPendingRewind } from '../claude-rewind.mjs';
 import { fastCooling } from '../../runtime/claude-providers-proxy.mjs';
 import { deferredModeFor, bindModeControl } from '../../runtime/permissions.mjs';
 import { bindModelControl } from '../../runtime/session-config.mjs';
-import { retuneRun, canRetune } from './retune.mjs';
+import { retuneRun, retuneCompact, canRetune } from './retune.mjs';
+import { seedContextUsage } from './context-usage.mjs';
 import { cardOf } from '../../plugins/tool-card.mjs';
 import { saveToolImages } from '../../runtime/tool-images.mjs';
 import { emitTaskEvent, emitWorkflowLaunch } from './task-events.mjs';
@@ -119,7 +121,9 @@ const FS_EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 function onInit(run, msg) {
   const { message, sessionId, model, fast, ctx, snap, cpOwner, custom, permPolicy, chromeOn, customFast } = run.plan;
   run.notifyOwed = false;   // 新一轮开了：之前欠的通知轮（如果有）就是这一轮
+  const prevSid = run.gen.sessionId;
   run.gen.sessionId = msg.session_id;
+  markRunBackground(run, prevSid, msg.session_id);
   announceStart(run);   // 新会话/分叉后 id 才定下来——总线补播，别的设备这才认得出该挂哪一轮
   recordPrefs(run);     // 新会话此刻才有 id——把本轮选择器记忆落上
   recordPhoneTools(run); // 同上：本轮挂上的手机工具组粘到会话上
@@ -172,7 +176,11 @@ function onInit(run, msg) {
     run.unbindModel = bindModelControl(ctx.key, msg.session_id, {
       busy: () => !run.turnClosed && !run.heldResult && !run.doneEmitted && !run.userStopped,
       canRetune: (m) => canRetune(run, m),
-      retune: (m, effortOpts) => retuneRun(run, m, effortOpts, 'configure'),
+      retune: async (m, effortOpts) => {
+        const r = await retuneRun(run, m, effortOpts, 'configure');
+        await retuneCompact(run, 'configure');   // 压缩点按模型窗口的比例算：换了模型要重算
+        return r;
+      },
       // 新会话这一轮的选择器记忆还没落（init 之前）：把改的并进去，免得落盘时盖回旧的
       prefs: (patch) => { if (!run.prefsRecorded && run.chatPrefs) Object.assign(run.chatPrefs, patch); },
     });
@@ -379,6 +387,7 @@ function pushLiveContext(run, lsid, model) {
   const total = getContext(ctx.key, lsid)?.total || getContextUsage(ctx.key, lsid)?.max
     || (custom ? Number(custom.model.contextWindow) || 0 : 0) || nativeWindow(model || modelFor(run.runModel));
   const live = applyLiveContext(lsid, run.lastMainUsage, total, ctx.key);
+  if (live) seedContextUsage(run, lsid);
   if (live && live.used !== run.liveCtxUsed) {
     run.liveCtxUsed = live.used;
     run.send({ type: 'context', used: live.used, total: live.total, pct: live.pct, sessionId: live.sessionId, at: live.at });

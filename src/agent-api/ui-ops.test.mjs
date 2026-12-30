@@ -152,6 +152,26 @@ test('ui.open：没有总线连接 → delivered:false；有回执 → confirmed
   } finally { off(); }
 });
 
+test('ui.open 打开设置：带回实际停在哪；停在首页、停在别处、旧版界面没说的，都不许当成到位', async () => {
+  const ctx = newCtx();
+  noteUiState(ctx.key, 'c1', 'web', { page: 'home' }, { visible: true });
+  let reply = {};
+  const off = subscribe(ctx.key, (ev) => answerUiRequest(ctx.key, ev.id, { ok: true, visible: true, client: 'c1', ...reply }));
+  const open = (section, r = {}) => { reply = r; return callOp(ctx, 'ui.open', { page: 'settings', ...(section ? { section } : {}) }); };
+  try {
+    const hit = await open('device/notify@notify.sound', { landed: 'device/notify', landedTitle: '通知' });
+    assert.deepEqual([hit.landed, hit.landedTitle, hit.note], ['device/notify', '通知', undefined]);
+    assert.match((await open('server/network', { landed: 'root', landedTitle: '设置' })).note, /停在首页/);
+    assert.match((await open('server/network', { landed: 'server/overview', landedElsewhere: true })).note, /不是要去的那一页/);
+    assert.match((await open('server/network')).note, /可能停在设置首页/);
+    assert.equal((await open('devices')).note, undefined, '旧版也认得的分区名，没带 landed 不提醒');
+    assert.equal((await open('devices', { landed: 'me/devices' })).note, undefined);
+    assert.match((await open('devices', { landed: 'device/look', landedElsewhere: true })).note, /不是要去的那一页/, '旧分区名停错了也要说');
+    assert.equal((await open('', { landed: 'root' })).note, undefined, '本来就只要打开设置');
+    assert.match((await open('server/network', { landed: 'root', visible: false })).note, /后台.*停在首页/);
+  } finally { off(); }
+});
+
 test('ui.open：发出去了但没回执（后台 / 旧版 App）→ delivered:false、confirmed:false、照实说；点名的界面陈旧 → stale', async () => {
   const ctx = newCtx();
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() - 600_000 });

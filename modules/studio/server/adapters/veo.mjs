@@ -6,7 +6,10 @@
 // endpoint; they live on a regional one (us-central1). So this uses its own
 // client/location, separate from the chat driver's 'global'.
 import { vertexGenAI, vertexClientKey } from '@bridge/core/runtime/google-clients.mjs';
+import { googleGenAILib } from '@bridge/core/runtime/google-deps.mjs';
 import { randomUUID } from 'node:crypto';
+import { AdapterError } from './http.mjs';
+import { pollGoogle } from './google-poll.mjs';
 
 const clients = new Map();
 function client(project, location, credentials) {
@@ -25,7 +28,7 @@ export async function generate({
   prompt, image, lastFrame, referenceImages, model,
   aspectRatio, durationSeconds, resolution, generateAudio, negativePrompt, numberOfVideos = 1,
   enhancePrompt, compressionQuality, seed, personGeneration, resizeMode,
-  project, location, credentials, onProgress, onSubmit, signal, pollMs = 8000, timeoutMs = 600000,
+  project, location, credentials, onProgress, onSubmit, signal, pollMs, timeoutMs,
 }) {
   if (signal?.aborted) throw new Error('aborted');
   const ai = client(project, location, credentials);
@@ -59,21 +62,29 @@ export async function generate({
   if (prompt) params.prompt = prompt;
   if (image) params.image = image; // { imageBytes, mimeType } (inline) or { gcsUri, mimeType }
 
-  let op = await ai.models.generateVideos(params);
+  const op = await ai.models.generateVideos(params);
   // 发出去就收不回（publisher 模型的 LRO 没有 cancel，:cancel 404）：告诉调用方，之后的「取消」只能放弃等待
   if (onSubmit) onSubmit(op);
-  const start = Date.now();
-  while (!op.done) {
-    if (signal && signal.aborted) throw new Error('aborted');
-    if (Date.now() - start > timeoutMs) throw new Error('timeout');
-    await new Promise((r) => setTimeout(r, pollMs));
-    if (signal?.aborted) throw new Error('aborted');
-    if (onProgress) onProgress(Math.round((Date.now() - start) / 1000));
-    op = await ai.operations.getVideosOperation({ operation: op });
+  return finish({ name: op.name, first: op, project, location, credentials, onProgress, signal, pollMs, timeoutMs });
+}
+
+/** 按 operation 名等到结果，不提交新任务；返回同 generate。first 是提交的返回，服务重启后继续查询时没有。 */
+export async function finish({ name, first, project, location, credentials, onProgress, signal, pollMs, timeoutMs }) {
+  if (!name && !first?.done) throw new AdapterError('Veo 未返回任务编号，无法查询结果');
+  const ai = client(project, location, credentials);
+  const query = () => {
+    const op = new (googleGenAILib().GenerateVideosOperation)();   // SDK 只认它自己的类，换算响应靠类上的方法
+    op.name = name;
+    return ai.operations.getVideosOperation({ operation: op });
+  };
+  const op = await pollGoogle(query, (o) => (o?.done ? { done: true, value: o } : null), { first, label: 'Veo 任务', onProgress, signal, pollMs, timeoutMs });
+  if (op.error) throw new AdapterError('Veo 生成失败：' + JSON.stringify(op.error).slice(0, 300), { code: 'upstream_failed' });
+  const vids = ((op.response && op.response.generatedVideos) || []).map((g) => g && g.video).filter(Boolean);
+  // 整批被内容安全拦下也算「完成」，结果是空的；这是明确的答复，再查也一样
+  if (!vids.length && op.response?.raiMediaFilteredCount) {
+    throw new AdapterError('Veo 未返回视频，已被内容安全策略拦截：' + (op.response.raiMediaFilteredReasons || []).join('；').slice(0, 300), { code: 'upstream_failed' });
   }
-  if (op.error) throw new Error('Veo 生成失败：' + JSON.stringify(op.error).slice(0, 300));
-  const vids = (op.response && op.response.generatedVideos) || [];
-  return vids.map((g) => g && g.video).filter(Boolean);
+  return vids;
 }
 
 // Download a generated video's bytes. On Vertex the result is usually inline
@@ -95,5 +106,5 @@ export async function fetchBytes(video, project, location, credentials) {
       return await fs.readFile(dest);
     } finally { await fs.unlink(dest).catch(() => {}); }
   }
-  throw new Error('Veo 的响应中缺少 videoBytes 与 uri');
+  throw new AdapterError('Veo 的响应中缺少 videoBytes 与 uri');
 }

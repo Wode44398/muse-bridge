@@ -18,7 +18,7 @@
 
   let {
     shell = 'desk', strategies = [], activeId = '', viewId = '', name = '', canEdit = false, busy = false,
-    renameId = '', renameTick = 0,
+    renameId = '', renameTick = 0, fixed = false,   // fixed：正在看的这一套不能改名、不能删（Codex / Antigravity 自己的「默认」）
     onview, oncreate, onactivate, onrename, ondelete, onModal = () => {},
   } = $props();
 
@@ -33,7 +33,7 @@
   let inputEl = $state();
   let committedAt = 0;   // 刚确认过改名的时刻：点「重命名」让输入框失焦确认的那一下，不算再开一次
   function startRename(fromSaved = false) {
-    if (!canEdit || renaming || !viewId || performance.now() - committedAt < 300) return;
+    if (!canEdit || fixed || renaming || !viewId || performance.now() - committedAt < 300) return;
     // 刚新建的那一套：父组件的草稿可能还没换过来，名字直接取列表里那份
     nameIn = nameFrom = strategyLabel((fromSaved && strategies.find((s) => s.id === viewId)?.name) || name);
     renamingId = viewId;
@@ -168,7 +168,7 @@
           </span>
         {:else}
           <button type="button" class="sb-chip" class:sel role="tab" aria-selected={sel} tabindex={sel ? 0 : -1} data-id={s.id}
-            title={sel && canEdit ? t('双击重命名') : undefined}
+            title={sel && canEdit && !fixed ? t('双击重命名') : undefined}
             onclick={() => { if (!sel) onview?.(s.id); }} ondblclick={() => { if (sel) startRename(); }}>
             <span class="sb-name">{strategyLabel(sel ? name : s.name)}</span>
             {#if s.id === activeId}<span class="sb-live">{t('生效中')}</span>{/if}
@@ -189,11 +189,11 @@
       {#if !isActive}
         <button type="button" class="dp-btn" onclick={() => onactivate?.()}>{t('设为生效')}</button>
       {/if}
-      <button type="button" class="dp-btn ghost" onclick={() => startRename()}>{t('重命名')}</button>
+      {#if !fixed}<button type="button" class="dp-btn ghost" onclick={() => startRename()}>{t('重命名')}</button>{/if}
       <button type="button" class="dp-btn ghost" aria-disabled={full || busy} title={full ? t('最多 {n} 套策略', { n: STRATEGY_MAX }) : undefined}
         onclick={copy}>{t('复制')}</button>
-      <button type="button" class="dp-btn ghost danger" aria-disabled={isActive}
-        title={isActive ? t('无法删除生效中的策略，请先将其他策略设为生效') : undefined} onclick={del}>{t('删除')}</button>
+      {#if !fixed}<button type="button" class="dp-btn ghost danger" aria-disabled={isActive}
+        title={isActive ? t('无法删除生效中的策略，请先将其他策略设为生效') : undefined} onclick={del}>{t('删除')}</button>{/if}
     </div>
   {/if}
 </div>

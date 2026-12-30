@@ -158,6 +158,9 @@ export const api = {
   projectLocations: () => req('GET', '/api/project/locations'),
 
   // Claude 项目（路径制：项目=工作空间目录=会话 cwd，与 codex projects 同构）
+  // 侧栏「后台」分组：老服务端不认 background 参数，会照回普通列表（调用方先看 backgroundCount）
+  backgroundSessions: (offset, limit) => req('GET', `/api/sessions?quick=2&background=1&offset=${offset}&limit=${limit}`),
+  setSessionBackground: (id, background) => req('POST', '/api/session/background', { id, background }),
   claudeProjects: () => req('GET', '/api/claude/projects?quick=2'),   // quick=2 同上：全部临时对话桶
   createClaudeProject: (name, path) => req('POST', '/api/claude/project/create', { name, path }),
   renameClaudeProject: (id, name) => req('POST', '/api/claude/project/rename', { id, name }),

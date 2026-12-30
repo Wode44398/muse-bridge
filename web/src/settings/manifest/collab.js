@@ -1,6 +1,7 @@
 // @ts-check
 // 各分页共用 › 协作
 import { t, tc } from '../../lib/i18n.js';
+import { claude } from './make.js';
 
 /** @type {import('./types').When} */
 const on = [{ probe: 'collab' }];
@@ -14,6 +15,8 @@ const home = {
   id: 'shared/collab', group: 'shared', title: t('协作'), icon: 'collab', owner: 'account', value: 'collab.count', when: on, sections: [
     { id: 'spaces', title: tc('list', '协作空间'), note: (cx) => (cx.read('collab.spaces') === 0 ? t('在任一分页侧栏中右键点击或长按文件夹，选择「设为协作空间」。') : ''), rows: [{ type: 'panel', id: 'collab.spaces', panel: 'CollabSpaces', uses: ['collab.spaces'] }] },
     { id: 'limits', title: t('全局上限'), acts: [{ id: 'reset', label: t('恢复默认'), act: 'collab.resetLimits', busy: t('正在恢复…'), when: [{ is: 'collab.limitsChanged' }] }], rows: limits('collab') },
+    { id: 'cards', title: t('审批'), note: t('包括插件标明须由本人批准的操作，以及删除会话、放宽权限。关闭后，助手可以代为批准。'), rows: [claude('userOnlyCards', { qa: 'write', confirm: 'ask' })] },
+    { id: 'sessions', title: t('会话'), note: t('助手与插件可以开启后台会话：不进入最近列表，完成后不发送通知，在侧栏「后台」分组中查看。关闭后，后台会话按普通会话处理。'), rows: [claude('backgroundSessions')] },
     { id: 'hints', title: t('各 agent 专长'), rows: [{ type: 'list', id: 'collab.hints', label: t('各 agent 专长'), items: 'collab.hints' }] },
   ],
 };

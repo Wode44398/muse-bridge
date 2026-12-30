@@ -1,6 +1,6 @@
-// Chat Completions 请求 → 订阅通道收的 Responses 请求（官方 API 的 Pro 推理模式 pro-mode.mjs 也借它翻译）。
+// Chat Completions 请求 → 订阅通道收的 Responses 请求（官方 API 那边 pro-mode.mjs 改道 Responses 时也借它翻译）。
 // 规矩（preview-limitations）：store:false、stream:true；input 带全部上下文；system 角色的条目会被拒，中途的系统消息改成 developer；
-// 开头的系统提示：订阅通道放 input 最前面的 developer 消息（systemIn:'developer'，原因见下），官方 API 照旧放 instructions；
+// 开头的系统提示：两边都放 input 最前面的 developer 消息（systemIn:'developer'，原因见下）；不给 systemIn 时放 instructions；
 // max_output_tokens、temperature、top_p 这些字段一律不带。
 //
 // 提示缓存（12-14 issue #19–#23，本机直连订阅通道四组对照复测）：要命中必须同时满足两条——
@@ -85,7 +85,7 @@ export const developerMessage = (text) => ({ type: 'message', role: 'developer',
 
 /**
  * chat = Chat Completions 请求体；recall({ callIds, text }) → 代存的推理条目 | null（不给 = 不回放）；
- * systemIn = 开头的系统提示放哪：'instructions'（默认，官方 API）| 'developer'（订阅通道，见文件头）。
+ * systemIn = 开头的系统提示放哪：'instructions'（默认）| 'developer'（订阅通道与官方 API 都用它，见文件头）。
  * 返回 Responses 请求体（总是 stream:true、store:false）。
  */
 export function chatToResponses(chat, { recall = null, systemIn = 'instructions', audio = false } = {}) {

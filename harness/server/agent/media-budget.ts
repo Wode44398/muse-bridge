@@ -6,6 +6,7 @@
 //     的字节都一样——只在退役那一刻断一次缓存，不像「只留最近 N 张」那样每来一张新图就改写一次前缀。
 //   · 入模前降采样：工具图（截图、Read 读的图、视频抽帧）长边超过 2000px 或体积过大就缩小再进转录；原图在工作区里，
 //     Read 带 fullRes:true 可以要原图。
+import { coreModule } from "../core-link.ts";
 import type { Block } from "./turn.ts";
 
 type Image = Extract<Block, { t: "image" }>;
@@ -46,31 +47,42 @@ export function planRetirement(
 export function retiredText(name?: string): string {
   return `[image${name ? ` ${name}` : ""} retired to keep the request small — run the tool again or Read the file again if you need to see it]`;
 }
+// 超了单张上限、缩放又一时用不了的图，这一次请求先换成这句（state.ts 的 heldImages）
+export function heldText(name?: string): string {
+  return `[image${name ? ` ${name}` : ""} left out of this request: it is over the size limit and resizing is not available at the moment; it will be sent once resizing works again]`;
+}
 
 // ── 入模前降采样 ─────────────────────────────────────────────────────────────
-// sharp 装在仓库根的 node_modules（bridge 的依赖），它的 package.json exports 没挂类型——这里只声明用到的几个方法，
-// 模块名走变量，免得 tsc 去解析它。
-interface SharpPipeline {
-  metadata(): Promise<{ width?: number; height?: number }>;
-  resize(o: { width: number; height: number; fit: "inside"; withoutEnlargement: boolean }): SharpPipeline;
-  clone(): SharpPipeline;
-  png(): SharpPipeline;
-  flatten(o: { background: string }): SharpPipeline;
-  jpeg(o: { quality: number }): SharpPipeline;
-  toBuffer(): Promise<Buffer>;
+// 解码在 bridge 核心的图片子进程里做（src/runtime/image-pool.mjs）：坏图把解码器弄崩时不会带走本进程。
+type Step = [name: string, ...args: unknown[]];
+interface ImagePool {
+  imageMetadata(input: Buffer): Promise<{ width?: number; height?: number }>;
+  renderImage(input: Buffer, steps: Step[]): Promise<Buffer>;
 }
-type Sharp = (input: Buffer) => SharpPipeline;
-const SHARP_MODULE = "sharp";
-let sharpLoad: Promise<Sharp | null> | null = null;
-function loadSharp(): Promise<Sharp | null> {
-  sharpLoad ??= import(SHARP_MODULE).then(
-    (m: { default?: Sharp }) => (m.default ?? (m as unknown as Sharp)),
-    (e) => {
-      console.error(`[media] sharp is not available, tool images go to the model unscaled: ${(e as Error).message}`);
-      return null;
-    },
-  );
-  return sharpLoad;
+let poolCore: ImagePool | null = null;
+export function _setImagePoolForTest(p: ImagePool | null): void {
+  poolCore = p;
+}
+function pool(): ImagePool {
+  try {
+    return (poolCore ??= coreModule<ImagePool>("runtime/image-pool.mjs"));
+  } catch (e) {
+    throw Object.assign(e as Error, { code: "IMAGE_UNAVAILABLE" });
+  }
+}
+const inside = (edge: number): Step => ["resize", { width: edge, height: edge, fit: "inside", withoutEnlargement: true }];
+const ON_WHITE: Step = ["flatten", { background: "#ffffff" }];
+
+// 不是图的问题：子进程起不来、没装 sharp，或正赶上更新依赖。都是马上就回的。
+// 超时不算：真有张图每次都解不完的话，当成一时用不了会让每次请求都白等一分钟
+const unavailable = (e: unknown): boolean => (e as { code?: string })?.code === "IMAGE_UNAVAILABLE";
+
+// 图解不开是常事，不记；子进程起不来或没装 sharp 时所有图都不再缩小，说一次
+let warned = false;
+function noteUnavailable(e: unknown): void {
+  if (warned || !unavailable(e)) return;
+  warned = true;
+  console.error(`[media] image resizing is not available, tool images go to the model unscaled: ${(e as Error).message}`);
 }
 
 // 工具图进转录之前：长边超过 MAX_EDGE 或体积过大就缩小（不放大），PNG 缩完仍大就转 JPEG；fullRes 的不缩。
@@ -84,57 +96,55 @@ export async function downsampleForModel(block: Block, maxImageBytes?: number): 
   const limit = maxImageBytes && maxImageBytes > 0 ? maxImageBytes : Infinity;
   if (fullRes) {
     if (Buffer.byteLength(rest.data, "base64") <= limit) return rest;
-    const fitted = await fitImageBytes(Buffer.from(rest.data, "base64"), limit);
+    const fitted = await fitImageBytes(Buffer.from(rest.data, "base64"), limit).catch(() => null);
     return fitted ? { ...rest, mime: fitted.mime, data: fitted.data.toString("base64") } : rest;
   }
-  const sharp = await loadSharp();
-  if (!sharp) return rest;
   const keep = Math.min(KEEP_BYTES, limit);
   try {
     const input = Buffer.from(rest.data, "base64");
-    const meta = await sharp(input).metadata();
+    const meta = await pool().imageMetadata(input);
     const w = meta.width ?? 0;
     const h = meta.height ?? 0;
     if (!w || !h || (Math.max(w, h) <= MAX_EDGE && input.length <= keep)) return rest;
-    const resized = sharp(input).resize({ width: MAX_EDGE, height: MAX_EDGE, fit: "inside", withoutEnlargement: true });
-    let out = rest.mime === "image/png" ? await resized.clone().png().toBuffer() : null;
+    let out = rest.mime === "image/png" ? await pool().renderImage(input, [inside(MAX_EDGE), ["png"]]) : null;
     let mime = "image/png";
     if (!out || out.length > keep) {
-      out = await resized.flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
+      out = await pool().renderImage(input, [inside(MAX_EDGE), ON_WHITE, ["jpeg", { quality: 85 }]]);
       mime = "image/jpeg";
     }
     if (out.length > limit) {
-      const fitted = await fitImageBytes(out, limit);
+      const fitted = await fitImageBytes(out, limit).catch(() => null);
       if (fitted) return { ...rest, mime: fitted.mime, data: fitted.data.toString("base64") };
     }
     return { ...rest, mime, data: out.toString("base64") };
-  } catch {
+  } catch (e) {
+    noteUnavailable(e);
     return rest;
   }
 }
 
 // 把一张图压到 maxBytes（解码后字节）以内：先 JPEG 降质量（85 → 70 → 55），还超就每次把长边缩到 3/4 再试，长边低于
-// 256px 还压不下来就放弃。不放大、不超过 MAX_EDGE。sharp 不在、图解不开、压不下来都回 null（调用方退役这张图或原样放过）。
+// 256px 还压不下来就放弃。不放大、不超过 MAX_EDGE。图解不开、压不下来回 null（调用方退役这张图或原样放过）。
+// 缩放一时用不了则抛错：那不是图的问题，别当成压不下来。
 const FIT_QUALITIES = [85, 70, 55] as const;
 const FIT_MIN_EDGE = 256;
 export async function fitImageBytes(input: Buffer, maxBytes: number): Promise<{ data: Buffer; mime: "image/jpeg" } | null> {
   if (!(maxBytes > 0)) return null;
-  const sharp = await loadSharp();
-  if (!sharp) return null;
   try {
-    const meta = await sharp(input).metadata();
+    const meta = await pool().imageMetadata(input);
     let edge = Math.min(MAX_EDGE, Math.max(meta.width ?? 0, meta.height ?? 0));
     if (!edge) return null;
     while (edge >= FIT_MIN_EDGE) {
-      const resized = sharp(input).resize({ width: edge, height: edge, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" });
       for (const quality of FIT_QUALITIES) {
-        const out = await resized.clone().jpeg({ quality }).toBuffer();
+        const out = await pool().renderImage(input, [inside(edge), ON_WHITE, ["jpeg", { quality }]]);
         if (out.length <= maxBytes) return { data: out, mime: "image/jpeg" };
       }
       edge = Math.floor(edge * 0.75);
     }
     return null;
-  } catch {
+  } catch (e) {
+    noteUnavailable(e);
+    if (unavailable(e)) throw e;
     return null;
   }
 }

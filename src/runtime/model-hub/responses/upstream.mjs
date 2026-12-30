@@ -16,6 +16,13 @@ const errText = (e) => (typeof e === 'string' ? e : e?.message || e?.error?.mess
 // 上游的流没说完就断了（没有 [DONE]、没有结束原因）：当成失败交给 Codex 重试，别把截断的输出当完整结果
 const CUT = '上游的流没说完就断了';
 
+// 被内容过滤拦下、一个字都没出：按完成发的话 Codex 只看得到一轮空的，说不出原因。invalid_prompt 是 Codex 不重试的那类错误，
+// 同样的内容重发还是会被拦。已经写出来一部分的照旧按完成收，不丢正文
+function refuseEmpty(b, incomplete, detail = '') {
+  if (incomplete !== 'content_filter' || b.hasOutput) return;
+  throw new StreamError(`内容被模型服务的安全过滤拦截，未返回回答${detail ? `（${detail}）` : ''}`, 'invalid_prompt');
+}
+
 /**
  * Chat Completions 的一块（流式分块或整段应答都是这个形状：choices[0].delta / .message）喂进 builder。
  * 返回这一块的 finish_reason（没有 = ''）；带 error 的抛 StreamError。onCall(tool_call) 看每个调用增量（记思维签名用）。
@@ -43,7 +50,13 @@ function feedChat(j, b, usage, onCall) {
   }
   return ch.finish_reason || '';
 }
-const chatIncomplete = (finish) => (finish === 'length' ? 'max_output_tokens' : finish === 'content_filter' ? 'content_filter' : '');
+// Gemini 的兼容接口会把原因接在后面：「content_filter: PROHIBITED_CONTENT」
+const chatIncomplete = (finish) => (finish === 'length' ? 'max_output_tokens' : /^content_filter\b/i.test(finish) ? 'content_filter' : '');
+const finishChat = (b, usage, finish) => {
+  const incomplete = chatIncomplete(finish);
+  refuseEmpty(b, incomplete, finish.slice('content_filter'.length).replace(/^[\s:]+/, '').slice(0, 200));
+  return b.finish({ usage, incomplete });
+};
 
 // onComment(builder)：上游发了一行 SSE 注释（保活 / 加载进度），调用方据此给下游发保活事件
 const commentHook = (onComment, b) => (onComment ? { onComment: () => onComment(b) } : {});
@@ -60,7 +73,9 @@ export async function pumpChat(stream, b, { signal, onCall, onComment } = {}) {
     finish = feedChat(j, b, usage, onCall) || finish;
   }
   if (!done && !finish) throw new StreamError(CUT, 'server_error');
-  return b.finish({ usage, incomplete: chatIncomplete(finish) });
+  // 只有一个 [DONE]：没有思考和正文、没有结束原因、也没有用量，不是模型说完了
+  if (!finish && !b.hasOutput && !b.cur && !usage.output) throw new StreamError('模型服务返回了空的应答，未说明原因', 'server_error');
+  return finishChat(b, usage, finish);
 }
 
 /** 上游没理 stream:true、回了整段 JSON 的 Chat Completions 应答。 */
@@ -68,7 +83,7 @@ export function feedChatJson(j, b, { onCall } = {}) {
   const usage = { input: 0, cached: 0, output: 0, reasoning: 0 };
   const finish = feedChat(j, b, usage, onCall);
   if (!j?.choices?.length) throw new StreamError('上游的应答里没有 choices', 'server_error');
-  return b.finish({ usage, incomplete: chatIncomplete(finish) });
+  return finishChat(b, usage, finish);
 }
 
 /** Anthropic Messages 的事件流。input 含缓存命中与写入（Codex 口径的 input_tokens 是整段输入）。 */
@@ -110,6 +125,7 @@ export async function pumpMessages(stream, b, { signal, onComment } = {}) {
     }
   }
   if (!ended && !stop) throw new StreamError(CUT, 'server_error');
+  refuseEmpty(b, messagesIncomplete(stop));
   return b.finish({
     usage: { input: u.in + u.read + u.write, cached: u.read, output: u.out },
     incomplete: messagesIncomplete(stop),
@@ -126,6 +142,7 @@ export function feedMessagesJson(j, b) {
     else if (cb?.type === 'text' && cb.text) b.text(cb.text);
     else if (cb?.type === 'tool_use') b.tool(`i${i}`, { id: cb.id, name: cb.name, args: JSON.stringify(cb.input ?? {}) });
   });
+  refuseEmpty(b, messagesIncomplete(j.stop_reason));
   const x = j.usage || {};
   const n = (v) => (Number.isFinite(v) ? v : 0);
   return b.finish({

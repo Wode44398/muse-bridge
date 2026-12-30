@@ -177,9 +177,19 @@ export function hubModelFor(ctx, model) {
   const first = hubServices(ctx)[0];
   return first ? `${serviceTag(first)}/${first.defaultModel || first.models[0].id}` : null;
 }
-/** 这一轮走模型中心：夹紧模型（不在服务里就用服务的默认模型），返回 route（同号池的形状）。 */
+/** 像模型中心的模型名（「<服务标识>/<模型>」），不管这个服务现在还在不在。 */
+export const hubNamed = (name) => /^h[0-9a-f]{10}\/./.test(String(name || ''));
+/** 点名的模型中心模型已经没有了（服务删了、撤了共享、型号下架）：迁到哪边都没用，和 model-side 分开。 */
+export const modelGone = (name) => Object.assign(new Error(`模型中心中已没有模型「${String(name).slice(String(name).indexOf('/') + 1)}」，请在模型列表中重新选择模型。`), { status: 409, code: 'model-gone' });
+/** 会话所在的一边不认要用的模型。界面见到这个 code 会按 accountId 更正会话所在的账号，迁过去再发。 */
+export const wrongSide = (accountId, message) => Object.assign(new Error(message), { status: 409, code: 'model-side', accountId });
+/**
+ * 这一轮走模型中心：返回 route（同号池的形状）。没指定模型才用第一个服务的默认模型；指定了却不在服务里就报错，
+ * 换成别的模型跑等于把对话发给了用户没选的那一家。
+ */
 export function hubRoute(ctx, { model }) {
   const name = hubModelFor(ctx, model);
+  if (name && model && name !== model) throw hubNamed(model) ? modelGone(model) : wrongSide(HUB_ID, `当前对话使用模型中心的模型，其中没有「${model}」。请在模型列表中重新选择模型。`);
   if (!name) throw Object.assign(new Error('模型中心里没有给 Codex 用的模型（模型中心 › 服务 › 去向勾上 Codex）'), { status: 409, code: 'no-hub-model' });
   return { ...hubThread(ctx), picked: 'hub', model: name };
 }

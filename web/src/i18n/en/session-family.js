@@ -13,6 +13,11 @@ export default {
   '兄弟会话': 'sibling session',
   '同级会话': 'sibling session',
   '相关会话': 'Linked sessions',
+  // —— Claude 侧栏：别家的子会话移出会话树 ——
+  '移出会话树': 'Remove from session tree',
+  '将「{name}」移出会话树？': 'Remove “{name}” from the session tree?',
+  '会话不会被删除。移出后，它不再向父会话汇报。此操作无法撤销。': 'The session isn’t deleted. It will stop reporting to its parent session. This can’t be undone.',
+  '移出失败，请重试': 'Couldn’t remove. Try again.',
   // —— 会话信息面板 ——
   '{n} 个运行中': '{n} running',
   '{n} 个': '{n}',

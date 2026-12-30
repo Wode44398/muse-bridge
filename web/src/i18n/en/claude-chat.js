@@ -217,6 +217,8 @@ export default {
   '用量': 'Usage',
   '查看用量': 'View usage',
   '发送消息后显示上下文用量': 'Send a message to see context usage',
+  '预计 {v}': 'Est. {v}',
+  '发送消息后显示占用明细': 'Send a message to see the breakdown',
   '更新于 {time} · 发送消息后刷新': 'Updated {time} · Refreshes when you send a message',
   '提示缓存可能已过期': 'Prompt cache may have expired',
   '已空闲 {min} 分钟，提示缓存可能已过期。下一条消息将按全价重新读取整段对话。': 'Idle for {min} min. The prompt cache may have expired, so the next message will reprocess the whole conversation at full price.',
@@ -421,6 +423,9 @@ export default {
   '限额重置后自动继续': 'Auto-continue when limits reset',
   '查看详情': 'View details',
   '请从中断的地方继续。': 'Please continue from where you left off.',
+
+  // —— 会话记录过大的横条 ——
+  '此会话记录已达 {size}，加载与继续对话可能变慢，建议新建会话。': 'This session has grown to {size}. Loading and continuing it may be slow. Consider starting a new session.',
 
   // —— 侧栏归档 / 已归档视图 / 搜索会话（2026-10-20，对齐官方 Claude Desktop 的 Archive 与 Search）——
   '归档': 'Archive',

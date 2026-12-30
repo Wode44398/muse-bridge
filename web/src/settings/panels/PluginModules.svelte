@@ -1,5 +1,6 @@
 <script>
   // 分页扩展：Media Studio、Codex、Antigravity、dimensio 装没装、开没开。正文与旧外壳共用（components/ext/plugins/ModuleTiles）
+  import '../../components/ext/cz.css';
   import { untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
   import { me } from '../../lib/state.svelte.js';

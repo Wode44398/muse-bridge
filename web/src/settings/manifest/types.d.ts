@@ -45,7 +45,7 @@ export interface Page {
   more?: Ref;                 // 运行期才知道的节，适配层回 Section[]（dimensio 没被认领的偏好）。节 id 和本页已有的相同时，行接到那一节末尾
   save?: 'form';              // 整表保存；不写就是逐项即时提交。个别节不一样时在节上写 save
   dock?: (ActionRow | LinkRow)[];   // 浮起的主动作；保存条由外壳按 save 自己画。写了 icon 的带图标、浅底（添加设备），不写的是墨底
-  width?: 'wide' | 'full';
+  width?: 'wide' | 'full' | 'split';   // split：宽屏时右边留一栏，由这一页的面板自己画（usePage().aside 是它的宽，0 就是放不下）
   wet?: boolean | Ref;        // 有图的页：水面线停在页里，图画在 hero 里（从 usePage() 取 W、pad、Y）；不写的整页在岸上。看数据才定的写成引用：没有数就没有图，也就没有水
   go?: Go;                    // 只是根页上的一行，没有自己的页面：点了照它走（「本机服务器」）。写了它 sections 就是空的
   legacy?: true;              // 还没搬。旧外壳里的位置在 old.js，搬完删掉这一行

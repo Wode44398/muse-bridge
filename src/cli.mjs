@@ -143,13 +143,13 @@ async function cmdAccess() {
   L.push('  服务器    ' + (st.up ? '运行中（端口 ' + PORT + '）' : '未运行（无法连接 http://127.0.0.1:' + PORT + '）'));
   urls.forEach((u, i) => L.push('  ' + (i === 0 ? '地址' : '    ') + '      ' + u.url + '（' + u.note + '）'));
   if (st.up && d.profile !== 'docker' && !urls.some((u) => u.kind === 'lan')) {
-    L.push('            只听本机：手机在同一个 Wi-Fi 也连不上。对外开「服务器管理 › 运行与网络 › 公网访问」，或让它听局域网（BRIDGE_HOST=0.0.0.0）');
+    L.push('            只听本机：手机在同一个 Wi-Fi 也连不上。对外开「设置 › 服务器 › 网络 › 公网访问」，或让它听局域网（BRIDGE_HOST=0.0.0.0）');
   }
-  if (!managed && !urls.some((u) => u.kind === 'public')) L.push('  公网      没开：登录后在「服务器管理 › 运行与网络 › 公网访问」里选临时地址 / Cloudflare 隧道 / 自己的域名');
+  if (!managed && !urls.some((u) => u.kind === 'public')) L.push('  公网      没开：登录后在「设置 › 服务器 › 网络 › 公网访问」里选临时地址 / Cloudflare 隧道 / 自己的域名');
   L.push('  管理员    ' + (managed ? FLEET_TOKEN_HINT : cfg.token ? CLI + ' show-token 查看访问令牌' : 'config.json 只存令牌哈希：明文只在安装时显示过一次（忘了：' + CLI + ' token --hash）'));
   L.push('  手机      ' + CLI + ' pair 出配对二维码；App 下载：<地址>/download/android');
-  L.push('  给谁用    ' + (managed ? '由托管平台决定' : multi ? '也给别人用：' + CLI + ' invite 发邀请码，或在「服务器管理 › 用户」建号'
-    : '只给我自己。要给家人朋友开账号：在「服务器管理 › 用户」打开「多用户模式」，或 config.json 写 "features": { "multiUser": true } 后重启'));
+  L.push('  给谁用    ' + (managed ? '由托管平台决定' : multi ? '也给别人用：' + CLI + ' invite 发邀请码，或在「设置 › 服务器 › 成员」建号'
+    : '只给我自己。要给家人朋友开账号：在「设置 › 服务器 › 成员」打开「轻量共享」，或 config.json 写 "features": { "multiUser": true } 后重启'));
   console.log(L.join('\n'));
 }
 
@@ -228,7 +228,7 @@ if (cmd === 'show-token') {
     + (r.expiresAt ? '，' + fmtTime(r.expiresAt) + ' 前有效' : '') + '。对方在登录页选「注册」填它。）');
 } else if (cmd === 'users') {
   const { users = [], invites = [], multiUser } = await admin('GET', '/api/admin/users');
-  if (multiUser === false) console.error('（多用户关着：只有管理员与服务账号能登录。要给别人用，在「服务器管理 › 用户」打开「多用户模式」。）');
+  if (multiUser === false) console.error('（多用户关着：只有管理员与服务账号能登录。要给别人用，在「设置 › 服务器 › 成员」打开「轻量共享」。）');
   if (!users.length) console.log('还没有注册账号。');
   for (const u of users) console.log(`${u.name}\t${tierLabel(u)}${u.disabled ? '\t(已停用)' : ''}`);
   const open = invites.filter((i) => !i.usedBy && !i.used && !i.expired);
@@ -248,7 +248,7 @@ if (cmd === 'show-token') {
     '                             --force-wait 码里的地址看着连不上也照样等）',
     '  show-token                 打印管理员访问令牌',
     '  token [--hash|--plain]     换一个新的访问令牌（重启服务器后生效；默认沿用现在的存法，只存哈希的仍只存哈希）',
-    '  invite [user] [--days=N]   一次性普通档邀请码（要先打开「多用户模式」；默认 7 天有效）',
+    '  invite [user] [--days=N]   一次性普通档邀请码（要先打开「轻量共享」；默认 7 天有效）',
     '  invite full --ack          完全信任档（旧名 pro）：有命令行，等同管理员',
     '  users                      已注册账号与未用的邀请码',
   ].join('\n'));

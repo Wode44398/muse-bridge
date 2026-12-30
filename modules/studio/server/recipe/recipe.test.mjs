@@ -5,7 +5,7 @@ import { normalizeRecipe } from './normalize.mjs';
 import { renderValue, renderString, DROP, parseExpr } from './template.mjs';
 import { getPath } from './path.mjs';
 import { recipeCard } from './card.mjs';
-import { runRecipe, previewRecipe, recipeAdapter } from './run.mjs';
+import { runRecipe, resumeRecipe, previewRecipe, recipeAdapter } from './run.mjs';
 import { RECIPE_EXAMPLES } from './examples.mjs';
 import { upstreamIdOf, resumeState } from './resume.mjs';
 import { withTrace } from '../adapters/http.mjs';
@@ -233,6 +233,42 @@ test('继续查询：上游明确失败标 upstream_failed；没有现场直接�
     await runRecipe(img, { kind: 'image', model: 'm', prompt: 'x', params: {}, inputs: [] }, PROVIDER(), CTX({ checkpoint: (x) => marks.push(x) }));
   });
   assert.equal(marks.length, 0);
+});
+
+// was = 提交时那份，now = 之后保存的那份；want = 照哪个地址取到的结果（null = 报错，任务留着现场）
+const Q = { path: '/q/{{submit.$.id}}', status: '$.s', done: ['ok'] };
+const BY_ID = { download: { path: '/f/{{submit.$.id}}' } };
+const PICKS = [
+  // 查进度的请求没变：先用现在的
+  ['都合适', { url: '$.cover' }, { url: '$.file' }, 'https://cdn.example/file'],
+  ['b64 取不到', BY_ID, { b64: '$.none' }, `${BASE}/f/t1`],
+  ['b64 取得到', { url: '$.cover' }, { b64: '$.data' }, 'B64'],
+  ['路径里的编号答复里没有', BY_ID, { download: { path: '/files/{{poll.$.file_id}}' } }, `${BASE}/f/t1`],
+  ['路径里的编号是空串', BY_ID, { download: { path: '/files/{{poll.$.blank}}' } }, `${BASE}/f/t1`],
+  ['路径里的编号是 null', BY_ID, { download: { path: '/files/{{poll.$.nil}}' } }, `${BASE}/f/t1`],
+  ['query 里的编号答复里没有', BY_ID, { download: { path: '/files', query: { id: '{{poll.$.file_id}}', v: '{{poll.$.v ?? 1}}' } } }, `${BASE}/f/t1`],
+  ['请求头里的编号答复里没有', BY_ID, { download: { path: '/files', headers: { 'X-File': '{{submit.$.file_id}}' } } }, `${BASE}/f/t1`],
+  ['请求体里的编号答复里没有', BY_ID, { download: { method: 'POST', path: '/files', body: { file: [{ id: '{{poll.$.file_id}}' }] } } }, `${BASE}/f/t1`],
+  // 只缺一个可有可无的字段，不能因此退回去拿封面
+  ['编号有、另一个字段没有', { url: '$.cover' }, { download: { path: '/files', query: { id: '{{submit.$.id}}', variant: '{{poll.$.variant}}' } } }, `${BASE}/files?id=t1`],
+  ['地址写死、只有缺省值', { url: '$.cover' }, { download: { path: '/latest', query: { v: '{{poll.$.v ?? 1}}' } } }, `${BASE}/latest?v=1`],
+  // 换了接口：先用提交时的，它取不到才用现在的
+  ['换了接口，提交时的取得到', { url: '$.file' }, BY_ID, 'https://cdn.example/file', { path: '/v2/{{submit.$.id}}' }],
+  ['换了接口，提交时的写错了', { url: '$.nope' }, { url: '$.file' }, 'https://cdn.example/file', { path: '/v2/{{submit.$.id}}' }],
+  ['换成同步接口', BY_ID, { binary: true }, `${BASE}/f/t1`, null],
+  ['换成同步接口，提交时的写错了', { url: '$.nope' }, { binary: true }, null, null],
+];
+for (const [name, was, now, want, poll = {}] of PICKS) test(`继续查询照哪份配方取结果：${name}`, async () => {
+  const make = (result, p) => normalizeRecipe({ submit: { path: '/s' }, ...(p ? { poll: { ...Q, ...p } } : {}), result });
+  const at = make(was, {});
+  const state = resumeState(at, { model: 'm', kind: 'video' }, { id: 't1' }, KEY);
+  await withFetch((url) => (url === `${BASE}/q/t1` ? jsonRes({ s: 'ok', cover: 'https://cdn.example/cover', file: 'https://cdn.example/file', data: Buffer.from('B64').toString('base64'), blank: '', nil: null }) : binRes(Buffer.from(url), 'video/mp4')), async (calls) => {
+    const go = resumeRecipe(state, PROVIDER(), CTX({ recipe: make(now, poll) }));
+    if (want === null) await assert.rejects(go, /结果里没找到 \$\.nope/);
+    else assert.equal((await go).assets[0].bytes.toString(), want);
+    assert.equal(calls.length, want === null || want === 'B64' ? 1 : 2, '只查一次、取一次');
+    assert.equal(calls[0].url, `${BASE}/q/t1`);
+  });
 });
 
 test('上游任务号：轮询模板里取的提交响应值优先，地址类跳过，再按常见键名找', () => {

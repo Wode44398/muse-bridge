@@ -6,14 +6,18 @@ import { AcpClient } from './client.mjs';
 import { agySessionStore, agyDataDir, agyDesktopDataDir, AGY_DESKTOP_APP_DATA_DIR, defaultDaemonCwd } from './binary.mjs';
 import { isAgyTenant, tenantClient, peekTenantClients, holdersOf, tenantDataDir, shutdownTenants, liveTenantClients } from '../tenants.mjs';
 import { setLocalSignedOut, onAccountsChanged, getAccountInternal } from '../pool/accounts.mjs';
+import { createAgentSlot } from '../prompt/agent-file.mjs';
 import { onSlotLoginReady } from '../pool/borrow-login.mjs';
 import { checkHostLogin, onHostLoginChanged, setHostLoginClientInfo } from '../pool/host-login.mjs';
 
 export { AcpClient } from './client.mjs';
 export { locateAgy, agyInstalled, agyCredentialsPresent, agyDataDir, agyDesktopDataDir, agySessionStore, killProcessTree } from './binary.mjs';
 
+/** 自定义代理文件的目录（所有 agy 进程共用，见 ../prompt/agent-file.mjs） */
+export const agyAgentsDir = () => path.join(path.dirname(agyDataDir()), 'config', 'agents');
+
 // 主进程借着号池槽位号的登录时（本机没登录 agy，见 pool/borrow-login.mjs），号池的「默认账号」签出去的就是那个槽位号：退出路由
-let sharedClient = new AcpClient({ dataDir: agyDataDir(), onLoginSource: (src) => setLocalSignedOut(!!src) });
+let sharedClient = new AcpClient({ dataDir: agyDataDir(), agentSlot: createAgentSlot(agyAgentsDir(), { root: DATA_ROOT }), onLoginSource: (src) => setLocalSignedOut(!!src) });
 
 export function getAcpClient() {
   return sharedClient;

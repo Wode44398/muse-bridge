@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import * as zlib from 'node:zlib';
 import { allRollouts } from '../pool/homes.mjs';
-import { isAskReply } from '../agents/codex/ask-text.mjs';
+import { joinsPrevious } from '../agents/codex/continue-text.mjs';
 
 // 只读会话界面可见的完成事件。原始请求、模型推理和工具描述均不进索引。
 const textOf = (items) => (Array.isArray(items) ? items : []).map(x => x?.text || '').join('\n').trim();
@@ -99,10 +99,10 @@ export async function readRollout(file, sid) {
       turn.entries.push(entry);
     });
   }
-  // 提问的答复续出来的轮：和提问的那一轮是同一轮，侧车里也只有一条
+  // 提问的答复、没跑成接着跑的：和前一轮是同一轮，侧车里也只有一条
   let prev = null;
   for (const [id, turn] of turns) {
-    if (prev && isAskReply(turn.user)) { prev.entries.push(...turn.entries); prev.at = turn.at; turns.delete(id); } else prev = turn;
+    if (prev && joinsPrevious(turn.user)) { prev.entries.push(...turn.entries); prev.at = turn.at; turns.delete(id); } else prev = turn;
   }
   return result;
 }

@@ -6,7 +6,7 @@
 
 import { defineGroup, defineOp, OpError } from '../registry.mjs';
 import { internalRequest, routeError } from '../internal.mjs';
-import { deliver } from './media.mjs';
+import { deliver, httpFail } from './media.mjs';
 import { fileFor } from '../../vertex-media.mjs';
 import { agentMediaDeny, capVideoResolution } from '../../runtime/vertex-settings.mjs';
 import { STUDIO_SETTINGS, STUDIO_PERSONAL_KEYS } from '../../config/studio-settings.mjs';
@@ -25,18 +25,14 @@ const callerOf = (ctx) => (ctx && ctx.agentCaller ? String(ctx.agentCaller) : 'a
 const genDeny = (ctx) => agentMediaDeny(callerOf(ctx), '');
 // 服务与设置的管理：12-13 起同机 agent 实例（dimensio / codex / agy）也能做（维护者：「不要再有不能操作的 bridge 内容」），以前这里拒
 
-function fail(r, what) {
-  const code = r.status === 403 ? 'forbidden' : r.status === 404 ? 'not_found' : r.status === 429 ? 'quota' : r.status === 400 ? 'bad_args' : r.status === 409 ? 'conflict' : 'failed';
-  throw new OpError(code, what + '：' + routeError(r));
-}
 async function get(env, url, what) {
   const r = await internalRequest(env.identity, 'GET', url);
-  if (r.status !== 200 || !r.json?.ok) fail(r, what);
+  if (r.status !== 200 || !r.json?.ok) httpFail(r, what);
   return r.json;
 }
 async function post(env, url, body, what, timeoutMs) {
   const r = await internalRequest(env.identity, 'POST', url, body || {}, timeoutMs ? { timeoutMs } : {});
-  if (r.status !== 200 || !r.json?.ok) fail(r, what);
+  if (r.status !== 200 || !r.json?.ok) httpFail(r, what);
   return r.json;
 }
 const idArg = (v, what) => {
@@ -65,10 +61,10 @@ export function assetView(env, a, { full = false } = {}) {
 export function jobView(env, j) {
   return {
     id: j.id, kind: j.kind, key: j.key, ...(j.modelLabel ? { model: j.modelLabel } : {}), ...(j.providerName ? { providerName: j.providerName } : {}),
-    state: j.state, progress: j.progress, elapsed: j.elapsed, ...(j.eta != null ? { eta: j.eta } : {}),
+    state: j.state, ...(j.queue ? { queue: j.queue } : {}), progress: j.progress, elapsed: j.elapsed, ...(j.eta != null ? { eta: j.eta } : {}),
     prompt: clip(j.prompt, 200), ...(j.negative ? { negative: j.negative } : {}), params: j.params,
     ...(j.inputs?.length ? { inputs: j.inputs } : {}), ...(j.thread ? { thread: j.thread } : {}), ...(j.parent ? { parent: j.parent } : {}),
-    createdAt: j.createdAt, finishedAt: j.finishedAt,
+    createdAt: j.createdAt, ...(j.startedAt ? { startedAt: j.startedAt } : {}), finishedAt: j.finishedAt,
     result: (j.result || []).map((a) => ({ id: a.id, kind: a.kind, url: absUrl(env, a.url), ...(a.thread ? { thread: a.thread } : {}), ...(a.wsPath ? { wsPath: a.wsPath } : {}) })),
     ...(j.error ? { error: j.error } : {}), ...(j.note ? { note: j.note } : {}), source: j.source, ...(j.uncancelable ? { uncancelable: true } : {}),
     ...(j.upstreamId ? { upstreamId: j.upstreamId } : {}), ...(j.resumable ? { resumable: true } : {}),
@@ -176,10 +172,22 @@ defineOp({
 
 defineOp({
   name: 'studio.jobs', title: '列生成任务',
-  desc: '进行中的 + 最近 50 条，新的在前；state = queued / running / done / error / canceled，done 的 result 是作品。',
+  desc: '默认为全部未结束的 + 最近结束的 50 条，新的在前；done 的 result 是作品。给 limit / cursor / kind / state 任一项即按页读历史，cursor 有下一页时原样传回。',
   need: NEED,
-  params: { active: { type: 'boolean', desc: '只列进行中的' } },
+  params: {
+    active: { type: 'boolean', desc: '只列未结束的（含排队），不与翻页同用' },
+    limit: { type: 'integer', min: 1, max: 100, desc: '默认 30' },
+    cursor: { type: 'string', max: 120 },
+    kind: { type: 'string', enum: KINDS },
+    state: { type: 'string', enum: ['queued', 'running', 'done', 'error', 'canceled'] },
+  },
   handler: async (ctx, args, env) => {
+    const { active, ...page } = args;
+    if (Object.values(page).some((v) => v != null && v !== '')) {
+      if (active) throw new OpError('bad_args', 'active 不能与 limit / cursor / kind / state 同用');
+      const r = await get(env, '/api/studio/jobs' + qs(page), '读任务列表');
+      return { jobs: (r.items || []).map((j) => jobView(env, j)), cursor: r.cursor || null };
+    }
     const r = await get(env, '/api/studio/jobs' + (args.active ? '?active=1' : ''), '读任务列表');
     return { jobs: (args.active ? r.active || [] : r.jobs || []).map((j) => jobView(env, j)) };
   },
@@ -187,10 +195,25 @@ defineOp({
 
 defineOp({
   name: 'studio.job', title: '看一个生成任务',
-  desc: '状态、进度（progress 0–1、elapsed / eta 秒）、实际参数与结果；upstreamId = 上游任务号，resumable = 可以 studio.job_resume 继续查询。',
+  desc: '状态、进度（progress 0–1、elapsed / eta 秒）、排队位置 queue.position（1 = 下一个）、实际参数与结果；upstreamId = 上游任务号，resumable = 可以 studio.job_resume 继续查询。id 与 idempotencyKey 给其一；按键查不到时 job 为 null。',
   need: NEED,
-  params: { id: { type: 'string', required: true } },
-  handler: async (ctx, args, env) => ({ job: jobView(env, (await get(env, '/api/studio/jobs/' + idArg(args.id, '任务'), '查任务')).job) }),
+  params: { id: { type: 'string' }, idempotencyKey: { type: 'string', max: 128, desc: '发起时用的幂等键' } },
+  handler: async (ctx, args, env) => {
+    if (!args.id === !args.idempotencyKey) throw new OpError('bad_args', 'id 与 idempotencyKey 给其一');
+    if (args.id) return { job: jobView(env, (await get(env, '/api/studio/jobs/' + idArg(args.id, '任务'), '查任务')).job) };
+    const { job } = await get(env, '/api/studio/jobs' + qs({ idempotencyKey: args.idempotencyKey }), '查任务');
+    return job ? { job: jobView(env, job) } : { job: null, note: '没有使用这个幂等键的任务：当时没有受理，或记录已超出保留范围' };
+  },
+});
+
+defineOp({
+  name: 'studio.capacity', title: '看并发与排队余量',
+  desc: '本账号的 total { limit, running, available }、queue { limit, queued, available } 与每个种类的 { limit, running, queued, available }。种类的 limit 是生效值（没有单独限制时等于总上限），available 已计入总数约束。只供参考，以提交时的结果为准。',
+  need: NEED,
+  handler: async (ctx, args, env) => {
+    const { total, queue, kinds } = await get(env, '/api/studio/capacity', '读并发与排队余量');
+    return { total, queue, kinds };
+  },
 });
 
 defineOp({
@@ -283,11 +306,20 @@ defineOp({
 
 // ———————————————— 生成与任务 ————————————————
 
+const queueText = (job) => (job.state === 'queued' && job.queue ? `等待队列，前方 ${Math.max(0, job.queue.position - 1)} 项` : '');
+const REPLAY_HINT = '这是该幂等键对应的原任务，本次没有重新提交；要重新生成，请使用新的幂等键（会再次计费）';
+function startedNote(job, replayed) {
+  if (replayed && FINAL.has(job.state)) return REPLAY_HINT;
+  const q = queueText(job);
+  return (replayed ? '这是该幂等键对应的原任务，本次没有重新提交。' : '')
+    + (q ? `已进入${q}，有空位时自动开始` : '任务在服务端跑') + '：用 studio.job 查进度，studio.job_cancel 取消';
+}
+
 defineOp({
   name: 'studio.generate', title: '按模型卡生成媒体',
   desc: '先用 studio.models 选模型、看 params 与 inputs。params 按卡规范化（实际值见 job.params）；inputs 每项 { role, asset（作品 id）| path（工作空间）| upload }。'
     + '续改：thread = 那件作品的 thread（没有用它的 id），parent = 它的 id。wait（默认）等结果，最多 20 分钟，返回 job 与 results（url、serverPath、savedTo）；'
-    + '超时回 timedOut，再用 studio.job 查。花钱：视频、音乐或用户没明确要的先征得同意。',
+    + '超时回 timedOut，再用 studio.job 查。并发已满时默认直接拒绝（busy），管理员开了等待队列才排队；busy / queue_full 可按 data.retryAfter 秒后重试，quota 不行。花钱：视频、音乐或用户没明确要的先征得同意。',
   access: 'write', slow: true, need: NEED, deny: genDeny,
   params: {
     kind: { type: 'string', required: true, enum: KINDS },
@@ -298,6 +330,7 @@ defineOp({
     inputs: { type: 'array', desc: '[{ role: edit|ref|first|last|audio|video, asset|path|upload }]' },
     thread: { type: 'string', max: 80 },
     parent: { type: 'string', max: 80 },
+    idempotencyKey: { type: 'string', max: 128, desc: '8–128 位字母、数字和 . _ : -。重发同一请求时沿用，拿回原任务、不重复计费' },
     wait: { type: 'boolean', default: true },
     saveTo: { type: 'string', desc: '复制进工作空间的路径（/ 结尾 = 文件夹）；不给就不存' },
   },
@@ -317,13 +350,16 @@ defineOp({
       kind: args.kind, prompt: args.prompt || '', source: 'api',
       ...(args.model ? { key: args.model } : {}), ...(args.negative ? { negative: args.negative } : {}),
       params, inputs, ...(args.thread ? { thread: args.thread } : {}), ...(args.parent ? { parent: args.parent } : {}),
+      ...(args.idempotencyKey != null ? { idempotencyKey: args.idempotencyKey } : {}),   // 空串也照传，由服务端报格式不对：当成没给就悄悄丢了防重复
     };
-    let { job } = await post(env, '/api/studio/jobs', body, '发起生成');
-    if (!args.wait) return { job: jobView(env, job), note: '任务在服务端跑：用 studio.job 查进度，studio.job_cancel 取消' };
+    let { job, replayed } = await post(env, '/api/studio/jobs', body, '发起生成');
+    const again = replayed ? { replayed: true } : {};
+    if (!args.wait) return { job: jobView(env, job), ...again, note: startedNote(job, replayed) };
     const t0 = Date.now();
     while (!FINAL.has(job.state)) {
       if (Date.now() - t0 > studioPoll.totalMs || env.signal?.aborted) {
-        return { job: jobView(env, job), timedOut: true, note: '还没跑完（任务照常在服务端跑）：用 studio.job 接着查' };
+        const q = queueText(job);
+        return { job: jobView(env, job), ...again, timedOut: true, note: q ? `仍在${q}，有空位时自动开始：用 studio.job 接着查，不要重新提交` : '还没跑完（任务照常在服务端跑）：用 studio.job 接着查' };
       }
       await new Promise((r) => setTimeout(r, studioPoll.ms));
       const r = await internalRequest(env.identity, 'GET', '/api/studio/jobs/' + job.id);
@@ -331,15 +367,15 @@ defineOp({
       else if (r.status === 404) throw new OpError('failed', '任务记录不见了（服务可能重启了）');
     }
     if (job.state !== 'done') {
-      throw new OpError('failed', job.state === 'canceled' ? '任务已取消' + (job.note ? '（' + job.note + '）' : '') : '生成失败：' + (job.error || job.note || '无结果'), { data: { job: jobView(env, job) } });
+      throw new OpError('failed', job.state === 'canceled' ? '任务已取消' + (job.note ? '（' + job.note + '）' : '') : '生成失败：' + (job.error || job.note || '无结果'), { ...(replayed ? { hint: REPLAY_HINT } : {}), data: { job: jobView(env, job), ...again } });
     }
-    return { job: jobView(env, job), results: (job.result || []).map((a) => ({ ...deliver(ctx, env, a.id, a.kind, args.saveTo), ...(a.thread ? { thread: a.thread } : {}) })) };
+    return { job: jobView(env, job), ...again, results: (job.result || []).map((a) => ({ ...deliver(ctx, env, a.id, a.kind, args.saveTo), ...(a.thread ? { thread: a.thread } : {}) })) };
   },
 });
 
 defineOp({
   name: 'studio.job_cancel', title: '取消生成任务',
-  desc: '尽力而为：没发出去的直接停；发出去收不回的标「已放弃（仍可能计费）」。',
+  desc: '尽力而为：还在排队的移出队列并退还次数；没发出去的直接停；发出去收不回的标「已放弃（仍可能计费）」。',
   access: 'write', need: NEED,
   params: { id: { type: 'string', required: true } },
   handler: async (ctx, args, env) => ({ job: jobView(env, (await post(env, '/api/studio/jobs/' + idArg(args.id, '任务') + '/cancel', {}, '取消任务')).job) }),
@@ -347,7 +383,7 @@ defineOp({
 
 defineOp({
   name: 'studio.job_resume', title: '继续查询生成任务',
-  desc: '只对 resumable 的任务（已提交、因轮询超时或服务重启中断）：按上游任务号接着查结果并入库，不重新提交、不再计费；上游还没完成就再等一轮。重新生成另用 studio.generate（会再计费）。',
+  desc: '只对 resumable 的任务（已提交，之后因超时、网络或凭据出错、作品没存下、服务重启而中断）：按上游任务号接着查结果并入库，不重新提交、不再计费，不占排队名额；上游还没完成就再等一轮；报错写着「上游已完成」却没取到结果的，除非是网络或服务方一时出错，再查通常一样，先修正调用配方，不要循环调用；上游明确失败或查无此任务则报错、不能再查。重新生成另用 studio.generate（会再计费）。',
   access: 'write', need: NEED,
   params: { id: { type: 'string', required: true } },
   handler: async (ctx, args, env) => ({ job: jobView(env, (await post(env, '/api/studio/jobs/' + idArg(args.id, '任务') + '/resume', {}, '继续查询任务')).job) }),

@@ -250,7 +250,7 @@ const segOf = (platform) => (platform === 'win32' ? winSegment : (x) => x);
  * 写类工具要写的是不是成员自己的系统文件。是 → 返回给人看的拒绝理由；不是 → null。
  *   · .bridge 顶层的文件（routines.json、权限模式、会话偏好、项目表……）
  *   · .bridge/claude 顶层的文件（CLI 的 .claude.json、settings.json、凭据）
- *   · .bridge/claude/projects 下的对话记录（*.jsonl）：改了能篡改记账的起点（runtime/usage-ledger.mjs）
+ *   · .bridge/claude/projects 下的对话记录（*.jsonl，以及清理时随后要换成它的临时文件 *.jsonl.*）：改了能篡改记账的起点（runtime/usage-ledger.mjs）
  *   · .bridge/collab-memory/ 整个目录（共用记忆的署名台账，collab/memory/ledger.mjs）：台账是「agent 改不到的权威记录」，
  *     被注入的会话改了它就能在重启后伪造「谁改的」。协作的其余数据（协作空间、调用台账、收件箱、工作组、擅长表、看过）都是
  *     .bridge 顶层的文件，上面第一条已经护住
@@ -268,7 +268,7 @@ export function systemWriteViolation(name, input, dataDir, cwd, platform = proce
     if (!norm.length) return false;
     if (norm.length === 1 || (norm.length === 2 && norm[0] === 'claude')) return true;
     if (norm[0] === 'collab-memory') return true;
-    return norm[0] === 'claude' && norm[1] === 'projects' && norm[norm.length - 1].endsWith('.jsonl');
+    return norm[0] === 'claude' && norm[1] === 'projects' && /\.jsonl(\.|$)/.test(norm[norm.length - 1]);
   };
   return segmentsUnder(dataDir, t, platform).some(hit) ? SYSTEM_WRITE_MSG : null;
 }

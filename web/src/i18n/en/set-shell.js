@@ -47,10 +47,12 @@ export default {
   '更新与分发': 'Updates & distribution',
 
   // —— 外壳：写操作的结果、未保存的更改、重启 ——
-  '无法加载新版设置，请稍后重试': 'Couldn’t load the new settings. Try again later.',
-  '新版设置已可用，再次选择「使用新版设置」即可切换': 'The new settings are ready. Choose “Use the new settings” again to switch.',
+  '无法加载旧版设置，请稍后重试': 'Couldn’t load the old settings. Try again later.',
+  '无法确认更改是否生效，请在设置页中查看': 'Couldn’t confirm whether the change took effect. Check it in Settings.',
+  '请在设置页中更改此项': 'Change this in Settings',
+  '旧版设置已可用，再次选择「返回」即可切换': 'The old settings are ready. Choose “Back” again to switch.',
   '正在加载设置…': 'Loading settings…',
-  '无法加载新版设置，已打开旧版': 'Couldn’t load the new settings, so the old ones are open',
+  '无法加载旧版设置，已打开新版': 'Couldn’t load the old settings, so the new ones are open',
   '保存失败，已还原': 'Not saved, reverted',
   '保存失败，已还原：{why}': 'Not saved: {why}',
   '重新读取': 'Reload',

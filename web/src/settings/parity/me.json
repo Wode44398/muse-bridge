@@ -5,7 +5,7 @@
   "web/src/components/settings/ios/AccountPage.svelte": {"from":"558f7c716d1c","batch":["B5"],"taken":{"me/account":{"blob":"f97a226eb70ce74a4f946c37a5f8025af2707670","what":"账户"}}},
   "web/src/components/settings/ios/DevicePages.svelte": {"from":"558f7c716d1c","batch":["B5"],"what":"我的设备、端口转发","taken":{"me/devices":{"blob":"fbec611f2c7dcd9afb8e93c383746242456d3857","what":"我的设备、端口转发"}}},
   "web/src/components/settings/ios/RootPages.svelte": {"from":"eff80f862dce","batch":["B5"],"what":"登录","taken":{"me/login":{"blob":"06b736273ada81bee0c8656771b274b0152c6a02","what":"登录"}}},
-  "web/src/components/settings/ios/SettingsDialogs.svelte": {"from":"558f7c716d1c","batch":["B5"],"what":"改名、改密码、退出登录","taken":{"me/account":{"blob":"f230ea2b3ebdddcebc318310c3c0156a75b28b96","what":"改名、改密码、退出登录"}}},
+  "web/src/components/settings/ios/SettingsDialogs.svelte": {"from":"558f7c716d1c","batch":["B5"],"what":"改名、改密码、退出登录","taken":{"me/account":{"blob":"7cd2646ea20337078c4597d0865f29103bf14046","what":"改名、改密码、退出登录"}}},
   "web/src/components/settings/ios/account.svelte.js": {"from":"558f7c716d1c","batch":["B5"],"taken":{"me/account":{"blob":"0f009f81ce30350e543ea88e9dbbe3685e5a12ee","what":"账户"},"me/login":{"blob":"0f009f81ce30350e543ea88e9dbbe3685e5a12ee","what":"登录"}}},
   "web/src/components/settings/ios/devices.svelte.js": {"from":"558f7c716d1c","batch":["B5"],"taken":{"me/devices":{"blob":"1ad7f9cc11727850f9e99062a7a555b9323af916","what":"我的设备、端口转发"}}},
   "web/src/components/usage/UsageView.svelte": {"from":"558f7c716d1c","batch":["B5"],"taken":{"me/account":{"blob":"afd1f033c099a2b2516a9ec4675d8eae5cf976cd"}}},

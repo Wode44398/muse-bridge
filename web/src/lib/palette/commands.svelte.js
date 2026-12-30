@@ -67,9 +67,9 @@ function local(m) {
   L.push({ id: 'theme.toggle', group: t('外观'), label: t('切换浅色 / 深色'), icon: 'halfmoon',
     run: () => { toggleTheme(); return { receipt: { text: t('外观 · {v}', { v: ui.theme === 'dark' ? t('深色') : t('浅色') }), undo: () => toggleTheme() } }; } });
   L.push({ id: 'usage.show', group: t('账户'), label: t('查看用量'), icon: 'gauge', preview: 'usage', leaves: true,
-    run: () => { openSettings('account'); return { leave: true }; } });
-  L.push({ id: 'update.check', group: t('连接与更新'), label: t('检查更新'), icon: 'refresh', leaves: true,
-    run: () => { openSettings('connect'); return { leave: true }; } });
+    run: () => { openSettings('me/account#usage'); return { leave: true }; } });
+  L.push({ id: 'update.check', group: t('软件更新'), label: t('检查更新'), icon: 'refresh', leaves: true,
+    run: () => { openSettings(window.BridgeDesktop || window.AndroidStore ? 'device/update' : 'tail/about'); return { leave: true }; } });   // 网页没有「软件更新」这一页
   return L;
 }
 

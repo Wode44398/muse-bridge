@@ -46,6 +46,18 @@ test('非法值整批不写', () => {
   assert.throws(() => S.setClaudeSettings(admin, { nope: 1 }), (e) => e.status === 400);
 });
 
+test('手机操作员步数上限：四档加不限，默认 80；清单外的数不收，成员也能改', () => {
+  assert.equal(S.getClaudeSettings(admin).phoneOperatorMaxTurns, 80);
+  for (const v of [40, 150, 300, 0]) {
+    S.setClaudeSettings(user, { phoneOperatorMaxTurns: v });
+    assert.equal(S.getClaudeSettings(user).phoneOperatorMaxTurns, v);
+  }
+  for (const v of [100, -1, 'x']) assert.throws(() => S.setClaudeSettings(user, { phoneOperatorMaxTurns: v }), (e) => e.status === 400);
+  S.setClaudeSettings(user, { phoneOperatorMaxTurns: null });
+  assert.equal(S.getClaudeSettings(user).phoneOperatorMaxTurns, 80);
+  assert.equal(S.getClaudeSettings({ ...admin, snap: true }).phoneOperatorMaxTurns, 80);
+});
+
 test('主机级与 admin 门', () => {
   assert.throws(() => S.setClaudeSettings(user, { allowBypass: true }), (e) => e.status === 403);
   assert.throws(() => S.setClaudeSettings(user, { followDesktopArchive: false }), (e) => e.status === 403);
@@ -180,4 +192,8 @@ test('claudeSettingVisible（前端 visible() 的规则）：unsupported 里的�
   assert.equal(claudeSettingVisible('branchPrefix', { ...base, shell: false }), false);
   assert.equal(claudeSettingVisible('keepAwakeOnBattery', { ...base, val: () => false }), false);
   assert.equal(claudeSettingVisible('nope', base), false);
+  // 某个自带功能的设置：功能关着就不出；没给 pluginOn 的老调用照旧
+  assert.equal(claudeSettingVisible('phoneOperatorMaxTurns', base), true);
+  assert.equal(claudeSettingVisible('phoneOperatorMaxTurns', { ...base, pluginOn: (id) => id !== 'phone-control' }), false);
+  assert.equal(claudeSettingVisible('phoneOperatorMaxTurns', { ...base, admin: false, shell: false, pluginOn: () => true }), true);
 });

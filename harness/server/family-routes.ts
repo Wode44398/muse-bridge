@@ -3,6 +3,7 @@
 //         GET  /api/family/related/:id    一个会话的相关会话（父 / 子 / 兄弟，含 Claude 那边的）
 //   bridge（同机、带令牌直连，modules/dimensio/server/routes/harness.mjs 的 familyCall）：
 //         POST /api/family/spawn | deliver | state | info
+//         POST /api/family/gone     bridge 那边的一个会话删了 { id, agent }：从这边的会话树里摘掉（只认这边表里标着 bridge 那一侧的子会话）
 //         POST /api/family/stop     第 3 期：bridge 那边的父会话停下它开的 dimensio 子会话这一轮 { sid } → { ok, wasRunning }
 //         POST /api/family/configure 老 bridge 用：改一个 dimensio 会话之后的轮用的模型 / 推理强度 { sid, model?, effort? }（null = 回到默认）
 //                                   → { ok, applied:"next", provider, model, effort, running, note }（父会话的 configure_session、bridge 操作 chat.configure）
@@ -16,7 +17,7 @@
 // 浏览器里的页面（同样带着令牌经反代进来）冒充不了「Claude 会话发来的消息」。
 // 第 3 期起这几条的回复都带 collabV: 2：bridge 据此知道这个 harness 认回执与「用户插手」通报（老 harness 不带，bridge 就先不送这两样）。
 import type { Express, Request, Response } from "express";
-import { applyCollabConfig, familyView, inboundConfigure, inboundDeliver, inboundInfo, inboundSpawn, inboundState, inboundStop, relatedSessions } from "./session-family.ts";
+import { applyCollabConfig, familyView, inboundConfigure, inboundDeliver, inboundGone, inboundInfo, inboundSpawn, inboundState, inboundStop, relatedSessions } from "./session-family.ts";
 import { routineStatus, startRoutine } from "./routine-runs.ts";
 import { inboundManage } from "./session-manage.ts";
 import { setOwnKeysOpen } from "./tenant.ts";
@@ -104,6 +105,12 @@ export function registerFamilyRoutes(app: Express): void {
     if (!fromBridge(req, res)) return;
     const b = req.body ?? {};
     res.json({ ok: inboundState({ sid: str(b.sid, 100), working: b.working === true }), collabV: COLLAB_V });
+  });
+
+  app.post("/api/family/gone", (req, res) => {
+    if (!fromBridge(req, res)) return;
+    const id = str(req.body?.id, 100);
+    res.json({ ok: ID_RE.test(id) && inboundGone(id), collabV: COLLAB_V });
   });
 
   app.post("/api/family/stop", (req, res) => {

@@ -286,11 +286,11 @@ test('没进沙箱的成员：服主关掉「使用服务器的 Claude 订阅」
     assert.equal(seat({ CLAUDE_CODE_OAUTH_TOKEN: 'HOST-TOKEN' }).abort.signal.aborted, false);
     lend(false);
     assert.equal(seat({ CLAUDE_CODE_OAUTH_TOKEN: 'HOST-TOKEN' }).abort.signal.aborted, true);
-    // 整轮走一遍：环境拼好以后、占到位之前关的。当场收场，不留进程、不挂着
-    hostKey(''); lend(true);
-    stay(randomUUID());
+    // 整轮走一遍：环境拼好以后、占到位之前关的。当场收场，不起进程、不挂着
+    hostKey(''); lend(true); started.length = 0;
     const late = await Promise.race([send('干活', { onHead: () => lend(false) }), new Promise((r) => setTimeout(r, 3000, []))]);
     assert.deepEqual(late.filter((x) => x.type === 'sys_line' || x.type === 'interrupted' || x.type === 'error').map((x) => x.text || x.type), ['管理员已停止提供服务器的 Claude 订阅，本轮已停止。', 'interrupted']);
+    assert.equal(started.length, 0);
     assert.equal(getLiveGens('u:' + uid).length, 0);
   } finally { hostKey(''); lend(true); box._forceBoxForTest(true); }
 });

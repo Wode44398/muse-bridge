@@ -184,7 +184,7 @@ export function studioSafetySettings() {
 const BLOCK_REASONS = new Set(['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT', 'OTHER_BLOCKED']);
 export function safetyBlockNote(reason) {
   if (!reason || !BLOCK_REASONS.has(String(reason))) return '';
-  return `被 Google 的内容安全过滤拦下了（${reason}）。换个说法再试；管理员可以在 设置 › Media Studio › 内容安全过滤 里调整。`;
+  return `被 Google 的内容安全过滤拦下了（${reason}）。换个说法再试；管理员可以在 设置 › Media Studio › 安全（旧版为「内容安全过滤」） 里调整。`;
 }
 
 export { STUDIO_KINDS };

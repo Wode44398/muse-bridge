@@ -2,12 +2,12 @@
  "note": "model-profile-golden.test.ts 生成；sha256（网卡地址与临时目录已抹成占位）",
  "items": {
   "*": {
-   "tools.main": "b433f0d5f3b0645f626338dbfcf99e6879191cc676a6b849dc1ed3ffa561ef23",
-   "tools.deferred": "77da0b2b50c179851c0956fb5af0249715e91fbec68a838991dfb58286306078",
+   "tools.main": "416b99bf06467c937ab14b12b0fab3b5f8980dcfd5f920025f5db0db1b65ab6d",
+   "tools.deferred": "547175987e4650d3f1949999d402fe3907fadd74fcf36e2bddcbfdeb1e88e84b",
    "tools.deferredNames": "Workflow,Preview,Browser,ReadPage,Eval,Network,ProjectKnowledge,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal,WidgetGuide,ShowWidget,StartSession,SendMessage,ListSessions,ReadSession,ScheduleWakeup,ConfigureSession,StopSession,ManageSession",
-   "tools.main.lean": "b14c1dd793dc72e20107ea1bad6f61d9e8ae3a2c6da29ed8a1ea28ec77fa5ff0",
-   "tools.deferred.lean": "98f12dd9b359b96b4ad739b1db2a48e66b521d67d51579a5f0260e91e0686d73",
-   "tools.deferred.hardened": "a379b927e34171afb2bf120b63180d7fd78e69c0f9865f82cb631199b063aad5",
+   "tools.main.lean": "10986d057a19e7a6d6c0e5235c7c78c1a35359035a3e4503f3cc060f759dba35",
+   "tools.deferred.lean": "891cba79035bba77ad58b51b793aef486b408360ecf68e731ca1f6abe50ec8b8",
+   "tools.deferred.hardened": "1c38bcbd965871e9452970ac4e7c18dea5a66557f3cddadae8dd842ec08d593f",
    "tools.deferredNames.hardened": "Browser,ReadPage,Eval,Network,DeviceInspect,DeviceAct,DeviceBrowser,DeviceShell,DeviceFiles,DevicePorts,BridgeManual,BridgeCall,PullRequest,Workspace,Terminal",
    "summary": "9713640f079f7b310d01c37b7754a90a08b8c1b4f4b5d1d76597c0fbbbf322e2"
   },
@@ -25,6 +25,21 @@
    "hardened.sub.coder": "b081ad4d5ba02ce219bb07ee5cd7a129da460c44f12a076ad0be227e9b5b2db5",
    "hardened.sub.schema": "ade7dd41c4847e603b915aeed4d75ad39a8b5be12f6c5472a159fb04e90c6927",
    "hardened.body": "6da25a2e2b67d8671d1dd931b915006387dc3526929a297f7ba70402b8d6b782"
+  },
+  "anthropic/claude-opus-5-6": {
+   "posture": "lean",
+   "prompt.min": "b3f17c9bcd71e2b7f0dc140a34f72e4a6b0d7fd8c152a840bd625682bfe0e213",
+   "prompt.max": "aa27d27d8e23267bb9a8f393ef506c2339cd3e096c24a4b7ddcc361f1468d6e4",
+   "sub.research": "f18b928bfb4838e8b209753e70af30e888eb41076b8c5044d7651b81074f1d40",
+   "sub.coder": "0692da4c1e4041aced2e236692d1aa1fd1206cfacf8ea3466b48890512225919",
+   "sub.schema": "646e952a03268b66b2c1f1e4c389462f9177343283fcfe61790013594f9c0b38",
+   "body": "60506347ebe5caf47266ff7f15bddef18c80d84c6fd7ac63a25c54054ef564d8",
+   "hardened.prompt.min": "02c8fdedd99f686ef34dc199af094a167888679faf3c368fc95aef0ad50c0618",
+   "hardened.prompt.max": "028f32e8f4cf8f5098a3c343913e0006c8091423523783cb345a7bc3a3750346",
+   "hardened.sub.research": "89d2138b9790e07a325d8a225a9c71801f6c2032abad45c08f77cb10c8c4b9f2",
+   "hardened.sub.coder": "39e20126b4deaa470080d2b9c84585ff2d991b1eedaca9583b940ba039a04c3c",
+   "hardened.sub.schema": "a3097532c13675fba47b2c1e76a78c86e1f878458b5be4e9e09664130ee460bf",
+   "hardened.body": "3b1aac657bab80c95192bfc9069c6f0a8abd1a9b1f8b3935a7aa7b842ff590b5"
   },
   "anthropic/claude-opus-5-5": {
    "posture": "lean",
@@ -55,6 +70,21 @@
    "hardened.sub.coder": "b081ad4d5ba02ce219bb07ee5cd7a129da460c44f12a076ad0be227e9b5b2db5",
    "hardened.sub.schema": "ade7dd41c4847e603b915aeed4d75ad39a8b5be12f6c5472a159fb04e90c6927",
    "hardened.body": "996549be914793eef3df909c918e4571a195a3fc38e7f1aab995b8f890819d5b"
+  },
+  "anthropic/claude-sonnet-5-6": {
+   "posture": "lean",
+   "prompt.min": "7caa60845b3eebaa88684c7864ac8ddf30d3d8a51544cfb01f366e83ec15032a",
+   "prompt.max": "3a08b8e70eeb01b5b0aa29b1f3c8fc6e33c5240c08ebd3fe1a4232283e3094f2",
+   "sub.research": "f18b928bfb4838e8b209753e70af30e888eb41076b8c5044d7651b81074f1d40",
+   "sub.coder": "0692da4c1e4041aced2e236692d1aa1fd1206cfacf8ea3466b48890512225919",
+   "sub.schema": "646e952a03268b66b2c1f1e4c389462f9177343283fcfe61790013594f9c0b38",
+   "body": "422d0babb3ccf4cc37e7fd7540eaf921dd084f008b42df0d006bdd3d00659df8",
+   "hardened.prompt.min": "afc1ae74b48a0cb10651be60a5f6efac7563d0a6e7b5365d7704d23298ed8c56",
+   "hardened.prompt.max": "956d105b22887cd33fc76548dc75c7f309c1aefc9afe47779404b6b2c8798996",
+   "hardened.sub.research": "89d2138b9790e07a325d8a225a9c71801f6c2032abad45c08f77cb10c8c4b9f2",
+   "hardened.sub.coder": "39e20126b4deaa470080d2b9c84585ff2d991b1eedaca9583b940ba039a04c3c",
+   "hardened.sub.schema": "a3097532c13675fba47b2c1e76a78c86e1f878458b5be4e9e09664130ee460bf",
+   "hardened.body": "537299e70b2587159a00d384bce3fea069dfbd167c514f749364fe3f878d495d"
   },
   "anthropic/claude-sonnet-5-5": {
    "posture": "lean",
@@ -460,6 +490,21 @@
    "hardened.sub.coder": "b081ad4d5ba02ce219bb07ee5cd7a129da460c44f12a076ad0be227e9b5b2db5",
    "hardened.sub.schema": "ade7dd41c4847e603b915aeed4d75ad39a8b5be12f6c5472a159fb04e90c6927",
    "hardened.body": "449d82a5bee447e1a84aab696040c6e1a525f32bf1bf0795971c86a98da71a1f"
+  },
+  "gemini/gemini-helium": {
+   "posture": "lean",
+   "prompt.min": "1ac10079a59b992074c03791a5cb7de1182defaf40215047fb5f216290de7290",
+   "prompt.max": "836460c0b02a09b22b858f0c627e3966e4da2cbdc5eac32bc1433747ebc21ea6",
+   "sub.research": "f18b928bfb4838e8b209753e70af30e888eb41076b8c5044d7651b81074f1d40",
+   "sub.coder": "0692da4c1e4041aced2e236692d1aa1fd1206cfacf8ea3466b48890512225919",
+   "sub.schema": "646e952a03268b66b2c1f1e4c389462f9177343283fcfe61790013594f9c0b38",
+   "body": "76a6b2accd37893bd7b32cb51617284d4788dc32305009ff9ef8571c9af877c0",
+   "hardened.prompt.min": "5509cd0ad6190c6cc762ab5e921917334862545ea98abb72b64533b49a47c3a3",
+   "hardened.prompt.max": "68b37e981b165d68721df38f6d7561839031d2a2687925aa4697fe66bb5e8253",
+   "hardened.sub.research": "89d2138b9790e07a325d8a225a9c71801f6c2032abad45c08f77cb10c8c4b9f2",
+   "hardened.sub.coder": "39e20126b4deaa470080d2b9c84585ff2d991b1eedaca9583b940ba039a04c3c",
+   "hardened.sub.schema": "a3097532c13675fba47b2c1e76a78c86e1f878458b5be4e9e09664130ee460bf",
+   "hardened.body": "04320c994171c2f8c78c7b3d525305e0137604fab5300b04179c635c22e75eb6"
   },
   "gemini/gemini-4-neon": {
    "posture": "lean",

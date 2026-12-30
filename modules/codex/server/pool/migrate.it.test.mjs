@@ -14,6 +14,10 @@ import { getAppServer, removeAppServer } from '../runtime/instances.mjs';
 import { startMockResponses, writeMockConfig, MOCK_ENV, mockText, mockReasoning } from '../testing/mock-responses.mjs';
 import { runCodexChat } from '../agents/codex.mjs';
 import * as codexHist from '../codex-history.mjs';
+import { listTurns, queueAdd, revert } from '../threads/ops.mjs';
+import { threadAccount } from '../ownership.mjs';
+import { onCodexTurnEnd } from '../tools/turn-hooks.mjs';
+import { busTap } from '@bridge/core/runtime/bus.mjs';
 
 const skip = process.env.BRIDGE_CODEX_IT === '1' ? false : '需要 BRIDGE_CODEX_IT=1 与本机 Codex';
 
@@ -31,7 +35,11 @@ async function twoAccounts(t, scripts) {
     writeFileSync(path.join(home, 'auth.json'), '{}');
     accounts.upsertAccount({ id, label: id, kind: 'chatgpt', home });
   }
+  // 建线程的参数要问本机账号的记忆设置：不打桩会起真进程、读到真的 ~/.codex，测完也不退出
+  const local = getAppServer('local');
+  local.ensureStarted = async () => {};
   t.after(async () => {
+    delete local.ensureStarted;
     for (const id of ids) { try { getAppServer(id).killSync(); } catch {} await removeAppServer(id, { graceful: false }); }
     _setHostFactoryForTest(null);
     _resetHostsForTest();
@@ -119,4 +127,85 @@ test('撞线自动换号：A 报额度用尽 → 冷却 A、会话迁到 B 重�
   assert.equal(done.result, 'B 接手了');
   assert.ok(cooling('cx-mig-a'));
   assert.equal(codexHist.readThreadMeta(done.sessionId, hist).accountId, 'cx-mig-b');
+});
+
+const LIMIT = { status: 429, error: "You've hit your usage limit. Try again later.", errorType: 'usage_limit_reached', errorCode: 'usage_limit_reached' };
+/** 开着自动换号、跑一条新会话；mid(sessionId, ctx) 在它跑着的时候调。 */
+async function withQueue(t, script, mid, router = { enabled: true, strategy: 'primary', seamless: true }) {
+  const env = await twoAccounts(t, { 'cx-mig-a': script, 'cx-mig-b': () => ({ items: [mockText('B 接手了')] }) });
+  accounts.updateAccount('local', { disabled: true });
+  accounts.setActive('cx-mig-a');
+  accounts.setRouterSettings(router);
+  const ctx = { kind: 'admin', key: 'admin-mig-q', shell: false, cwd: env.work, codexHist: path.join(env.dir, 'hist') };
+  const res = fakeRes(), runs = [];
+  t.after(busTap((key, ev) => { if (key === ctx.key && ev?.type === 'codex.run') runs.push(ev); }));
+  await runCodexChat({}, res, {
+    message: '甲', codexModel: 'mock-model', codexEffort: 'medium', codexProject: { id: 'p1', name: 'p', path: env.work }, attachments: [], attachmentMeta: [], ctx,
+    onSession: (id) => { mid(id, ctx).catch((e) => runs.push({ error: e.message })); },
+  });
+  const sessionId = res.events.find((e) => e.type === 'session').sessionId;
+  return { ...env, ctx, res, runs, sessionId, said: () => env.mocks['cx-mig-b'].posts().map((p) => inputText(p.body)).find((s) => s.includes('前面的消息')) || '', side: () => codexHist.loadConversation(sessionId, ctx.codexHist, { home: null, journal: true }).messages };
+}
+const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+test('跑着的时候排了队、这一轮撞限额：排队的几条一起带到新号上，一条不丢，也不各报一次错', { skip, timeout: 180_000 }, async (t) => {
+  const r = await withQueue(t, async () => ({ ...LIMIT, delayMs: 2500 }), async (id, ctx) => {
+    await pause(600);
+    for (const text of ['乙', '丙']) await queueAdd(ctx, { session: id, text }, { human: true });
+  });
+  assert.equal(r.res.events.find((e) => e.type === 'done')?.result, 'B 接手了', JSON.stringify(r.res.events.filter((e) => e.type === 'error')));
+  assert.deepEqual(r.res.events.filter((e) => e.type === 'steer').map((e) => e.text), ['乙', '丙']);
+  for (const text of ['甲', '乙', '丙', '前面的消息因为额度用尽没有完成']) assert.ok(r.said().includes(text), text);
+  // 侧车和 Codex 的历史一条对一条：回退按条数截，错一位就会删掉不该删的
+  assert.deepEqual(r.side().filter((m) => m.role === 'user').map((m) => m.text), ['甲', '乙', '丙']);
+  assert.deepEqual([r.side().at(-1).text, r.side().at(-1).record.status], ['B 接手了', 'done']);
+  assert.deepEqual(r.runs.filter((e) => e.error || e.source === 'codex'), []);
+  const turns = [...(await listTurns(r.ctx, { session: r.sessionId })).turns].reverse(), third = turns.find((x) => JSON.stringify(x.items).includes('丙'));
+  assert.equal(r.side().at(-1).record.turnId, third.id);
+  await revert(r.ctx, { session: r.sessionId, beforeTurnId: third.id });
+  assert.deepEqual(r.side().filter((m) => m.role === 'user').map((m) => m.text), ['甲', '乙']);
+});
+
+test('排队消息跟着撞限额、又没有号可换：各自照实报，一条不丢，侧车和历史一条对一条', { skip, timeout: 180_000 }, async (t) => {
+  const r = await withQueue(t, async () => ({ ...LIMIT, delayMs: 1200 }), async (id, ctx) => {
+    await pause(400);
+    for (const text of ['乙', '丙']) await queueAdd(ctx, { session: id, text }, { human: true });
+  }, { enabled: false });
+  assert.ok(r.res.events.find((e) => e.type === 'error')?.limit);
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && r.side().length < 6) await pause(100);
+  assert.deepEqual(r.side().filter((m) => m.role === 'user').map((m) => m.text), ['甲', '乙', '丙']);
+  assert.deepEqual(r.runs.filter((e) => e.source === 'codex' && e.live).length, 2);
+});
+
+test('只是一时的限流、排队的那条在原号上跑成了：不换号，它的结果不丢', { skip, timeout: 180_000 }, async (t) => {
+  const r = await withQueue(t, (body) => (/乙/.test(inputText(body)) ? { items: [mockText('A 答了乙')], delayMs: 900 } : { ...LIMIT, delayMs: 1200 }), async (id, ctx) => {
+    await pause(400);
+    await queueAdd(ctx, { session: id, text: '乙' }, { human: true });
+  });
+  assert.equal(r.res.events.find((e) => e.type === 'error')?.limit?.accountId, 'cx-mig-a');
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && r.side().length < 4) await pause(100);
+  assert.deepEqual([r.side()[2].text, r.side()[3].text, threadAccount(r.sessionId)], ['乙', 'A 答了乙', 'cx-mig-a']);
+  assert.deepEqual([r.runs.filter((e) => e.error), cooling('cx-mig-a')], [[], null]);
+});
+
+test('排队的那条自己跑起来以后撞限额：换到新号上自动接着跑，结果并进那一轮', { skip, timeout: 180_000 }, async (t) => {
+  const ends = [];
+  t.after(onCodexTurnEnd((ctx, gen, info) => { if (!gen.goesOn) ends.push(info.status); }));
+  const r = await withQueue(t, (body) => (/乙/.test(inputText(body)) ? { ...LIMIT, delayMs: 500 } : { items: [mockText('A 答了甲')], delayMs: 2000 }), async (id, ctx) => {
+    await pause(600);
+    for (const text of ['乙', '丙']) await queueAdd(ctx, { session: id, text }, { human: true });
+  });
+  assert.equal(r.res.events.find((e) => e.type === 'done')?.result, 'A 答了甲');
+  const end = Date.now() + 60_000;
+  while (Date.now() < end && !/B 接手了/.test(r.side().at(-1).text)) await pause(200);
+  assert.deepEqual(r.side().filter((m) => m.role === 'user').map((m) => m.text), ['甲', '乙', '丙']);
+  assert.match(r.side()[3].text, /^\*（任务失败：/);
+  assert.equal(r.side().at(-1).text, 'B 接手了');
+  await pause(100);
+  assert.deepEqual(ends, ['completed', 'completed'], '撞限额后接着跑的只在跑完时汇报一次');
+  assert.equal(r.side().at(-1).record.status, 'done');
+  assert.ok(r.said().includes('已换到另一个账号'));
+  assert.equal(threadAccount(r.sessionId), 'cx-mig-b');
 });

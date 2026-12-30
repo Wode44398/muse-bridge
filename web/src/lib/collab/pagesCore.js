@@ -403,6 +403,9 @@ export function canBlock(view, G) {
   return !!view && !!G && !!view.sess[G.planner] && !(G.vacant && !groupLive(view, G.id));
 }
 
+// 本页没有会话在组里时，组要不要顶到文件夹最前：活动的都顶；规划者是后台会话的（quiet）只在有会话等人处理时才顶
+const surfaces = (view, G) => groupLive(view, G.id) && (!G.quiet || [G.planner, ...arr(G.members)].some((sid) => view.sess[sid]?.st === 'need'));
+
 // 组里属于这一家的会话 id：规划者在前，成员照组里的先后
 function ownSessions(view, G, agent) {
   const out = [];
@@ -458,7 +461,7 @@ export function blockPlan(view, gids, { agent = '', ids = [] } = {}) {
     if (mine.length) {
       plan.anchors.set(mine[0], gid);
       for (const id of mine.slice(1)) plan.hidden.add(id);
-    } else if (groupLive(view, gid)) plan.top.push(gid);
+    } else if (surfaces(view, G)) plan.top.push(gid);
   }
   return plan;
 }
@@ -471,7 +474,8 @@ export function blockPlan(view, gids, { agent = '', ids = [] } = {}) {
  * 一个协作空间在同一页里可能对上不止一个文件夹（根项目与它的子目录项目、主仓库与它的 worktree 项目）。每个文件夹的 space 都有
  *（都出标识），块只出现一次：
  *   本页有会话在组里的，块锚在侧栏里最靠前的那个文件夹里它最靠前的那条会话上；别的文件夹里同组的会话只摘行（hidden）、不再成块；
- *   没有的（只在活动时出现，top），只放进一个文件夹：路径包住组的工作目录且最长的那个，都包不住放第一个。
+ *   没有的（只在活动时出现，top），只放进一个文件夹：路径包住组的工作目录且最长的那个，都包不住放第一个；
+ *   规划者是后台会话的组（quiet）要有会话在等人处理才这样顶上来。
  */
 export function pagePlan(view, workspaces, { agent = '', folders = [], shelved = null, current = '' } = {}) {
   const list = arr(folders);
@@ -502,7 +506,7 @@ export function pagePlan(view, workspaces, { agent = '', folders = [], shelved =
         if (!placed) { placed = true; plans[i].anchors.set(mine[0], gid); mine.shift(); }
         for (const id of mine) plans[i].hidden.add(id);
       }
-      if (placed || !groupLive(view, gid)) continue;
+      if (placed || !surfaces(view, G)) continue;
       const cwd = (metaOf(view, gid) || {}).cwd || '';
       let at = idxs[0], len = -1;
       for (const i of idxs) {
@@ -541,7 +545,8 @@ export function arrangeRows(plan, rows, idOf = (r) => r && r.id) {
 /**
  * 协作空间此刻的计数 { run, need }（文件夹行收起时、芯片上用）。路径落在这个空间里的工作空间都算上——在跑的会话归的是
  * 最具体的那个工作空间（空间里的子目录项目）。算法同主页卡头：规划者自己这一轮已经结束、只在等成员回报的不算进 run；
- * 另外，不成块的组（规划者空缺且不活动）那一行「待接任」不算进 need——侧栏里看不见它，不能凭空挂一个数。
+ * 另外，不成块的组（规划者空缺且不活动）那一行「待接任」不算进 need——侧栏里看不见它，不能凭空挂一个数；
+ * 规划者是后台会话、又没有人在等的组同理，整组不算。
  * workspaces = 总览的工作空间表（hub.workspaces）：协作空间套着协作空间时（父目录与子目录都开了协作），落在里面那个空间里的
  * 会话归里面那个（最深的），外面这个不重复数；不给就不做这一步。
  */
@@ -566,7 +571,7 @@ export function statsOfSpace(view, space, workspaces = null) {
     if (sp.id !== key && inner.some((p) => inDir(sp.id, p) || inDir(sp.path, p))) continue;
     for (const gid of arr(sp.groups)) {
       const G = view.groups[gid];
-      if (!G) continue;
+      if (!G || (G.quiet && !surfaces(view, G))) continue;
       const live = groupLive(view, gid);
       for (const sid of [G.planner, ...arr(G.members)]) tally(view.sess[sid], live);
     }

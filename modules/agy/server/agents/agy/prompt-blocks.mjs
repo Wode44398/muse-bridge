@@ -9,6 +9,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mimeType } from '@bridge/core/runtime/http-file.mjs';
+import { refCountOf } from '@bridge/core/runtime/chat-ref.mjs';
 import { foldAgyPath } from '../../paths.mjs';
 import { parseAgyQuoteFile } from '../../session-quote.mjs';
 import { ACP_IMAGE_EXT } from '../../user-media.mjs';
@@ -22,6 +23,9 @@ export const INLINE_BUDGET_BYTES = 20 * 1024 * 1024;
 // 文本文件按 text resource 整段塞进上下文：太大的（日志、导出数据）直接占满窗口，留给模型用 read_file 分段读
 export const TEXT_INLINE_MAX_BYTES = 512 * 1024;
 
+// 引用的对话短的直接带正文：只给路径时，模型会在打开文件之前先猜内容是不是没传过来。长的仍由它自己读，免得每次引用都占一大块上下文
+export const QUOTE_INLINE_MAX_BYTES = 32 * 1024;
+
 const AUDIO_EXTRA_MIME = { weba: 'audio/webm', oga: 'audio/ogg', amr: 'audio/amr' };
 const AUDIO_EXT = /\.(?:wav|mp3|m4a|ogg|oga|opus|flac|aac|weba|amr)$/i;
 
@@ -29,11 +33,18 @@ const NOTE = {
   folder: '文件夹',
   // 只挂在第一张图那一行（清单首行不能加字，见文件头），所以写成对本轮所有图片都成立的话
   image: '本轮图片均已内联压缩（长边 2000px JPEG，无透明通道与 EXIF）：常规直看内联图，超长小字或搬运/改图时读清单里的无损原图',
-  quote: '引用的对话（未直接送入，请用 read_file 打开该路径查看内容）',
   audio: '已作为音频附上',
   resource: '已作为文件内容附上（看不到内容时用 read_file 打开该路径）',
   notSent: '未直接送入，请用 read_file 打开该路径查看内容',
 };
+
+// 「未直接送入」这类说法会被模型当成内容丢了，引用的对话要讲明记录完整、在哪里
+function quoteNote(e, attached) {
+  const count = e.count ? `，共 ${e.count} 条消息` : '';
+  return attached
+    ? `引用的对话，完整记录已作为文件内容附上${count}（看不到内容时用 read_file 打开该路径）`
+    : `引用的对话，完整记录在此文件中${count}，请先用 read_file 读取`;
+}
 
 const bareMime = (mt) => String(mt || '').split(';')[0].trim().toLowerCase();
 
@@ -67,7 +78,12 @@ function collectEntries(attachments) {
     let st = null;
     try { st = statSync(resolved); } catch {}
     if (st?.isDirectory()) { out.push({ path: resolved, kind: 'folder' }); continue; }
-    if (parseAgyQuoteFile(path.basename(resolved))) { out.push({ path: resolved, kind: 'quote' }); continue; }
+    if (parseAgyQuoteFile(path.basename(resolved))) {
+      let text = null;
+      try { text = readFileSync(resolved, 'utf8'); } catch {}
+      out.push({ path: resolved, kind: 'quote', size: st ? st.size : 0, text, count: refCountOf(text) });
+      continue;
+    }
     out.push({ path: resolved, kind: 'file', size: st ? st.size : 0 });
   }
   return out;
@@ -90,6 +106,12 @@ function planEntries(entries, caps) {
   };
 
   for (const e of entries) {
+    if (e.kind === 'quote') {
+      if (!canEmbed || !e.text || e.size > QUOTE_INLINE_MAX_BYTES || !take(e.size)) continue;
+      e.block = { type: 'resource', resource: { uri: pathToFileURL(e.path).href, mimeType: 'text/markdown', text: e.text } };
+      e.how = 'resource';
+      continue;
+    }
     if (e.kind !== 'file') continue;
     if (ACP_IMAGE_EXT.test(e.path)) {
       // 图片的原路径照样列进清单：agy 收到 image 块会按长边 2000px + JPEG Q85 压缩并剥离透明通道与 EXIF，
@@ -130,7 +152,7 @@ function planEntries(entries, caps) {
 
 function noteOf(e, { inline, firstImage = false }) {
   if (e.kind === 'folder') return NOTE.folder;
-  if (e.kind === 'quote') return NOTE.quote;
+  if (e.kind === 'quote') return quoteNote(e, inline && e.how === 'resource');
   if (e.how === 'image') return firstImage ? NOTE.image : '';
   if (inline && e.how === 'audio') return NOTE.audio;
   if (inline && e.how === 'resource') return NOTE.resource;

@@ -6,5 +6,6 @@ export default {
   'agents/studio/new': 'default model nano banana veo lyria 默认模型 图像 视频 配音 音乐',
   'agents/studio/storage': 'auto save folder 自动保存 保存位置 文件夹',
   'agents/studio/tools': 'media tools allowed agents kinds 允许的 agent 允许的种类 主动生成 分辨率 4K',
+  'agents/studio/concurrency': 'concurrency limit queue parallel 并发 排队 等待队列 同时生成 上限',
   'agents/studio/safety': 'safety filter gemini 内容安全过滤 骚扰 仇恨 色情 危险',
 };

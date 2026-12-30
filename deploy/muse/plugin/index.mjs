@@ -64,13 +64,13 @@ export function legacyPage({ en = false, download = PAGE_PATH, available = true 
     title: 'Get the new Muse Bridge app',
     lead: 'This app has been replaced by a new one and will not get updates any more.',
     why: 'The new app keeps the interface on your phone, so it opens instantly even on a slow connection, and it updates itself to match your server. When a temporary address changes it usually finds the new one by itself, without signing in again.',
-    steps: ['Tap “Download the new app” and install it (your phone may ask you to allow installing apps from this source).', 'Open the new app (its icon says The Bridge), paste this address and sign in.', 'Once it works, uninstall this old app.'],
+    steps: ['Tap “Download the new app” and install it (your phone may ask you to allow installing apps from this source).', 'Open the new app (its icon says Bridge), paste this address and sign in.', 'Once it works, uninstall this old app.'],
     dl: 'Download the new app', later: 'Keep using this one for now', none: 'This server has no app package yet. Download it from GitHub:',
   } : {
     title: '请换装新版 Muse Bridge App',
     lead: '这个 App 已经换成了新版，旧版以后不再更新。',
     why: '新版把界面装在手机里，网速慢也能秒开，并且自动跟着服务器的版本更新；临时地址变了，多数时候它自己就能找回来，不用重新登录。',
-    steps: ['点「下载新版 App」并安装（手机可能会问是否允许从这里安装应用，选允许）。', '打开新 App（图标上写着 The Bridge），粘贴这个网址并登录。', '新 App 能用了，就把这个旧 App 卸载掉。'],
+    steps: ['点「下载新版 App」并安装（手机可能会问是否允许从这里安装应用，选允许）。', '打开新 App（图标上写着 Bridge），粘贴这个网址并登录。', '新 App 能用了，就把这个旧 App 卸载掉。'],
     dl: '下载新版 App', later: '先继续用旧版', none: '这台服务器上还没有 App 安装包，请从 GitHub 下载：',
   };
   const btn = available

@@ -44,7 +44,7 @@ export function bgPayload(run, list) {
     const isAgent = t.task_type === 'local_agent' || t.task_type === 'remote_agent' || t.task_type === 'in_process_teammate';
     let spec = null;
     if (isAgent && (dir || resolveAuto)) {
-      try { spec = resolveSubagentRuntime(dir, t.task_id, { autoServed: resolveAuto, cache: run.wfLive && run.wfLive.cache }); } catch {}
+      try { spec = resolveSubagentRuntime(dir, t.task_id, { autoServed: resolveAuto, cache: run.wfLive && run.wfLive.cache, thirdParty: !!custom }); } catch {}
     }
     return {
       taskId: t.task_id,
@@ -55,6 +55,7 @@ export function bgPayload(run, list) {
       status: info.status || 'running',
       ...(spec && spec.model ? { model: spec.model } : {}),
       ...(spec && spec.effort ? { effort: spec.effort } : {}),
+      ...(spec && spec.servedModel ? { servedModel: spec.servedModel } : {}),
     };
   });
 }
@@ -235,7 +236,7 @@ export function noteTaskNotification(run, msg) {
 
 // 一段答完、后台任务还在跑：这一段处理过的会话间消息就此结案（发回执），收件箱里压着的趁这时送进来。
 // more = 还有插进来的消息排着、马上开下一段：这一段的答复单独交给父会话，别被下一段盖掉。
-function segmentEnded(run, msg, more = false) {
+export function segmentEnded(run, msg, more = false) {
   const { ctx, snap } = run.plan;
   if (snap || !run.gen.sessionId) return;
   try { familySegmentEnded(ctx, run.gen, { text: String(msg.result || ''), failed: !!msg.is_error, more }); }

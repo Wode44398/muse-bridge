@@ -61,6 +61,11 @@ const pages = [
       ] },
     ] }),
 
+  sub('concurrency', t('并发与排队'), { owner: 'server', admin: true, when: [on, use, admin],
+    sections: [{ id: 'main', note: t('按每个账号分别计算。达到并发上限后，新任务默认直接拒绝；调大等待队列上限后，超出的任务进入等待队列，有空位时按提交顺序开始。各种类合计不超过并发上限；要让视频不被图像占满，请单独限制图像。种类上限为 0 表示不单独限制，等待队列上限为 0 表示不排队。'), rows: [
+      studio('maxActive'), studio('memberMaxActive'), studio('maxImage'), studio('maxVideo'), studio('maxSpeech'), studio('maxMusic'), studio('maxQueued'),
+    ] }] }),
+
   sub('safety', t('安全'), { owner: 'server', admin: true, when: [on, use, admin, { is: 'studio.google' }],
     sections: [{ id: 'main', title: t('内容安全过滤'), rows: [studio('safetyHarassment'), studio('safetyHate'), studio('safetySexual'), studio('safetyDangerous')] }] }),
 ];

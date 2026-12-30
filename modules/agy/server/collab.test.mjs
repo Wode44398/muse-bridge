@@ -40,7 +40,7 @@ test('live：假 gen → 字段齐全；审批卡 → needs-you；标题取侧�
     assert.equal(a.state, 'needs-you');
     // 内核的 normRun 收下 need.obj / need.tool（前端落地方案 S3）之后多一个 tool（这张卡的参数里没有命令，不带 obj）
     const { tool, ...need } = a.need;
-    assert.deepEqual(need, { kind: 'permission', text: 'Run npm test' });
+    assert.deepEqual(need, { kind: 'permission', text: 'Run npm test', id: 'r1' });
     if (tool !== undefined) assert.equal(tool, 'run_command');
     assert.equal(a.step.text, 'Read file');
     assert.equal(a.model, 'gemini-x');

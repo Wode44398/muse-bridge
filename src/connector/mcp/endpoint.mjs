@@ -94,7 +94,7 @@ export function registerMcpEndpoint(router, { identify }) {
     const auth = authenticate(req, { identify });
     if (!auth.conn) return unauthorized(req, res, auth.error);
     const conn = auth.conn;
-    if (!conn.settings.enabled) return rpcError(res, 403, -32001, 'bridge 连接器在这台服务器上关着（设置 › Agent 接入 › 连接器）');
+    if (!conn.settings.enabled) return rpcError(res, 403, -32001, 'bridge 连接器在这台服务器上关着（设置 › Agent 接入 › MCP 接入）');
     const pv = req.headers['mcp-protocol-version'];
     if (pv && !SUPPORTED_PROTOCOL_VERSIONS.includes(String(pv))) return rpcError(res, 400, -32600, 'Unsupported MCP-Protocol-Version: ' + pv);
     let body;

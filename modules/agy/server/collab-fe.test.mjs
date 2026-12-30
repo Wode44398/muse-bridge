@@ -82,10 +82,13 @@ test('S3：live 的 need 带 obj / tool（审批卡）；提问卡不带', () =>
   };
   setCurrentGen(agyGenKey(key), g);
   try {
-    assert.deepEqual(agyCollabDriver.live(ctx)[0].need, { kind: 'permission', text: 'Run npm test', obj: 'npm test', tool: 'run_command' });
+    assert.deepEqual(agyCollabDriver.live(ctx)[0].need, { kind: 'permission', text: 'Run npm test', obj: 'npm test', tool: 'run_command', id: 'r1' });
+    // 只能用户本人答的那张：带标记；卡号照给，行上由 normNeed 剥掉
+    g.pendingPermissions[0].userOnly = true;
+    assert.deepEqual(agyCollabDriver.live(ctx)[0].need, { kind: 'permission', text: 'Run npm test', obj: 'npm test', tool: 'run_command', userOnly: true, id: 'r1' });
     g.pendingPermissions = [];
     g.pendingQuestion = { requestId: 'q1', message: '用哪个方案？' };
-    assert.deepEqual(agyCollabDriver.live(ctx)[0].need, { kind: 'question', text: '用哪个方案？' });
+    assert.deepEqual(agyCollabDriver.live(ctx)[0].need, { kind: 'question', text: '用哪个方案？', id: 'q1' });
   } finally { clearCurrentGenIfMatches(agyGenKey(key), g); }
 });
 

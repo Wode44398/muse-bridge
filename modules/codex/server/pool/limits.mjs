@@ -119,6 +119,12 @@ export function isLimitError(message, info = null) {
   return /(?:you'?ve|you have) hit your usage limit|usage limit (?:reached|exceeded)|usage_limit_reached|rate limit (?:reached|exceeded)|too many requests/i.test(m);
 }
 
+/** 一轮失败的错误是不是账号的登录失效了。续令牌失败时 Codex 不一定带 codexErrorInfo，所以也认它的原话。 */
+export function isAuthError(message, info = null) {
+  if (info === 'unauthorized') return true;
+  return /access token could not be refreshed|refresh token (?:was|has been) (?:revoked|already used|invalidated)|invalidated oauth token/i.test(String(message || '').slice(0, 400));
+}
+
 /** 这一轮撞线了：冷却到已知的最近重置时间（不知道就 15 分钟）。 */
 export function markLimited(id, { until = 0, reason = 'turn-error' } = {}) {
   const known = cache.get(id)?.raw;
@@ -159,6 +165,13 @@ export async function readLimits(id, { force = false } = {}) {
   }
   const view = await pending.get(id);
   return { ...view, cooling: cooling(id) };
+}
+
+/** 连重置卡的明细一起读一次。平常的轮询不带明细（上游要为它另发一次请求）。读不到就抛，由调用方说明。 */
+export async function readLimitsWithCredits(id, server) {
+  const raw = await server.request('account/rateLimits/read', {}, 20_000);
+  const view = store(id, raw, { full: true });
+  return { limits: { ...view, cooling: cooling(id) }, credits: raw?.rateLimitResetCredits || null };
 }
 
 /** 没有读数，或读数里有窗口已经过了重置时间（那个百分比不再作数）。 */

@@ -21,19 +21,21 @@ const put = (f, code) => { mkdirSync(dirname(join(dir, f)), { recursive: true })
 const build = (f, code = readFileSync(join(SRC, f), 'utf8')) => put(f, compileModule(code, { filename: f, generate: 'client' }).js.code.replace(/(from\s+|import\s+)['"](svelte(?:\/[\w/-]+)?)['"]/g, (m, k, s) => (SV[s] ? `${k}'${pathToFileURL(join(svelteRoot, 'src', SV[s])).href}'` : m)));
 const copy = (f) => { mkdirSync(dirname(join(dir, f)), { recursive: true }); cpSync(join(SRC, f), join(dir, f)); };
 
-const S = globalThis.__cxpool = { me: { kind: 'user' }, pool: null, own: null, posts: [] };
+const S = globalThis.__cxpool = { me: { kind: 'user' }, pool: null, own: null, posts: [], cards: null, reads: 0, use: null };
 put('package.json', '{"type":"module"}');
 put('lib/state.svelte.js', 'export const me = globalThis.__cxpool.me; export const ui = { offline: false }; export const applyMe = () => {};');
-put('lib/api.js', `const S = globalThis.__cxpool; export const api = { get: async (u) => { if (!u.startsWith('/api/own-accounts')) return S.pool; if (S.own) return S.own; throw Object.assign(new Error('not found'), { status: 404 }); }, post: async (u, b) => { S.posts.push([u, b]); return u.startsWith('/api/own-accounts') ? S.own : {}; }, auth: async () => ({}) };`);
+put('lib/api.js', `const S = globalThis.__cxpool; export const api = { get: async (u) => { if (u.includes('/reset-cards')) { S.reads += 1; if (S.cards) return S.cards(new URL(u, 'http://x').searchParams.get('id')); throw Object.assign(new Error('not found'), { status: 404 }); } if (!u.startsWith('/api/own-accounts')) return S.pool; if (S.own) return S.own; throw Object.assign(new Error('not found'), { status: 404 }); }, post: async (u, b) => { S.posts.push([u, b]); if (u.endsWith('/reset-credit') && S.use) return S.use(b); return u.startsWith('/api/own-accounts') ? S.own : {}; }, auth: async () => ({}) };`);
 put('lib/bus.js', 'export const busOn = () => () => {};');
 put('lib/layout.svelte.js', 'export const layout = { side: true };');
 put('lib/i18n.js', "export const t = (s, p) => s.replace(/\\{(\\w+)\\}/g, (_, k) => p?.[k] ?? ''); export const tc = (_, s, p) => t(s, p); export const tr = (s) => s; export const isEn = () => false; export const locale = () => 'zh-CN';");
 put('lib/poolFreeze.svelte.js', "export const isFrozenNow = (a) => !!a?.frozen; export const frozenShort = () => '已冻结'; export const watchFreezeClock = () => () => {};");
-put('settings/state/serverView.js', "export const resetNote = () => '';");
+put('settings/state/serverView.js', "export const resetNote = () => ''; export const whenText = (ms) => `<${ms}>`;");
+build('root.svelte.js', "import { flushSync } from 'svelte'; export const mount = (fn) => { const off = $effect.root(fn); flushSync(); return off; }; export const flush = () => flushSync();");
 build('lib/codex/settings.svelte.js', 'export const cx = $state({ pool: null }); export const adoptCodexPool = (r) => { cx.pool = r; }; export const dropCodex = () => { cx.pool = null; };');
-for (const f of ['lib/codex/settings-logic.js', 'lib/accountDisplay.js', 'lib/adminUserChange.js', 'lib/latestRead.js', 'settings/who.js', 'settings/login.js', 'settings/adapters/cell.js', 'settings/state/pool.js', 'settings/state/quota.js']) copy(f);
+for (const f of ['lib/codex/reset-cards.js', 'lib/codex/settings-logic.js', 'lib/accountDisplay.js', 'lib/adminUserChange.js', 'lib/latestRead.js', 'settings/who.js', 'settings/login.js', 'settings/adapters/cell.js', 'settings/state/pool.js', 'settings/state/quota.js']) copy(f);
 for (const f of ['settings/state/reads.svelte.js', 'settings/state/own-pool.svelte.js', 'settings/ext/codex/pool.svelte.js']) build(f);
 const { default: A } = await import(pathToFileURL(join(dir, 'settings/ext/codex/pool.svelte.js')).href);
+const { mount, flush } = await import(pathToFileURL(join(dir, 'root.svelte.js')).href);
 
 const win = (p) => ({ available: true, buckets: [{ id: 'codex', name: 'Codex', windows: [{ id: 'primary', durationMins: 300, usedPercent: p, resetsAt: 0 }] }] });
 const lentOne = { id: 'cx-1', label: '公用', kind: 'apikey', plan: null, limits: win(40) };
@@ -123,4 +125,108 @@ test('管理员：成员专用的几格一律没有，页面和以前一样，�
   for (const id of ['codexAccount.login', 'codexAccount.host', 'codexAccount.shared', 'codexAccount.disabled', 'codexAccount.delete']) assert.ok(rows(ONE, 'cx-1').includes(id), id);
   await A.send('label', '甲', { arg: 'cx-1' });
   assert.equal(S.posts[0][0], '/api/codex/pool/update');
+});
+
+test('管理员：登录失效的账号写明失效、给重新登录，不当成额度用尽等它恢复；名下有多少会话读得到', async () => {
+  const until = Date.now() + 60_000, base = { kind: 'chatgpt', plan: 'pro', limits: win(10) };
+  await as('admin', { shared: [{ ...base, id: 'cx-a', label: '甲', threads: 0 }, { ...base, id: 'cx-b', label: '乙', cooling: { until, reason: 'auth' }, threads: 97 }, { ...base, id: 'cx-c', label: '丙', cooling: { until, reason: 'rate-limit' } }] });
+  const [, b, c] = val('accounts');
+  assert.deepEqual([b.status, b.st, b.todo.act, b.todo.go.arg], ['登录已失效', 'error', '重新登录', 'cx-b']);
+  assert.match(c.status, /恢复$/);
+  assert.equal(val('login', 'cx-b'), '登录已失效'); assert.equal(A.cell('cooling', { arg: 'cx-b' }), null);
+  assert.equal(A.cell('login', { arg: 'cx-c' }), null); assert.match(val('cooling', 'cx-c'), /已达用量上限/);
+  assert.deepEqual(['cx-a', 'cx-b', 'cx-c'].map((id) => val('threads', id)), [0, 97, 0]);
+});
+
+/* —— 重置卡 —— */
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const gone = (code, error) => Object.assign(new Error('HTTP 409'), { status: 409, body: { code, error } });
+const plus = (id, more) => ({ id, label: id, kind: 'chatgpt', plan: 'plus', limits: win(100), resetCredits: 0, ...more });
+/** 打开某个账号的页 */
+async function openPage(id, accounts, cards) {
+  S.cards = cards; S.use = null; S.reads = 0;
+  await as('admin', { shared: accounts });
+  const off = mount(() => A.open({}, { arg: id }));
+  await tick(); flush();
+  return off;
+}
+const cardRows = (id) => A.items('cards', { arg: id }).map((x) => [x.id, x.title, x.value || '', !!x.acts]);
+
+test('重置卡：一张没有也有这一节，写明没有；API Key、停用、没登录的账号不出', async () => {
+  const off = await openPage('r-0', [plus('r-0'), plus('r-key', { kind: 'apikey' }), plus('r-off', { disabled: true })], () => ({ count: 0, cards: [] }));
+  assert.ok(rows(ONE, 'r-0').includes('codexAccount.resets')); assert.deepEqual(A.items('cards', { arg: 'r-0' }), []); assert.equal(A.cell('cards', { arg: 'r-0' }).load, 'ready');
+  for (const id of ['r-key', 'r-off']) assert.ok(!rows(ONE, id).includes('codexAccount.resets'), id);
+  off();
+});
+
+test('重置卡：逐张列到期时间，官方的英文名换成中文；明细给不全时写还有几张', async () => {
+  const off = await openPage('r-1', [plus('r-1', { resetCredits: 3 })], () => ({ count: 3, cards: [{ id: 'a', title: 'Full reset', description: '', expiresAt: 9e12 }, { id: 'b', title: 'Bonus', description: 'x', expiresAt: null }] }));
+  assert.deepEqual(cardRows('r-1'), [['a', '完整重置', '<9000000000000> 到期', true], ['b', 'Bonus', '永不过期', true], ['more', '另有 1 张', '', false]]);
+  assert.match(A.items('cards', { arg: 'r-1' })[0].acts[0].confirm.body, /当前剩余：5 小时 0%。/);
+  off();
+});
+
+test('重置卡：旧服务器没有明细接口，照张数列一项，用的时候不指定哪一张', async () => {
+  const off = await openPage('r-2', [plus('r-2', { resetCredits: 2 })], null);
+  assert.deepEqual(cardRows('r-2'), [['next', '完整重置', '剩余 2 张', true]]);
+  S.use = () => ({ ok: true, result: { outcome: 'nothingToReset' }, limits: win(100) });   // 旧服务器没用成也回 200
+  await assert.rejects(A.act('useReset', { arg: 'r-2', item: 'next' }), (e) => e.body.code === 'nothingToReset');
+  S.use = () => ({ ok: true, result: null }); await assert.rejects(A.act('useReset', { arg: 'r-2', item: 'next' }), (e) => e.body.code === 'unknown');
+  S.use = () => ({ ok: true, result: { outcome: 'reset' }, limits: win(0) });
+  assert.equal((await A.act('useReset', { arg: 'r-2', item: 'next' })).toast, '额度已重置');
+  assert.deepEqual(Object.keys(S.posts[0][1]).sort(), ['confirm', 'id', 'idempotencyKey']);
+  off();
+});
+
+test('重置卡：用掉后按回包更新，不等重读；没等到回音的再试带同一个编号', async () => {
+  const off = await openPage('r-3', [plus('r-3', { resetCredits: 2 })], () => ({ count: 2, cards: [{ id: 'a' }, { id: 'b' }] }));
+  S.use = () => { throw new TypeError('Failed to fetch'); };
+  await assert.rejects(A.act('useReset', { arg: 'r-3', item: 'a' }));
+  S.use = () => ({ ok: true, outcome: 'reset', count: 1, cards: [{ id: 'b' }], limits: win(0) });
+  S.pool.accounts[0].resetCredits = 1;
+  const r = await A.act('useReset', { arg: 'r-3', item: 'a' });
+  assert.equal(r.toast, '额度已重置，剩余 1 张重置卡');
+  assert.deepEqual(cardRows('r-3').map((x) => x[0]), ['b']);
+  const sent = S.posts.map((x) => x[1]);
+  assert.equal(sent[0].creditId, 'a'); assert.equal(sent[0].idempotencyKey, sent[1].idempotencyKey);
+  await A.act('useReset', { arg: 'r-3', item: 'b' });
+  assert.notEqual(S.posts[2][1].idempotencyKey, sent[1].idempotencyKey);
+  off();
+});
+
+test('重置卡：无需重置的报在那一行上；卡已经不在了的，重读后用提示条说', async () => {
+  let left = { count: 1, cards: [{ id: 'a' }] };
+  const off = await openPage('r-4', [plus('r-4', { resetCredits: 1 })], () => left);
+  S.use = () => { throw gone('nothingToReset', '当前额度无需重置，重置卡未使用'); };
+  await assert.rejects(A.act('useReset', { arg: 'r-4', item: 'a' }), (e) => e.body.code === 'nothingToReset');
+  S.use = () => { left = { count: 0, cards: [] }; throw gone('noCredit', '该重置卡已使用或已过期'); };
+  assert.equal((await A.act('useReset', { arg: 'r-4', item: 'a' })).toast, '该重置卡已使用或已过期');
+  assert.deepEqual(cardRows('r-4'), []);
+  off();
+  // 没等到结果、其实用掉了：重读后卡不在了，不留一行让人再点
+  left = { count: 1, cards: [{ id: 'a' }] };
+  const off2 = await openPage('r-7', [plus('r-7', { resetCredits: 1 })], () => left);
+  S.use = () => { left = { count: 0, cards: [] }; throw Object.assign(new Error('HTTP 502'), { status: 502, body: { code: 'unknown', error: '未能确认' } }); };
+  assert.equal((await A.act('useReset', { arg: 'r-7', item: 'a' })).toast, '该重置卡已使用或已过期');
+  off2();
+});
+
+test('重置卡：额度用尽又有卡的，待处理里给出「使用重置卡」；没卡的只写恢复时间', async () => {
+  const cooling = { until: Date.now() + 60_000, reason: 'rate-limit' };
+  await as('admin', { shared: [plus('r-5', { cooling, resetCredits: 1 }), plus('r-6', { cooling })] });
+  const [a, b] = val('accounts');
+  assert.deepEqual([a.todo.act, a.todo.go], ['使用重置卡', { page: ONE, arg: 'r-5', row: 'resets' }]);
+  assert.equal(b.todo.act, undefined);
+});
+
+test('重置卡：没等到结果、卡一张没少，不说成已使用——哪怕明细这次读不到或刚恢复', async () => {
+  const known = { count: 2, cards: [{ id: 'a' }, { id: 'b' }] }, bare = { count: 2, cards: null }, few = { count: 3, cards: [{ id: 'b' }] };
+  for (const [i, [before, after, item]] of [[bare, known, 'next'], [known, bare, 'a'], [known, few, 'a']].entries()) {
+    let now = before; const id = `r-8${i}`;
+    const off = await openPage(id, [plus(id, { resetCredits: 2 })], () => now);
+    S.use = () => { now = after; throw Object.assign(new Error('HTTP 502'), { status: 502, body: { code: 'unknown', error: '未能确认' } }); };
+    await assert.rejects(A.act('useReset', { arg: id, item }), (e) => e.body.code === 'unknown', id);
+    off();
+  }
 });

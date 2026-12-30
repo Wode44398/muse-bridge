@@ -58,7 +58,7 @@ export function takeManualApproval(gen, tool, args = {}) {
  * signal：外面先有了结果（比如手机悬浮窗上点了）就撤卡。
  */
 export function askAgyUser(ctx, gen, { message, detail = '', timeoutMs = ASK_MAX_MS, signal = null } = {}) {
-  if (!gen || gen.done || !gen.sessionId) return Promise.resolve('gone');
+  if (!gen || gen.done || !gen.sessionId || gen.unattended) return Promise.resolve('gone');
   const requestId = 'bq-' + randomBytes(8).toString('hex');
   const wait = Math.min(Math.max(Number(timeoutMs) || ASK_MAX_MS, 1_000), ASK_MAX_MS);
   return new Promise((resolve) => {

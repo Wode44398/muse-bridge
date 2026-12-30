@@ -1,7 +1,7 @@
 <script>
   // 侧栏底部账户卡的弹出菜单（claude.ai 左下角用户菜单同款：顶部一行身份，下面「设置 / 语言 / 帮助…
   // 退出」；272px 宽，圆角 / 内边距 / 行高走全站菜单那一套 --mm-*，图标 20px）。
-  // 单 agent 模式的条目：设置、关于与更新（有新版时带标）、工作空间、扫一扫（手机）；没登录时多一条「登录」。
+  // 单 agent 模式的条目：设置、关于（有新版时带标，点了直接去软件更新，在那里下载安装）、工作空间、扫一扫（手机）；没登录时多一条「登录」。
   // 常规模式（传了 onhome）：主页、设置、工作空间、扫一扫。
   // 登录了且装了插件应用：扫一扫之后再一组应用（图标 + 名字），两种模式都有——单页模式没有主页，这是进应用的地方。
   // 账户不单列：从「设置」进（顶部账户卡）；退出登录 / 切换账号也都在设置 › 账户（要先确认，免误触）。
@@ -58,11 +58,10 @@
       <span class="um-l">{t('返回成员门户')}</span>
     </button>
   {/if}
-  <!-- 不指定分区：宽屏落在「通用」，手机落在设置首页的列表 -->
   <button class="um-i" role="menuitem" onclick={() => pick(() => openSettings())}><span class="ic" aria-hidden="true">&#xe0d6;</span><span class="um-l">{t('设置')}</span></button>
   {#if !onhome}
-    <button class="um-i" role="menuitem" onclick={() => pick(() => openSettings('about'))}>
-      <span class="ic" aria-hidden="true">&#xe08f;</span><span class="um-l">{t('关于与更新')}</span>
+    <button class="um-i" role="menuitem" onclick={() => pick(() => openSettings(updateInfo.available ? 'device/update' : 'tail/about'))}>
+      <span class="ic" aria-hidden="true">&#xe08f;</span><span class="um-l">{t('关于')}</span>
       {#if updateInfo.available}<span class="badge">{t('新版本')}</span>{/if}
     </button>
   {/if}

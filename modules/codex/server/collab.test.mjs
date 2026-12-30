@@ -38,7 +38,7 @@ test('live：假 gen → 字段齐全；只认本人的卡；Codex 自己续跑�
     assert.equal(r.title, '修构建');
     assert.equal(r.cwd, 'E:/w/app');
     assert.equal(r.state, 'needs-you');
-    assert.deepEqual(r.need, { kind: 'permission', text: '允许运行 npm test？' });
+    assert.deepEqual(r.need, { kind: 'permission', text: '允许运行 npm test？', id: 'c1' });
     assert.deepEqual([r.step.kind, r.step.text], ['tool', '运行：npm test']);
     assert.equal(r.model, 'gpt-x');
     assert.equal(r.source, 'wake');

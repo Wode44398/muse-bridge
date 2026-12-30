@@ -152,10 +152,8 @@
   const togglePop = (kind, id) => { pop = pop && pop.kind === kind && pop.id === id ? null : { kind, id }; };
   async function mute(p, choice) {
     pop = null;
-    // 「Claude 发起新会话」那一项（设置注册表 group 'collab'）在设置的 Claude 分区：'claude' 是两套设置外壳共认的直达名
-    //（桌面 SEC_ALIAS → ag-claude、手机 deepStack → ag-claude；由设置页那一路提供）
     // 分屏格里托宿主页开（openSettingsFromChat）；拖出去的独立窗口没有设置页，菜单里不给这一项
-    if (choice === 'settings') { openSettingsFromChat('claude'); return; }
+    if (choice === 'settings') { openSettingsFromChat('agents/claude/sessions@claude.newSessionPolicy'); return; }
     await answerOffer(p, choice);
   }
 

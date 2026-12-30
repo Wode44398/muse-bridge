@@ -27,15 +27,16 @@ import { labelOf } from '@bridge/core/collab/drivers.mjs';
 import { codexGenKey } from './agents/codex/gen.mjs';
 import { listProjects, getProject, createProject, authorizeProjectPath } from './codex-projects.mjs';
 import * as codexHist from './codex-history.mjs';
-import { ownsThread } from './ownership.mjs';
+import { ownsThread, threadTraces } from './ownership.mjs';
 import { codexInstalled } from './runtime/binary.mjs';
 import { knownModel, mergedModels } from './models/catalog.mjs';
 import { resolveHubModel } from './hub/provider.mjs';
 import { deliverToCodex, runHeadless, RELAY_NOTE, sourceOf } from './tools/deliver.mjs';
 import { codexWording } from './tools/wording.mjs';
+import { codexAutoTier } from './dispatch.mjs';
 import { cardNeedOf } from './approvals/need-meta.mjs';
 import { paysSelfAt } from './member/place.mjs';
-import { codexSettings, configureCodex, codexActions, codexPending, CODEX_API_HINT } from './collab/manage.mjs';
+import { codexSettings, configureCodex, codexActions, codexPending, codexUserOnlyPending, CODEX_API_HINT } from './collab/manage.mjs';
 
 // 改线程设置的规划（会话管理与老调用点、测试共用）在 collab/manage.mjs
 export { planConfigure } from './collab/manage.mjs';
@@ -46,11 +47,11 @@ export { codexTitleOf };
 function needOf(key, sid) {
   if (!sid) return null;
   const mine = sessionQuestions.list(sid).filter((e) => e && (e.ownerKey ? e.ownerKey === key : key === 'admin'));
-  const e = mine[mine.length - 1];
+  const e = mine[0];   // 同时挂着几张：取最早一张，处理掉再轮到下一张
   if (!e) return null;
   const q = Array.isArray(e.questions) ? e.questions[0] || {} : {};
   // obj / tool：卡片登记时记下的命令或路径原文、工具名（approvals/need-meta.mjs；只带有值的）
-  return { kind: e.kind === 'permission' ? 'permission' : 'question', text: String(q.question || q.header || ''), ...(cardNeedOf(e) || {}) };
+  return { kind: e.kind === 'permission' ? 'permission' : 'question', text: String(q.question || q.header || ''), ...(cardNeedOf(e) || {}), ...(e.userOnly ? { userOnly: true } : {}), ...(e.qid ? { id: String(e.qid) } : {}) };
 }
 
 /** 一个 Codex gen → 在跑记录（原始形状，核心 presence.mjs normRun 再规整）。 */
@@ -210,6 +211,7 @@ export const codexCollabDriver = {
   exists(ctx, sid) {
     try { return ownsThread(ctx, sid); } catch { return false; }
   },
+  traces: (ctx, sid) => threadTraces(ctx, sid),
   available(ctx) { return !!ctx?.allowCodex && installed(); },
   // 同步、不发请求：这一轮在 gen 表里没收尾就是在跑
   state(ctx, sid) {
@@ -233,7 +235,6 @@ export const codexCollabDriver = {
   },
   // 可选的模型与档位（collab.agents 用）：各号拉到的 model/list 目录并成一张，一个都没拉到就用静态表；
   // 档位照厂商原名（Light / Medium / High / Extra High / Max / Ultra，id 是 low … ultra）。
-  // Codex 没有按难度的档位阶梯（没有 autoTier）：auto:<档> 由内核按默认模型 + 按难度取的档位开（collab/models.mjs）
   models(ctx) {
     let list = null;
     try { list = mergedModels(ctx); } catch { list = null; }
@@ -244,6 +245,8 @@ export const codexCollabDriver = {
     for (const id of knownEfforts(ctx)) if (!EFFORTS.has(id)) efforts.push({ id, label: titleCase(id) });
     return { models, efforts };
   },
+  // auto:<档>：子智能体调用策略的「发起新会话」范围开着才有落点，没开由内核按默认模型 + 按难度取的档位开（collab/models.mjs）
+  autoTier: codexAutoTier,
   // 模型 / 档位按 Codex 的口径认：认不出的丢掉（编排再按所选号的目录夹紧一次），在 note 里说一句
   normalize(ctx, { model, effort } = {}) {
     const out = {};
@@ -338,6 +341,7 @@ export const codexCollabDriver = {
   configure: configureCodex,
   actions: codexActions,
   pending: codexPending,
+  userOnlyPending: codexUserOnlyPending,
   apiHint: CODEX_API_HINT,
 };
 

@@ -50,6 +50,8 @@ export const openrouterAdapter = {
     ];
   },
 
+  resume: finishVideo,
+
   async run(req, provider, ctx) {
     if (req.kind === 'video') return runVideo(req, provider, ctx);
     if (req.card?.wire) return runSchemaImage(req, provider, ctx);
@@ -132,12 +134,14 @@ export function videoBody(req) {
   return body;
 }
 
+function videoHeaders(provider, ctx) {
+  if (!ctx.secret?.key) throw new AdapterError('此 OpenRouter 服务尚未配置 API Key', { code: 'no_key' });
+  return authHeaders(provider, ctx.secret.key, { 'X-Title': 'bridge' });
+}
+
 async function runVideo(req, provider, ctx) {
-  const key = ctx.secret?.key;
-  if (!key) throw new AdapterError('此 OpenRouter 服务尚未配置 API Key');
+  const headers = videoHeaders(provider, ctx);
   const base = provider.baseUrl;
-  const headers = authHeaders(provider, key, { 'X-Title': 'bridge' });
-  const timeoutMs = (provider.timeoutSec || 600) * 1000;
   const { signal, dispatcher } = ctx;
   const body = { ...videoBody(req), ...(provider.params || {}), ...(req.params?.extra || {}) };
   // 查证过 slug 的服务商参数（Veo 的 personGeneration / negativePrompt…、Seedance 的 watermark）挪进 provider.options.<服务商>
@@ -147,10 +151,22 @@ async function runVideo(req, provider, ctx) {
   ctx.submitted?.();   // 已受理：没有取消接口，之后取消只能放弃等待（仍可能计费），也不再自动重试
   const id = String(sub.id);
   if (!/^[\w.-]{1,120}$/.test(id)) throw new AdapterError('OpenRouter 返回的任务编号不对');
+  const pollingUrl = typeof sub.polling_url === 'string' && !sub.polling_url.includes(ctx.secret.key) ? sub.polling_url.slice(0, 2000) : '';
+  const state = { via: 'openrouter', id, ...(pollingUrl ? { pollingUrl } : {}) };
+  ctx.checkpoint?.({ upstreamId: id, state });
+  return finishVideo(state, provider, ctx);
+}
+
+// 有了任务编号之后的部分：查到终态、取片。刚提交的和重启后继续查询的走同一段
+async function finishVideo({ id, pollingUrl }, provider, ctx) {
+  const headers = videoHeaders(provider, ctx);
+  const base = provider.baseUrl;
+  const timeoutMs = (provider.timeoutSec || 600) * 1000;
+  const { signal, dispatcher } = ctx;
   // 轮询地址：服务方给的（可能是相对路径）只认同源的，外来地址拿不到 Key
   let statusUrl = joinUrl(base, `videos/${id}`);
-  if (typeof sub.polling_url === 'string') {
-    try { const u = new URL(sub.polling_url, base); if (sameOrigin(u.href, base)) statusUrl = u.href; } catch {}
+  if (pollingUrl) {
+    try { const u = new URL(pollingUrl, base); if (sameOrigin(u.href, base)) statusUrl = u.href; } catch {}
   }
   const job = await poll(async () => {
     let s;
@@ -161,7 +177,7 @@ async function runVideo(req, provider, ctx) {
     if (FAILED.has(st)) return { failed: true, error: typeof s?.error === 'string' ? s.error : (st === 'expired' ? '任务过期了' : st === 'cancelled' ? '服务方取消了这个任务' : '') };
     ctx.progress?.({ note: st === 'pending' ? '排队中' : '生成中' });
     return { done: false };
-  }, { intervalMs: ctx.pollMs || VIDEO_POLL_MS, timeoutMs: longWaitMs(provider), signal, label: 'OpenRouter 视频' });
+  }, { intervalMs: ctx.pollMs || VIDEO_POLL_MS, timeoutMs: ctx.pollTimeoutMs ?? longWaitMs(provider), signal, label: 'OpenRouter 视频' });
 
   const n = Math.max(1, Array.isArray(job?.unsigned_urls) ? job.unsigned_urls.length : 1);
   const assets = [];
@@ -175,8 +191,10 @@ async function runVideo(req, provider, ctx) {
         bytes = Buffer.from(await res.arrayBuffer());
         mime = (res.headers.get('content-type') || '').split(';')[0].trim() || mime;
       } catch (e) {
-        if (signal?.aborted || !(e?.status === 409 || isTransient(e)) || k === 5) throw e;
-        await sleepMs(5000, signal);
+        if (signal?.aborted || !(e?.status === 409 || isTransient(e))) throw e;
+        // 一直在转存：按等超时算，之后还能继续查询，不当成失败把成片丢掉
+        if (k === 5) throw e.status === 409 ? new AdapterError('成片仍在转存，暂时无法取回', { code: 'timeout', detail: e.detail }) : e;
+        await sleepMs(ctx.pollMs || 5000, signal);
       }
     }
     if (bytes?.length) assets.push({ bytes, mime: /^video\//.test(mime) ? mime : 'video/mp4', meta: { ...(job?.usage?.cost != null ? { cost: job.usage.cost } : {}) } });

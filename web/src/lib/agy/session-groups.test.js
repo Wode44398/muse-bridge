@@ -187,3 +187,19 @@ test('令牌：--co-* 只挂在本页的根 .agy-root 上（不挂 :root / html 
   const blocks = [...css.matchAll(/([^{}]+)\{[^{}]*--co-[a-z-]+\s*:/g)].map((m) => m[1].trim().split('\n').pop().trim());
   for (const sel of blocks) assert.match(sel, /^\.agy-root(\.(ag-compact|ag-touch))?$|^\.agy-root \.co-page \.md$/, sel);
 });
+
+test('会话行的下拉菜单打开时，它所在的那一组不裁切', () => {
+  const sb = readSrc('components', 'agy', 'Sidebar.svelte');
+  const row = readSrc('components', 'agy', 'SessionRow.svelte');
+  // 菜单就画在行里、绝对定位往下（或往上）伸：靠近组边的行，菜单必然伸出组外
+  assert.match(row, /<div class="sb-menu" class:up=\{openUpward\}/);
+  assert.match(row, /\n  \.sb-menu \{\n    position: absolute;/);
+  // 收合动画靠 overflow: hidden，例外必须写在它后面，且认的是菜单真正用的那个类名（跨组件，要 :global）
+  const base = sb.search(/\n  \.sb-fold-clip \{[^}]*overflow: hidden;[^}]*\}/);
+  const open = sb.search(/\n  \.sb-fold-clip:has\(:global\(\.sb-menu\)\) \{ overflow: visible; \}/);
+  assert.ok(base > 0, '收合容器平时裁切');
+  assert.ok(open > base, '组里有菜单开着时不裁');
+  assert.equal((sb.match(/\.sb-fold-clip[^{\n]*\{[^}]*overflow:/g) || []).length, 2, '没有别的规则再把它盖回去');
+  // 每个可折叠的分组都用这同一个容器
+  assert.equal((sb.match(/class="sb-fold"/g) || []).length, (sb.match(/class="sb-fold-clip"/g) || []).length);
+});

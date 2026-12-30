@@ -82,6 +82,9 @@ export const CLAUDE_SETTINGS = Object.freeze([
     label: '对话内交互图表' },
   { key: 'enableWorkflows', group: 'chat', scope: 'user', type: 'bool', default: true, shell: true,
     label: '动态工作流', desc: '处理复杂任务时，Claude 可并行调度多个 agent。工作流将快速消耗额度。' },
+  // 手机操作员（phone-operator 子 agent）一次委派最多走几步；0 = 不限
+  { key: 'phoneOperatorMaxTurns', group: 'chat', scope: 'user', type: 'int', options: [40, 80, 150, 300, 0], default: 80, plugin: 'phone-control',
+    label: '手机操作员步数上限', optionLabels: ['40 步', '80 步', '150 步', '300 步', '不限'] },
   // 原「子 agent 调度偏好」（subagentDispatch）已并入「子 agent 调用策略」（runtime/dispatch-policy.mjs，旧值迁成默认那套的口述备注），
   // 不再是设置项；老客户端写这个键按未知键处理
   { key: 'switchModelsOnFlag', group: 'chat', scope: 'user', type: 'bool', default: false,
@@ -111,6 +114,13 @@ export const CLAUDE_SETTINGS = Object.freeze([
     label: '其他会话发来的消息', desc: '来自同一电脑上其他 Claude 会话的消息，包括 Claude Desktop、终端与 Bridge 中的其他会话。',
     optionLabels: ['跟随 Claude 默认', '立即接收', '暂存待确认', '拒收'],
     optionDescs: ['在需要确认的权限模式下立即接收；处于绕过权限模式或对方权限模式与当前不一致时，暂存待确认。', '一律立即接收，对方消息将随即开始新一轮。', '', ''] },
+
+  // 四家 agent 共用，新版设置页放在「协作」里。关着 = 不区分，这类卡按普通审批卡处理（runtime/user-only.mjs userOnlyOn）
+  { key: 'userOnlyCards', group: 'collab', scope: 'user', type: 'bool', default: true, confirm: 'off',
+    label: '敏感操作须本人批准', desc: '包括插件标明须由本人批准的操作，以及删除会话、放宽权限。关闭后，助手可以代为批准。' },
+  // Claude 与 Antigravity 共用，同样放在「协作」里（runtime/background-session.mjs backgroundOn）
+  { key: 'backgroundSessions', group: 'collab', scope: 'user', type: 'bool', default: true,
+    label: '允许后台会话', desc: '助手与插件可以开启后台会话：不进入最近列表，完成后不发送通知，在侧栏「后台」分组中查看。关闭后，后台会话按普通会话处理。' },
 
   // —— 项目对话（运行档位 › 项目：协调者只派活，讨论串去做，runtime/project-mode.mjs）——
   { key: 'projectAskFirst', group: 'project', scope: 'user', type: 'bool', default: false, shell: true,
@@ -207,6 +217,7 @@ export function claudeSettingVisible(key, view = {}) {
   if (!s) return false;
   if ((s.admin || s.scope === 'host') && !view.admin) return false;
   if (s.shell && !view.shell) return false;
+  if (s.plugin && typeof view.pluginOn === 'function' && !view.pluginOn(s.plugin)) return false;
   if (Array.isArray(view.unsupported) && view.unsupported.includes(key)) return false;
   if (s.dependsOn && !(typeof view.val === 'function' && view.val(s.dependsOn))) return false;
   return true;

@@ -393,6 +393,7 @@ export function collabTouchIndex(add) {
   const P = [t('协作')];
   add(t('协作'), [PID_LIST], { kw: t('协作空间 跨 agent 派发 共用记忆 collaboration') });
   for (const k of LIMIT_KEYS) add(limitName(k), [PID_LIST], { path: [...P, t('全局上限')], k: 'glim:' + k, kw: t('全局上限') + ' ' + t('不限') });
+  add(t('敏感操作须本人批准'), [PID_LIST], { path: [...P, t('审批')], k: 'own', kw: t('审批 代答 代批 本人 助手 插件 approval') });
   // 「各 agent 擅长」：一家一行，命中时列表页那一行亮两下
   for (const id of hintIds()) add(agentName(id), [PID_LIST], { path: [...P, t('各 agent 专长')], k: 'hint:' + id, kw: t('擅长 专长 分工 适合的任务') });
   for (const r of spaceRows(hub.workspaces, null).on) {
@@ -411,6 +412,7 @@ export function collabDeskIndex() {
   const out = [
     { sec: 'collab', id: 'collab', label: t('协作空间'), keys: t('协作 跨 agent 派发 共用记忆 collaboration') },
     ...LIMIT_KEYS.map((k) => ({ sec: 'collab', id: 'collab-glim:' + k, label: t('全局上限') + ' · ' + limitName(k), keys: t('上限') + ' ' + t('不限') })),
+    { sec: 'collab', id: 'collab-own', label: t('敏感操作须本人批准'), keys: t('审批 代答 代批 本人 助手 插件 approval') },
     ...hintIds().map((id) => ({ sec: 'collab', id: 'collab-hint:' + id, label: t('各 agent 专长') + ' · ' + agentName(id), keys: t('擅长 专长 分工 适合的任务') })),
   ];
   for (const r of spaceRows(hub.workspaces, null).on) {

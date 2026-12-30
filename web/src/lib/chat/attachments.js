@@ -139,8 +139,8 @@ export function attVideoCover(a, sid) {
   if (isBlobUrl(a.vurl)) out.push({ video: a.vurl + '#t=0.1' });
   if (a.file) out.push({ img: uploadRawUrl(a.file, 'preview') });
   else if (a.rel) out.push({ img: wsFileUrl(a.rel, 'preview') });
-  else if (sid && a.lfile) out.push({ img: claudeArtifactUrl(sid, ATT_REF_PREFIX + a.lfile) + '&thumb=preview' });
-  else if (sid && a.path) out.push({ img: claudeArtifactUrl(sid, a.path) + '&thumb=preview' });
+  else if (sid && a.lfile) out.push({ img: claudeArtifactUrl(sid, ATT_REF_PREFIX + a.lfile, { media: true }) + '&thumb=preview' });
+  else if (sid && a.path) out.push({ img: claudeArtifactUrl(sid, a.path, { media: true }) + '&thumb=preview' });
   return out.length ? out : null;
 }
 

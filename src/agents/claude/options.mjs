@@ -44,7 +44,8 @@ import { cleanQueryOptions } from '../../runtime/claude-modes.mjs';
 
 // 交给 SDK query 的启动参数。engineEnv / effortOpts / pauseOnFlag / sdkSettings 在启动方案里就算好了（同时进 warmSig）。
 export function buildQueryOptions(run) {
-  const { sessionId, ctx, family, snap, pOpts, custom, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, searchMcpOn, vizOn, ownSid, turnPerm, allowSkip, wantSuggest, wantUltracode, phoneFsOn, phoneControlOn, browserOn, termOn, wsToolsOn, turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, effModel, plug, projPolicy, appendText, engineEnv, effortOpts, pauseOnFlag, sdkSettings, coordTools, clean, collabOn, sessionHints, mem } = run.plan;
+  const { sessionId, ctx, family, snap, pOpts, custom, sessionsOn, sessionAuto, projectShape, ownLink, inProject, bridgeOn, searchMcpOn, vizOn, ownSid, turnPerm, allowSkip, wantSuggest, wantUltracode, phoneFsOn, phoneControlOn, operatorSteps, browserOn, termOn, wsToolsOn, turnLink, deviceOn, chromeOn, chromeSplit, ext, prOn, effModel, plug, projPolicy, appendText, engineEnv, effortOpts, pauseOnFlag, sdkSettings, coordTools, clean, collabOn, sessionHints, mem, applied } = run.plan;
+  const operator = phoneControlOn ? { 'phone-operator': phoneOperatorAgent({ maxTurns: operatorSteps }) } : {};
   const opts = {
     // Claude Code 可执行文件：SDK 自带的不传；还没就绪（首启下载中 / 失败）抛人话错误，下面 catch 成错误卡片
     ...claudeCliOptions(),
@@ -111,20 +112,23 @@ export function buildQueryOptions(run) {
     ...(vizOn || searchMcpOn || plug.allowedTools.length ? { allowedTools: [...(vizOn ? VIZ_ALLOWED_TOOLS : []), ...(searchMcpOn ? SEARCH_ALLOWED_TOOLS : []), ...plug.allowedTools] } : {}),
     // 手机操作员子 agent：多步手机任务在它自己的上下文里跑，满屏截图不堆进主对话（与主线程共用同一个
     // phoneControl MCP 实例，所以本轮锁定的设备也共享）。只在注入了手机操控时挂。
-    ...(phoneControlOn ? { agents: { 'phone-operator': phoneOperatorAgent() } } : {}),
+    ...(phoneControlOn && !(applied && !applied.kit) ? { agents: operator } : {}),
     // append 的拼法见开头 appendText。
     // snapshot:false —— SDK 0.3.267 起 system prompt 默认「首轮录制、之后原样复用」，同一会话里后续
     // 轮次换 append 一律无视（09-22 探针：第二轮仍答第一轮的口令）。bridge 的 append 是逐轮拼的
     //（切模型后的身份、设置与开关），必须每轮现渲染。12-04 起按消息内容 / 发起端变的东西已移出 append
     //（手机工具组粘在会话上、playbook 文字提到走 UserPromptSubmit 钩子），同一会话里 append 正常不再逐条变。
-    systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append: appendText },
+    // 系统提示词预设动了官方正文的，整段换成拼好的（runtime/claude-prompt/turn.mjs）。
+    systemPrompt: applied && applied.systemPrompt !== null
+      ? { type: 'custom', prompt: applied.systemPrompt, snapshot: false }
+      : { type: 'preset', preset: 'claude_code', snapshot: false, append: appendText },
     // MCP 长调用（媒体生成/agy 委托/手机操控/共享终端）必须同步等结果——SDK 2.1.212 起
     // 默认超 2 分钟自动转后台，会破坏「模型等产物再回看质检」的语义，显式关掉（设 24h）。
     // 项目对话：协调者开关 + 补回工具的白名单（runtime/project-mode.mjs）；普通会话剥掉，别从服务进程的环境里漏进去
-    env: { ...TOOL_DEFAULT_ENV, ...CLI_COMPAT_ENV, ...stripCoordinatorEnv(chromeOn && !chromeSplit ? chromeEngineEnv(engineEnv || process.env) : (engineEnv || process.env)), CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '86400000', ...peerEngineEnv(ctx, snap), ...(pOpts ? pOpts.env : {}), ...(coordTools ? coordinatorEnv(coordTools) : {}) },
+    env: { ...TOOL_DEFAULT_ENV, ...CLI_COMPAT_ENV, ...stripCoordinatorEnv(chromeOn && !chromeSplit ? chromeEngineEnv(engineEnv || process.env) : (engineEnv || process.env)), CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '86400000', ...peerEngineEnv(ctx, snap), ...(pOpts ? pOpts.env : {}), ...(coordTools ? coordinatorEnv(coordTools) : {}), ...(applied ? applied.env : {}) },
     // 插件给的子 agent 定义（ctx.claude.options 的 agents）
     // 和内置的子 agent（手机操作员）合并，别整个盖掉；同名时内置的优先
-    ...(pOpts && Object.keys(pOpts.agents).length ? { agents: { ...pOpts.agents, ...(phoneControlOn ? { 'phone-operator': phoneOperatorAgent() } : {}) } } : {}),
+    ...(pOpts && Object.keys(pOpts.agents).length && !(applied && !applied.kit) ? { agents: { ...pOpts.agents, ...operator } } : {}),
     // Claude in Chrome 两个方向都显式给：admin 带 --chrome 点亮；其余身份带 --no-chrome——
     // ~/.claude.json 里桌面 app 存着 claudeInChromeDefaultEnabled:true，不能指望默认值替我们关门。
     // cliCompatArgs：续接别的账号建的会话时不停下（只给认得的 CLI 版本带，见 claude-cli.mjs）
@@ -200,6 +204,7 @@ export function buildQueryOptions(run) {
       const deny = [
         ...(ctx.sandbox && !ctx.shell ? (snap ? [...SHELL_DENY, 'Task', 'Agent', 'Workflow', 'EnterPlanMode', 'ExitPlanMode'] : SHELL_DENY) : []),
         ...(searchMcpOn ? ['WebSearch'] : []),
+        ...(applied ? applied.deny : []),
       ];
       return deny.length ? { disallowedTools: deny } : {};
     })()),

@@ -42,6 +42,7 @@ test.before(async () => {
       groups: { type: 'array', items: { type: 'string', options: 'plugin' } },
       model: { type: 'string', options: 'claude.models' },
       token: { type: 'string', secret: true },
+      agyAs: { type: 'user', grant: 'chat.agy', allowHost: true },
     },
     load: async () => ({
       apply(ctx) {
@@ -81,6 +82,25 @@ test('_bridge/config：读 schema 与打码配置；patch 合并、热更新不�
   const bad = await req('_bridge/config', { body: { patch: { mode: 'zzz' } } });
   assert.equal(bad.status, 400);
   assert.match((await bad.json()).error, /只能是/);
+});
+
+test('_bridge/config：Antigravity 的账号授权不能由插件自己的页面加，带 confirmGrant 也不行', async () => {
+  for (const extra of [{}, { confirmGrant: true }]) {
+    const r = await req('_bridge/config', { body: { patch: { agyAs: '@host' }, ...extra } });
+    assert.equal(r.status, 403);
+    assert.match((await r.json()).error, /插件详情/);
+  }
+  assert.ok(!kernel.configOf('pb').agyAs);
+  // 管理员在插件详情里选过之后，页面照常能改别的项
+  await kernel.setConfig('pb', { ...kernel.configOf('pb'), agyAs: '@host' }, { confirmGrant: true });
+  assert.equal((await req('_bridge/config', { body: { patch: { paused: false } } })).status, 200);
+  assert.equal(kernel.configOf('pb').agyAs, '@host');
+  // 存着但没确认过的（插件更新改了字段类型）：不显示成已选，也不挡着页面改别的项
+  await kernel.setConfig('pb', { token: 's3cret' });
+  await kernel.setConfig('pb', { token: 's3cret', agyAs: '@host' });
+  assert.equal((await (await req('_bridge/config')).json()).config.agyAs, undefined);
+  assert.equal((await req('_bridge/config', { body: { patch: { paused: false } } })).status, 200);
+  await kernel.setConfig('pb', { token: 's3cret', paused: true });
 });
 
 test('_bridge/options / actions / action / status', async () => {

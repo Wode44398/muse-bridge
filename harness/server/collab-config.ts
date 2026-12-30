@@ -39,6 +39,7 @@ export interface CollabConfig {
   spaces: CollabSpace[];
   settle: boolean; // bridge 认「只结案」（session-family.ts settleReceipts）；老 bridge 不带 = false
   limits: CollabLimits | null; // 12-13：账号的全局上限（不在协作空间里的会话用；0 = 不限）；老 bridge 不带 = null
+  userOnlyCards: boolean; // 设置「敏感操作须本人批准」；老 bridge 不带 = true
   at: number; // 收到的时刻
 }
 
@@ -110,7 +111,7 @@ function cleanMemory(v: unknown, spacePath = ""): { dir: string; rules: string; 
 /** bridge 给的配置（拉回来的或推过来的）→ 规整后存下。形状不对回 false、缓存不动。 */
 export function setCollabConfig(raw: unknown): boolean {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  const r = raw as { agents?: unknown; spaces?: unknown; settle?: unknown; limits?: unknown };
+  const r = raw as { agents?: unknown; spaces?: unknown; settle?: unknown; limits?: unknown; userOnlyCards?: unknown };
   if (!Array.isArray(r.agents) || !Array.isArray(r.spaces)) return false;
   const agents: CollabAgent[] = [];
   for (const a of r.agents.slice(0, 12)) {
@@ -126,12 +127,15 @@ export function setCollabConfig(raw: unknown): boolean {
     const memberBrief = typeof x.memberBrief === "string" && x.memberBrief.trim() ? x.memberBrief.slice(0, 3000) : "";
     spaces.push({ path: x.path, askFirst: x.askFirst === true, limits: cleanLimits(x.limits), brief: String(x.brief ?? "").slice(0, 6000), ...(memberBrief ? { memberBrief } : {}), ...(mem ? { memory: mem } : {}) });
   }
-  cfg = { agents, spaces, settle: r.settle === true, limits: cleanLimits(r.limits), at: Date.now() };
+  cfg = { agents, spaces, settle: r.settle === true, limits: cleanLimits(r.limits), userOnlyCards: r.userOnlyCards !== false, at: Date.now() };
   return true;
 }
 
 /** 此刻的配置（null = 还没从 bridge 拿到过：独立跑、或 bridge 太旧）。 */
 export const collabConfig = (): CollabConfig | null => cfg;
+
+/** 要用户点头的确认卡是不是只能用户本人答（独立跑、bridge 太旧时是）。关着 = 助手也能代答。 */
+export const userOnlyCards = (): boolean => cfg?.userOnlyCards !== false;
 
 /** bridge 那边能派活的几家（不含 dimensio）。没配置时 []（调用方自己决定退回什么）。 */
 export const bridgeAgents = (): CollabAgent[] => cfg?.agents ?? [];

@@ -13,7 +13,16 @@ let reloading = false;
 /** 已经为构建漂移发起了整页刷新、页面正在离开（调用方别再弹系统框之类会被刷新带走的东西）。 */
 export function reloadPending() { return reloading; }
 
+// 有事在途、一刷新就白做时（页内下载）先不刷新：错误照常交回调用方自己的错误态，做完再试就会刷新。
+let holds = 0;
+export function holdReload() {
+  let held = true;
+  holds += 1;
+  return () => { if (held) { held = false; holds -= 1; } };
+}
+
 export function reloadForNewBuild() {
+  if (holds > 0) return false;
   if (recentlyReloaded()) return false;
   try { sessionStorage.setItem(KEY, String(Date.now())); } catch {}
   reloading = true;

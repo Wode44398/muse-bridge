@@ -14,6 +14,7 @@ import { busPublish } from './bus.mjs';
 import { normSpeed } from './speed-tier.mjs';
 
 const CAP = 400;           // 只留最近 N 个会话的偏好
+const HELD_CAP = 3000;     // 带形态、选了提示词预设的另算：丢了，续聊就会换成普通会话的参数和提示词，所以留得久得多
 const cache = new Map();   // file -> data（bridge 单进程，读写都走这份内存，磁盘只是持久化）
 
 const fileFor = (ctx) => path.join(ctx.dataDir, 'claude-chat-prefs.json');
@@ -60,6 +61,21 @@ const styleOf = (p) => (p && typeof p.outputStyle === 'string' && p.outputStyle 
 // 会话形态：项目对话，或插件运行模式（格式同 runtime/claude-modes.mjs 的 MODE_SHAPE；这里不 import 它，免得循环依赖）
 const shapeOf = (v) => (v === 'project' || (typeof v === 'string' && /^mode:[a-z][a-z0-9-]{0,47}\/[a-z][a-z0-9-]{0,31}$/.test(v)) ? v : null);
 
+// 系统提示词预设（runtime/claude-prompt/turn.mjs）：{ id, tools, skills }，没有 = 默认。规范化在那边，这里只认形状（不 import，免得循环依赖）
+const presetOf = (v) => (v && typeof v === 'object' && typeof v.id === 'string' && v.id ? v : null);
+
+/** 两类各留各的最近 N 条（互不占名额），刚写的这条一定留着。 */
+function trim(sessions, keep) {
+  const ids = Object.keys(sessions);
+  if (ids.length <= CAP) return;
+  const held = (id) => !!(shapeOf(sessions[id]?.shape) || presetOf(sessions[id]?.promptPreset));
+  for (const [list, cap] of [[ids.filter((id) => !held(id)), CAP], [ids.filter(held), HELD_CAP]]) {
+    if (list.length <= cap) continue;
+    list.sort((a, b) => (a === keep) - (b === keep) || (sessions[a]?.at || 0) - (sessions[b]?.at || 0));
+    for (const id of list.slice(0, list.length - cap)) delete sessions[id];
+  }
+}
+
 export function recordChatPrefs(ctx, sessionId, prefs) {
   if (!ctx?.dataDir || !sessionId) return;
   const file = fileFor(ctx);
@@ -76,18 +92,14 @@ export function recordChatPrefs(ctx, sessionId, prefs) {
   //  · shape（项目模式 'project'，runtime/project-mode.mjs；插件运行模式 'mode:<插件>/<模式>'，runtime/claude-modes.mjs）：
   //    只在新会话的第一次记录时由请求带来，之后一直保住；不进 last。
   const shape = shapeOf(prev?.shape) || shapeOf(prefs?.shape);
+  //  · promptPreset（系统提示词预设）：新会话的第一次记录时带来，之后只由 setChatPrefsPreset 改；不进 last。
+  const preset = prefs && prefs.promptPreset !== undefined ? presetOf(prefs.promptPreset) : presetOf(prev?.promptPreset);
   //  · phoneTools（本会话挂过的手机工具组，notePhoneTools 写）：只增不减，原样带上；不进 last。
   const tools = phoneToolsOf(prev?.phoneTools);
-  const entry = { ...norm(prefs), ...(style ? { outputStyle: style } : {}), ...(prevMode ? { permissionMode: prevMode } : {}), ...(link ? { computer: link } : {}), ...(shape ? { shape } : {}), ...(tools ? { phoneTools: tools } : {}), at: Date.now() };
+  const entry = { ...norm(prefs), ...(style ? { outputStyle: style } : {}), ...(prevMode ? { permissionMode: prevMode } : {}), ...(link ? { computer: link } : {}), ...(shape ? { shape } : {}), ...(preset ? { promptPreset: preset } : {}), ...(tools ? { phoneTools: tools } : {}), at: Date.now() };
   data.sessions[sessionId] = entry;
   data.last = { ...lastOf(prefs), at: entry.at };
-  const ids = Object.keys(data.sessions);
-  if (ids.length > CAP) {
-    // 带形态的条目不淘汰：形态丢了，续聊就会拿普通会话的参数去跑一个协调者 / 净室 transcript
-    const drop = ids.filter((id) => !shapeOf(data.sessions[id]?.shape));
-    drop.sort((a, b) => (data.sessions[a]?.at || 0) - (data.sessions[b]?.at || 0));
-    for (const id of drop.slice(0, ids.length - CAP)) delete data.sessions[id];
-  }
+  trim(data.sessions, sessionId);
   persist(file, data);
   // 推给这个身份的所有设备：别的设备正开着这个会话（尤其一直在跑、不会重新加载的会话）时，输入栏芯片跟着换，
   // 不再停在它自己上次记的模型上——人照着旧芯片再发一条，就真把会话换回旧模型了（12-09 手机停在 Fable）。
@@ -159,6 +171,44 @@ export function setChatPrefsOutputStyle(ctx, sessionId, style) {
   if (style) next.outputStyle = style; else delete next.outputStyle;
   data.sessions[sessionId] = next;
   persist(file, data);
+}
+
+// 给已有会话换系统提示词预设（null = 默认）。下一轮起生效，同上不动 at。能不能换由调用方先判（canSwitchTo）。
+export function setChatPrefsPreset(ctx, sessionId, rec) {
+  if (!ctx?.dataDir || !sessionId) return;
+  const file = fileFor(ctx);
+  const data = load(file);
+  const next = { ...(data.sessions[sessionId] || { ...norm(null), at: 0 }) };
+  if (presetOf(rec)) next.promptPreset = rec; else delete next.promptPreset;
+  if (next.shape === 'mode:blank-mode/blank') delete next.shape;   // 旧「空白」运行模式：预设记录接替它
+  data.sessions[sessionId] = next;
+  persist(file, data);
+}
+
+// 有没有哪个会话的条目满足条件（只读）
+export function someChatPrefs(ctx, test) {
+  return !!ctx?.dataDir && Object.values(load(fileFor(ctx)).sessions).some(test);
+}
+
+// 一次性迁移：把满足条件的条目改写一遍（migrate(entry, id) 返回新条目或 null = 不动）。返回改了几条。
+/** 内存里的这份写进磁盘了没有（persist 写不成不报错）。 */
+export function chatPrefsSaved(ctx) {
+  const file = fileFor(ctx);
+  const data = load(file);
+  try { return readFileSync(file, 'utf8') === JSON.stringify(data); } catch { return !Object.keys(data.sessions).length; }
+}
+
+export function rewriteChatPrefs(ctx, migrate) {
+  if (!ctx?.dataDir) return 0;
+  const file = fileFor(ctx);
+  const data = load(file);
+  let n = 0;
+  for (const id of Object.keys(data.sessions)) {
+    const next = migrate(data.sessions[id], id);
+    if (next) { data.sessions[id] = next; n += 1; }
+  }
+  if (n) persist(file, data);
+  return n;
 }
 
 // 会话级权限模式（runtime/permissions.mjs）：会话里切模式、CLI 自己报来的模式变化（计划批准 / 模型自行进入计划）

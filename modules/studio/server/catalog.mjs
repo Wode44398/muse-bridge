@@ -81,6 +81,19 @@ export function resolveKey(key, owner, kind) {
   if (!entry || (kind && entry.kind !== kind)) return null;
   return { provider, entry, card: cardFor(provider, entry) };
 }
+// 服务里没列、但按 id 认得出内置模型卡的：凭空造一条。不是内置卡的不造——那是猜的，发过去多半 404
+function builtinHit(provider, mid, kind) {
+  const entry = { id: mid, label: mid, kind, enabled: true, source: 'builtin', defaults: {} };
+  const card = cardFor(provider, entry);
+  return paramSourceOf(card) === 'card' ? { provider, entry, card } : null;
+}
+/** 按键找回一个当初是凭空造条目的模型（排队的任务轮到时用）：现在列进服务了用服务里的，列了但关着的不给。 */
+export function resolveUnlisted(key, owner, kind) {
+  const k = parseModelKey(key);
+  const provider = k && findProvider(k.pid, owner);
+  if (!provider || !provider.enabled) return null;
+  return provider.models.some((m) => m.id === k.mid) ? resolveKey(key, owner, kind) : builtinHit(provider, k.mid, kind);
+}
 
 // 裸 id 归哪个方言、对应服务里的模型 id 是什么（GPT Image 在 OpenRouter 服务里叫 openai/…）
 function bareTarget(id) {
@@ -114,9 +127,8 @@ export function resolveBare(id, kind, owner) {
   for (const p of usable) {
     if (p.dialect !== dialect) continue;
     if (p.models.some((m) => m.id === mid)) continue;   // 列了但关着 = 管理员不想用
-    const entry = { id: mid, label: mid, kind, enabled: true, source: 'builtin', defaults: {} };
-    const card = cardFor(p, entry);
-    if (paramSourceOf(card) === 'card') return { provider: p, entry, card };
+    const hit = builtinHit(p, mid, kind);
+    if (hit) return hit;
   }
   return null;
 }

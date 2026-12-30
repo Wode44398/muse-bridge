@@ -56,6 +56,8 @@ export const resumeGroup = (group) => api.post('/api/collab/group/resume', { gro
 export const setGroupMember = (group, session, on) => api.post('/api/collab/group/member', { group, session, on: !!on });
 /** 接任：{ group, to: '<agent>:<sid>' } → { ok, group, moved, notified }。 */
 export const handoverGroup = (body) => api.post('/api/collab/group/handover', body);
+/** 把一个会话移出会话树：id = 子会话 id（不用带是哪一家）→ { ok }。只摘掉它挂在谁下面，会话本身与它名下的不动；不在树里回 404。 */
+export const removeFromTree = (id) => api.post('/api/collab/family/remove', { id });
 /** 写看板：{ group, goal?, plan?, decide?, suggest?, resolveSuggestion?, ifRev? }。 */
 export const setBoard = (body) => api.post('/api/collab/board', body);
 /** 改擅长表：hints = { <agent>: string | null }（≤120 字，null 回默认）→ { ok, changed, agents }。 */

@@ -12,6 +12,7 @@ const probes = new Map();         // accountId -> 只为读额度起的那个进
 const infoReadAt = new Map();    // accountId -> 那个进程的 readyAt（每个进程实例补一次账号信息）
 const accountListeners = new Set();
 const wired = new WeakSet();
+const leaving = new Set();       // 正在删的号：注册表里要等停完才拿掉，这期间不能再给它起进程
 
 /** 订阅所有号的 account/* 推送：fn(accountId, method, params)。 */
 export function onAccountEvent(fn) { accountListeners.add(fn); return () => accountListeners.delete(fn); }
@@ -35,10 +36,10 @@ let factory = defaultFactory;
 /** 测试用：换掉「按账号取进程」的工厂（传 null 恢复）。 */
 export function _setHostFactoryForTest(fn) { factory = fn || defaultFactory; }
 
-/** 取号的进程（不启动）。号不在注册表里返回 null。 */
+/** 取号的进程（不启动）。号不在注册表里、正在删的返回 null。 */
 export function hostOf(id) {
   const account = getAccount(id || LOCAL_ID);
-  if (!account) return null;
+  if (!account || leaving.has(account.id)) return null;
   const server = factory(account);
   wire(account.id, server);
   return server;
@@ -106,14 +107,17 @@ export function busy(server) {
   return !!server && (server.turns.size > 0 || server.holds?.size > 0 || server.serverRequests.size > 0 || !!server.starting);
 }
 
-/** 停掉并移出某个号的进程（删号、换 home 用）。有活在跑就不动，返回 false。 */
-export async function dropHost(id, { force = false } = {}) {
+/** 停掉并移出某个号的进程（停用、冻结、删号用）。有活在跑就不动，返回 false。forGood：号要删了，停成以后不再给它起进程。 */
+export async function dropHost(id, { force = false, forGood = false } = {}) {
   const server = factory === defaultFactory ? listAppServers().find((s) => s.id === id) : hostOf(id);
-  if (!server) return true;
-  if (!force && busy(server)) return false;
-  infoReadAt.delete(id);
-  if (factory !== defaultFactory) return server.stop({ graceful: !force });
-  return removeAppServer(id, { graceful: !force });
+  if (server && !force && busy(server)) return false;
+  if (forGood) leaving.add(id);
+  let ok = false;
+  try {
+    infoReadAt.delete(id);
+    ok = !server || await (factory !== defaultFactory ? server.stop({ graceful: !force }) : removeAppServer(id, { graceful: !force }));
+  } finally { if (!ok) leaving.delete(id); }
+  return ok;
 }
 
 const SEAT_IDLE_MIN = 10;
@@ -144,4 +148,4 @@ export async function reapIdle(now = Date.now()) {
   return stopped;
 }
 
-export function _resetHostsForTest() { lastUsed.clear(); probes.clear(); infoReadAt.clear(); stopReaper(); }
+export function _resetHostsForTest() { leaving.clear(); lastUsed.clear(); probes.clear(); infoReadAt.clear(); stopReaper(); }

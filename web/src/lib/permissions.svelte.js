@@ -50,6 +50,7 @@ export const perm = $state({
   draft: { choice: null, shape: null },
   shapes: {},       // sid -> 'project' | 'mode:…'：首条消息带着形态开出来的会话（视图跟上之前先认它）
   runModes: [],     // 这个身份能选的运行模式 [{ shape, label, description, icon, plugin }]（GET 视图带来，插件开关后下次取视图就变）
+  promptPresets: false,   // 这个身份能不能用系统提示词预设（GET 视图带来，只有主机账号有）：没有就不出选择、也不请求预设接口
   cards: {},        // sid -> [卡]
   menu: 0,          // Ctrl+Shift+M 打开模式菜单的信号（自增，芯片订阅）
 });
@@ -128,6 +129,7 @@ export async function loadModeView(sid = session.id, projectId = session.project
     const v = await api.get('/api/claude/permission-mode' + (q ? '?' + q : ''));
     if (v && v.mode) perm.views[viewKey(sid, projectId)] = v;
     if (v && Array.isArray(v.runModes)) perm.runModes = v.runModes;
+    if (v && v.mode) perm.promptPresets = !!v.promptPresets;
     return v;
   } catch { return null; }
 }
@@ -412,6 +414,8 @@ export function permReason(card) {
   const raw0 = String((card && card.reason) || '').trim();
   const raw = Object.prototype.hasOwnProperty.call(CLI_REASON, raw0) ? CLI_REASON[raw0] : raw0;
   const shell = card && (card.tool === 'Bash' || card.tool === 'PowerShell');
+  // 插件要求本人批准的卡：卡上写是哪个插件、为什么，CLI 那句「钩子要求」不再重复
+  if (card && card.userOnly && card.by) return { lead: t('插件「{name}」要求确认', { name: card.by }), detail: String(card.note || '').trim() || raw };
   let lead = '';
   switch (card && card.reasonType) {
     case 'rule': lead = shell ? t('你的 Claude Code 设置中包含针对 shell 命令的规则。') : t('你的 Claude Code 设置中包含针对此工具的规则。'); break;

@@ -35,7 +35,12 @@ const hits = (T) => T.ev(`[...document.querySelectorAll('${RES} .lk-it .lk-lt')]
 const lit = (T) => T.ev(`document.querySelector('.ss .side [aria-current="page"] .lk-nl')?.textContent.trim() ?? ''`);
 const row = (id) => `.ss .pg.top [data-row="${id}"]`;
 const sampler = async (T, address = 'dev/rows') => { await fresh(T, 'device/general'); await T.ev('__settingsQa.sampler()'); await T.open(address); };
-const SHELL = /settings\/(SettingsShell|bundle|shell\/)/;
+/** 旧外壳的源码：选了它的人才下载 */
+const OLD_SRC = /\/(components\/Settings\.svelte|components\/admin\/ServerAdmin|desktop\/settings\/SettingsDesktop)/;
+const OLD_URLS = ['*settings/oldShell.js*'];
+const useOld = (T) => T.ev(`localStorage.setItem('bridge-settings-shell', 'old')`);
+const chosen = (T) => T.ev(`localStorage.getItem('bridge-settings-shell')`);
+const goBack = (T) => T.tap(`${row('general.oldShell')} .lk-tb`);   // 「关于」页底的「旧版设置 › 返回」
 const CLAUDE = 'POST /api/claude/settings';
 const res = (T, id) => T.text(`${row(id)} .lk-ms.show`);
 const on = (T, id) => T.ev(`document.querySelector(${JSON.stringify(row(id) + ' [role="switch"]')})?.getAttribute('aria-checked')`);
@@ -66,27 +71,45 @@ const tidy = (T) => T.ev(`!document.querySelector('.ss .pg.fly') && ![...documen
 
 export const CASES = [
   /* —— 手机 —— */
-  { id: 'default-old', on: 'phone', title: '没切过的人看不到变化；管理员自己切过去、切回来',
+  { id: 'default-new', on: 'phone', title: '没选过的人看到新版，旧版不下载；切回旧版记得住，再切过来',
     async run(T, ok) {
-      await T.load('');
-      await T.ev('__settingsQa.open(null)');
-      await T.until(`document.querySelector('.settings.ios')`, '旧外壳');
-      ok('缺省打开旧外壳', await host(T) === 'old');
-      ok('没有下载新外壳', !T.files.some((f) => SHELL.test(f)));
+      await T.load(''); await sleep(2500);   // 空闲时该取的都取过了
+      await T.open(null);
+      ok('缺省打开新外壳，同一层设置', await host(T) === 'new' && same(await layers(T), ['settings']), await T.trace());
+      ok('没有下载旧外壳', !T.files.some((f) => OLD_SRC.test(f)), T.files.filter((f) => OLD_SRC.test(f)));
+      await T.open('tail/about'); await goBack(T);
+      await T.until(`document.querySelector('.settings.ios')`, '旧外壳', 20_000);
+      ok('「返回旧版设置」换成旧外壳，记下来，只有一层设置', await host(T) === 'old' && await chosen(T) === 'old' && !(await T.count('.ss')) && (await T.trace()).filter(SETTINGS).length === 1, await T.trace());
+      await T.load(''); await T.ev('__settingsQa.open(null)'); await T.until(`document.querySelector('.settings.ios')`, '旧外壳', 20_000);
+      ok('选过旧版的人，重新打开应用仍是旧版', await host(T) === 'old' && !(await T.count('.ss')));
       await T.ev(`__settingsQa.open('about')`); await sleep(400);
-      ok('「关于」页底有「使用新版设置」', await T.has('.settings.ios .r', '使用新版设置'));
+      ok('旧「关于」页底有「使用新版设置」', await T.has('.settings.ios .r', '使用新版设置'));
       await T.tap('.settings.ios .r', '使用新版设置'); await T.still();
-      ok('点了换成新外壳，存了下来，返回栈里只有一层设置', await host(T) === 'new' && await T.ev(`localStorage.getItem('bridge-settings-shell')`) === 'new' && same(await layers(T), ['settings']), await T.trace());
-      ok('旧外壳已经卸掉', !(await T.count('.settings.ios')));
-      await T.open('tail/about');
-      await T.tap(`${row('general.oldShell')} .lk-tb`);
-      await T.until(`document.querySelector('.settings.ios')`, '旧外壳回来');
-      ok('「返回旧版设置」换回旧外壳，只有一层设置', await host(T) === 'old' && !(await T.count('.ss')) && (await T.trace()).filter(SETTINGS).length === 1, await T.trace());
-      for (let i = 0; i < 6; i++) { await T.ev(`import('/src/settings/flag.svelte.js')`).catch(() => {}); await T.ev(`__settingsQa.choose('${i % 2 ? 'old' : 'new'}')`); await sleep(i * 25); }
+      ok('点了换成新外壳，返回栈里只有一层设置', await host(T) === 'new' && await chosen(T) === 'new' && !(await T.count('.settings.ios')) && same(await layers(T), ['settings']), await T.trace());
+      for (let i = 0; i < 6; i++) { await T.ev(`__settingsQa.choose('${i % 2 ? 'old' : 'new'}')`); await sleep(i * 25); }
       await sleep(700);
       ok('来回快切六下：最后停在旧版，一套外壳、一层设置', await host(T) === 'old' && await T.count('.settings.ios') === 1 && !(await T.count('.ss')) && (await T.trace()).filter(SETTINGS).length === 1, await T.trace());
       await sleep(700); await T.back();
       await closed(T, ok, '返回');
+    } },
+  { id: 'agent-open', on: 'phone', title: 'agent 带人打开设置：回执说得出停在哪；服务器管理的老入口落到「服务器」各页',
+    async run(T, ok) {
+      await T.load('');
+      const go = async (name) => { await T.ev(`__settingsQa.open(${JSON.stringify(name)})`); return T.ev('__settingsQa.landed()'); };
+      const at = async (name, want) => { const g = await go(name); ok(`${name} → ${want}`, g?.at === want && !!g.title, g); };
+      await at('device/notify', 'device/notify'); await at('devices', 'me/devices'); await at('me/account#usage', 'me/account#usage'); await at('root', 'root');
+      await at('server/network', 'server/network'); await at('server/data', 'server/overview');
+      ok('认不得的名字说得出来', !(await T.ev(`__settingsQa.knows('no-such')`)) && await T.ev(`__settingsQa.knows('agent-api') && __settingsQa.knows('server/health')`));
+      for (const [args, want] of [[[], 'server/overview'], [['control', 'lines'], 'server/network'], [['users'], 'server/members'], [['sessions'], 'server/activity#sessions'], [['accounts'], 'agents/claude/accounts']]) {
+        await T.ev(`__settingsQa.admin(...${JSON.stringify(args)})`); const g = await T.ev('__settingsQa.landed()');
+        ok(`服务器管理 ${args.join(' › ') || '（从头进）'} → ${want}`, g?.at === want && !(await ui(T, 'serverAdminOpen')) && await host(T) === 'new', g);
+      }
+      await T.ev(`__settingsQa.ui.settingsOpen = false`); await sleep(200); await T.ev(`__settingsQa.admin('devices')`); await T.still();
+      ok('设置关着时也一样：打开设置，停在那一页', await T.title() === '全部成员设备' && !(await T.count('.sa-root')), await T.title());
+      await useOld(T); await T.load('');
+      for (const [name, want] of [['device/notify', 'device/notify'], ['devices', 'me/devices'], ['agents/claude/prompt', 'root'], ['no-such', 'root']]) { const g = await go(name); ok(`用着旧版：${name} → ${want}`, g?.at === want && await host(T) === 'old', g); }
+      await T.ev(`__settingsQa.admin('users')`); await T.until(`document.querySelector('.sa-root')`, '服务器管理', 8000);
+      ok('用着旧版：照旧叠上服务器管理', await T.ev('__settingsQa.sa.page') === 'users' && await host(T) === 'old');
     } },
   { id: 'push-back', on: 'phone', title: '推入、返回、关闭；转场中不接新的推入；主页停帧',
     async run(T, ok) {
@@ -338,7 +361,7 @@ export const CASES = [
       ok('系统返回只收询问框，当作继续编辑', !(await T.has('.ss .lk-pop', '保存更改？')) && await ui(T, 'settingsOpen') && await T.has('.ss .pg.top .lk-sbar', '1 项未保存的更改'));
       await T.back(); await T.still();
       ok('在设置里换页不问，草稿留着', await T.title() === '样例' && !(await T.count('.ss .lk-pop')));
-      await T.back(); await T.still(); await edge(T, 280); await sleep(600);
+      await T.back(); await T.still(); await edge(T, 280, { y: 130 }); await sleep(600);   // 避开分页扇：它自己认横着划
       ok('有未保存的更改，根页上的左缘手势不接管', await ui(T, 'settingsOpen') && !(await T.count('.ss .lk-pop')));
       await T.back();
       await sleep(300);
@@ -361,17 +384,14 @@ export const CASES = [
     } },
   { id: 'results', on: 'phone', title: '写操作的五种结果，假回包各造一次（真的写入口、真的请求封装）', run: fiveResults },
   { id: 'confirm', on: 'phone', title: '要确认的项：先问；系统返回、取消都不改；答应了才发', run: confirmFirst },
-  { id: 'offline', on: 'phone', title: '选了新版后断线：设置打得开，本机的照改，存在服务器上的停住；连上就恢复',
+  { id: 'offline', on: 'phone', title: '断线：没打开过设置也打得开，换服务器的那一页在；本机的照改，存在服务器上的停住；连上就恢复',
     async run(T, ok) {
-      await T.ev(`localStorage.setItem('bridge-settings-shell', 'new')`);
-      await T.load('');
-      for (let i = 0; i < 100 && !T.files.some((f) => SHELL.test(f)); i++) await sleep(100);
-      ok('空闲时先取上新外壳', T.files.some((f) => SHELL.test(f)));
-      await sleep(2500);
+      await T.load(''); await sleep(1500);
       await T.offline(true);
       await T.ev(`fetch('/healthz').catch(() => {})`);
       await T.open('device/general');
       ok('断线时打得开', await T.title() === '通用' && await host(T) === 'new');
+      await T.open('device/server'); ok('「服务器连接」画得出来', await T.title() === '服务器连接' && await T.count(row('connection.route')) === 1); await T.shot('offline-server'); await T.open('device/general');
       await T.tap(`${row('general.fullRes')} [role="switch"]`); await sleep(300);
       ok('本机的项照改', await T.ev(`JSON.parse(localStorage.getItem('bridge-prefs')).fullResMedia`) === true);
       await T.back(); await T.still(); await T.shot('offline');
@@ -395,28 +415,28 @@ export const CASES = [
       await T.ev('__settingsQa.ui.offline = false'); await sleep(200);
       ok('连上后又能改', await T.ev(`document.querySelector(${JSON.stringify(sw)}).disabled`) === false);
     } },
-  { id: 'bundle-fail', on: 'phone', title: '新外壳下载不下来：这一次退回旧版并提示；等待时按返回算不开了',
+  { id: 'bundle-fail', on: 'phone', title: '选了旧版、旧外壳下载不下来：这一次用新版并提示；等待时按返回算不开了',
     async run(T, ok) {
-      await T.ev(`localStorage.setItem('bridge-settings-shell', 'new')`);
-      await T.pg.send('Network.setBlockedURLs', { urls: ['*settings/SettingsShell.svelte*'] });
+      await useOld(T);
+      await T.pg.send('Network.setBlockedURLs', { urls: OLD_URLS });
       try {
         await T.load(''); await noReload(T);
-        await T.ev('__settingsQa.open(null)');
-        await T.until(`document.querySelector('.settings.ios')`, '退回旧外壳', 15_000);
-        ok('退回旧外壳并提示', await host(T) === 'old' && await T.has('body *', '无法加载新版设置'));
-        ok('开关没有被改掉', await T.ev(`localStorage.getItem('bridge-settings-shell')`) === 'new');
+        await T.ev('__settingsQa.open(null)'); await T.still();
+        ok('用新外壳并提示', await host(T) === 'new' && await T.has('body *', '无法加载旧版设置，已打开新版'));
+        ok('开关没有被改掉', await chosen(T) === 'old');
         await T.shot('bundle-fail');
         await sleep(700); await T.back(); await closed(T, ok, '返回');
       } finally { await T.pg.send('Network.setBlockedURLs', { urls: [] }); }
-      await T.ev(`localStorage.removeItem('bridge-settings-shell')`); await T.load('');
-      await T.pg.send('Network.emulateNetworkConditions', { offline: false, latency: 900, downloadThroughput: -1, uploadThroughput: -1 });
-      await T.ev(`__settingsQa.choose('new'); __settingsQa.open(null)`); await sleep(200);
+      await T.pg.send('Network.setBlockedURLs', { urls: OLD_URLS }); await T.load(''); await sleep(1500);   // 空闲时那一次先让它取空
+      await T.pg.send('Network.setBlockedURLs', { urls: [] });
+      await latency(T, 900);
+      await T.ev(`void __settingsQa.open(null)`); await sleep(200);
       ok('还在下载时没有画面，返回层已经登记', await host(T) === '' && same(await layers(T), ['settings']), await T.trace());
-      await T.back(); await T.offline(false); await sleep(2500);
-      ok('这时按返回：不开了，下载完也不会冒出来', !(await ui(T, 'settingsOpen')) && await host(T) === '' && !(await layers(T)).length);
+      await T.back(); await latency(T, 0); await sleep(2500);
+      ok('等的时候按返回：不开了，下载完也不冒出来', !(await ui(T, 'settingsOpen')) && await host(T) === '' && !(await layers(T)).length, await T.trace());
     } },
-  { id: 'bundle-slow', on: 'phone', title: '新外壳下得慢：切换时旧的留在原处；要开时有提示，去了别的分页、按 Esc 就不开了', run: bundleSlow },
-  { id: 'bundle-away', on: 'phone', title: '下载新外壳时人去了别的页、开着弹层、正在写字：下载完不换，写了一半的字还在，提示可用', run: bundleAway },
+  { id: 'bundle-slow', on: 'phone', title: '旧外壳下得慢：切换时新的留在原处；要开时有提示，去了别的分页、按 Esc 就不开了', run: bundleSlow },
+  { id: 'bundle-away', on: 'phone', title: '下载旧外壳时人去了别的页、正在写字：下载完不换，写了一半的字还在，提示可用', run: bundleAway },
   { id: 'unread', on: 'phone', title: '没读到的不画成「关闭」：骨架、读取失败加重试；扩展的适配层第一次进页就轮询，取不到能重试', run: unreadRows },
   { id: 'whole', on: 'phone', title: '整份名单一起提交：只有那一项变空心，没写成只画在它上面，重试改的还是它', run: wholeList },
   { id: 'form-save', on: 'phone', title: '整表保存：保存时才问确认；保存期间接着填的不丢', run: formSave },
@@ -664,19 +684,14 @@ export const CASES = [
   { id: 'client-old', on: 'client', title: '用旧外壳时的新地址（桌面）', run: oldAddresses },
   { id: 'client-switch', on: 'client', title: '旧桌面设置里的入口：切过去、切回来',
     async run(T, ok) {
-      await T.load(''); await T.ev(`__settingsQa.open('connect')`);
-      await oldStill(T, '.sd');
-      await latency(T, 700); await T.tap('.sd button', '使用新版设置'); await T.until('__settingsQa.host.fetching', '开始下载');
-      await T.ev(`__settingsQa.open('general')`); await sleep(300); await latency(T, 0); await T.until('!__settingsQa.host.fetching', '下载完', 30_000); await sleep(300);
-      ok('下载时去了别的页：不换，提示可用', await host(T) === 'old' && (await oldAt(T)).desk === '通用' && await T.has('body *', '新版设置已可用'), await oldAt(T));
-      await T.load(''); await T.ev(`__settingsQa.open('connect')`); await oldStill(T, '.sd');
+      await useOld(T); await T.load(''); await T.ev(`__settingsQa.open('connect')`); await oldStill(T, '.sd'); await sleep(1200);   // 各组数据陆续到，页底的入口会往下挪
       await T.tap('.sd button', '使用新版设置'); await T.still();
       ok('换成新外壳，只有一层设置', await host(T) === 'new' && !(await T.count('.sd')) && same(await layers(T), ['settings']), await T.trace());
       await T.open('device/general');
       await T.ev('__settingsQa.ui.offline = true'); await sleep(200);
       ok('服务器断线：归客户端管的「登录 Windows 时打开」照样能改', await T.ev(`document.querySelector('${row('general.autostart')} [role="switch"]').disabled`) === false);
       await T.ev('__settingsQa.ui.offline = false');
-      await T.open('tail/about'); await T.tap(`${row('general.oldShell')} .lk-tb`);
+      await T.open('tail/about'); await goBack(T);
       await T.until(`document.querySelector('.sd')`, '旧桌面设置回来');
       ok('换回来，只有一层设置', !(await T.count('.ss')) && (await T.trace()).filter(SETTINGS).length === 1, await T.trace());
       await sleep(300); await T.back(); await closed(T, ok, '返回');
@@ -725,7 +740,7 @@ export const CASES = [
       await T.open('account'); ok('旧名字 account 落到登录', await T.title() === '登录' && await host(T) === 'new', await T.title());
     } },
   { id: 'guest-old', on: 'phone', as: 'guest', title: '未登录的人看旧版：没有「使用新版设置」',
-    async run(T, ok) { await T.load(''); await T.ev(`__settingsQa.open('about')`); await T.until(`document.querySelector('.settings.ios')`, '旧外壳'); await sleep(800); ok('没有入口', !(await T.has('.settings.ios .r', '使用新版设置'))); } },
+    async run(T, ok) { await useOld(T); await T.load(''); await T.ev(`__settingsQa.open('about')`); await T.until(`document.querySelector('.settings.ios')`, '旧外壳'); await sleep(800); ok('没有入口', !(await T.has('.settings.ios .r', '使用新版设置'))); } },
   { id: 'member', on: 'phone', as: 'member', title: '成员：看不到服务器一组，管理员的地址退回看得见的地方',
     async run(T, ok) {
       await fresh(T);
@@ -736,9 +751,12 @@ export const CASES = [
       T.ev(`document.title`);
       ok('没有去问管理接口', !T.wire.log.some((q) => /^\/api\/admin\//.test(q.path)), [...new Set(T.wire.log.filter((q) => /^\/api\/admin\//.test(q.path)).map((q) => q.path))]);
       await T.ev(`localStorage.setItem('bridge-settings-shell', 'old')`); await T.load(''); await T.ev(`__settingsQa.open('about')`); await T.until(`document.querySelector('.settings.ios')`, '旧外壳'); await sleep(800);
-      ok('成员在旧版里没有「使用新版设置」', !(await T.has('.settings.ios .r', '使用新版设置')));
+      ok('成员在旧版里也换得回来', await T.has('.settings.ios .r', '使用新版设置'));
       await T.ev(`__settingsQa.ui.settingsOpen = false`); await sleep(200);
       await T.ev(`__settingsQa.open('server/health')`); await sleep(500);
+      ok('回执不说到了那一页', (await T.ev('__settingsQa.landed()'))?.at === 'root');
+      for (const x of ['server/policy', 'server/files', 'policy']) { await T.ev(`__settingsQa.ui.settingsOpen = false`); await sleep(200); await T.ev(`__settingsQa.open('${x}')`); const g = await T.ev('__settingsQa.landed()'); ok(`旧版里 ${x}：看不到的不算到位`, g?.at === 'root', g); }
+      await T.ev(`__settingsQa.ui.settingsOpen = false`); await sleep(200); await T.ev(`__settingsQa.open('server/health')`); await sleep(500);
       ok('旧版里直达管理员的地址：开首页，不叠服务器管理', await ui(T, 'settingsOpen') && !(await ui(T, 'serverAdminOpen')), await oldAt(T));
     } },
   { id: 'trusted', on: 'phone', as: 'trusted', title: '完全信任：比成员多几页，仍没有服务器',
@@ -830,7 +848,7 @@ async function legacyPages(T, ok) {
 }
 
 async function oldAddresses(T, ok) {
-  await T.load('');
+  await useOld(T); await T.load('');
   const pages = await T.plan('pages'), bad = [], none = [];
   // 旧桌面设置里「额度与注册」只在多用户时才有；新版单用户也有总并发上限和时区
   const solo = T.id === 'client' && !(await T.ev('!!__settingsQa.me.features?.multiUser'));
@@ -1014,11 +1032,11 @@ async function leaveAway(T, ok) {
   ok('从里面返回也不问，草稿还在', !(await box(T)) && await T.title() === '草稿跟着组件走' && await T.ev(`document.querySelector('.ss .pg.top textarea').value`) === '改过');
   await T.tap('.ss .pg.top .tabs [role="tab"]', '别的'); await sleep(300);
   ok('换到别的标签会卸掉它：先问', await box(T)); await T.tap('.ss .lk-pop .lk-btn', '继续编辑'); await sleep(200);
-  for (const [how, go] of [['直达还没搬的页（旧名字）', `__settingsQa.open('claude')`], ...(LEGACY ? [['直达还没搬的页（新地址）', `__settingsQa.open('${LEGACY}')`]] : []), ['直达首页', `__settingsQa.open('root')`], ['直达认不得的名字', `__settingsQa.open('no-such')`], ['直达已搬的页', `__settingsQa.open('device/notify')`], ['「返回旧版设置」', `__settingsQa.choose('old')`]]) {
-    T.ev(`void ${go}`); await sleep(400);
+  for (const [how, go] of [['直达还没搬的页（旧名字）', `__settingsQa.open('claude')`], ...(LEGACY ? [['直达还没搬的页（新地址）', `__settingsQa.open('${LEGACY}')`]] : []), ['直达首页', `__settingsQa.open('root')`], ['直达认不得的名字', `__settingsQa.open('no-such')`], ['直达已搬的页', `__settingsQa.open('device/notify')`], ['「返回旧版设置」', `(document.activeElement?.blur(), __settingsQa.choose('old'))`]]) {
+    T.ev(`void ${go}`); await T.until(`document.querySelector('.ss .lk-pop')`, '询问框', 8000).catch(() => {}); await sleep(300);   // 旧外壳要先取到手才问
     const asked = await box(T);
     ok(`${how}：先问，还停在原处`, asked && await host(T) === 'new' && await T.title() === '草稿跟着组件走', await T.title());
-    if (asked) { await T.tap('.ss .lk-pop .lk-btn', '继续编辑'); await sleep(250); }
+    if (asked) { await T.tap('.ss .lk-pop .lk-btn', '继续编辑'); await sleep(700); }   // 等焦点回到文本框：还在路上时失焦不算数
     ok(`${how}：继续编辑就不走，草稿还在`, await host(T) === 'new' && await T.ev(`document.querySelector('.ss .pg.top textarea')?.value`) === '改过' && await T.ev(`localStorage.getItem('bridge-settings-shell')`) === 'new');
   }
   if (!LEGACY) return;
@@ -1103,52 +1121,46 @@ async function offlineTyping(T, ok) {
 
 const latency = (T, ms) => T.pg.send('Network.emulateNetworkConditions', { offline: false, latency: ms, downloadThroughput: -1, uploadThroughput: -1 });
 async function bundleAway(T, ok) {
-  const chosen = () => T.ev(`localStorage.getItem('bridge-settings-shell')`), done = () => T.until('!__settingsQa.host.fetching', '下载完', 30_000);
-  const start = async () => {
-    await T.ev(`localStorage.removeItem('bridge-settings-shell')`); await T.load(''); await T.ev(`window.__here = 1; __settingsQa.open('about')`); await T.until(`document.querySelector('.settings.ios')`, '旧外壳'); await sleep(900);
-  };
-  const go = async () => { await latency(T, 700); await T.tap('.settings.ios .r', '使用新版设置'); await T.until('__settingsQa.host.fetching', '开始下载'); };
+  const done = () => T.until('!__settingsQa.host.fetching', '下载完', 30_000);
+  const start = async () => { await T.ev(`localStorage.removeItem('bridge-settings-shell')`); await T.load(''); await T.ev('window.__here = 1'); await T.open('tail/about'); };
+  const go = async () => { await latency(T, 700); await goBack(T); await T.until('__settingsQa.host.fetching', '开始下载'); };
   try {
     await start(); await go();
-    await T.ev(`__settingsQa.open('general')`); await sleep(500); await latency(T, 0); await done(); await sleep(400);
-    ok('去了别的页：不换，提示可用，不记下选择', await host(T) === 'old' && /通用/.test((await oldAt(T)).phone) && await T.has('body *', '新版设置已可用') && await chosen() === null, [await host(T), await oldAt(T), await chosen()]);
+    await T.open('device/general', false); await sleep(500); await latency(T, 0); await done(); await sleep(400);
+    ok('去了别的页：不换，提示可用，不记下选择', await host(T) === 'new' && await T.title() === '通用' && await T.has('body *', '旧版设置已可用') && await chosen(T) === null, [await host(T), await T.title(), await chosen(T)]);
     await T.shot('away');
-    await T.ev(`__settingsQa.open('about')`); await sleep(900); await T.tap('.settings.ios .r', '使用新版设置'); await T.still();
-    ok('回来再点一下就换', await host(T) === 'new' && await chosen() === 'new');
+    await T.open('tail/about'); await goBack(T); await T.until(`document.querySelector('.settings.ios')`, '旧外壳', 4000);
+    ok('回来再点一下就换', await host(T) === 'old' && await chosen(T) === 'old');
 
     await start(); await go();
-    await T.ev(`__settingsQa.open('feedback')`); await sleep(700);
-    const area = '.settings.ios [role="dialog"] textarea';
-    await T.tap(area); await T.type('写了一半的反馈'); await T.ev('document.activeElement.blur()'); await latency(T, 0); await done(); await sleep(400);
-    ok('开着弹层、写了一半：不换，字还在', await host(T) === 'old' && await T.ev(`document.querySelector('${area}')?.value`) === '写了一半的反馈', await host(T));
-    await T.shot('away-feedback');
+    await T.open('tail/feedback', false); await sleep(700);
+    const area = '.ss .pg.top textarea';
+    await T.tap(area); await T.type('写了一半的反馈'); await latency(T, 0); await done(); await sleep(400);
+    ok('写着字：不换，字还在', await host(T) === 'new' && await T.ev(`document.querySelector('${area}')?.value`) === '写了一半的反馈', await host(T));
 
     // 走开以后才取失败：不能为它整页刷新，刷新会带走写了一半的字
-    await start(); await T.pg.send('Network.setBlockedURLs', { urls: ['*settings/shell/PageLive.svelte*'] }); await go();
-    await T.ev(`__settingsQa.open('general')`); await sleep(300); await latency(T, 0); await done(); await sleep(1500);
-    ok('走开以后才取失败：不刷新，留在原处', await T.ev('window.__here') === 1 && await host(T) === 'old' && /通用/.test((await oldAt(T)).phone), await T.ev('window.__here'));
+    await start(); await T.pg.send('Network.setBlockedURLs', { urls: ['*components/settings/ios/RootPages.svelte*'] }); await go();
+    await T.open('device/general', false); await sleep(300); await latency(T, 0); await done(); await sleep(1500);
+    ok('走开以后才取失败：不刷新，留在原处', await T.ev('window.__here') === 1 && await host(T) === 'new' && await T.title() === '通用', await T.ev('window.__here'));
   } finally { await T.pg.send('Network.setBlockedURLs', { urls: [] }); await latency(T, 0); }
 }
 
 async function bundleSlow(T, ok) {
-  await T.ev(`localStorage.removeItem('bridge-settings-shell')`); await T.load(''); await noReload(T);
-  await T.ev(`__settingsQa.open('about')`); await T.until(`document.querySelector('.settings.ios')`, '旧外壳'); await sleep(900);
-  const block = (on) => T.pg.send('Network.setBlockedURLs', { urls: on ? ['*settings/SettingsShell.svelte*'] : [] });
-  const slow = (ms) => T.pg.send('Network.emulateNetworkConditions', { offline: false, latency: ms, downloadThroughput: -1, uploadThroughput: -1 });
+  await T.load(''); await noReload(T); await T.open('tail/about');
+  const block = (on) => T.pg.send('Network.setBlockedURLs', { urls: on ? OLD_URLS : [] });
   try {
     await block(true);
-    await T.tap('.settings.ios .r', '使用新版设置'); await sleep(1500);
-    ok('取不到：旧设置留在原处，说明原因，开关没改', await host(T) === 'old' && await T.count('.settings.ios') === 1 && await T.has('body *', '无法加载新版设置，请稍后重试') && await T.ev(`localStorage.getItem('bridge-settings-shell')`) === null);
-    await block(false); await slow(700);
-    await T.tap('.settings.ios .r', '使用新版设置'); await sleep(300);
-    ok('正在取：旧设置还在，那一行写着正在加载', await host(T) === 'old' && await T.has('.settings.ios .r', '正在加载'));
-    await T.shot('fetching'); await slow(0);
-    await T.until(`__settingsQa.host.show === 'new'`, '换过去', 30_000); ok('取到了才换', true);
-  } finally { await block(false); await slow(0); }
-  // 开关已经是新版、还没下好
-  await T.ev(`localStorage.setItem('bridge-settings-shell', 'new')`); await slow(0);
-  await block(true); await T.load('');
-  await block(false); await slow(900);
+    await goBack(T); await sleep(1500);
+    ok('取不到：新设置留在原处，说明原因，开关没改', await host(T) === 'new' && await T.title() === '关于' && await T.has('body *', '无法加载旧版设置，请稍后重试') && await chosen(T) === null);
+    await block(false); await latency(T, 700);
+    await goBack(T); await sleep(300);
+    ok('正在取：新设置还在', await host(T) === 'new' && await T.ev('__settingsQa.host.fetching'));
+    await T.shot('fetching'); await latency(T, 0);
+    await T.until(`__settingsQa.host.show === 'old'`, '换过去', 30_000); ok('取到了才换', await chosen(T) === 'old');
+  } finally { await block(false); await latency(T, 0); }
+  // 开关已经是旧版、还没下好
+  await block(true); await T.load(''); await sleep(1500);
+  await block(false); await latency(T, 900);
   await T.ev(`void __settingsQa.open('device/notify')`); await sleep(700);
   ok('等着的时候有提示，不挡住底下', await host(T) === '' && await T.has('[role="status"]', '正在加载设置'));
   await T.shot('waiting');
@@ -1158,9 +1170,10 @@ async function bundleSlow(T, ok) {
   const was = await ui(T, 'screen');
   await T.ev(`__settingsQa.ui.screen = ${JSON.stringify(was === 'home' ? 'claude' : 'home')}`); await sleep(200);
   ok('去了别的分页：不开了，要去的那一页也不留给下次', !(await ui(T, 'settingsOpen')) && !(await layers(T)).length);
-  await slow(0); await sleep(2500);
+  await latency(T, 0); await sleep(2500);
   ok('下载完也不会突然盖上来', await host(T) === '');
-  await T.open(null); ok('下次打开停在首页', await T.title() === '设置', await T.title());
+  await T.ev(`__settingsQa.open(null)`); await T.until(`document.querySelector('.settings.ios')`, '旧外壳', 8000); await sleep(400);
+  ok('下次打开停在首页', (await oldAt(T)).phone === '设置' || !(await oldAt(T)).phone, await oldAt(T));
 }
 
 async function unreadRows(T, ok) {

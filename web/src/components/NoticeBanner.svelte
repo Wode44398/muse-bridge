@@ -13,8 +13,10 @@
   import { t } from '../lib/i18n.js';
   import { env, meter } from './notice/env.svelte.js';
   import { materialOf } from './notice/material.js';
-  import { slab } from './notice/slab.js';
+  import { slab, cropTo } from './notice/slab.js';
   import { blob, loop, spring } from './notice/blob.js';
+  import { rehearseSlab } from './notice/rehearse.js';
+  import { warmHold } from '../lib/liquid/warm.js';
   import AgentGlyph from './notice/AgentGlyph.svelte';
 
   const DROP = 50, R = 28, ICON = 40, HCAP = 96, H0 = 86, GAP = 10, ICON_X = 14, TEXT_X = 66;
@@ -185,6 +187,17 @@
     });
   });
 
+  // 头一张卡的一次性开销提前付掉；排练的位置和卡真正露面的地方一致
+  $effect(() => {
+    void env.dark; void env.native; void env.still;
+    const at = phone ? { left: `calc(50% - ${W / 2}px)`, top: 'calc(var(--sat, 0px) + 10px)' } : { left: `calc(100% - ${W + 18}px)`, top: '56px' };
+    return untrack(() => rehearseSlab('card', () => [W, HCAP, R, H0], at));
+  });
+
+  // 真的卡在屏上时不排练：两块玻璃叠着算，正好卡在人看着的时候
+  const showing = $derived(slots.length > 0);
+  $effect(() => { if (showing) return warmHold(); });
+
   // —— 停留时间 ——
   // 环每 50 毫秒走一格：逐帧重画会让底下的背景滤镜跟着一直重算
   function stopClock(b) { clearTimeout(b.timer); b.timer = 0; b.anim?.cancel(); b.anim = null; }
@@ -235,7 +248,7 @@
       const q = b.rect(), w = Math.max(8, q.r - q.l), h = Math.max(8, q.b - q.t), sh = b.shape(), [, cy, , hh] = sh.box, d = n.g.d;
       const wide = span(w / W, 0.5, 1), snapTo = (v) => (Math.round(v * d) / d).toFixed(3) + 'px';
       const vx = (b.l.v + b.r.v) / 2, vy = (b.t.v + b.b.v) / 2;
-      const path = n.g.draw({ sh, origin, r: lerp(hh, Math.min(R, hh), wide * wide * (3 - 2 * wide)),       // 摊开途中一直是圆头，快到位才方正起来
+      const f = n.g.draw({ sh, origin, r: lerp(hh, Math.min(R, hh), wide * wide * (3 - 2 * wide)),       // 摊开途中一直是圆头，快到位才方正起来
         lift: b.lift.x * clamp(h / 60, 0.35, 1) * (s === front ? 1 - 0.5 * tuck : 1), dim: n.g.material.peekDim * Math.min(1.6, b.dim.x),
         turn: clamp((vx - vy) / 1500, -1, 1) * 0.5, gain: 1 + clamp(Math.hypot(vx, vy) / 1100) * 0.25 });
       const i = L.indexOf(s);
@@ -250,8 +263,7 @@
       }
       // 字：手机上几乎待在原地等玻璃摊过来，电脑上跟着左沿一起被拉出来
       const tx = Math.round((b.drag.x + (q.l - b.drag.x) * (phone ? 0.2 : 1) + c.x) * d) / d, ty = Math.round((cy - HCAP / 2) * d) / d;
-      n.tx.style.transform = `translate3d(${tx.toFixed(3)}px, ${ty.toFixed(3)}px, 0)`;
-      n.tx.style.clipPath = path(tx, ty);
+      cropTo(n.cl, n.tx, f, tx, ty);
       for (const y of s.layers) {
         const e = n.lays.get(y.rev), a = clamp(b.lays.get(y.rev)?.x ?? 0); if (!e) continue;
         const cur = y.rev === b.cur, dir = cur ? 7 : -7;
@@ -278,7 +290,7 @@
   const layerOf = (el) => ({ el, t: el.querySelector('.tt'), b: el.querySelector('.bd') });
   function bindSlot(el, key) {
     const one = (c) => el.querySelector(c), g = slab(one('.g'));
-    const n = { el, g, ic: one('.ic'), tx: one('.tx'), hit: one('.hit'), x: one('.x'), more: one('.more'), arc: one('.ag-arc'), lays: new Map(), hs: '' };
+    const n = { el, g, ic: one('.ic'), cl: one('.cl'), tx: one('.tx'), hit: one('.hit'), x: one('.x'), more: one('.more'), arc: one('.ag-arc'), lays: new Map(), hs: '' };
     n.arc?.setAttribute('data-kit-live', '');
     untrack(() => {
       wrap = el.closest('.nd');
@@ -370,7 +382,7 @@
         <div class="hit" role="button" tabindex={s.out ? -1 : 0} aria-label={speak(s.item)}
           onpointerdown={(e) => down(e, s)}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(s); } else if (e.key === 'Escape') { e.preventDefault(); dismiss(s.key); } }}></div>
-        <div class="tx" style:height="{HCAP}px">
+        <div class="cl"><div class="tx" style:height="{HCAP}px">
           {#each s.layers as y (y.rev)}
             <div class="ly" data-rev={y.rev} use:bindLayer={{ key: s.key, rev: y.rev }} style:left="{TEXT_X}px">
               <div class="tt" class:room={canHover || liveN > 1}><span use:fadeOverflow>{y.item.title}</span></div>
@@ -379,7 +391,7 @@
           {/each}
           <button type="button" class="more" tabindex={s.key === frontKey && liveN > 1 && !expanded ? 0 : -1} aria-label={t('展开其余 {n} 条通知', { n: Math.max(1, liveN - 1) })} onclick={() => setExpanded(true)}>+{Math.max(1, liveN - 1)}</button>
           <button type="button" class="x" tabindex="-1" aria-label={t('关闭通知')} onclick={() => dismiss(s.key)}><svg viewBox="0 0 12 12" width="11" height="11"><path d="M2.8 2.8 9.2 9.2M9.2 2.8 2.8 9.2" /></svg></button>
-        </div>
+        </div></div>
       </div>
     {/each}
     <div class="bar" bind:this={barEl} style:--c={chip.bg} style:--bf={chip.bf}>
@@ -398,8 +410,9 @@
   .nd.dark { --t1: #f5f3ee; --t2: rgba(243, 240, 233, .84); --k1: rgba(255, 255, 255, .1); --k2: rgba(255, 255, 255, .18); }
   .nd:not(.phone) { left: auto; right: 18px; top: 56px; }
   .slot { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-  .g, .ic, .tx, .hit { position: absolute; left: 0; top: 0; }
-  .ic, .tx { pointer-events: none; will-change: transform; }
+  .g, .ic, .cl, .tx, .hit { position: absolute; left: 0; top: 0; }
+  .ic, .cl, .tx { pointer-events: none; will-change: transform; }
+  .cl { overflow: hidden; contain: layout size; }
   .tx { width: var(--w); }
   .hit { pointer-events: auto; touch-action: none; cursor: pointer; border-radius: 28px; outline: none; -webkit-app-region: no-drag; app-region: no-drag; }
   .hit:focus-visible { outline: 2px solid var(--t2); outline-offset: 3px; }

@@ -12,13 +12,15 @@
 //
 // 用法（Svelte action，挂在按钮簇容器上；容器须是舞台里 position:absolute; inset:0 的那层）：
 //   <div class="vp-cluster" use:clusterGlass={{ on: 可见, mute: 'l' }}> <button data-glass="l">…</button> … </div>
-// 生效后容器带上 .glass 类（按钮据此去掉自己的实底）。不支持 SVG backdrop 的内核（iOS / Firefox）不生效，按钮走 CSS 退路。
+// 生效后容器带上 .glass 类（按钮据此去掉自己的实底）。画不出折射的内核（iPhone / Firefox）上是同一份材质的磨砂版；
+// 连背景滤镜都没有的不生效，按钮走 CSS 退路。
 // mute：data-glass 等于它的那颗按钮先把玻璃让出来（跳转时这颗钮被同位置的胶囊接管，见下面的 pillGlass），其余照常。
 //
 // 同一份材质还有胶囊版 pillGlass（跳转胶囊、卡顿提示）：上面有小字，底色比圆钮深一档；同样只在露着时挂。
-import { Material, LIQUID } from '../../../lib/liquid/glass.js';
+import { Material, LIQUID, FROST } from '../../../lib/liquid/glass.js';
 import { reduced } from '../../../lib/motion.js';
 
+const GLASS = LIQUID || FROST;
 const HI = [0.16, 0.16, 0.16, 1];
 // 圆钮材质：参数取 kit「Liquid Glass - Regular」一族（折射 0.7、色散 0.2、光照 0.25、上下两道加亮内阴影），
 // 深度按圆的大小给（kit 的 30 是给 34 圆角的大面板的，小圆上会把整个圆面都拧歪）；磨砂 8，画面细节不干扰图标。
@@ -40,7 +42,7 @@ const FADE = 180;
 const elTransition = `opacity ${FADE}ms cubic-bezier(.4,0,.2,1), transform 240ms cubic-bezier(.2,.8,.2,1)`;
 
 export function clusterGlass(node, opt = {}) {
-  if (!LIQUID || typeof ResizeObserver === 'undefined') return {};
+  if (!GLASS || typeof ResizeObserver === 'undefined') return {};
   const host = node.parentNode;
   if (!host) return {};
   let mats = null;          // [{ mat, el, btn, d, key }]
@@ -149,7 +151,7 @@ const EDGE = 6;
 export function pillGlass(node, opt = {}) {
   const host = node.parentNode;
   const hasRO = typeof ResizeObserver !== 'undefined';
-  const can = opt.glass !== false && LIQUID && !!host && hasRO;
+  const can = opt.glass !== false && GLASS && !!host && hasRO;
   let mat = null, el = null, w = 0, h = 0;
   let on = false, beat = opt.beat, shown = false, hideT = 0, raf = 0, dead = false;
   let tf = 'none';   // 玻璃当前的整体变换（进场那一帧是 scale(.92)）：重摆时照它来，别把进场冲掉

@@ -46,6 +46,32 @@ test('侧栏：块只来自协作空间的摆法；项目行的标识、外观�
   assert.match(side, /function menuFromBlock\(target, at\) \{\n\s*if \(!target \|\| !target\.mine[\s\S]{0,200}openMenu\(\{ type: 'contextmenu'[\s\S]{0,160}'session', target\.sessionId\);/);
 });
 
+test('别家子会话的行：鼠标右键与触屏长按都开得出「移出会话树」，点按仍是打开会话', () => {
+  const side = read('components', 'claude', 'page', 'ClaudeSidebar.svelte');
+  const row = side.slice(side.indexOf('{#snippet peerRow('), side.indexOf('{#snippet peerRows('));
+  // 右键走 rowCtx（只认鼠标）；手指长按走四页共用的 foreignRowDnd（420ms、挪开就算拖），不另写计时器
+  assert.match(row, /oncontextmenu=\{\(e\) => rowCtx\(e, 'peer', k\.id\)\}/);
+  assert.match(row, /foreignRowDnd\(\{ agent: k\.agent, sessionId: k\.id, title \}, \{ mouse: pc\.mouseDnd, onMenu: \(f\) => openMenu\(\{ clientX: f\.x, clientY: f\.y \}, 'peer', k\.id\) \}\)/);
+  assert.doesNotMatch(side, /setTimeout\(/);
+  assert.match(row, /onclick=\{\(\) => \{ closeDrawer\(\); openAgentSession\(\{ agent: k\.agent, sessionId: k\.id \}\); \}\}/);
+  // 菜单里只有这一项，不落进项目那一支
+  inOrder(side, ["{:else if pc.menuFor.kind === 'archived'}", "{:else if pc.menuFor.kind === 'peer'}", 'onclick={() => doRemovePeer(pc.menuFor.id)}', "t('移出会话树')", '{:else}', 'doRenameProject(menuProject())'], '行菜单');
+  const acts = read('lib', 'claudePage', 'sessionActions.svelte.js');
+  assert.match(acts, /else if \(kind === 'peer'\) rows = 1;/, '菜单高度按一行估');
+  assert.match(read('lib', 'collab', 'api.js'), /export const removeFromTree = \(id\) => api\.post\('\/api\/collab\/family\/remove', \{ id \}\);/);
+});
+
+test('工作组块里别家的行：挂在 Claude 会话名下的，右键与手指原地松手都开得出「移出会话树」；规划者与挂在别家名下的不出', () => {
+  const side = read('components', 'claude', 'page', 'ClaudeSidebar.svelte');
+  const f = side.slice(side.indexOf('function dndFromBlock(target)'), side.indexOf('// 会话菜单里工作组的几项'));
+  assert.match(f, /const linked = peerFamily\.links\.some\(\(l\) => l\.child === target\.sessionId && l\.agent === target\.agent\);/);
+  assert.match(f, /onMenu: linked \? \(f\) => openMenu\(\{ clientX: f\.x, clientY: f\.y \}, 'peer', target\.sessionId\) : null \}\);/);
+  assert.match(f, /return d && linked \? \{ \.\.\.d, oncontextmenu: \(e\) => rowCtx\(e, 'peer', target\.sessionId\) \} : d;/);
+  // 块把页面交来的属性原样挂在行外面那层；行自己没有菜单时不拦右键，事件才冒得到那一层
+  assert.match(read('components', 'collab', 'inpage', 'GroupBlock.svelte'), /const \{ acts, lifted, over, \.\.\.rest \} = A \|\| \{\};/);
+  assert.match(read('lib', 'longPress.js'), /function onContextMenu\(ev\) \{\s*if \(opts\.disabled\) return;/);
+});
+
 test('输入框：协作芯片与它的卡都在 space（协作空间）之后；卡开着时芯片槽抬层', () => {
   const chips = read('components', 'WorkspaceChips.svelte');
   assert.match(chips, /const space = \$derived\(show \? spaceOf\('claude', \{ id: session\.projectId \|\| undefined, path: ws \}\) : null\);/);
@@ -147,7 +173,7 @@ test('不是本页发起的那一轮开出的 Claude 子会话也并得进派出
   // 派出卡按 toolUseId 认开出来的会话：本端链接（family_link 帧 + 总线 family 事件）在前，/api/collab/family 那份垫后
   assert.match(fam, /const l = spawnLinkForTool\(store\.links, toolUseId\) \|\| spawnLinkForTool\(peerFamily\.links, toolUseId\);/);
   // 总线那一路：别家的记，Claude ⇄ Claude（不带 agent）的也记；「被别家派活开出来的 Claude 会话」自己登记的那一帧不算父子
-  assert.match(fam, /function noteBusFamily\(ev\) \{\n\s*if \(!ev\.child \|\| !ev\.sessionId \|\| ev\.child === ev\.sessionId\) return;\n\s*if \(ev\.agent && !foreignAgent\(ev\.agent\)\) return;\n\s*upsertLink\(linkRec\(\{ \.\.\.ev, name: '' \}, ev\.sessionId\)\);/);
+  assert.match(fam, /function noteBusFamily\(ev\) \{\n\s*if \(!ev\.child \|\| !ev\.sessionId \|\| ev\.child === ev\.sessionId\) return;\n\s*if \(ev\.agent && !foreignAgent\(ev\.agent\)\) return;\n\s*if \(ev\.gone\) return;\n\s*upsertLink\(linkRec\(\{ \.\.\.ev, name: '' \}, ev\.sessionId\)\);/);
   assert.match(fam, /else if \(ev\.type === 'family'\) \{ noteBusFamily\(ev\);/);
   assert.doesNotMatch(fam, /noteForeignFamily/);
 });

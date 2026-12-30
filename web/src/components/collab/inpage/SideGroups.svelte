@@ -15,7 +15,7 @@
   // agent：本页是哪一家；gids：这一处要画的组（组 id 的数组，照给的先后）；selected：本页打开着的会话 id。
   // onopen(会话 id, { agent, el })：点了本页这一家的会话——接页面原有的打开函数；
   // onmenu({ agent, sessionId, mine, st, title }, { x, y, el, via })：长按 / 右键本页这一家的会话——在那一点打开页面现有的会话菜单。
-  // 别家的行：点了由数据来源跳去那一家的分页；没有菜单。
+  // 别家的行：点了由数据来源跳去那一家的分页；onmenu 不管它们，页面要给菜单就经 dnd 挂。
   // selected 同时决定默认展开：不活动的组平时收成头行一行，本页当前打开的会话在它里面时展开（用户手动收起 / 展开过就以用户的为准）。
   // dnd({ agent, sessionId, title, st })：本页这一家的行怎么拖去引用（原样交给 GroupBlock，接口见那里）。
   let { agent = '', gids = [], selected = '', dark = false, onopen = null, onmenu = null, dnd = null, source = pageSource } = $props();

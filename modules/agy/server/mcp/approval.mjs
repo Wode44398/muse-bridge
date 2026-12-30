@@ -43,6 +43,9 @@ const ALWAYS = new Set([
   'pr_status',
   'project_memory_read', 'project_memory_write', 'project_memory_delete',
 ]);
+// 没人看着的一轮（插件代跑）只免这几样：出图配音、画图表、搜网、查手册。话是外人递进来的（群聊、网页），
+// 看别的会话、看电脑屏幕、经 call 读 bridge 的数据都等于把这个账号的东西交出去。插件要用就自己写审批策略放行。
+const UNATTENDED = new Set(['media_image', 'media_video', 'media_speech', 'media_music', 'media_models', 'media_result', 'visualize_read_me', 'visualize_show_widget', 'web_search', 'manual', 'tool_docs']);
 // 手机操控（groups/phone.mjs）里只看 / 只问 / 只记经验的动作；与那边的 PHONE_READ_ACTIONS 同一张表（这里不 import 它：那边引了整套手机工具）
 const PHONE_READ = new Set(['devices', 'screen', 'clipboard_get', 'recall', 'learn', 'wait', 'confirm']);
 
@@ -63,6 +66,15 @@ function memberCall(toolCall = {}) {
 /** 这张审批卡是不是管会话里要用户点头的那几样（acp/client.mjs 据此一定上卡、不给「始终允许」，agent 也不能替用户答）。 */
 export function isConsentTool(toolCall = {}) {
   return !!consentCallOf(toolCall);
+}
+
+/**
+ * 这张卡只能用户本人答吗：插件的审批策略标了 userOnly，或是管会话里要用户点头的那几样。
+ * 不列给助手、助手也不能代答；判断出错时按「只能本人答」。anyone = 弹卡时设置里关着「敏感操作须本人批准」，谁都能答。
+ */
+export function userOnlyCard(perm) {
+  if (perm?.anyone === true) return false;
+  try { return perm?.userOnly === true || isConsentTool(perm?.toolCall || {}); } catch { return true; }
 }
 
 /** 要用户点头的卡 → { tool: 原工具名, args: 原工具的参数 }（用户答应后按它记一笔同意，见 consent-approvals.mjs）；不是回 null。 */
@@ -92,11 +104,14 @@ export function isAlwaysAllowOption(o) {
  * 这次调用要不要替用户直接允许。args = agy 带来的工具参数（rawInput）。
  * askFirst：这一轮所在文件夹的「先问我」（collabPolicy(ctx, 工作目录, 'agy').askFirst，由 runAgyChat 算好挂在 turn 上）；
  * 缺省 true = 开会话、发消息照旧弹卡。
+ * unattended：没人看着的一轮，免审批的范围缩到 UNATTENDED，外加发起这一轮的插件（plugin）自己登记的只读工具；
+ * 别的插件的只读工具也可能读出私人数据（收件箱、通讯录），照样要审批。
  */
-export function bridgeToolAutoAllow(toolCall = {}, { askFirst = true } = {}) {
+export function bridgeToolAutoAllow(toolCall = {}, { askFirst = true, unattended = false, plugin = '' } = {}) {
   // 合并工具（pr / project_memory / phone_files）按 action 换回原工具名再判，口径与合并前一样；action 不认识就按合并名判（要审批）
   const tool = memberToolName(bridgeToolOf(toolCall), toolCall?.args);
   if (!tool) return false;
+  if (unattended) return UNATTENDED.has(tool) || (!!plugin && tool.startsWith('plugin_') && isDynamicReadOnly(tool, plugin));
   if (ALWAYS.has(tool)) return true;
   if (COLLAB_WRITE.has(tool)) return askFirst === false;
   // 管会话：撤得回的免卡，要用户点头的上卡

@@ -1,10 +1,10 @@
 // 选号：新会话用哪个号（已有会话固定在它的号上，撞线换号见 migrate.mjs）。语义照 agy / Claude 号池：
 //   选号关（默认）：一律用当前号（= 单号行为）；成员用不了当前号时取第一个共享号。
 //   primary：按顺序第一个可用的；fill：当前号用到撞线，再往下顺延并把它设为当前号；smart：剩余额度最多的（同分按顺序）。
-// 可用 = 没停用、没冻结、登录完成、不在冷却、身份够得着（成员只能用共享号，见 lend.mjs）、模型在这个号的目录里（目录已知时）。
+// 可用 = 没停用、没冻结、登录完成、不在冷却（同一个 ChatGPT 账号的另一份登录额度用尽也算）、身份够得着（成员只能用共享号，见 lend.mjs）、模型在这个号的目录里（目录已知时）。
 // 冻结的号连「选号关着就用当前号」那条也不走（当前号恒不冻结，见 accounts.mjs）；它够得着（reachable），只是不选。
 
-import { LOCAL_ID, listAccounts, activeAccountId, routerSettings, setActive, accountIsFrozen } from './accounts.mjs';
+import { listAccounts, activeAccountId, routerSettings, setActive, accountIsFrozen, sameLogin } from './accounts.mjs';
 import { homeOf, hasAuthFile } from './homes.mjs';
 import { cooling, headroom } from './limits.mjs';
 import { lendBlock } from './lend.mjs';
@@ -25,10 +25,16 @@ export function reachable(ctx, accounts = listAccounts()) {
   return accounts.filter((a) => !a.disabled && !a.pending && !lendBlock(ctx, a));
 }
 
+/** 此刻用不了：它自己在冷却，或同一个 ChatGPT 账号的另一份登录额度用尽了（额度是同一份；登录失效各算各的）。 */
+export function spent(a) {
+  if (cooling(a.id)) return true;
+  return listAccounts().some((b) => { const c = b.id !== a.id && sameLogin(a, b) && cooling(b.id); return !!c && c.reason !== 'auth'; });
+}
+
 /** 这个身份此刻能开新会话的号，按注册表顺序。 */
 export function eligible(ctx, { model = null, exclude = [] } = {}) {
   const skip = new Set(exclude);
-  return reachable(ctx).filter((a) => !skip.has(a.id) && !accountIsFrozen(a) && loggedIn(a) && !cooling(a.id) && (!model || supportsModel(a.id, model)));
+  return reachable(ctx).filter((a) => !skip.has(a.id) && !accountIsFrozen(a) && loggedIn(a) && !spent(a) && (!model || supportsModel(a.id, model)));
 }
 
 function score(a, order) {

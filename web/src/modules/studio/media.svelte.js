@@ -9,10 +9,13 @@ import { mediaUrl } from '../../lib/server.js';
 import { getToken } from '../../lib/api.js';
 import { t, tc, tr } from '../../lib/i18n.js';
 import { uiConfirm } from '../../lib/dialogs.js';
+import { showToast } from '../../lib/toast.svelte.js';
 import { studioApi, onFixtureEvent } from './api.js';
 import { PAGES, catKind, pageOf, splitKey, uploadRel } from './kinds.js';
 import { resolveValues, payloadParams, roleState, paramIssues } from './params.js';
 import { paramLabel, sizeIssueText } from './words.js';
+import { createSender } from './send.js';
+import { fresher, isWaiting, queueText, ranSeconds } from './jobs.js';
 import { PAGE_ASSET_KIND, newWall, mergeAssets, appendAssets, resetWallItems, pickWallJobs, matchModel, parseSide, videoContinuation } from './walls.js';
 
 const newDraft = () => ({ model: '', params: {}, inputs: [], parent: null, negative: '' });
@@ -312,6 +315,7 @@ export function upsertJob(raw) {
   if (!raw?.id) return null;
   const i = studio.jobs.findIndex((x) => x.id === raw.id);
   const prev = i >= 0 ? studio.jobs[i] : null;
+  raw = fresher(prev, raw);
   // 第一次见到就已经结束的（进页对账拉回来的历史任务）不算「刚完成」：不冒点、不飞进侧栏
   const wasActive = prev ? isActive(prev) : isActive(raw) || !!raw.__mine;
   let job, revived = false;
@@ -411,6 +415,17 @@ export function videoContext(model) {
   return { ...link, error };
 }
 
+// 四个入口（生成、工作台、重试、重新生成）共用一条提交路径：幂等键、结果不明时的核对、失败文案都在 send.js
+const sendJob = createSender({ create: (b) => studioApi.createJob(b), lookup: (k) => studioApi.jobByKey(k), known: (id) => studio.jobs.some((x) => x.id === id) });
+async function place(body) {
+  const r = await sendJob(body);
+  if (!r.ok) {
+    if (r.unclear) reconcile();
+    return r;
+  }
+  return { ok: true, job: upsertJob({ ...r.job, __mine: true, kind: r.job.kind || body.kind, prompt: r.job.prompt ?? body.prompt, key: r.job.key || body.key, createdAt: r.job.createdAt || Date.now() }) };
+}
+
 /** 生成：组请求体（§3.3）→ POST → 镜像任务；返回 { ok, error } */
 export async function submit(page, text) {
   const model = currentModel(page);
@@ -465,22 +480,21 @@ export async function submit(page, text) {
     studio.views.image.turns.push({ jobId: null, prompt: body.prompt, state: 'queued', assets: [], error: '', srcUrl: src?.url || '' });
     turn = studio.views.image.turns[studio.views.image.turns.length - 1];
   }
-  try {
-    const r = await studioApi.createJob(body);
-    const job = upsertJob({ ...r.job, __mine: true, kind: r.job?.kind || body.kind, prompt: r.job?.prompt ?? body.prompt, key: r.job?.key || body.key, createdAt: r.job?.createdAt || Date.now() });
-    if (turn) { turn.jobId = job.id; attachToView(job); }
-    // 等待回包时可能已经返回或打开了另一件作品，完成通知也可能比创建回包先到。
-    if (video?.focus && studio.focus === video.focus) {
-      studio.focus.pendingId = job.id;
-      attachToView(job);
-    }
-    // 发出去之后：素材与 parent 清掉（图像续改链靠 thread 接着走），正文由调用方清
-    d.inputs = []; d.parent = null;
-    return { ok: true, job };
-  } catch (e) {
+  const r = await place(body);
+  if (!r.ok) {
     if (turn) studio.views.image.turns.splice(studio.views.image.turns.indexOf(turn), 1);
-    return { ok: false, error: e.status === 401 ? t('需要登录') : tr(e.message || '') || t('生成失败') };
+    return r;
   }
+  const job = r.job;
+  if (turn) { turn.jobId = job.id; attachToView(job); }
+  // 等待回包时可能已经返回或打开了另一件作品，完成通知也可能比创建回包先到。
+  if (video?.focus && studio.focus === video.focus) {
+    studio.focus.pendingId = job.id;
+    attachToView(job);
+  }
+  // 发出去之后：素材与 parent 清掉（图像续改链靠 thread 接着走），正文由调用方清
+  d.inputs = []; d.parent = null;
+  return { ok: true, job };
 }
 
 /**
@@ -524,12 +538,13 @@ export async function benchRun(tool, opts = {}) {
       if (!rel) throw new Error(t('上传失败：{name}', { name: 'mask.png' }));
       body.inputs.push({ role: 'mask', upload: rel });
     }
-    const r = await studioApi.createJob(body);
-    const job = upsertJob({ ...r.job, __mine: true, kind: r.job?.kind || body.kind, prompt: r.job?.prompt ?? body.prompt, key: r.job?.key || body.key, createdAt: r.job?.createdAt || Date.now() });
-    turn.jobId = job.id;
-    attachToView(job);
-    return { ok: true, job };
+    const r = await place(body);
+    if (!r.ok) { drop(); return r; }
+    turn.jobId = r.job.id;
+    attachToView(r.job);
+    return r;
   } catch (e) {
+    // 走到这里的只有蒙版上传失败，任务还没提交
     drop();
     return { ok: false, error: e.status === 401 ? t('需要登录') : tr(e.message || '') || t('生成失败') };
   }
@@ -543,10 +558,11 @@ export function dropTurn(turn) {
 }
 
 export async function cancelJob(id) {
-  try { await studioApi.cancelJob(id); } catch {}
+  // 没取消成要说出来：排着的任务轮到时照常提交、计费
+  try { await studioApi.cancelJob(id); } catch (e) { showToast((e?.status === 401 ? t('需要登录') : tr(e?.message || '')) || t('取消失败，请重试'), 'err'); }
   reconcile();
 }
-/** 失败的任务按原样再发一次。上游受理过的（有上游任务号）再发就是再生成、再计费一次，先确认 */
+/** 失败的任务按原样再发一次，回 { ok, error? }。上游受理过的（有上游任务号）再发就是再生成、再计费一次，先确认；在确认框里取消时没有 error */
 export async function retryJob(job) {
   if (job.upstreamId || job.resumable || job.uncancelable) {
     const ok = await uiConfirm(t('重新提交此任务？'), {
@@ -555,23 +571,21 @@ export async function retryJob(job) {
         : t('服务商已受理此任务，重新提交将重新生成并再次计费。'),
       okLabel: t('重新提交'),
     });
-    if (!ok) return false;
+    if (!ok) return { ok: false };
   }
-  try {
-    const body = { kind: job.kind, key: job.key, prompt: job.prompt, params: job.params || {}, inputs: job.inputs || [] };
-    for (const k of ['negative', 'thread', 'parent']) if (job[k]) body[k] = job[k];
-    const r = await studioApi.createJob(body);
-    const nj = upsertJob({ ...r.job, __mine: true, kind: r.job?.kind || job.kind, prompt: r.job?.prompt ?? job.prompt, key: r.job?.key || job.key, createdAt: r.job?.createdAt || Date.now() });
-    // 墙上那张失败卡收起、新任务在原处画；图像焦点的版本条上那一轮换成新任务接着看
-    dismissJob(job.id);
-    const page = pageOf(job.kind);
-    if (nj && page === 'image') {
-      const turn = studio.views.image.turns.find((x) => x.jobId === job.id);
-      if (turn) { turn.jobId = nj.id; turn.state = nj.state; turn.error = ''; }
-    } else if (nj && page && studio.views[page]?.focus?.jobId === job.id) studio.views[page].focus = { jobId: nj.id };
-    return true;
-  }
-  catch { return false; }
+  const body = { kind: job.kind, key: job.key, prompt: job.prompt, params: job.params || {}, inputs: job.inputs || [] };
+  for (const k of ['negative', 'thread', 'parent']) if (job[k]) body[k] = job[k];
+  const r = await place(body);
+  if (!r.ok) return r;
+  const nj = r.job;
+  // 墙上那张失败卡收起、新任务在原处画；图像焦点的版本条上那一轮换成新任务接着看
+  dismissJob(job.id);
+  const page = pageOf(job.kind);
+  if (nj && page === 'image') {
+    const turn = studio.views.image.turns.find((x) => x.jobId === job.id);
+    if (turn) { turn.jobId = nj.id; turn.state = nj.state; turn.error = ''; }
+  } else if (nj && page && studio.views[page]?.focus?.jobId === job.id) studio.views[page].focus = { jobId: nj.id };
+  return r;
 }
 
 /** 继续查询：已提交、因轮询超时或服务重启中断的任务，只向上游查结果，不重新提交、不再计费 */
@@ -820,13 +834,7 @@ export async function rerun(a) {
     if (!used) body.inputs = [{ role: 'video', asset: parent }];
   }
   if (parent && !goneAssets.has(parent)) body.parent = parent;
-  try {
-    const r = await studioApi.createJob(body);
-    const job = upsertJob({ ...r.job, __mine: true, kind: r.job?.kind || body.kind, prompt: r.job?.prompt ?? body.prompt, key: r.job?.key || body.key, createdAt: r.job?.createdAt || Date.now() });
-    return { ok: true, job };
-  } catch (e) {
-    return { ok: false, error: e.status === 401 ? t('需要登录') : tr(e.message || '') || t('生成失败') };
-  }
+  return place(body);
 }
 
 // —— 接着做（§5.1 表）——
@@ -960,16 +968,14 @@ export function startStudio() {
 }
 
 const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-/** 进行中任务已经跑了多久（本地 1s 一跳，服务端 elapsed 更大时以它为准） */
+/** 进行中任务已经跑了多久（本地 1s 一跳，服务端 elapsed 更大时以它为准）；还在排队时为空 */
 export function jobElapsed(j, now = studio.clock) {
-  const local = Math.max(0, (now - ts(j.createdAt)) / 1000);
-  return mmss(Math.max(local, Number(j.elapsed) || 0));
+  return isWaiting(j) ? '' : mmss(ranSeconds(j, now));
 }
 /** 预计总时长「约 1:10」（服务端给了 eta 才有） */
 export function jobEta(j, now = studio.clock) {
-  if (j.eta == null || !(j.eta > 0)) return '';
-  const local = Math.max(0, (now - ts(j.createdAt)) / 1000);
-  return t('约 {eta}', { eta: mmss(Math.max(local, Number(j.elapsed) || 0) + Number(j.eta)) });
+  if (isWaiting(j) || j.eta == null || !(j.eta > 0)) return '';
+  return t('约 {eta}', { eta: mmss(ranSeconds(j, now) + Number(j.eta)) });
 }
 /** 进行中任务的计时文字：「0:42 · 约 1:10」（行内用） */
 export function jobTiming(j, now = studio.clock) {
@@ -977,7 +983,7 @@ export function jobTiming(j, now = studio.clock) {
   return eta ? jobElapsed(j, now) + ' · ' + eta : jobElapsed(j, now);
 }
 export function jobStateText(j) {
-  if (j.state === 'queued') return t('排队中');
+  if (j.state === 'queued') return queueText(j, studio.jobs);
   if (j.state === 'running') return t('生成中');
   if (j.state === 'done') return t('已完成');
   if (j.state === 'canceled') return j.note ? tr(j.note) : j.abandoned ? t('已放弃') : t('已取消');

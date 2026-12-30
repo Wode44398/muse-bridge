@@ -262,6 +262,10 @@ test('四端侧栏与回报卡：执行、后台、停滞同组，折叠仍能�
     [['background', '已回答，后台运行中'], ['stalled', '后台长时间无进展']]);
   assert.match(card, />进展</);
   assert.doesNotMatch(card, />已完成<|>已回报<|>回报</);
+  // 停在待批准 / 提问的卡片上：同样是进展，不是回报
+  const ask = html(RelayCard, { agent: 'claude', sessionId: PLANNER, source: src, item: { ...item, notes: [{ ...item.notes[0], status: 'waiting' }] } });
+  assert.match(ask, /data-st="waiting">待处理</);
+  assert.doesNotMatch(ask, />回报</);
 });
 
 test('四个场景的块：运行中 / 全部回报 / 已读后不活动（收成头行，含本页当前会话时展开）', async (t) => {

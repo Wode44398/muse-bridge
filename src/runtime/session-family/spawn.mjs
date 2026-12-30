@@ -14,6 +14,8 @@ function newChildId(info) {
 }
 import { busPublish } from '../bus.mjs';
 import { sessionPaths } from '../paths.mjs';
+import { inBackground } from '../background-session.mjs';
+import { clearBackgroundSession, markBackgroundSession } from '../gen.mjs';
 import { claudeSetting } from '../claude-settings.mjs';
 import * as claudeProjects from '../../claude-projects.mjs';
 import { createSessionWorktree } from '../../claude-worktrees.mjs';
@@ -24,6 +26,8 @@ import { messageBlock, envelopeNonce } from './envelopes.mjs';
 import { cutChildWorktree, dropChildWorktree } from './worktree.mjs';
 import { resolveProject, projectChoices } from './projects.mjs';
 import { isProjectSession, noteThreadStarted } from '../project-mode.mjs';
+import { chatPrefsFor, setChatPrefsPreset } from '../chat-prefs.mjs';
+import { sessionRecord } from '../claude-prompt.mjs';
 import { idc, START_WAIT_MS, PARENT_AGENT_RE, K, replayFor, enabled, childLaunching } from './state.mjs';
 import { idReOf, familyLink, reserveName, releaseName, uniqueName, addLink, removeLink, driverFor, ownInboxOf, isThenable } from './links.mjs';
 import { titleOf } from './status.mjs';
@@ -49,7 +53,13 @@ function briefText(background, prompt, attach) {
   ].filter(Boolean).join('\n\n');
 }
 
-export async function spawnChild(ctx, parentSid, { title, prompt, background = '', context = 'fresh', model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, agent, mode = '', attach = '', report }) {
+// 后台会话派出的会话也在后台：父行不在列表里，子会话单独冒出一行、做完又弹通知，就成了打扰。没有后台会话的那几家恒为否。
+function fromBackground(ctx, agent, sid) {
+  try { return agent === 'claude' ? inBackground(ctx, sid) : driverFor(agent)?.inBackground?.(ctx, sid) === true; } catch { return false; }
+}
+
+// byUser：用户本人在卡片上点开的，父会话在后台也按普通会话开
+export async function spawnChild(ctx, parentSid, { title, prompt, background = '', context = 'fresh', model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, agent, mode = '', attach = '', report, byUser = false }) {
   // 项目对话开出来的讨论串记进每日计数
   const counted = (r) => { if (r && r.ok && isProjectSession(ctx, parentSid)) noteThreadStarted(ctx); return r; };
   // 跨 agent（11-03 起 dimensio，12-05 起任意有写侧的一家）：开成那一家的会话（project 是那一家的项目名 / id / 路径，原样交过去）。
@@ -67,16 +77,22 @@ export async function spawnChild(ctx, parentSid, { title, prompt, background = '
   let call = null;
   try { call = newCall(ctx, { kind: 'spawn', from: { agent: 'claude', sid: parentSid }, to: { agent: 'claude', sid: null, title, name }, brief: { title, text: briefText(background, prompt, '') }, ws: ctx.cwd || '', receipt: false }); } catch {}
   try {
-    const r = await spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, report, call: call && call.id });
+    const r = await spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, report, byUser, call: call && call.id });
     if (call) { try { if (r && r.ok) markCallStarted(ctx, call.id, { sid: r.id, title: r.title, name: r.name }); else updateCall(ctx, call.id, { state: 'failed', result: (r && r.reason) || '' }); } catch {} }
     return counted(r);
   } finally { bump(childLaunching, ck, -1); }
 }
-async function spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, report, call }) {
+// start_session 的 mode（mcp/session-tools/modes.mjs）：预设走 promptPreset，插件的运行模式走形态
+function applyMode(body, mode) {
+  if (!body || !mode) return;
+  if (mode.startsWith('preset:')) body.promptPreset = mode.slice(7); else body.shape = mode;
+}
+
+async function spawnChildNow(ctx, parentSid, { title, prompt, background, context, model, effort, name, worktree, useWorktree, branchName, lastUserUuid, task, toolUseId, auto, project, mode, attach, report, byUser, call }) {
   const fork = context === 'fork';
   // 开到别的项目（project = resolveProject 的结果）；就是父会话所在的项目就当没给，照常走下面
   if (project && project.id && !fork && claudeProjects.locateSessionProject(ctx.claudeProjects, idc(ctx), parentSid)?.id !== project.id) {
-    return spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, report, call });
+    return spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, report, byUser, call });
   }
   const parentWt = ctx.worktree && ctx.worktree.cwd ? ctx.worktree : null;
   const wantWt = fork ? !!parentWt : (typeof useWorktree === 'boolean' ? useWorktree : !!parentWt);
@@ -92,6 +108,9 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
       const { forkSession } = await import('@anthropic-ai/claude-agent-sdk');
       const r = await forkSession(parentSid, { dir: ctx.cwd, title, ...(lastUserUuid ? { upToMessageId: lastUserUuid } : {}) });
       child = r.sessionId;
+      // 接着同一段对话往下走，提示词预设也得是同一套（工具收窄的尤其：对话里没有那些工具）
+      const rec = sessionRecord(ctx, chatPrefsFor(ctx, parentSid));
+      if (rec) setChatPrefsPreset(ctx, child, rec);
       // 分叉出来的 transcript 落在父会话的目录里；子会话要在新 worktree 里续（transcript 目录按 cwd 取），搬过去
       if (wt) {
         const from = sessionPaths(child, ctx.cwd, ctx.configDir), to = sessionPaths(child, wt.cwd, ctx.configDir);
@@ -104,6 +123,9 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
   }
   const parentTitle = await titleOf(ctx, parentSid);
   const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: fork ? 'fork' : 'fresh', shared: !wt, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto, call, report });
+  // id 已定、还没开跑：这时记上，侧栏才不会先冒出一行。没开成就撤掉；只是等超时了的（late）还会开起来，留着
+  const quiet = !byUser && fromBackground(ctx, 'claude', parentSid);
+  if (quiet) markBackgroundSession(child);
   const parentLink = familyLink(ctx, parentSid);
   const text = briefText(background && !fork ? background : '', prompt, attach);
   // 子会话的第一条消息 = 父会话派来的任务说明（前端画成「来自父会话的任务」卡）；身份与汇报规则在它的 appendText 里（childNudge）
@@ -112,7 +134,7 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
   const body = rp ? spawnBodyFor(ctx, parentSid, rp) : null;
   if (body && model) body.model = model;
   applySpawnEffort(body, effort);
-  if (body && mode && !fork) body.shape = mode;
+  if (!fork) applyMode(body, mode);
   const r = await startTurn(ctx, child, {
     message,
     body,
@@ -124,14 +146,14 @@ async function spawnChildNow(ctx, parentSid, { title, prompt, background, contex
       worktree: wt ? { name: wt.name, branch: wt.branch, root: wt.root, projectId: wt.projectId } : (worktree || null),
     },
   });
-  if (!r.ok) { removeLink(ctx, child); await dropChildWorktree(ctx, wt); return { ok: false, code: r.code || 'start', reason: r.reason }; }
+  if (!r.ok) { removeLink(ctx, child); if (quiet && !r.late) clearBackgroundSession(child); await dropChildWorktree(ctx, wt); return { ok: false, code: r.code || 'start', reason: r.reason }; }
   busPublish(ctx.key, { type: 'family', sessionId: parentSid, child, title: link.title, ...linkEventExtras(link) });
   return { ok: true, id: child, name: link.name, title: link.title, ...(wt ? { worktree: { branch: wt.branch, cwd: wt.cwd }, startBase } : {}) };
 }
 
 // 子会话开在别的项目里：cwd = 那个项目的目录（useWorktree:true 时从那个项目当前分支切一个 worktree）。
 // 父子关系照常登记——汇报、send_message、read_session 都按会话 id 走，跟项目无关；侧栏里它列在那个项目下面。
-async function spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, report, call }) {
+async function spawnAway(ctx, parentSid, project, { title, prompt, background, model, effort, name, useWorktree, branchName, task, toolUseId, auto, mode, attach, report, byUser, call }) {
   let wt = null;
   if (useWorktree === true) {
     try {
@@ -141,6 +163,9 @@ async function spawnAway(ctx, parentSid, project, { title, prompt, background, m
   const child = newChildId({ parentSid, toolUseId, title });
   const parentTitle = await titleOf(ctx, parentSid);
   const link = addLink(ctx, child, { parent: parentSid, parentTitle, title, name, kind: 'fresh', projectId: project.id, projectName: project.name, ...(wt ? { branch: wt.branch } : {}), task, toolUseId, auto, call, report });
+  // id 已定、还没开跑：这时记上，侧栏才不会先冒出一行。没开成就撤掉；只是等超时了的（late）还会开起来，留着
+  const quiet = !byUser && fromBackground(ctx, 'claude', parentSid);
+  if (quiet) markBackgroundSession(child);
   const parentLink = familyLink(ctx, parentSid);
   const text = briefText(background, prompt, attach);
   const message = messageBlock({ from: parentSid, fromName: parentLink?.name || '', fromTitle: parentTitle, relation: 'parent', brief: true, text });
@@ -148,7 +173,7 @@ async function spawnAway(ctx, parentSid, project, { title, prompt, background, m
   const body = rp ? spawnBodyFor(ctx, parentSid, rp) : null;
   if (body && model) body.model = model;
   applySpawnEffort(body, effort);
-  if (body && mode) body.shape = mode;
+  applyMode(body, mode);
   const r = await startTurn(ctx, child, {
     message, body, isNew: true,
     whole: true,
@@ -158,7 +183,7 @@ async function spawnAway(ctx, parentSid, project, { title, prompt, background, m
       worktree: wt ? { name: wt.name, branch: wt.branch, root: wt.root, projectId: project.id } : null,
     },
   });
-  if (!r.ok) { removeLink(ctx, child); await dropChildWorktree({ ...ctx, cwd: project.path }, wt); return { ok: false, code: r.code || 'start', reason: r.reason }; }
+  if (!r.ok) { removeLink(ctx, child); if (quiet && !r.late) clearBackgroundSession(child); await dropChildWorktree({ ...ctx, cwd: project.path }, wt); return { ok: false, code: r.code || 'start', reason: r.reason }; }
   busPublish(ctx.key, { type: 'family', sessionId: parentSid, child, title: link.title, ...linkEventExtras(link) });
   return { ok: true, id: child, name: link.name, title: link.title, project: { id: project.id, name: project.name, path: project.path }, ...(wt ? { worktree: { branch: wt.branch, cwd: wt.cwd }, startBase: { from: wt.base, missing: 0 } } : {}) };
 }
@@ -232,6 +257,8 @@ async function claudeForForeign(ctx, identity, { agent, parent, parentTitle = ''
     const text = [background ? '【背景】\n' + background : '', '【任务】\n' + prompt].filter(Boolean).join('\n\n');
     try { call = newCall(ctx, { kind: 'spawn', from: { agent, sid: parent, title: parentTitle, name: parentName }, to: { agent: 'claude', sid: child, title: t, name: name || '' }, brief: { title: t, text }, ws: cwd || '', receipt: false }); } catch {}
     const link = addLink(ctx, child, { parent, parentTitle, title: t, name, kind: 'fresh', parentAgent: agent, ...(proj ? { projectId: proj.id, projectName: proj.name } : {}), ...(call ? { call: call.id } : {}), ...(recDepth ? { depth: recDepth } : {}), toolUseId, report });
+    const quiet = fromBackground(ctx, agent, parent);
+    if (quiet) markBackgroundSession(child);
     const nonce = envelopeNonce();
     const message = messageBlock({ from: parent, fromAgent: agent, fromName: parentName, fromTitle: parentTitle, relation: 'parent', brief: true, text, call: call && call.id }, nonce);
     if (call) updateCall(ctx, call.id, { nonces: [nonce], to: { name: link.name } });
@@ -245,6 +272,7 @@ async function claudeForForeign(ctx, identity, { agent, parent, parentTitle = ''
     });
     if (!r.ok) {
       removeLink(ctx, child);
+      if (quiet && !r.late) clearBackgroundSession(child);
       if (call) updateCall(ctx, call.id, { state: 'failed', result: r.reason || '' });
       return { ok: false, code: r.code || 'start', reason: r.reason };
     }
@@ -386,6 +414,7 @@ async function openForeign(ctx, caller, agent, req = {}, { ackMs, waitFinal = fa
       project: req.project, model, effort, depth: newDepth,
       parent: { agent: callerAgent, sid: parentSid, title: parentTitle, name: parentName },
       family: { origin: { kind: 'spawn', from: [parentSid] }, calls: [callId] },
+      quiet: fromBackground(ctx, callerAgent, parentSid),
       ackMs: Number(ackMs) > 0 ? Number(ackMs) : START_WAIT_MS,
       onSession: (id) => link(id),
       onFail: (reason) => fail(reason),

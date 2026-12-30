@@ -75,6 +75,29 @@ test('插件工具：声明给 agy 的才列、名字规整成小写下划线、
   assert.equal(buildAgySessionTooling({ ctx, settings: {} }).toolingSig, sig0);
 });
 
+test('没人看着的插件轮：工具看到的是哪个插件发起的，只给有人的对话的不给；免审批的只有自己的只读工具', async () => {
+  const seen = [];
+  const add = (id, tools) => kernel.register({ id, name: id, source: 'local', dir: tmp, pluginApi: 3, load: async () => ({ apply: (c) => { for (const t of tools) c.tools.add({ params: {}, handler: (_, turn) => { seen.push([id, turn.kind, turn.plugin]); return 'ok'; }, ...t }); } }) });
+  await add('bot', [{ name: 'lookup', access: 'read', description: 'x' }]);
+  await add('mail', [{ name: 'inbox', access: 'read', description: 'x', when: (t) => t.kind === 'chat' }, { name: 'weather', access: 'read', description: 'x' }]);
+  hub._clearHubCacheForTest();
+  await hub.listHubTools(ctx, {});
+  const gen = { sessionId: 's', cwd: tmp, events: [], subscribers: new Set(), unattended: true, plugin: 'bot' };
+  const call = async (name, g) => hub.callHubTool(ctx, g, await hub.resolveHubTool(ctx, {}, name), {});
+  assert.equal((await call('plugin_mail_inbox', gen)).isError, true);
+  await call('plugin_bot_lookup', gen);
+  await call('plugin_mail_weather', gen);
+  await call('plugin_mail_inbox', { ...gen, unattended: false });
+  assert.deepEqual(seen, [['bot', 'plugin', 'bot'], ['mail', 'plugin', 'bot'], ['mail', 'chat', undefined]]);
+  const auto = (tool, o) => bridgeToolAutoAllow({ name: 'mcp_bridge_' + tool, args: {} }, o);
+  const plugin = { unattended: true, plugin: 'bot' };
+  assert.deepEqual(['plugin_bot_lookup', 'plugin_mail_weather', 'plugin_mail_inbox'].map((t) => auto(t, plugin)), [true, false, false]);
+  assert.equal(auto('plugin_bot_lookup', { unattended: true }), false, '不知道是谁发起的：一律不放');
+  // 上面那次插件轮的调用不影响用户自己的对话
+  assert.deepEqual(['plugin_bot_lookup', 'plugin_mail_weather', 'plugin_mail_inbox'].map((t) => auto(t)), [true, true, true]);
+  for (const id of ['bot', 'mail']) await kernel.unregister(id);
+});
+
 test('插件提示：带会话目录、与插件工具脱钩、提示变了改指纹（随 cwd 变的部分不改）', async () => {
   const sig0 = buildAgySessionTooling({ ctx, settings: {} }).toolingSig;
   const id = 'demo-prompts';

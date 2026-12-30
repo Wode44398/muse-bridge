@@ -1,6 +1,6 @@
 // 模型配置层：参数覆盖叠到卡上、配方换掉适配器、托管服务也能配、预演 / 试跑、删服务连带清配置、成员改不了共享服务。
 // 数据根改道到临时目录（核心 config 导入时就读数据根，先设环境变量再动态 import）。上游一律 mock 全局 fetch。
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
@@ -20,9 +20,14 @@ const { cardFor } = await import('../cards/index.mjs');
 const catalogMod = await import('../catalog.mjs');
 const jobs = await import('../jobs.mjs');
 const MC = await import('./index.mjs');
-const { getModelConfig } = await import('./store.mjs');
+const { getModelConfig, setModelConfig, recipeSavedAfter } = await import('./store.mjs');
+const { studioOwnerDir } = await import('@bridge/core/runtime/studio-settings.mjs');
 const { contextFor } = await import('@bridge/core/runtime/identity.mjs');
+const media = await import('@bridge/core/vertex-media.mjs');
 const { RECIPE_EXAMPLES } = await import('../recipe/examples.mjs');
+
+// 模拟重启前那一轮还睡在计时器里，不主动退出进程就一直不结束
+after(() => setTimeout(() => process.exit(process.exitCode || 0), 200).unref());
 
 const admin = contextFor({ kind: 'admin' });
 const KEY = 'sk-relay-0123456789abcdef';
@@ -215,6 +220,201 @@ test('继续查询：轮询超时的配方任务标可继续查询、带上游�
     assert.throws(() => jobs.resumeJob(admin, id), (e) => e.status === 409, '已完成的不能再继续查询');
     assert.equal(jobs.resumeJob(admin, '00000000-0000-4000-8000-000000000000'), null);
   } finally { jobs._setJobPollForTests(null); }
+});
+
+test('继续查询：配方写错了读答复的地方，改对以后能取回；换成了别的接口的仍按提交时那份取', async () => {
+  const good = RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe, key = `${pid}/kling-v2`;
+  const use = (recipe) => MC.writeConfig('admin', { key, recipe });
+  const upstream = (url) => (url.endsWith('/video/create') ? jsonRes({ id: 'up-9' })
+    : url.includes('/video/query') ? jsonRes({ status: 'completed', video_url: 'https://cdn.example/d.mp4' })
+    : url === 'https://cdn.example/d.mp4' ? new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } }) : jsonRes({ error: { message: 'no such task' } }, 404));
+  const again = async (id) => { jobs.resumeJob(admin, id); return jobs._jobDoneForTests(id); };
+  try {
+    await withFetch(upstream, async (calls) => {
+      const run = async () => { const { job, done } = jobs.startJob(admin, { kind: 'video', key, prompt: '海浪' }); return { id: job.id, fin: await done }; };
+      // 结果路径写错
+      jobs._setJobPollForTests({ pollMs: 1 });
+      use({ ...good, result: { ...good.result, url: '$.data.url' } });
+      const one = await run();
+      assert.equal(one.fin.resumable, true);
+      assert.match(one.fin.error, /结果里没找到 \$\.data\.url.*；上游已完成，但没有取到可用的结果/);
+      assert.match((await again(one.id)).error, /；上游已完成/, '没改配方，再查还是一样');
+      use(good);
+      assert.equal((await again(one.id)).state, 'done');
+      // 完成的状态名写错：一直当成没完成
+      jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 0 });
+      use({ ...good, poll: { ...good.poll, done: ['finished'] } });
+      const two = await run();
+      assert.match(two.fin.error, /；上游可能仍在生成/);
+      use(good);
+      assert.equal((await again(two.id)).state, 'done');
+      // 超时以后，这个模型换成了另一套接口：不拿旧任务号去问新接口，结果照提交时的配方取
+      use({ ...good, poll: { ...good.poll, done: ['finished'] } });
+      const three = await run();
+      jobs._setJobPollForTests({ pollMs: 1 });
+      use({ ...good, poll: { ...good.poll, path: '/v2/query' }, result: { url: '$.out' } });
+      assert.equal(three.fin.resumable, true);
+      calls.length = 0;
+      jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 0 });
+      const kept = await again(three.id);
+      assert.deepEqual([kept.state, kept.resumable], ['error', true]);
+      assert.ok(!calls.some((c) => c.url.includes('/v2/')), '新接口一次都没问');
+      // 只有取结果的地方换了，对这个旧任务不适用：退回提交时那份
+      use({ ...good, result: { ...good.result, url: '$.wrong' } });
+      const four = await run();
+      use({ ...good, result: { url: '$.other' } });
+      assert.match((await again(four.id)).error, /结果里没找到 \$\.other/, '报的是现在这份配方的错');
+      use(good);
+      assert.equal((await again(four.id)).state, 'done');
+      use({ ...good, poll: { ...good.poll, done: ['finished'] } });
+      const five = await run();
+      use({ ...good, result: { url: '$.other' } });
+      assert.equal((await again(five.id)).state, 'done', '现在的取不到，提交时的取得到');
+      assert.equal(calls.filter((c) => c.url.endsWith('/video/create')).length, 2, '后两个任务各提交一次');
+    });
+  } finally { jobs._setJobPollForTests(null); use(good); }
+});
+
+// 上游的答复里封面和成片都有：照写错的配方取，会把封面当成片存下、任务标完成，成片就再也取不回来
+test('继续查询：试跑的是没保存的草稿，中途重启也照草稿取；提交之后又保存过的才用保存的；成片一时下载不了不改拿别的', async () => {
+  const good = RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe, key = `${pid}/kling-v2`;
+  const cover = { ...good, result: { ...good.result, url: '$.cover' } }, late = { ...good, poll: { ...good.poll, done: ['finished'] } };
+  const use = (b) => MC.writeConfig('admin', { key, ...b });
+  let phase = 'running', cdn = 200;
+  const upstream = (url) => (url.endsWith('/video/create') ? jsonRes({ id: 'up-t' })
+    : url.includes('/video/query') ? jsonRes(phase === 'done' ? { status: 'completed', cover: 'https://cdn.example/cover.png', video_url: 'https://cdn.example/t.mp4' } : { status: 'running' })
+    : url.endsWith('/cover.png') ? new Response(PNG, { headers: { 'content-type': 'image/png' } })
+    : cdn === 200 ? new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } }) : jsonRes({ error: { message: 'busy' } }, cdn));
+  const mimes = (fin) => { assert.equal(fin.state, 'done', fin.error); return fin.result.map((a) => a.mime); };
+  const again = async (id) => { jobs.resumeJob(admin, id); return jobs._jobDoneForTests(id); };
+  const got = async (id) => { for (let i = 0; i < 400 && !jobs.getJob('admin', id).upstreamId; i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(jobs.getJob('admin', id).upstreamId); };
+  try {
+    await withFetch(upstream, async (calls) => {
+      // 试跑途中服务重启；期间只改了参数覆盖，不算又存过配方
+      for (const stored of [cover, late]) {
+        use({ over: null, recipe: stored }); await new Promise((r) => setTimeout(r, 5));
+        phase = 'running'; jobs._setJobPollForTests({ pollMs: 3_600_000 });
+        const { job } = MC.trial(admin, 'admin', { key, prompt: '草稿', recipe: good });
+        await got(job.id); await new Promise((r) => setTimeout(r, 5));
+        use({ over: { defaults: { duration: 10 } }, recipe: stored });
+        jobs._resetJobsForTests();
+        phase = 'done'; jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 1000 });
+        jobs.resumeInterrupted();
+        assert.deepEqual(mimes(await jobs._jobDoneForTests(job.id)), ['video/mp4']);
+      }
+      assert.ok(!calls.some((c) => c.url.endsWith('/cover.png')), '封面一次都没取');
+      // 草稿写错了、存着的本来就对：再存一次就按存着的取
+      use({ over: null, recipe: good }); await new Promise((r) => setTimeout(r, 5));
+      const t = MC.trial(admin, 'admin', { key, prompt: '草稿写错', recipe: { ...good, result: { ...good.result, url: '$.nope' } } }).job;
+      assert.match((await jobs._jobDoneForTests(t.id)).error, /；上游已完成/);
+      use({ recipe: good });
+      assert.deepEqual(mimes(await again(t.id)), ['video/mp4']);
+      // 改对以后成片一时下载不了：报错、留着现场，不退回去拿封面
+      use({ recipe: { ...cover, poll: late.poll } });
+      jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 0 });
+      const { job, done } = jobs.startJob(admin, { kind: 'video', key, prompt: '海浪' });
+      assert.match((await done).error, /；上游可能仍在生成/);
+      use({ recipe: good });
+      for (cdn of [503, 429, 403, 404]) {
+        const bad = await again(job.id);
+        assert.deepEqual([bad.state, bad.resumable], ['error', true], cdn + '：' + bad.error);
+        assert.match(bad.error, /；上游已完成/);
+      }
+      cdn = 200;
+      assert.deepEqual(mimes(await again(job.id)), ['video/mp4']);
+      assert.ok(!calls.some((c) => c.url.endsWith('/cover.png')));
+    });
+  } finally { jobs._setJobPollForTests(null); use({ over: null, recipe: good }); }
+});
+
+test('继续查询：下载路径写错，上游已完成的不说可能仍在生成；改对以后取回；换成按编号下载、旧任务的答复里没有那个编号的照旧那份取', async () => {
+  const good = RECIPE_EXAMPLES.find((x) => x.id === 'openai-video').recipe, key = `${pid}/kling-v2`;
+  const use = (recipe) => MC.writeConfig('admin', { key, recipe });
+  const again = async (id) => { jobs.resumeJob(admin, id); return jobs._jobDoneForTests(id); };
+  const upstream = (url, init) => (url.endsWith('/v1/videos') && init.method === 'POST' ? jsonRes({ id: 'v-1' }) : url.endsWith('/videos/v-1') ? jsonRes({ status: 'completed' })
+    : url.endsWith('/videos/v-1/content') ? new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } }) : jsonRes({ error: { message: 'not found' } }, 404));
+  jobs._setJobPollForTests({ pollMs: 1 });
+  try {
+    await withFetch(upstream, async () => {
+      use({ ...good, result: { download: { path: '/videos/{{submit.$.id}}/file' }, mime: 'video/mp4' } });
+      const run = () => jobs.startJob(admin, { kind: 'video', key, prompt: '海浪' });
+      const one = run(), two = run();
+      for (const x of [await one.done, await two.done, await again(one.job.id)]) {
+        assert.equal(x.resumable, true);
+        assert.match(x.error, /404.*；上游已完成，但没有取到可用的结果/);
+      }
+      use(good);
+      for (const x of [one, two]) assert.equal((await again(x.job.id)).state, 'done');
+      jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 0 });
+      use({ ...good, poll: { ...good.poll, done: ['finished'] } });
+      const three = run();
+      assert.equal((await three.done).resumable, true);
+      use({ ...good, result: { download: { path: '/files/{{submit.$.file_id}}' }, mime: 'video/mp4' } });
+      assert.equal((await again(three.job.id)).state, 'done');
+    });
+  } finally { jobs._setJobPollForTests(null); use(RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe); }
+});
+
+test('配方的保存时间：升级前存的没有单独记，按整条的时间算；只改覆盖不更新它，删掉配方一并清掉', () => {
+  const dir = studioOwnerDir('u:old'), R = RECIPE_EXAMPLES[0].recipe, k = 'p-abcdef01';
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'model-config.json'), JSON.stringify({ v: 1, models: { [`${k}/m`]: { recipe: R, at: 1000 } } }));
+  const after = (t) => !!recipeSavedAfter('u:old', k, 'm', t);
+  assert.deepEqual([after(999), after(1000)], [true, false]);
+  setModelConfig('u:old', k, 'm', { over: { defaults: { a: 1 } }, recipe: R });
+  assert.deepEqual([after(999), after(1000)], [true, false], '只改了覆盖');
+  assert.equal(setModelConfig('u:old', k, 'm', { recipe: null }).recipeAt, undefined);
+  assert.equal(after(0), false);
+});
+
+// 旧任务号在新接口那边什么都不是：对方回的可能是 404，也可能是 HTTP 200 加错误码
+test('继续查询：任务在跑时换到另一套接口、中途重启，仍按提交时那份取回', async () => {
+  const old = RECIPE_EXAMPLES.find((x) => x.id === 'openai-video').recipe, key = `${pid}/kling-v2`;
+  const v2 = { submit: { path: '/v2/jobs', body: { p: '{{prompt}}' } }, poll: { path: '/v2/jobs/{{submit.$.id}}', status: '$.state', done: ['ok'] }, result: { download: { path: '/v2/files/{{submit.$.id}}' }, mime: 'video/mp4' } };
+  const sync = { submit: { path: '/v2/sync', body: { p: '{{prompt}}' } }, result: { binary: true, mime: 'video/mp4' } };
+  const use = (recipe) => MC.writeConfig('admin', { key, recipe });
+  let phase, lost;
+  const upstream = (url, init) => (url.includes('/v2/') ? lost()
+    : url.endsWith('/v1/videos') && init.method === 'POST' ? jsonRes({ id: 'v-1' }) : url.endsWith('/videos/v-1') ? jsonRes({ status: phase })
+    : url.endsWith('/videos/v-1/content') ? new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } }) : jsonRes({ error: { message: 'not found' } }, 404));
+  const notFound = () => jsonRes({ error: { message: 'no such job' } }, 404), okButError = () => jsonRes({ code: 404, msg: 'no such job' });
+  try {
+    for (const [now, reply] of [[v2, notFound], [v2, okButError], [sync, notFound]]) await withFetch(upstream, async (calls) => {
+      lost = reply; phase = 'queued'; use(old); jobs._setJobPollForTests({ pollMs: 3_600_000 });
+      const { job } = jobs.startJob(admin, { kind: 'video', key, prompt: '海浪' });
+      for (let i = 0; i < 400 && !jobs.getJob('admin', job.id).upstreamId; i++) await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => setTimeout(r, 5));
+      use(now);
+      jobs._resetJobsForTests();
+      phase = 'completed'; jobs._setJobPollForTests({ pollMs: 1, pollTimeoutMs: 1000 });
+      jobs.resumeInterrupted();
+      const fin = await jobs._jobDoneForTests(job.id);
+      assert.equal(fin.state, 'done', fin.error);
+      assert.equal(readFileSync(media.fileFor(fin.result[0].id, admin.media), 'utf8'), 'MP4', '存下的是成片');
+      assert.ok(!calls.some((c) => c.url.includes('/v2/')), '新接口一次都没问');
+      assert.equal(calls.filter((c) => c.method === 'POST').length, 1, '只提交一次');
+    });
+  } finally { jobs._setJobPollForTests(null); use(RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe); }
+});
+
+test('下载接口回 HTTP 200 加错误码：不把错误文字当成片存下，之后还能取回', async () => {
+  const key = `${pid}/kling-v2`;
+  let ready = false;
+  const upstream = (url, init) => (init.method === 'POST' ? jsonRes({ id: 'v-1' }) : url.endsWith('/videos/v-1') ? jsonRes({ status: 'completed' })
+    : ready ? new Response(Buffer.from('MP4'), { headers: { 'content-type': 'video/mp4' } }) : jsonRes({ code: 404, msg: '文件还没准备好' }));
+  MC.writeConfig('admin', { key, recipe: RECIPE_EXAMPLES.find((x) => x.id === 'openai-video').recipe });
+  jobs._setJobPollForTests({ pollMs: 1 });
+  try {
+    await withFetch(upstream, async () => {
+      const { job, done } = jobs.startJob(admin, { kind: 'video', key, prompt: '海浪' });
+      const bad = await done;
+      assert.deepEqual([bad.state, bad.resumable], ['error', true]);
+      assert.match(bad.error, /未收到媒体文件；上游已完成/);
+      ready = true;
+      jobs.resumeJob(admin, job.id);
+      assert.equal((await jobs._jobDoneForTests(job.id)).state, 'done');
+    });
+  } finally { jobs._setJobPollForTests(null); MC.writeConfig('admin', { key, recipe: RECIPE_EXAMPLES.find((x) => x.id === 'async-video').recipe }); }
 });
 
 test('继续查询：上游明确失败的不能继续查询；服务重启时有现场的自动接着查，旧记录照旧标中断、不出继续查询', async () => {

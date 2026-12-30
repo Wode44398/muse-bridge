@@ -361,12 +361,12 @@ export function hubToolUnavailableReason(ctx, settings, exposed) {
     : g.key === 'bridge' ? probe === 'manual' || probe === 'call' : probe === g.key || probe.startsWith(g.key + '_')));
   if (!group) return `没有叫 ${name || '(空)'} 的 bridge 工具`;
   const bt = settings?.bridgeTools && typeof settings.bridgeTools === 'object' ? settings.bridgeTools : {};
-  if (bt.enabled === false || bt[group.setting] === false) return `工具 ${name} 未启用：在 设置 › Antigravity › 扩展与工具 › Bridge 工具协同 里打开对应开关`;
+  if (bt.enabled === false || bt[group.setting] === false) return `工具 ${name} 未启用：在 设置 › Antigravity › 工具 里打开对应开关`;
   let ok = false;
   try { ok = !!group.available(ctx); } catch {}
   if (ok) return `${group.key} 组里没有叫 ${name} 的工具`;
   if (group.key === 'device') return `工具 ${name} 现在用不了：这个账号名下没有登记电脑（让用户在 设置 › 我的设备 里查看，或在那台电脑上打开 bridge 客户端）`;
-  return `工具 ${name} 现在用不了：对应的插件没开（扩展中心），或这个身份没有这项能力`;
+  return `工具 ${name} 现在用不了：对应的插件没开（设置 › 管理插件），或这个身份没有这项能力`;
 }
 
 /** 已知的全部对外名（不看开关）——内部回调判归属时用来认 mcp_bridge_<名>。 */

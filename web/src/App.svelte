@@ -5,9 +5,7 @@
   // 单 agent 模式（lib/state 的 rootScreen：只开了 Claude 或只开了 dimensio，判定见 lib/rootScreen.js）：
   // 没有主页、没有预载演出、没有「THE BRIDGE」标题——打开即是那一页；登录是压在页上的登录框（LoginDialog），
   // 入口是侧栏底部账户行（Claude 页 .d-foot；dimensio 页经 harness 的 sidebarFoot 挂进它的侧栏）。
-  // 设置与常规模式同一套（2026-10-21 维护者：只要两套设置外观）：桌面壳 SettingsDesktop，其余 iOS 风 Settings；
-  // 外壳自己按 rootScreen 藏掉单页模式下没意义的项（壁纸等）。原先单页模式专用的 claude.ai 风设置
-  // （components/settings/Settings 与 Sec*）已下线。开机按上次的登录态快照判模式；auth 回来名单变了
+  // 设置与常规模式同一套，按 rootScreen 藏掉单页模式下没意义的项（壁纸等）。开机按上次的登录态快照判模式；auth 回来名单变了
   // （管理员加开 / 关掉 agent）由下面的 effect 随时切过去。
   import { onMount, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
@@ -48,11 +46,8 @@
   import { syncDistro } from './lib/distro.js';
   import { cacheMe, getCachedMe } from './lib/cache.js';
   import { rememberCurrent, syncDeviceOwner } from './lib/account.js';   // 本机账号保险箱：启动认到的身份连同令牌收进去，之后能一键切回
-  import Settings from './components/Settings.svelte';
-  import SettingsDesktop from './desktop/settings/SettingsDesktop.svelte';
-  import { host as settingsHost, hostSettings, SettingsWait, shellProps } from './settings/index.js';   // 新设置外壳：开关是新版时才下载
+  import { host as settingsHost, hostSettings, SettingsShell, SettingsWait, shellProps } from './settings/index.js';   // 随主包加载：断了线也要打得开，换服务器就在里面。旧外壳按需
   import DesktopHome from './desktop/home/DesktopHome.svelte';
-  import ServerAdmin from './components/admin/ServerAdmin.svelte';
   import { hubUi } from './lib/modelHub.svelte.js';
   // 模型中心的浮层（添加 / 服务详情 / 老编辑器）：第一次有浮层要开时才加载，之后常驻——开合与退场动画由它自己按 hubUi.sheet 管
   let HubOverlays = $state(null);
@@ -667,17 +662,16 @@
      单页模式用 LoginDialog，桌面壳的启动器没有登录胶囊，都不走这里。 -->
 {#if !single && !isNativeDesktop() && ui.loginOpen && (me.kind === 'none' || loginPage.finishing)}<LoginPage />{/if}
 
-<!-- 设置页：桌面壳走双栏逻辑板（批3 重构），手机/网页是 iOS 风 sheet。单页模式也是这两套
-     （入口在侧栏账户卡；直达分区走 lib/settingsNav，两套外壳各自认全部分区名） -->
+<!-- 设置页：手机、网页、桌面客户端同一套外壳；选了「返回旧版设置」的画旧的。直达某一页走 lib/settingsNav -->
 {#if ui.settingsOpen}
   <!-- 新旧两套不会同时挂着，换的时候由 settings/host.svelte.js 先放空一拍 -->
-  {#if settingsHost.show === 'new'}<settingsHost.Shell {...shellProps} />
-  {:else if settingsHost.show === 'old'}{#if isNativeDesktop()}<SettingsDesktop />{:else}<Settings />{/if}
+  {#if settingsHost.show === 'new'}<SettingsShell {...shellProps} />
+  {:else if settingsHost.show === 'old' && settingsHost.Old}{#if isNativeDesktop()}<settingsHost.Old.SettingsDesktop />{:else}<settingsHost.Old.Settings />{/if}
   {:else if settingsHost.waiting}<SettingsWait />{/if}
 {/if}
 
-<!-- 服务端控制台：不透明的整页，盖在设置上面；新旧两套设置外壳都叠它 -->
-{#if ui.serverAdminOpen}<ServerAdmin />{/if}
+<!-- 服务端控制台：不透明的整页，盖在旧版设置上面。新版里它的各页都在「服务器」一组 -->
+{#if ui.serverAdminOpen && settingsHost.Old}<settingsHost.Old.ServerAdmin />{/if}
 
 <!-- 模型中心的浮层：首页在 设置 › 模型中心；添加 / 服务详情 / 老编辑器是全局浮层（设置页、dimensio 的「模型服务」都经 lib/modelHub 唤起） -->
 {#if HubOverlays}<HubOverlays />{/if}

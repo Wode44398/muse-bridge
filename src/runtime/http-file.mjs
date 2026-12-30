@@ -148,6 +148,20 @@ function ifRangeMatches(v, etag, st) {
   const t = Date.parse(v);
   return Number.isFinite(t) && Math.floor(st.mtimeMs / 1000) * 1000 <= t;
 }
+// 条件请求的两个判断。按次计数的分享直链在发文件之前就要知道「这次会不会发字节、从哪里发起」，
+// 与 streamFile 共用同一份，两处结论才不会分叉（分叉就是少计或多计一次）。
+export const validatorHeaders = (st, etag = fileEtag(st)) => ({ ETag: etag, 'Last-Modified': new Date(st.mtimeMs).toUTCString() });
+export function isNotModified(req, etag) {
+  const inm = req.headers['if-none-match'];
+  return !!inm && String(inm).split(',').some((t) => t.trim().replace(/^W\//, '') === etag);
+}
+// 真正生效的区间：If-Range 对不上时 Range 整个不算数（返回 null，按整份发）；其余同 parseByteRange
+export function effectiveRange(req, st, { etag = fileEtag(st), total = st.size } = {}) {
+  const range = req.headers.range;
+  const ifRange = req.headers['if-range'];
+  if (range && ifRange && !ifRangeMatches(String(ifRange).trim(), etag, st)) return null;
+  return parseByteRange(range, total);
+}
 
 // —— wav 播放视图 ——
 // Lyria 出的音乐在 data 块后面还挂着一个 C2PA 块（内容凭证，约 7.7KB）。浏览器的 wav 解析器读完头会跳到文件尾去读它，
@@ -211,29 +225,26 @@ export function streamFile(req, res, file, options = {}) {
     headers['Content-Disposition'] = `${options.download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(options.downloadName)}`;
   }
 
-  // validators：URL 只含路径、文件会被同名覆盖的接口（会话产物）带上 ETag / Last-Modified，配 no-cache 每次回源校验：
-  // 没变回 304，变了给新字节；If-Range 对不上（缓存的是旧版本的分段）就忽略 Range 整份重发，免得新旧字节拼在一起
-  let rangeHeader = req.headers.range;
-  if (options.validators) {
-    const etag = fileEtag(st);
-    headers.ETag = etag;
-    headers['Last-Modified'] = new Date(st.mtimeMs).toUTCString();
-    const inm = req.headers['if-none-match'];
-    if (inm && String(inm).split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
-      res.writeHead(304, { ETag: etag, 'Last-Modified': headers['Last-Modified'], ...(headers['Cache-Control'] ? { 'Cache-Control': headers['Cache-Control'] } : {}) });
-      res.end();
-      return { status: 304 };
-    }
-    const ifRange = req.headers['if-range'];
-    if (rangeHeader && ifRange && !ifRangeMatches(String(ifRange).trim(), etag, st)) rangeHeader = undefined;
-  }
-
   // wav 播放视图（options.wavPlayable）：data 块后面挂着的块不发，见 wavPlayableView
   const view = options.wavPlayable ? wavPlayableView(file, st) : null;
   const total = view ? view.size : st.size;
-  if (view && headers.ETag) headers.ETag = headers.ETag.replace(/"$/, '-p"');
 
-  const range = rangeEnabled ? parseByteRange(rangeHeader, total) : null;
+  // validators：URL 只含路径、文件会被同名覆盖的接口（会话产物）带上 ETag / Last-Modified，配 no-cache 每次回源校验：
+  // 没变回 304，变了给新字节；If-Range 对不上（缓存的是旧版本的分段）就忽略 Range 整份重发，免得新旧字节拼在一起。
+  // 播放视图和原文件是两份不同的内容，ETag 加后缀区分；要先得出最终的 ETag 再去比对，否则认不出自己发出去的那个
+  const etag = view ? fileEtag(st).replace(/"$/, '-p"') : fileEtag(st);
+  if (options.validators) {
+    const validators = validatorHeaders(st, etag);
+    Object.assign(headers, validators);
+    if (isNotModified(req, etag)) {
+      res.writeHead(304, { ...validators, ...(headers['Cache-Control'] ? { 'Cache-Control': headers['Cache-Control'] } : {}) });
+      res.end();
+      return { status: 304 };
+    }
+  }
+
+  const range = !rangeEnabled ? null
+    : options.validators ? effectiveRange(req, st, { etag, total }) : parseByteRange(req.headers.range, total);
   if (range?.unsatisfiable) {
     res.writeHead(416, { ...headers, 'Content-Range': `bytes */${total}`, 'Content-Length': 0 });
     res.end();

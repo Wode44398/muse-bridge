@@ -1,6 +1,4 @@
 // CdpSession 的接入与标签方法（方法体原样，由 cdp.mjs 装回 CdpSession.prototype）：桌面壳 / 共享宿主 / Web Bridge 接入、两条 CDP 连接、标签、页面事件、对话框。
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { handleBrowserMessage, handlePageMessage } from '../cdp-events.mjs';
 import { delay, headlessArgs, MAX_CONSOLE } from './shared.mjs';
 
@@ -183,23 +181,6 @@ export class CdpConnectMethods {
     await this.send('Log.enable', {}).catch(() => {});
     await this.send('Network.enable', { maxTotalBufferSize: 20_000_000, maxResourceBufferSize: 8_000_000 }).catch(() => {});
     await this.send('Accessibility.enable', {}).catch(() => {});
-  }
-
-  // Chrome 把真实调试端口写进 <user-data-dir>/DevToolsActivePort。
-  async readDevToolsPort(timeoutMs = 15_000) {
-    const file = path.join(this.tmp, 'profile', 'DevToolsActivePort');
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (existsSync(file)) {
-        const line = readFileSync(file, 'utf8').split('\n')[0]?.trim();
-        const p = Number(line);
-        if (p > 0) return p;
-      }
-      if (this.spawnError) throw new Error('浏览器启动失败：' + (this.spawnError.message || this.spawnError));
-      if (this.child?.exitCode != null) throw new Error('浏览器进程在暴露调试端口前已退出');
-      await delay(80);
-    }
-    throw new Error('等待浏览器调试端口超时');
   }
 
   // 轮询 /json/list 直到出现真实 page target，返回完整页列表（id/url/title/ws url）。

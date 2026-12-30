@@ -14,6 +14,7 @@ const FULL_REPORT_READ = 20_000;
 const clipReport = (raw, max) => (max > NOTE_CHARS ? withArtifacts(raw, max) : String(raw || '').slice(0, NOTE_CHARS));
 import { familyLink, driverFor, ownInboxOf, isThenable, dirOf, linkExtra, resolveTargetEx } from './links.mjs';
 import { stateOf, lastReport } from './status.mjs';
+import { reminderLive, watchTurn } from './needs.mjs';
 import { currentInbox, haltInbox, insertRunning, msgCalls, wakeSoon, push, scheduleWake } from './wake.mjs';
 import { laneKey } from '../principal.mjs';
 import { withBoard, groupAttached, memberGroup } from './group-hooks.mjs';
@@ -38,7 +39,7 @@ export function familyTurnStart(ctx, sid, family, limitReplay, { auto = false } 
   if (streak.delete(k)) persistSoon(ctx.key);
   if (!auto) resetAutoStarts(ctx, sid);   // 「直接开始」档每条用户消息之后的自动名额（session-proposals.mjs，默认不限）
   attachedCalls.delete(k);
-  const items = currentInbox(ctx, k);
+  const items = currentInbox(ctx, sid);
   if (!items || !items.length) return null;
   inbox.delete(k);
   persistSoon(ctx.key);
@@ -167,6 +168,7 @@ export function familyAgentTurnStart(ctx, agent, sid, { user = false } = {}) {
     if (!enabled(ctx) || !sid) return;
     try { ensureFamilyLoaded(ctx); } catch {}
     notifyChildState(ctx, familyLink(ctx, sid), sid, true);
+    watchTurn(ctx, agent, sid);
     if (!user) return;
     autoFamily.delete(autoKey(ctx, agent, sid));   // 真人发话：之后的续跑不再算「父会话派的」
     startedForeign.get(ctx.key)?.delete(agent + '|' + sid);   // 真人自己开的轮不算「会话间发起的」
@@ -197,7 +199,7 @@ export function turnFamilyOf(gen) {
 
 // 收尾的五件事（落地方案 2.1）。collabExtra 为假时（不在协作空间的 Claude ⇄ Claude）与原来的 familyTurnEnded 逐行等价：
 // 第 1 件（settleAcceptedOffers）在 familyTurnEnded 里；第 3 件只记台账（这种往来不带回执）；第 4、5 件跳过。
-function drivenByParent(gen, link) {
+export function drivenByParent(gen, link) {
   const origin = gen.family?.origin;
   return !!link && (origin?.kind === 'spawn' || (Array.isArray(origin?.from) && origin.from.includes(link.parent)) || gen.familyTouched?.has(link.parent));
 }
@@ -399,12 +401,12 @@ function turnEndedCore(ctx, { agent, sid, gen, outcome: ended }) {
 // call.receipt 为真、又没被「父会话派的」那条汇报覆盖、这一轮里也没主动给发起方发过消息（gen.familySent）的，发一条回执给发起方。
 // 回执本身不产生新的回执（回执条目不进下一轮的 calls）。
 // 父会话已经删掉了（开它的那次调用里发起方那一端标着 gone，collab/calls.mjs markSessionGone）
-function parentGone(ctx, link) {
+export function parentGone(ctx, link) {
   try { return !!(link && link.call && callById(ctx, link.call)?.from?.gone); } catch { return false; }
 }
 // 这一轮汇报答的是父会话的哪一次调用（12-09 协作反馈第 1 条：第二、三轮的汇报信封上一直是开它的那次）：
 // 这一轮处理过的调用（开轮挂的、在跑时插进来的、用户发话时附上的）里，发起方是父会话、发给它的最新一条；没有（派活那一轮）就是开它的那次
-function answeredCall(ctx, gen, sid, link) {
+export function answeredCall(ctx, gen, sid, link) {
   try {
     let best = null;
     for (const id of turnCalls(ctx, gen, sid)) {
@@ -479,7 +481,7 @@ function sendReceipts(ctx, { agent, sid, link, calls, status, text, followUp = f
 
 // 汇报 / 回执交给收件箱在自己那边的那一家（driver.note）。送不到（对方实例正在重启）就过一会儿再送，几次都不行才放弃
 export function noteToOwn(ctx, agent, sid, item, attempt = 0) {
-  if (item.waitId && item.status !== 'background' && attempt && findGenBySession(ctx.key, item.from)?.bgWait?.id !== item.waitId) return;
+  if (attempt && item.waitId && item.status !== 'background' && !reminderLive(ctx, item, sid)) return;
   if (!attempt) item = withBoard(ctx, agent, sid, item);   // 第 4 期：规划者的看板摘要块（空就不带 board）
   const d = driverFor(agent);
   if (!d || typeof d.note !== 'function' || !driverAvailable(ctx, d)) return;

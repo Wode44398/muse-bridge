@@ -22,6 +22,7 @@
   import { mountDrag } from '../../../lib/capsule.js';
   import { t, tc } from '../../../lib/i18n.js';
   import ArchivedBand from '../ArchivedBand.svelte';
+  import LargeSessionBand from '../LargeSessionBand.svelte';
   import NoAccountBand from '../NoAccountBand.svelte';   // 没有能用的账号：引导去登录
   // 新对话入口 + 临时对话（原「快照」）按时间回收（S1-6，2026-10-22）
   import TempChatBand from '../TempChatBand.svelte';
@@ -96,6 +97,8 @@
     {:else if pc.curQuick}
       <div class="chips-slot" class:foot={pc.atBottom}><TempChatBand days={pc.curQuickDays} policy={pc.quickPol} canSave={!!session.id && !pc.curQuickWarn} busy={pc.quickBusy} onSave={saveCurQuick} /></div>
     {/if}
+    <!-- 会话记录过大的建议：只是提醒，优先级最低，排在最上面、离输入框最远 -->
+    <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><LargeSessionBand sessionId={session.id} onNew={pc.curQuick ? pc.newQuick : pc.newChat} /></div>
     <!-- 临时对话快到清理的时候（S1-6）：同 aux band 槽位，不受「滚到底才显形」约束 -->
     <!-- 槽常驻、显隐交给组件里的 {#if show}：横条的进出场过渡挂在组件根上，只有它自己的 {#if} 翻转才播 -->
     <div class="band-slot" data-pet-ground="desk" data-pet-pref="3"><TempChatBand mode="warn" show={!!pc.curQuickWarn} days={pc.curQuickDays} canSave busy={pc.quickBusy} onSave={saveCurQuick} onKeep={keepCurQuick} /></div>

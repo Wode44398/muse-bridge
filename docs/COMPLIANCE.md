@@ -43,7 +43,7 @@
 
 ## Claude 认证与额度
 
-服务端用你提供的凭据运行 Claude Code：订阅令牌（`claude setup-token` 生成）或 Anthropic API Key，可以在「设置 › Claude › 订阅账号池」里放多个账号并切换。界面上的额度信息来自 Claude Code 真实请求带回的数据；闲置的号显示的是它上次使用时的额度。本项目不另外拼请求去探测额度。
+服务端用你提供的凭据运行 Claude Code：订阅令牌（`claude setup-token` 生成）或 Anthropic API Key，可以在「设置 › Claude Code › 账号」里放多个账号并切换。界面上的额度信息来自 Claude Code 真实请求带回的数据；闲置的号显示的是它上次使用时的额度。本项目不另外拼请求去探测额度。
 
 ---
 

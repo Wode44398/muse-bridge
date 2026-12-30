@@ -14,6 +14,7 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { kernel } from './state.mjs';
+import { userOnlyOn } from '../runtime/user-only.mjs';
 
 export const CLAUDE_SLOT = 'claude.tools';
 // 插件工具 / 提示能声明给哪些 agent（spec.agents）。模型服务另有一张表（runtime/model-services.mjs MODEL_AGENTS）：
@@ -325,21 +326,25 @@ export function mergeHooks(base, extra) {
 
 /**
  * 审批策略（ctx.claude.permission）：permissions.mjs 在沙箱复检之后、无人值守放行与审批卡之前问。
- * 依次问各插件，第一个表态的说了算。回 null = 都没表态（照常走审批卡）；否则 SDK 的 { behavior, … }（多一个 by = 哪个插件）。
+ * 回 null = 都没表态（照常走审批卡）；否则 SDK 的 { behavior, … }（多一个 by = 哪个插件；ask 可能带 userOnly）。几个插件怎么合并见 decidePermission。
  */
 const permAgents = (item) => (Array.isArray(item.agents) && item.agents.length ? item.agents : ['claude']);
 
-export async function pluginPermission(turn, { tool, input, mode, agentID, signal }) {
-  const list = entriesOf('permission', turn, (it) => permAgents(it).includes('claude'));
+// planMode：这次是计划模式里的写请求。放行、拒绝、普通 ask 在那里都不生效，所以只问登记时声明过 userOnly 的——
+// 别的策略问了也白问，还要让审批卡等它（转去别处等人点的能等上半小时）。
+export async function pluginPermission(turn, { tool, input, mode, agentID, signal, planMode = false }) {
+  const own = userOnlyOn(turn.ctx);
+  if (planMode && !own) return null;
+  const list = entriesOf('permission', turn, (it) => permAgents(it).includes('claude') && (!planMode || it.userOnly === true));
   if (!list.length) return null;
   const pt = publicTurn(turn);
-  return decidePermission(list, pt, { tool, input, mode: mode || '', agentID: agentID || '', sessionId: turn.sessionId || null }, signal);
+  return decidePermission(list, pt, { tool, input, mode: mode || '', agentID: agentID || '', sessionId: turn.sessionId || null }, signal, { planMode, own });
 }
 
 /**
  * Antigravity 的审批（八期，能力名 claude.permission.agy）：agy 的 ACP 审批请求在自动放行（含完全放行）之前先问
  * agents 含 'agy' 的审批策略（modules/agy/server/plugin-permission.mjs 接线）。turn = { kind:'chat', agent:'agy', ctx, cwd, sessionId, getGen }。
- * 回值同 pluginPermission：null（都没表态）/ { behavior: 'allow' | 'deny' | 'ask', message?, by }。
+ * 回值同 pluginPermission：null（都没表态）/ { behavior: 'allow' | 'deny' | 'ask', message?, by, userOnly? }。
  * agy 单次工具调用有 180 秒硬上限：策略最长等 timeoutMs（缺省 30 秒），超时当没表态。
  */
 export async function agyPluginPermission(turn, { tool, input, title = '', signal, timeoutMs = 30_000 } = {}) {
@@ -348,20 +353,44 @@ export async function agyPluginPermission(turn, { tool, input, title = '', signa
   const pt = { ...publicTurn(turn), agent: 'agy', cwd: turn.cwd || '' };
   const cap = Math.max(1000, Math.min(Number(timeoutMs) || 30_000, 60_000));
   return decidePermission(list.map((x) => ({ ...x, item: { ...x.item, timeout: Math.min(x.item.timeout || cap, cap) } })), pt,
-    { tool, input, title: String(title || ''), mode: '', agentID: '', sessionId: turn.sessionId || null, agent: 'agy' }, signal);
+    { tool, input, title: String(title || ''), mode: '', agentID: '', sessionId: turn.sessionId || null, agent: 'agy' }, signal, { own: userOnlyOn(turn.ctx) });
 }
 
-/** 依次问各插件，第一个表态的说了算。 */
-async function decidePermission(list, pt, view, signal) {
+// 问到一半这一轮停了。按拒绝收而不是当没表态：无人值守的轮、agy 的完全放行都把没表态当放行，
+// 还没问到的那条可能正是要拦的；agy 的普通模式则会把它当成后台审批，留下一张这一轮已经收了、点不掉的卡
+const STOPPED = Object.freeze({ behavior: 'deny', message: '（权限审批没有完成：已取消或连接中断。）', by: '' });
+const undeclared = new WeakSet();   // 提醒过的登记项，每条只说一次
+function hintDeclare(item, owner) {
+  if (undeclared.has(item)) return;
+  undeclared.add(item);
+  warnOwner(owner, '审批策略回了 userOnly，登记时却没有声明：ctx.claude.permission(fn, { userOnly: true })。不声明的话，计划模式里、以及前面已有插件表态时不会来问它');
+}
+
+/**
+ * 依次问各插件，第一个表态的定结果。先拒的立即返回；先放行或先要普通审批的，接着只问登记时声明过 userOnly 的，也只认「要用户本人批」
+ * （ask + userOnly）——不然排在前面的一个插件放行，就能让后面那条「只能本人批」悄悄失效。后来的 deny 与普通 ask 不算，没声明的不再问，
+ * 免得改掉装了多个插件时的老结果：它可能正转去别处等人点，等来的答复又不作数。
+ * 被 userOnly 盖过的 allow 若改过入参，改动不保留：卡上给用户看的、批准后执行的都是原入参。
+ * 计划模式里只找 userOnly：别的回值在那里不生效，先登记的 deny 不能让后面的 userOnly 问不到。
+ * own = 设置「敏感操作须本人批准」开着；关着时 userOnly 当没标，第一个表态的就是结果。
+ */
+async function decidePermission(list, pt, view, signal, { planMode = false, own = true } = {}) {
   const { input } = view;
+  let first = null;
   for (const { item, owner } of list) {
+    if (signal?.aborted) return STOPPED;
+    if (first && !(own && item.userOnly === true)) continue;
     const r = await guarded(owner, '审批策略', () => item.fn(view, pt),
       msOf(item.timeout, 10 * 60_000, 30 * 60_000), signal);
+    const wantsUser = own && r?.userOnly === true && (r.ask === true || r.behavior === 'ask');
+    if (planMode && !wantsUser) continue;
     if (r === 'allow' || r?.allow === true || r?.behavior === 'allow') {
       const ui = r && typeof r === 'object' && r.input && typeof r.input === 'object' ? r.input : input;
-      return { behavior: 'allow', updatedInput: ui, by: owner };
+      first ||= { behavior: 'allow', updatedInput: ui, by: owner };
+      continue;
     }
     if (r === 'deny' || r?.deny === true || r?.behavior === 'deny') {
+      if (first) continue;
       const msg = (r && typeof r === 'object' && (r.message || r.reason)) || `插件「${owner}」的审批策略拒绝了这次调用`;
       return { behavior: 'deny', message: String(msg).slice(0, 2000), by: owner };
     }
@@ -369,10 +398,16 @@ async function decidePermission(list, pt, view, signal) {
     // 无人值守的轮没人能批，按拒绝处理（调用方见 headless-turn.mjs）
     if (r === 'ask' || r?.ask === true || r?.behavior === 'ask') {
       const msg = (r && typeof r === 'object' && (r.message || r.reason)) || '';
-      return { behavior: 'ask', message: String(msg).slice(0, 2000), by: owner };
+      const ask = { behavior: 'ask', message: String(msg).slice(0, 2000), by: owner };
+      // userOnly（能力名 claude.permission.user-only）：只能用户本人批，别的会话、agent 密钥都不能代答。已是最严的一档，不必再问
+      if (wantsUser) {
+        if (!item.userOnly) hintDeclare(item, owner);
+        return { ...ask, userOnly: true };
+      }
+      first ||= ask;
     }
   }
-  return null;
+  return signal?.aborted ? STOPPED : first;
 }
 
 /**

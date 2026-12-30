@@ -12,7 +12,7 @@ export {
   renameProject, removeProject, reorderProjects, archiveThreads,
 } from './store/sessions.svelte.js';
 export {
-  send, sendVoice, stop, steer, isRunning, enqueue, loadQueue, updateQueued, deliverQueued, removeQueued, reorderQueue, answerAsk,
+  send, continueTurn, sendVoice, stop, steer, isRunning, enqueue, loadQueue, updateQueued, deliverQueued, removeQueued, reorderQueue, answerAsk,
   resumeAll, watchBus, stopAll,
 } from './store/run.svelte.js';
 export {

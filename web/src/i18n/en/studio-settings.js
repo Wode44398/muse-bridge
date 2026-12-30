@@ -367,4 +367,17 @@ export default {
   '媒体设置仅对管理员开放': 'Media settings are available only to the admin',
   'API Key 无效或权限不足（{label} {status}）': 'The API key is invalid or lacks permission ({label} {status})',
   '此 OpenRouter 服务尚未配置 API Key': 'This OpenRouter provider has no API key yet',
+  // —— 并发与排队 ——
+  '并发与排队': 'Concurrency & queue',
+  '按每个账号分别计算。达到并发上限后，新任务默认直接拒绝；调大等待队列上限后，超出的任务进入等待队列，有空位时按提交顺序开始。各种类合计不超过并发上限；要让视频不被图像占满，请单独限制图像。种类上限为 0 表示不单独限制，等待队列上限为 0 表示不排队。': 'Counted per account. By default, new jobs over the limit are declined. Raise the queue limit and they wait in a queue instead, starting in submission order as slots free up. All kinds together stay within the concurrency limit; to keep images from taking every slot from video, limit images separately. A limit of 0 for a kind means no separate limit; a queue limit of 0 turns the queue off.',
+  '管理员并发上限': 'Admin concurrency limit',
+  '成员并发上限': 'Member concurrency limit',
+  '图像并发上限': 'Image concurrency limit',
+  '视频并发上限': 'Video concurrency limit',
+  '配音并发上限': 'Speech concurrency limit',
+  '音乐并发上限': 'Music concurrency limit',
+  '等待队列上限': 'Queue limit',
+  '0 表示不单独限制': '0 means no separate limit',
+  '每个账号可等待的任务数，0 表示不排队，满载时直接拒绝': 'Jobs each account can have waiting; 0 turns queueing off, and jobs over the limit are declined',
+  '对以上已开启的 agent 生效。成员另受「注册与默认额度（旧版为『额度与注册』）」中的媒体开关与每日次数上限约束。': 'Applies to every agent turned on above. Members are also subject to the media switches and daily limits in Registration & default limits (“Quotas & sign-ups” in the old settings).',
 };

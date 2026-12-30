@@ -6,6 +6,7 @@ import { me } from '../../lib/state.svelte.js';
 import { t } from '../../lib/i18n.js';
 import { latestRead } from '../../lib/latestRead.js';
 import { applyServerClaudeSettings, cs } from '../../lib/claudeSettings.svelte.js';
+import { csAsk } from '../../lib/claudeSettingsAsk.js';
 import { S, changed, errText, label, options, val, visible } from '../../lib/claudeSettingsView.js';
 import { fracToPct, pctToFrac } from '../core/convert.js';
 import { checkLogin } from '../login.js';
@@ -63,9 +64,6 @@ export default {
   apply: (_key, _next, r) => applyServerClaudeSettings(/** @type {any} */ (r)?.settings),
   reset: (key) => api.post(URL, { patch: { [key]: null } }),
   explain: (e) => errText(/** @type {any} */ (e)?.body?.error || /** @type {any} */ (e)?.message || String(e)),
-  // 确认文案跟着这一项走：清单和命令面板读的是同一句
-  ask(key, next) {
-    if (key !== 'allowBypass' || !next) return null;
-    return { title: t('允许绕过权限模式？'), danger: true, yes: t('允许'), body: t('跳过所有权限检查，使 Claude 不间断地工作，适用于修复 lint 错误、生成样板代码等任务。允许 Claude 执行任意命令存在风险，可能导致数据丢失、系统损坏或数据泄露（例如提示注入攻击）。') };
-  },
+  // 确认文案跟着这一项走：新旧几套设置页读的是同一句
+  ask: csAsk,
 };

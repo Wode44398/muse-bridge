@@ -165,7 +165,7 @@ export async function resolveClient(clientId) {
   if (!id) throw new Error('缺少 client_id');
   if (isUrlClientId(id)) return cimdClient(id);
   const c = getClient(id);
-  if (!c) throw new Error('不认识这个客户端编号（client_id）。要求手填客户端编号的客户端（如 Muse），先在 bridge 的 设置 › Agent 接入 › 连接器 里「登记客户端」，把得到的编号填过去；自动注册的客户端，在客户端里删掉连接器后重新添加。');
+  if (!c) throw new Error('不认识这个客户端编号（client_id）。要求手填客户端编号的客户端（如 Muse），先在 bridge 的 设置 › Agent 接入 › MCP 接入 里「登记客户端」，把得到的编号填过去；自动注册的客户端，在客户端里删掉连接器后重新添加。');
   return { ...c, host: '' };
 }
 

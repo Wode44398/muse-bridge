@@ -20,5 +20,5 @@ export const useLook = () => getContext(KEY) ?? BARE;
 // 一页（Page）给里面的图与表的：右栏多宽、页边、水面线、页头离顶。不在 Page 里的由调用方自己传
 const PAGE = Symbol.for('bridge.look.page'), LOOSE = { W: 0, pad: undefined, Y: undefined, hd: undefined, slim: false, tight: false };
 export const providePage = (p) => setContext(PAGE, p);
-/** @returns {{ W: number, pad?: number, Y?: number, hd?: number, slim: boolean, tight: boolean }} slim：不是手机，但右栏窄于 700（平板竖屏、小窗口）；tight：手机，或右栏窄于 520（折叠屏展开，正文只剩手机那么宽），表按手机的样子排 */
+/** @returns {{ W: number, pad?: number, Y?: number, hd?: number, aside?: number, slim: boolean, tight: boolean }} slim：不是手机，但右栏窄于 700（平板竖屏、小窗口）；tight：手机，或右栏窄于 520（折叠屏展开，正文只剩手机那么宽），表按手机的样子排 */
 export const usePage = () => getContext(PAGE) ?? LOOSE;

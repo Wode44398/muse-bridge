@@ -584,6 +584,28 @@
     "logins": []
    }
   },
+  "GET /api/codex/pool/reset-cards": {
+   "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/pool/reset-cards.mjs 的 cardsView() 核对",
+   "body": {
+    "count": 2,
+    "cards": [
+     {
+      "id": "rc-1",
+      "title": "Full reset",
+      "description": "",
+      "grantedAt": 1766000000000,
+      "expiresAt": 4102477200000
+     },
+     {
+      "id": "rc-2",
+      "title": "Full reset",
+      "description": "",
+      "grantedAt": 1766000000000,
+      "expiresAt": null
+     }
+    ]
+   }
+  },
   "GET /api/codex/sessions": {
    "unrecorded": "实例里没有 Codex 扩展，录不到；逐个字段对着 modules/codex/server/codex-history.mjs 的 listConversations() 核对",
    "body": {

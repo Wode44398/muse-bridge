@@ -17,6 +17,7 @@ const { registerCollabDriver } = await import('../drivers.mjs');
 const { _setTitleResolver } = await import('../claude-driver.mjs');
 const G = await import('../groups.mjs');
 const store = await import('./store.mjs');
+const { markBackgroundSession, clearBackgroundSession } = await import('../../runtime/gen.mjs');
 const { pathKey, wsKey, _resetGitCache } = await import('../paths.mjs');
 
 S._setPluginStoreFile(path.join(tmp, 'no-plugin.json'));
@@ -27,8 +28,9 @@ for (const d of [space, outside]) mkdirSync(d, { recursive: true });
 const ctx = { kind: 'admin', key: 'admin', dataDir: path.join(tmp, 'data'), cwd: space, agents: ['claude', 'agy'], configDir: path.join(tmp, 'cfg') };
 
 const agyState = new Map();
+const agyNeed = new Map();   // sid → 停在等用户的卡片
 registerCollabDriver({
-  agent: 'agy', label: 'Antigravity', live: () => [], projects: () => [], available: () => true,
+  agent: 'agy', label: 'Antigravity', live: () => [...agyNeed].map(([sessionId, need]) => ({ sessionId, need })), projects: () => [], available: () => true,
   caps: { steer: true, stop: true, idRe: /^agy-sess-[0-9]{4}$/ },
   state: (c, sid) => agyState.get(sid) || 'idle', title: () => '', spawn: async () => ({ ok: false }), deliver: async () => ({ ok: false }),
 });
@@ -104,6 +106,19 @@ test('分工表：回报、出错、在跑、等组员（waiting）', () => {
   agyState.delete(A1);
 });
 
+test('组员停在等用户的卡片上：带上那张卡在等什么；卡片处理掉就没有了；仍算在干活、不算交了', () => {
+  const id = store.groupIdFor('claude', P);
+  const row = () => G.groupById(ctx, id).members.find((m) => m.sessionId === A1);
+  agyState.set(A1, 'working');
+  agyNeed.set(A1, { kind: 'permission', text: '允许运行命令？', tool: 'Shell', obj: 'npm test' });
+  assert.equal(row().live, 'working');
+  assert.equal(row().need.obj, 'npm test');
+  assert.equal(row().reported, false);
+  agyNeed.delete(A1);
+  assert.equal(row().need ?? null, null);
+  agyState.delete(A1);
+});
+
 test('规划者的 wake：内核说马上要唤醒它时带 wake:true；否则不带这个字段；settled 钩子登记了、调它不抛', () => {
   const id = store.groupIdFor('claude', P);
   assert.equal('wake' in G.groupById(ctx, id).planner, false, '平时没有这个字段（组表的签名不变）');
@@ -117,6 +132,14 @@ test('规划者的 wake：内核说马上要唤醒它时带 wake:true；否则�
   assert.equal(typeof G.groupHooks.settled, 'function');
   assert.doesNotThrow(() => G.groupHooks.settled(ctx, P));
   assert.doesNotThrow(() => G.groupHooks.settled(null, P));
+});
+
+test('规划者是后台会话：组带 quiet（侧栏不替它顶到最前）；不是就不带这个字段', () => {
+  const id = store.groupIdFor('claude', P);
+  assert.equal('quiet' in G.groupById(ctx, id), false);
+  markBackgroundSession(P);
+  try { assert.equal(G.groupById(ctx, id).quiet, true); } finally { clearBackgroundSession(P); }
+  assert.equal('quiet' in G.groupById(ctx, id), false);
 });
 
 test('从组里的会话 open 出去的会话算组员（via open），它自己不自成一组', () => {

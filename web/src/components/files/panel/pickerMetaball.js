@@ -1,11 +1,12 @@
 // 实时液态玻璃 SDF 融球渲染器（严格复用正式版 MorphGlass + KIT.medium + Figma 官方 decor）：
 //   · 底层直接驱动 lib/liquid/glass.js 的 MorphGlass（KIT.medium L0/L1 填充 + feGaussianBlur +
-//     feDisplacementMap 逐像素折射弯曲），并挂载官方 CSS decor 层（plus-lighter 方向性高光环 +
+//     feDisplacementMap 逐像素折射弯曲；WebKit / Firefox 上是同形状的磨砂版 frost.js），并挂载官方 CSS decor 层（plus-lighter 方向性高光环 +
 //     INNER_SHADOW），落定后与全站 MorphMenu 材质完全一致；
 //   · 顶层 2D Canvas（willReadFrequently: true，避开 Chromium GPU 加速画布 display:none 后
 //     putImageData 漏提交问题）不铺浑浊灰底、不画粗白边，只在运动 / 吞吸期间绘制极细光学 Fresnel
 //     高光线与 drop 局部溶色（模拟实心胶囊融化进透明玻璃），停稳后自动隐藏（0 额外像素）。
-import { LIQUID, MorphGlass, cssShadow, smin } from '../../../lib/liquid/glass.js';
+import { LIQUID, FROST, cssShadow, smin } from '../../../lib/liquid/glass.js';
+import { newMorph } from '../../../lib/liquid/frost.js';
 import { KIT } from '../../../lib/liquid/kit.js';
 import { clamp } from '../../../lib/liquid/core.js';
 
@@ -56,12 +57,12 @@ export class LiquidMorphRenderer {
     if (this.shadowEl) {
       this.shadowEl.style.boxShadow = sh ? cssShadow(sh) : (this.dark ? '0 16px 40px rgba(0,0,0,.46)' : '0 14px 36px rgba(0,0,0,.16)');
     }
-    if (!LIQUID || !this.glassEl || !this.hostEl) return;
-    this.morph = new MorphGlass({ layers, dark: this.dark, fastDpr: 0.5 });
+    if (!(LIQUID || FROST) || !this.glassEl || !this.hostEl) return;
+    this.morph = newMorph({ layers, dark: this.dark, fastDpr: 0.5 });
     this.morph.mount(this.hostEl, this.beforeDecorEl);
     for (const d of this.morph.decor) d.el.style.zIndex = '7';
     this.morph.setDecorVisible(false);
-    this.glassEl.style.backdropFilter = this.glassEl.style.webkitBackdropFilter = `url(#${this.morph.id})`;
+    this.morph.attach(this.glassEl);
   }
 
   setDark(dark) {
@@ -157,7 +158,7 @@ export class LiquidMorphRenderer {
       ].join('|');
       if (mKey !== this.lastMorphKey) {
         this.lastMorphKey = mKey;
-        this.morph.frame(box, evalSdf, [cx, cy]);
+        this.morph.frame(box, evalSdf, [cx, cy], { body, clip: hasFT || hasFB ? [flatTop ?? -1e5, flatBottom ?? 1e5] : null });
       }
       Object.assign(this.glassEl.style, {
         left: bx + 'px',
@@ -176,7 +177,7 @@ export class LiquidMorphRenderer {
         for (const d of this.morph.decor) { d.el.style.visibility = 'hidden'; d.el.style.opacity = '0'; }
       }
     } else if (body && this.glassEl) {
-      // 非 Chromium 退路（WebKit / Firefox）
+      // 连背景滤镜都没有的浏览器：一块半透的底
       Object.assign(this.glassEl.style, {
         left: body.x + 'px',
         top: body.y + 'px',

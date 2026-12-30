@@ -233,6 +233,19 @@ export function registerRunRoutes(app: express.Express): void {
       return;
     }
     const askId = String(req.body?.askId ?? "");
+    // 操作确认卡只能用户本人答：来的是助手时 bridge 的反代会带上这个头（浏览器自己带的在那一层就剥掉了）
+    const userOnly = session.pendingAsks.get(askId)?.questions.some((q) => q.userOnly);
+    if (userOnly && req.headers["x-bridge-assistant"] === "1") {
+      res.status(403).json({
+        ok: false,
+        code: ERROR_CODES.userOnly,
+        // 拿 agent 密钥登录的界面才说怎么换登录；会话里的助手看到这句等于学会了绕过去（两句同 bridge 的 runtime/user-only.mjs）
+        error: req.headers["x-bridge-assistant-login"] === "1"
+          ? "这张卡只能用户本人在界面上答。当前界面以 agent 密钥登录，按助手处理；请改用扫码或访问令牌登录后再答。"
+          : "这张卡只能用户本人在界面上答，助手无法代答。请提醒用户打开该会话处理，不要用其他方式代答。",
+      });
+      return;
+    }
     const answered = answerAsk(session, askId, req.body?.answers, decidedBy(req.body?.by));
     res.json({ ok: answered });
   });

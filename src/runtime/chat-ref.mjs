@@ -34,15 +34,55 @@ export function parseChatRef(file, fallbackAgent = '') {
 /** 带目录的路径也行（提示词里的绝对路径） */
 export const parseChatRefPath = (p, fallbackAgent = '') => parseChatRef(String(p || '').split(/[\\/]/).pop(), fallbackAgent);
 
-export const trimRefTitle = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+const BRACKETS = { '（': '）', '(': ')', '【': '】', '[': ']', '《': '》', '「': '」', '『': '』', '“': '”' };
+const CLOSERS = new Set(Object.values(BRACKETS));
+
+// 有没有只开没合的括号 / 引号
+function hasOpenBracket(chars) {
+  const want = [];
+  for (const c of chars) {
+    if (BRACKETS[c]) want.push(BRACKETS[c]);
+    else if (CLOSERS.has(c) && want.includes(c)) want.length = want.lastIndexOf(c);
+  }
+  return want.length > 0;
+}
+
+/**
+ * 引用对话的标题：压空白、限长，断在半句上的收拾干净并补省略号。
+ * 标题常常在来源那一家就已经截过（拿首条消息的前几十个字当标题），长度上看不出来，所以没超长也要看括号是否落单、末尾是否停在逗号上：
+ * 存盘名以「……（.md」收尾时，模型会以为路径或正文被截断。
+ */
+export function trimRefTitle(s, max = 80) {
+  const chars = Array.from(String(s || '').replace(/\s+/g, ' ').trim());
+  const over = chars.length > max;
+  if (!over && !hasOpenBracket(chars) && !/[，、：；,:;]$/.test(chars.at(-1) || '')) return chars.join('');
+  const head = chars.slice(0, max - 1).join('').replace(/[\s，、：；。,:;.…（(【[《「『“]+$/, '');
+  return head ? head + '…' : '';
+}
+
+const NAME_MAX_BYTES = 180;
 
 /** 存盘名：{ file, name }。name 是清洗 / 截断后的标题——接口回它，直播气泡与重开历史时解出来的名字一致。 */
 export function chatRefFileName({ agent, id, title = '', at = Date.now() }) {
   if (!isRefAgent(agent)) throw new Error('unknown agent: ' + agent);
   const safeId = String(id || '').replace(/[^A-Za-z0-9_-]/g, '_').replace(/--+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'x';
   // 斜杠先换掉：sanitizeName 按路径取末段，「A/B 方案对比」会只剩「B 方案对比」
-  const name = sanitizeName(String(title || '').replace(/[\\/]+/g, ' ')).replace(/[.\s]+$/, '').slice(0, 60) || 'conversation';
+  const flat = String(title || '').replace(/[\\/]+/g, ' ');
+  let max = 60;
+  let short = trimRefTitle(flat, max);
+  // Linux 的文件名上限是 255 字节，表情一个占 4 字节：标题连同前面的时间戳与 id 不能超出去
+  while (Buffer.byteLength(short) > NAME_MAX_BYTES) short = trimRefTitle(flat, --max);
+  const name = (short && sanitizeName(short).replace(/[.\s]+$/, '')) || 'conversation';
   return { file: `${at}-chatref-${agent}~${safeId}--${name}.md`, name };
+}
+
+/** 整理稿开头的消息条数：四家的整理稿都写这一行，接收方拼提示词时读出来告诉模型 */
+export const refCountLine = (n) => `messages: ${n}`;
+
+/** 从整理稿正文读回条数；没写的（旧整理稿）回 0。只看开头的 --- 区块，正文里碰巧有同样一行的不算。 */
+export function refCountOf(body) {
+  const head = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(String(body || ''));
+  return Number((head && /^messages: (\d+)\r?$/m.exec(head[1]))?.[1]) || 0;
 }
 
 /** 通用的整理格式：turns = [{ role: 'user' | 'assistant', text }]（只要双方正文） */
@@ -56,6 +96,7 @@ export function chatRefMarkdown(turns = [], { agent = '', id = '', title = '', a
     `title: "${String(title).replace(/"/g, '\\"')}"`,
     `session_id: ${id}`,
     `agent: ${agent}`,
+    refCountLine(turns.length),
     `exported_at: "${iso}"`,
     `source: "claude-bridge 引用对话（${who}）"`,
     '---',

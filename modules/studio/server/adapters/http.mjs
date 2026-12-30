@@ -161,17 +161,26 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
   signal?.addEventListener?.('abort', () => { clearTimeout(t); reject(new AdapterError('已取消', { code: 'aborted' })); }, { once: true });
 });
 
+const finished = new WeakSet();
+/** 用这个取消信号跑的任务（一次执行一个信号），上游是不是已经答过「完成」。 */
+export const upstreamDone = (signal) => !!signal && finished.has(signal);
+
 /**
  * 异步任务轮询：check() → { done, failed?, value?, error?, progress? }；按间隔查到完成 / 失败 / 超时。
  * onTick({ elapsed, progress }) 每查一次报一次进度。
+ * 只有两种答复说明再查也没用，任务才不能继续查询：failed（code 'upstream_failed'，上游明说失败）和查询回 404 / 410（'upstream_missing'，查无此任务）。
+ * 所以「完成了却没给结果地址」不算 failed，取结果也别放进 check——那时钱已经花了，之后还可能取得回来。
+ * 查到完成时按 signal 记一笔（upstreamDone）：之后哪一步出错都不能再说「上游可能仍在生成」，否则会有人一直等、一直查。
  */
 export async function poll(check, { intervalMs = 4000, timeoutMs = 900_000, signal, onTick, label = '任务' } = {}) {
   const t0 = Date.now();
   for (;;) {
     if (signal?.aborted) throw new AdapterError('已取消', { code: 'aborted' });
-    const r = await check();
-    if (r && r.done) return r.value;
-    if (r && r.failed) throw new AdapterError(`${label}失败：${r.error || '服务方没给原因'}`, { detail: r.error || '' });
+    let r;
+    try { r = await check(); }
+    catch (e) { if (e instanceof AdapterError && !e.code && (e.status === 404 || e.status === 410)) e.code = 'upstream_missing'; throw e; }
+    if (r && r.done) { if (signal) finished.add(signal); return r.value; }
+    if (r && r.failed) throw new AdapterError(`${label}失败：${r.error || '服务方没给原因'}`, { code: 'upstream_failed', detail: r.error || '' });
     const elapsed = Math.round((Date.now() - t0) / 1000);
     onTick?.({ elapsed, progress: r?.progress });
     if (Date.now() - t0 > timeoutMs) throw new AdapterError(`${label}超过 ${Math.round(timeoutMs / 60000)} 分钟还没完成`, { code: 'timeout' });

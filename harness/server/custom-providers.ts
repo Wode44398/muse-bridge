@@ -607,7 +607,7 @@ export function isSharedProvider(id: string): boolean {
 const ownProvider = (id: string) => ownProviders().find((p) => p.id === id);
 const managedByAdmin = (id = "") => {
   const pl = id ? customProviderPlugin(id) : undefined;
-  const msg = pl ? `此服务由 bridge 插件「${pl.name}」提供，请在 bridge 的「设置 › 扩展 › 功能扩展」中修改` : "此服务由管理员共享，仅管理员可修改";
+  const msg = pl ? `此服务由 bridge 插件「${pl.name}」提供，请在 bridge 的「设置 › 管理插件（旧版为『扩展 › 功能扩展』）」中修改` : "此服务由管理员共享，仅管理员可修改";
   return Object.assign(new Error(msg), { status: 403 });
 };
 

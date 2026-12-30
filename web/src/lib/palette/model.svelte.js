@@ -11,6 +11,7 @@ import { api } from '../api.js';
 import { buildView, PREFIX } from './view.js';
 import { actionsOf, perform, sessionAct, canSplit, canWindowSession, canArchive, askAgents, openExternalUrl } from './actions.js';
 import { sess, allSessions, loadSessions, searchBodies, clearBodySearch } from './sessions.svelte.js';
+import { changeSetting } from './change.js';
 import { settingItems, warmSettings } from './settings.js';
 import { commandItems, loadOps } from './commands.svelte.js';
 import { pageItems } from './pages.js';
@@ -170,13 +171,7 @@ export class PaletteModel {
   canWindow(s) { return canWindowSession(s); }
   canArchive(s) { return canArchive(s); }
   scheduleText(sc) { return schedText(sc); }
-  changeSetting(d, v) {
-    const prev = d.get();
-    if (prev === v) return { receipt: { text: t('{name} · {v}', { name: d.label, v: d.text() }) } };
-    d.set(v);
-    // 语言这类一改就重新载入的：回执来不及看，不留撤销
-    return { receipt: { text: t('{name} · {v}', { name: d.label, v: d.note ? d.note : d.text() }), undo: d.note ? null : () => { d.set(prev); } } };
-  }
+  changeSetting(d, v) { return changeSetting(d, v); }
   async stopAll() {
     const run = this.sessions.filter((s) => s.st === 'run');
     const r = await Promise.allSettled(run.map((s) => runOp('chat.stop', { ...(s.agent === 'claude' ? {} : { agent: s.agent }), sessionId: s.id })));
@@ -316,7 +311,7 @@ export class PaletteModel {
     const k = e.key, mod = e.ctrlKey || e.metaKey;
     if (k === 'ArrowDown') { this.move(1); return true; }
     if (k === 'ArrowUp') { this.move(-1); return true; }
-    if (k === 'Enter') { if (e.isComposing || e.keyCode === 229) return false; this.enter(mod); return true; }
+    if (k === 'Enter') { if (e.isComposing || e.keyCode === 229) return false; if (!e.repeat) this.enter(mod); return true; }
     if (k === 'Tab') {
       const asking = this.cur?.kind === 'ask' || (this.cur?.kind === 'nl' && this.actions[0]?.id === 'ask');
       if (e.shiftKey) { if (!this.toList() && asking) this.cycleAsk(-1); return true; }

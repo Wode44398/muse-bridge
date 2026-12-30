@@ -165,11 +165,16 @@ export class AppServerClient {
     this.stableAfterMs = stableAfterMs;
     this.stableTimer = null;
     this.expectedExit = null;
+    this.retired = false;   // 移出实例表了：手里还拿着它的，不能再把进程起回来
+    this.after = null;      // 接替一个正在停的实例：等它停完才起，两个进程不能同时开着一个目录
   }
 
   async ensureStarted() {
+    if (this.after) { try { await this.after; } catch {} this.after = null; }
     // stop() 一开始就把 ready 置 false，停止窗口内来的请求在这里等旧进程退干净，再懒启动新的
     if (this.stopping) await this.stopping;
+    // 已移出实例表的（删号、停用、冻结）：手里还拿着它的请求不能再把进程起回来——没人管得到这个进程，它还占着要删的目录
+    if (this.retired) throw Object.assign(new Error('该账号的 Codex 进程已停止'), { code: 'CODEX_RETIRED' });
     if (this.ready && this.proc) return;
     if (this.starting) return this.starting;
     const wait = this.nextStartAt - Date.now();
@@ -516,13 +521,17 @@ export class AppServerClient {
 
   /**
    * 停进程。graceful：有轮在跑就拒绝（返回 false）；否则关 stdin 等它自己退出，超时才连子进程一起杀。
-   * 非 graceful：立即连子进程一起杀。停完下一次请求照常懒启动。
+   * 非 graceful：立即连子进程一起杀。停完下一次请求照常懒启动；retire = 停了就作废，不再启动（移出实例表用）。
    */
-  async stop({ graceful = true, timeoutMs = GRACEFUL_STOP_MS } = {}) {
+  async stop({ graceful = true, timeoutMs = GRACEFUL_STOP_MS, retire = false } = {}) {
     if (graceful && (this.turns.size || this.holds.size)) return false;
-    if (this.stopping) { await this.stopping; return true; }
+    if (this.stopping) { this.retired ||= retire; await this.stopping; return true; }
     if (this.starting) { try { await this.starting; } catch {} }
     if (graceful && (this.turns.size || this.holds.size)) return false;
+    // 过了这一步一定会停。要赶在停之前标上：停止窗口里到的请求会等它停完再起新进程
+    this.retired ||= retire;
+    // 自己还没起、在等上一个停完的：也要等到那一个停完才算停了，否则接着来的第三个会和最早那个同时开着一个目录
+    if (this.after) { try { await this.after; } catch {} this.after = null; }
     const proc = this.proc;
     if (!proc) return true;
     this.expectedExit = proc;

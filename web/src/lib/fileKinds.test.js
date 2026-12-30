@@ -43,6 +43,15 @@ test('不支持的照样 other，且 mime 能兜底', () => {
   assert.equal(canPreview('a.yaml'), true);
 });
 
+test('电子书：epub 有查看器，其他格式只给图标', () => {
+  assert.equal(kindOf('a.epub'), 'epub');
+  assert.equal(kindOf('download', 'application/epub+zip'), 'epub');
+  assert.equal(iconKindOf('a.epub'), 'book');
+  assert.equal(canPreview('a.epub'), true);
+  assert.equal(canPreview('a.mobi'), false);
+  assert.equal(iconKindOf('a.azw3'), 'book');
+});
+
 test('图标、语言、Office 子类', () => {
   assert.equal(iconKindOf('x', { isDir: true }), 'dir');
   assert.equal(iconKindOf('a.zip'), 'zip');

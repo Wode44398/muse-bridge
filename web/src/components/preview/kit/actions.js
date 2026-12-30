@@ -164,7 +164,7 @@ export function commonMenu(item, ctx, exclude = []) {
 // 「类型」按列表图标分类（fileKinds.iconKindOf）说人话：Office 分文档 / 表格 / 演示，代码与纯文本分开，压缩包单列
 const KIND_LABEL = () => ({
   image: t('图片'), video: t('视频'), audio: t('音频'), pdf: 'PDF', md: 'Markdown', doc: t('文档'), sheet: tc('files', '表格'),
-  slide: t('演示文稿'), html: t('网页'), zip: tc('files', '压缩包'), code: t('代码'), text: t('文本'),
+  slide: t('演示文稿'), book: t('电子书'), html: t('网页'), zip: tc('files', '压缩包'), code: t('代码'), text: t('文本'),
 });
 const ORIGIN_LABEL = () => ({
   cloud: t('工作空间'), local: t('手机本地'), vertex: t('生成作品'), claude: t('Claude 产物'), codex: t('Codex 产物'), harness: t('dimensio 产物'), upload: t('聊天附件'),

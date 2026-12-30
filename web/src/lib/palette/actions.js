@@ -16,6 +16,7 @@ import { handoffToClaude, gotoScreen } from '../claudeHandoff.js';
 import { openExternalUrl } from '../pluginUi.svelte.js';
 import { writeText } from '../selection/actions.js';
 import { runOp } from './api.js';
+import { canApprove, pickApproval, answerId } from './approve.js';
 import { gotoSetting } from './settings.js';
 import { openPageItem, canWindow, windowPageItem } from './pages.js';
 import { noteFile, manualChapter } from './extras.svelte.js';
@@ -59,17 +60,17 @@ async function rename(s, title) {
   if (s.agent === 'codex') return api.post('/api/codex/thread/rename', { session: s.id, name: title });
   return api.post('/api/harness/api/sessions/' + encodeURIComponent(s.id) + '/rename', { title });
 }
-/** 这条会话此刻在等的那一项审批（操作 chat.pending）；没有回 null。 */
+/** 行上那一项审批此刻的卡（操作 chat.pending）；没有回 null。 */
 async function pendingApproval(s) {
   const d = await runOp('chat.pending', { ...ag(s), sessionId: s.id });
-  return (d?.pending || []).find((p) => p && (p.kind === 'approval' || p.type === 'approval')) || null;
+  return pickApproval(d?.pending, s.need);
 }
 
 function sessionActions(m, s) {
   const out = [A('open', t('打开'), 'open', { keys: '↵' })];
-  if (s.st === 'need' && s.need?.kind === 'approve') out.push(A('approve', t('批准'), 'check', { keys: 'Ctrl ↵' }), A('reject', t('拒绝'), 'x'));
+  if (canApprove(s)) out.push(A('approve', t('批准'), 'check', { keys: 'Ctrl ↵' }), A('reject', t('拒绝'), 'x'));
   else if (canSplit(s)) out.push(A('split', t('分屏打开'), 'split', { keys: 'Ctrl ↵' }));
-  if (s.st === 'need' && s.need?.kind === 'approve' && canSplit(s)) out.push(A('split', t('分屏打开'), 'split'));
+  if (canApprove(s) && canSplit(s)) out.push(A('split', t('分屏打开'), 'split'));
   if (canWindowSession(s)) out.push(A('window', t('在新窗口打开'), 'window'));
   if (s.st !== 'need') out.push(A('say', t('发送消息…'), 'bubble'));
   if (s.st === 'run') out.push(A('stop', t('停止'), 'stop'));
@@ -93,8 +94,8 @@ export async function sessionAct(m, s, act, sig = null) {
     case 'window': { m.close(); const ok = await openChatWindow(s); return ok ? { leave: true } : { receipt: { text: t('无法打开新窗口'), err: true } }; }
     case 'approve': case 'reject': {
       const p = await pendingApproval(s);
-      if (!p) return sig?.aborted ? null : sessionAct(m, s, 'open', sig);   // 这一项不是面板里批得了的（计划、提问）：进会话处理
-      await runOp('chat.answer', { ...ag(s), id: p.id, decision: act === 'approve' ? 'once' : 'deny' });
+      if (!p) return sig?.aborted ? null : sessionAct(m, s, 'open', sig);   // 这一项不是面板里批得了的（计划、提问、只能本人答的），或已经不在：进会话处理
+      await runOp('chat.answer', { ...ag(s), id: answerId(s, p), decision: act === 'approve' ? 'once' : 'deny' });
       m.reloadSoon();
       return { receipt: { text: act === 'approve' ? t('已批准 · {what}', { what: s.need?.what || s.title }) : t('已拒绝 · {what}', { what: s.need?.what || s.title }) } };
     }

@@ -91,6 +91,23 @@ test('开着：看配置（没配方时带示例）→ 预演 → 写覆盖与�
   });
 });
 
+test('满载时试跑：报 busy 并带重试秒数，与 studio.generate 一样；不报成次数用完', async () => {
+  const { setStudioHostSettings } = await import('../runtime/studio-settings.mjs');
+  const jobs = await import('../../modules/studio/server/jobs.mjs');
+  const model = `${prov.id}/gpt-image-2`;
+  setStudioHostSettings({ maxActive: 1 });
+  try {
+    await withFetch(() => new Promise(() => {}), async () => {
+      const { job } = jobs.startJob(admin, { kind: 'image', key: model, prompt: '占位' });
+      const e = await run('studio_config.trial', { model, prompt: '试跑' }).catch((x) => x);
+      assert.deepEqual([e.code, e.data?.accepted], ['busy', false]);
+      assert.ok(e.data.retryAfter > 0);
+      assert.match(e.hint, /未受理.*秒后可重试/);
+      jobs.cancelJob('admin', job.id);
+    });
+  } finally { setStudioHostSettings({ maxActive: null }); }
+});
+
 test('托管服务还没有这个模型：set 走模型中心去加，不绕过它直接往 Studio 里加', async () => {
   H.setHubPrefs({ agentMediaConfig: true });
   // 直接在 Studio 注册表里打托管标（真的托管要整套模型中心同步）

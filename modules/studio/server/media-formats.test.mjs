@@ -120,6 +120,29 @@ test('SVG 直出：带沙箱 CSP 与 nosniff；别的格式不带', async () => 
   assert.deepEqual(mediaSafetyHeaders('X.SVG'), { 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:", 'X-Content-Type-Options': 'nosniff' });
 });
 
+test('媒体直出带校验头：没下完的能凭 If-Range 接着下；文件换过就整份重发', () => {
+  const dir = path.join(tmp, 'media-x');
+  mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, 'c.mp4');
+  writeFileSync(f, '0123456789');
+  const get = (headers = {}) => { const res = fakeRes(); serveMediaFile({ headers }, res, f, { download: true }); return res; };
+  const etag = get().headers.ETag;
+  assert.match(etag || '', /^"/, '续传只认强校验');
+  assert.ok(get().headers['Last-Modified']);
+  const rest = get({ range: 'bytes=4-', 'if-range': etag });
+  assert.equal(rest.status, 206);
+  assert.equal(rest.headers['Content-Range'], 'bytes 4-9/10');
+  assert.equal(get({ 'if-none-match': etag }).status, 304);
+  writeFileSync(f, '换过的内容，长度也不同');
+  assert.equal(get({ range: 'bytes=4-', 'if-range': etag }).status, 200, '两份内容不能拼在一起');
+  const p = path.join(dir, 'c.png');
+  writeFileSync(p, PNG);
+  const img = fakeRes();
+  serveMediaFile({ headers: { range: 'bytes=4-' } }, img, p);
+  assert.equal(img.status, 200, '图片照旧整份发');
+  assert.match(img.headers.ETag || '', /^"/);
+});
+
 test('缩略图：SVG 栅格化成 webp；GIF 不做（回退原图、保留动画）', async () => {
   const sid = media.newId();
   media.save(sid, SVG('width="400" height="200"'), 'svg', { kind: 'image' });

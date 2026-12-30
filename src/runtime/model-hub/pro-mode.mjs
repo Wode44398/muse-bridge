@@ -15,6 +15,7 @@
 //   · Responses 请求（Codex 原样透传）：型号换回本体，reasoning.mode = 'pro'；
 //   · Chat Completions 请求（Claude 的本机代理、dimensio、Antigravity）：翻成 Responses 发出去再翻回来（复用订阅通道那套翻译）。
 // 顺带：Chat Completions 不认 reasoning_effort = 'max'（只到 xhigh），Responses 认——普通型号选了 Max 档也走这条翻译。
+// 带函数工具的请求同理：5.4 起 Chat Completions 上工具与推理不能同时用，见 toolsNeedResponses 一段。
 // 速度档（Fast / Ultrafast）也在这里：型号名带 @fast / @ultrafast 后缀，见下面 speedTiersOf 一段。
 import { isOpenAIOfficialHost } from './advanced.mjs';
 import { readSse } from './responses/sse.mjs';
@@ -83,13 +84,42 @@ export function splitSpeed(model) {
   return m ? { model: m[1], tier: m[2] } : { model: String(model || ''), tier: '' };
 }
 
-/** 服务的所有启用线路都打到官方 OpenAI（含 Azure OpenAI）。s = 注册表里的服务记录。 */
-export function isOfficialOpenAI(s) {
-  if (s?.kind !== 'openai') return false;
+// 所有启用线路的主机都满足 ok
+function everyHost(s, ok) {
   const on = (Array.isArray(s.lines) ? s.lines : []).filter((l) => l && l.enabled !== false);
   const urls = on.length ? on.map((l) => l.baseUrl || s.baseUrl) : [s.baseUrl];
-  return urls.every((u) => { try { return isOpenAIOfficialHost(new URL(u).hostname.toLowerCase()); } catch { return false; } });
+  return urls.every((u) => { try { return ok(new URL(u).hostname.toLowerCase()); } catch { return false; } });
 }
+/** 服务的所有启用线路都打到官方 OpenAI（含 Azure OpenAI）。s = 注册表里的服务记录。 */
+export function isOfficialOpenAI(s) {
+  return s?.kind === 'openai' && everyHost(s, isOpenAIOfficialHost);
+}
+
+// —— 带函数工具的 Chat 请求 ——
+// GPT-5.4 起，Chat Completions 上函数工具不能和推理同时用（没写强度 = 型号默认，多半也在推理），会回 400；Responses 可以。
+// 直接改道只在 api.openai.com 上做：Azure 的资源不一定开了 Responses，部署名也看不出是哪个型号，先打 Chat、被拒了再重发。
+// 强度是 none 的也留在 Chat：哪些型号连 none 都不行没有规律，同样靠被拒后重发。
+const VERSION_RE = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/;
+const AUDIO_IN_RE = /^gpt-6\.3-astra(?:$|-)/;   // Responses 上能听音频的型号
+const bare = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+function toolsNeedResponses(id) {
+  const m = VERSION_RE.exec(id);
+  if (!m || NOT_TEXT_RE.test(id)) return false;
+  const major = Number(m[1]), minor = Number(m[2] || 0);
+  return major > 5 || (major === 5 && minor >= 4);
+}
+// 工具全是函数工具才改道：自定义工具与老式 functions 翻不过去，改道等于悄悄少给工具
+const functionTools = (req) => Array.isArray(req.tools) && req.tools.length > 0 && !req.functions
+  && req.tools.every((t) => t && t.type === 'function' && t.function?.name);
+const effortOf = (req) => bare(req.reasoning_effort) || bare(req.reasoning?.effort);
+const hasAudio = (req) => req.messages.some((m) => m && m.role === 'user' && Array.isArray(m.content) && m.content.some((p) => p?.type === 'input_audio'));
+const saysUseResponses = (text) => /requires?\s+(the\s+)?Responses/i.test(text)
+  || (/function tools|tool call/i.test(text) && /reasoning_effort|\/v1\/responses|Responses API/i.test(text));
+
+// 只有 Chat Completions 收的采样参数，和它们的默认值（写了默认值等于没写）
+const SAMPLING = { temperature: 1, top_p: 1, n: 1, presence_penalty: 0, frequency_penalty: 0, logprobs: false, top_logprobs: 0, stop: null, seed: null, logit_bias: null };
+const sampled = (req) => Object.entries(SAMPLING).some(([k, d]) => req[k] !== undefined && req[k] !== null && req[k] !== d && !(typeof req[k] === 'object' && !Object.keys(req[k]).length));
+const saysNoSampling = (text) => /unsupported|not supported|does not support/i.test(text) && Object.keys(SAMPLING).some((k) => new RegExp(`\\b${k}\\b`).test(text));
 
 /**
  * 目录里给能开 Pro 的文本型号各派生一条 <本体>-pro，紧跟在本体后面（source 'variant'，variantOf = 本体）。
@@ -150,12 +180,40 @@ function fixFor(text, tried) {
   return '';
 }
 
-/** Chat Completions 请求 → 翻成 Responses 打上游 → 翻回 Chat Completions（流式或整段）。base 为空 = 普通型号（只为 Max 档）。 */
-async function chatViaResponses(pool, args, chat, base, tier = '') {
+// 进程内记住试出来的结论，免得同一个服务的每一步都先撞一次 400。成员的服务 id 只在他自己那份里唯一，要用 poolId。
+// 一小时后重新试：用户开通 Responses、完成组织验证之后，不重启也能用上
+const serviceKey = (service) => service.poolId || service.id;
+const remembered = (ttlMs = 3600_000, max = 500) => {
+  const m = new Map();
+  return {
+    get: (k) => { const x = m.get(k); if (x && Date.now() - x.at > ttlMs) { m.delete(k); return undefined; } return x?.v; },
+    drop: (k) => m.delete(k),
+    set: (k, v) => { if (m.size >= max) m.clear(); m.set(k, { v, at: Date.now() }); },
+  };
+};
+const noSummaryAt = remembered();   // 服务（组织没验证）或 服务|型号（型号不给）→ true
+const toolRoute = remembered();     // 服务|型号|强度（none / on / unset）→ 'responses'；服务|型号 → 'chat'（那边没有 Responses）
+
+// 两个接口都收、翻译时没带的字段（订阅通道不收，所以不放进 chatToResponses）。stop、seed、temperature 这些 Responses 没有或推理型号不收
+const CARRIED = ['service_tier', 'metadata', 'safety_identifier', 'user', 'prompt_cache_retention', 'prompt_cache_options'];
+// 官方 API 的音频部件是 data URL，和订阅通道的形状不同；wav / mp3 自带格式信息，不写 format（那边的 format 是对象）
+// 已经是 data URL 或网址的原样放：再套一层前缀就是坏的
+const audioUrlPart = (p) => (p?.type !== 'input_audio' ? p
+  : { type: 'input_audio', audio_url: /^(data:|https?:)/i.test(p.input_audio.data) ? p.input_audio.data : `data:audio/${p.input_audio.format === 'mp3' ? 'mpeg' : p.input_audio.format || 'wav'};base64,${p.input_audio.data}` });
+
+/**
+ * Chat Completions 请求 → 翻成 Responses 打上游 → 翻回 Chat Completions（流式或整段）。
+ * base 为空 = 普通型号（Max 档、Ultrafast、带函数工具）；search = 地址参数，默认不带（重发给 Azure 时要留着 api-version）。
+ */
+async function chatViaResponses(pool, args, chat, base, tier = '', search = '') {
   const { service } = args;
-  const scope = `${service.poolId || service.id}/api`;
+  const scope = `${serviceKey(service)}/api`;
+  const model = bare(base || chat.model), audio = AUDIO_IN_RE.test(model);
   const build = (tried) => {
-    const b = chatToResponses(chat, { recall: tried.has('noReplay') ? null : (q) => recallReasoning(scope, q) });
+    // 系统提示放第一条 developer 消息：新型号不把顶层 instructions 算进可复用的缓存前缀
+    const b = chatToResponses(chat, { recall: tried.has('noReplay') ? null : (q) => recallReasoning(scope, q), systemIn: 'developer', audio });
+    if (audio) for (const it of b.input) if (it.role === 'user') it.content = it.content.map(audioUrlPart);
+    for (const k of CARRIED) if (chat[k] !== undefined && chat[k] !== null) b[k] = chat[k];
     // 订阅通道不收输出上限，API 收：照 agent 给的上限发（Claude 的代理发 max_completion_tokens，别家可能是 max_tokens）
     const max = Number(chat.max_completion_tokens ?? chat.max_tokens);
     if (Number.isFinite(max) && max > 0) b.max_output_tokens = Math.round(max);
@@ -165,15 +223,17 @@ async function chatViaResponses(pool, args, chat, base, tier = '') {
     return b;
   };
   const headers = { ...args.headers, 'content-type': 'application/json', accept: 'text/event-stream' };
-  const tried = new Set();
+  const orgKey = serviceKey(service), modelKey = `${orgKey}|${model}`;
+  const tried = new Set(noSummaryAt.get(orgKey) || noSummaryAt.get(modelKey) ? ['noSummary'] : []);
   let res;
   for (let round = 0; round < 3; round++) {
-    res = await pool({ ...args, rest: '/responses', search: '', headers, body: Buffer.from(JSON.stringify(build(tried))) });
+    res = await pool({ ...args, rest: '/responses', search, headers, body: Buffer.from(JSON.stringify(build(tried))) });
     if (res.ok || res.status !== 400) break;
     const text = await res.text().catch(() => '');
     const fix = fixFor(text, tried);
     if (!fix) return new Response(text, { status: 400, headers: { 'content-type': 'application/json' } });
     tried.add(fix);
+    if (fix === 'noSummary') noSummaryAt.set(/verif|organization/i.test(text) ? orgKey : modelKey, true);
   }
   if (!res.ok) return res;   // OpenAI 的错误形状，Chat 客户端照样认得
   if (!res.body) return errJson(502, 'OpenAI 没有回任何内容');
@@ -214,7 +274,36 @@ async function chatViaResponses(pool, args, chat, base, tier = '') {
 }
 
 /**
- * 包住 OpenAI 协议服务的池化上游处理器：只在官方 OpenAI 的服务上、只对 Pro 派生型号与 Chat 的 Max 档改道，其余原样交给池。
+ * 带函数工具、留在 Chat 的请求：被上游以「工具要走 Responses」拒绝时改道重发一次，并记住这个服务上的这个型号。send = 照原样打 Chat。
+ * tuned = 只因为带着采样参数才留在 Chat 的：上游说不收那些参数时也改道（不带它们），不能因为先来 Chat 就用不了。
+ */
+async function chatThenResponses(pool, args, req, tier, send, tuned = false) {
+  const effort = effortOf(req), key = `${serviceKey(args.service)}|${bare(req.model)}`, how = `${key}|${!effort ? 'unset' : effort === 'none' ? 'none' : 'on'}`;
+  const again = () => chatViaResponses(pool, args, req, '', tier, args.search);
+  if (toolRoute.get(how) === 'responses') {
+    const res = await again();
+    if (res.status !== 404) return res;
+    toolRoute.drop(how);   // 线路换过、那边没有 Responses：回到 Chat
+  }
+  const first = await send();
+  if (first.status !== 400) return first;
+  const text = await first.text().catch(() => '');
+  const original = () => {
+    const headers = new Headers(first.headers);
+    for (const k of ['content-encoding', 'content-length', 'transfer-encoding']) headers.delete(k);   // 正文已经解开读过
+    return new Response(text, { status: first.status, statusText: first.statusText, headers });
+  };
+  if (!(saysUseResponses(text) || (tuned && saysNoSampling(text))) || toolRoute.get(key) === 'chat') return original();
+  const res = await again();
+  if (res.status === 404) { toolRoute.set(key, 'chat'); return original(); }
+  if (res.ok) toolRoute.set(how, 'responses');
+  return res;
+}
+
+/**
+ * 包住 OpenAI 协议服务的池化上游处理器：只管官方 OpenAI 的服务，别的原样交给池。
+ * 改道 Responses 的 Chat 请求：Pro 派生型号、Max 档、Ultrafast，以及 api.openai.com 上带函数工具又要推理的；
+ * 其余带函数工具的（Azure、不推理的、没写强度又调了采样参数的）先打 Chat，被拒了再改道重发一次。
  */
 export function withOfficialOpenAI(pool) {
   return async function handleOfficialOpenAI(args) {
@@ -236,7 +325,14 @@ export function withOfficialOpenAI(pool) {
       return send({ ...req, ...(base ? asPro(req.reasoning, base) : {}), ...(tier ? { service_tier: tier } : {}) });
     }
     if (!Array.isArray(req.messages)) return tier ? send(req) : pool(args);
-    if (!base && req.reasoning_effort !== 'max' && tier !== 'ultrafast') return tier ? send({ ...req, service_tier: tier }) : pool(args);
-    return chatViaResponses(pool, args, req, base, tier);
+    const model = bare(req.model), effort = effortOf(req), tools = functionTools(req);
+    const mute = hasAudio(req) && !AUDIO_IN_RE.test(bare(base) || model);   // 改道后听不到音频
+    const clash = tools && effort !== 'none' && toolsNeedResponses(model) && everyHost(service, (h) => h === 'api.openai.com');
+    // 没写强度时有的型号默认不推理，Chat 收得下；Responses 又没有这些参数，直接改道等于悄悄丢掉用户的设置
+    const tuned = clash && !effort && sampled(req);
+    const direct = base || effort === 'max' || tier === 'ultrafast' || (clash && !tuned);
+    if (direct) return mute ? errJson(400, '此模型不支持音频输入', 'invalid_request_error') : chatViaResponses(pool, args, req, base, tier);
+    const asChat = () => (tier ? send({ ...req, service_tier: tier }) : pool(args));
+    return tools && !mute ? chatThenResponses(pool, args, req, tier, asChat, tuned) : asChat();
   };
 }

@@ -27,6 +27,7 @@ import { needsUserApproval, noteToolApproval } from './tool-approvals.mjs';
 import { getOp } from '../agent-api/registry.mjs';
 import { permissionModesFor, defaultPermissionModeFor, claudeSetting } from './claude-settings.mjs';
 import { runModesFor, sessionModeShape } from './claude-modes.mjs';
+import { carriedPreset, presetEligible } from './claude-prompt/turn.mjs';
 import { chatPrefsFor, setChatPrefsPermissionMode } from './chat-prefs.mjs';
 import { replayChat } from './claude-queue.mjs';
 import { sessionPaths } from './paths.mjs';
@@ -393,7 +394,7 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
     if (onActivity) { try { onActivity(); } catch {} }
   };
   // 交互轮不设超时（停止 / 顶掉的 abort 收场）；无人值守的轮 30 分钟
-  const wait = (qid, signal) => waitForAnswer(qid, signal, unattended && unattended() ? UNATTENDED_WAIT_MS : 0, ctx.key);
+  const wait = (qid, signal, opts) => waitForAnswer(qid, signal, unattended && unattended() ? UNATTENDED_WAIT_MS : 0, ctx.key, opts);
   // 超时 = 没人管的轮：拒掉并停下这一轮（不停的话模型换个工具再要一次，又挂 30 分钟）
   const timedOut = (msg) => { if (onInterrupt) onInterrupt(); return { behavior: 'deny', message: msg, interrupt: true }; };
 
@@ -464,15 +465,18 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
   }
 
   // perCall：这一次必须逐次批准（协作空间「先问我」命中的调用）——同 needsUserApproval 那几样，不给「始终允许」，批准按 tool_use_id 记下
-  async function permCard(name, input, opts, { perCall: forcePerCall = false } = {}) {
+  // userOnly：只能用户本人答（插件策略要的）——必然逐次批，也不给「改用自动」；note / by = 插件给的说明与插件名，只这种卡带
+  async function permCard(name, input, opts, { perCall: forcePerCall = false, userOnly = false, note = '', by = '' } = {}) {
+    // 问插件策略那段时间里用户可能已经停了这一轮：没人在等这张卡，登记再撤只会多发一条「在等你」
+    if (opts && opts.signal && opts.signal.aborted) return { behavior: 'deny', message: '（权限审批没有完成：已取消或连接中断。）', interrupt: false };
     const qid = 'perm-' + randomBytes(6).toString('hex');
     // 要逐次批准的那几样（开自动合并 / 开 Auto-fix）不给「始终允许」：一条 allow 规则会让以后的调用绕过审批卡
-    const perCall = forcePerCall || needsUserApproval(name, input);
+    const perCall = forcePerCall || userOnly || needsUserApproval(name, input);
     const sugg = opts && !opts.suppressAlwaysAllowRule && !perCall ? filterSuggestions(name, opts.suggestions, { sandbox: !!ctx.sandbox }) : [];
     const scope = alwaysScope(sugg);
     const planMode = planModeAsk(opts);
     const mode = currentMode ? currentMode() : '';
-    const canAuto = !planMode && !(opts && opts.defaultToNo) && mode !== 'auto' && permissionModesFor(ctx).includes('auto') && !noAuto();
+    const canAuto = !userOnly && !planMode && !(opts && opts.defaultToNo) && mode !== 'auto' && permissionModesFor(ctx).includes('auto') && !noAuto();
     const mcp = typeof name === 'string' && name.startsWith('mcp__')
       ? { server: (opts && opts.mcpServer && opts.mcpServer.name) || name.split('__')[1] || '', tool: name.split('__').slice(2).join('__'), own: !!(opts && opts.mcpServer && opts.mcpServer.source === 'sdk') }
       : null;
@@ -489,9 +493,10 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
       agentId: (opts && opts.agentID) || null, mcp,
       canAlways: sugg.length > 0, always: scope, defaultToNo: !!(opts && opts.defaultToNo),
       planMode, canAuto, at: Date.now(),
-    }, String((opts && opts.displayName) || name || 'Permission request'), title || ('Claude wants to use ' + name), 'permission', needExtra(name, input, opts));
+      ...(userOnly ? { userOnly: true, note: clip(note, 600), by: clip(by, 80) } : {}),
+    }, String((opts && opts.displayName) || name || 'Permission request'), title || ('Claude wants to use ' + name), 'permission', { ...needExtra(name, input, opts), ...(userOnly ? { userOnly: true } : {}) });
     let ans = null, why = '';
-    try { ans = await wait(qid, opts && opts.signal); } catch (e) { why = e && e.message === 'timeout' ? 'timeout' : 'abort'; }
+    try { ans = await wait(qid, opts && opts.signal, { userOnly }); } catch (e) { why = e && e.message === 'timeout' ? 'timeout' : 'abort'; }
     release(qid);
     const decision = ans && !ans.cancelled ? String(ans.decision || '') : '';
     // toolUseId：前端据此把被拒的那条工具行标 Denied（历史重建按 tool_result 措辞标，见 sessions.mjs）
@@ -543,14 +548,17 @@ export function makePermissionGate({ ctx, policy = 'interactive', send, sid, cur
       }
       // 插件的审批策略（ctx.claude.permission，plugins/claude-tools.mjs）：沙箱复检之后问。拒绝随时有效；放行不越过计划模式、
       // 也不越过要用户本人逐次批准的那几样（开自动合并 / Auto-fix）。都没表态就照原来的路走。
-      if (pluginPolicy && !planModeAsk(opts)) {
-        const r = await pluginPolicy(name, input, opts);
+      // 计划模式里只认「只能用户本人批」：那张卡本来就要弹，插件不能替它放行或改判，但可以要求别让助手代答。
+      if (pluginPolicy) {
+        const planMode = planModeAsk(opts);
+        const p = await pluginPolicy(name, input, opts, { planMode });
+        const r = planMode && !(p && p.behavior === 'ask' && p.userOnly) ? null : p;
         if (r && r.behavior === 'deny') return { behavior: 'deny', message: r.message };
         if (r && r.behavior === 'allow' && !needsUserApproval(name, input) && !collabHit) return { behavior: 'allow', updatedInput: r.updatedInput };
         // 插件要用户本人批：直接弹卡（不走下面的宿主放行 / 自家工具免审批 / 绕过权限）；宿主策略的轮没人能批，拒
         if (r && r.behavior === 'ask') {
           if (hostPolicy) return { behavior: 'deny', message: "This tool requires user approval, which isn't available in this context." };
-          return permCard(name, input, opts, { perCall: collabHit });
+          return permCard(name, input, opts, r.userOnly ? { userOnly: true, note: r.message, by: r.by } : { perCall: collabHit });
         }
       }
       // 「先问我」命中：排在插件策略之后、宿主放行 / 自家工具免审 / 绕过权限之前——逐次弹卡、不给「始终允许」；
@@ -621,7 +629,9 @@ async function startClearedSession(ctx, fromSid, { plan, mode, feedback, limitRe
   const body = {
     agent: 'claude', client: b0.client === 'apk' ? 'apk' : 'web', message, attachments: [], permissionMode: mode,
     ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.ultracode ? { ultracode: true } : {}), ...(p.fast ? { fast: true } : {}),
-    ...(b0.suggest === true ? { suggest: true } : {}), ...(typeof b0.compactFrac === 'number' ? { compactFrac: b0.compactFrac } : {}),
+    ...(b0.suggest === true ? { suggest: true } : {}),
+    // 接着原来那件事做，提示词预设也沿用；没记预设就点名默认，免得落到文件夹指派的那套
+    ...(presetEligible(ctx) ? { promptPreset: carriedPreset(ctx, p) } : {}),
     autoRetry: true,
   };
   const family = { origin: { kind: 'plan', from: fromSid ? [fromSid] : [] }, newSessionId: id, cwd: ctx.cwd, ...(ctx.worktree && ctx.worktree.branch ? { worktree: { branch: ctx.worktree.branch } } : {}) };
@@ -634,7 +644,7 @@ async function startClearedSession(ctx, fromSid, { plan, mode, feedback, limitRe
 
 // ---- 接口 ---------------------------------------------------------------------------------
 // 会话 / 新会话草稿落在哪个目录（folderKey 与 bypass 确认框要用）
-function cwdFor(ctx, { sessionId, projectId }) {
+export function cwdFor(ctx, { sessionId, projectId }) {
   try {
     if (sessionId) return claudeProjects.locateSessionProject(ctx.claudeProjects, ctx, sessionId)?.path || ctx.cwd;
     if (projectId) return claudeProjects.getProject(ctx.claudeProjects, ctx, projectId)?.path || ctx.cwd;
@@ -663,6 +673,8 @@ function viewFor(ctx, { sessionId, projectId }) {
     // 插件运行模式（runtime/claude-modes.mjs）：会话用的是哪个（插件停了也照样报形态，菜单顶上写明「不可用」）；新对话草稿能选哪些
     ...(sessionId && sessionModeShape(ctx, sessionId) ? { shape: sessionModeShape(ctx, sessionId) } : {}),
     runModes: runModesFor(ctx),
+    // 能不能选系统提示词预设（runtime/claude-prompt.mjs）：前端据此决定菜单里出不出那一行，不必拿 403 试
+    ...(presetEligible(ctx) ? { promptPresets: true } : {}),
     // 绕过权限选了、但这一轮还在跑——这一轮定局后生效（官方 kept pick）
     ...(pending ? { pendingMode: pending } : {}),
     modes: permissionModesFor(ctx),

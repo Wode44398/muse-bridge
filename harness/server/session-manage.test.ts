@@ -13,6 +13,8 @@ import { registerAsk, registerPermission, registerPlan } from "./session/interac
 import { say, scripted } from "./test-harness/scripted-adapter.ts";
 import { reloadPrefs } from "./prefs.ts";
 import { configureSessionTool, manageSessionTool, readSessionTool, stopChildSessionTool } from "./tools/sessions.ts";
+import { _resetCollabConfig, setCollabConfig } from "./collab-config.ts";
+import { confirmCard } from "./tools/ask-first.ts";
 import type { AskQuestionSpec, AskResolution, ToolContext } from "./tools/types.ts";
 import { _resetFamily, addLink, familyBridge, flushFamily } from "./session-family.ts";
 import { inboundManage, manageTarget, patchOf, pendingOf, readMessages } from "./session-manage.ts";
@@ -159,12 +161,31 @@ test("inboundManage：pending 列出三种卡；answer 按卡的种类落定（a
   assert.match(p.find((x) => x.kind === "approval")!.title, /Bash：rm -rf build/);
   const viaRoute = await inboundManage(s.id, "pending");
   assert.equal((viaRoute.pending as unknown[]).length, 3);
+  assert.equal("userOnlyPending" in viaRoute, false);
   // 征求同意的卡（confirmCard）：不在清单里，点名也答不了
   const consent = registerAsk(s, [{ header: "操作确认", question: "dimensio 请求删除…，是否允许？", multiSelect: false, userOnly: true, options: [{ label: "允许", description: "" }, { label: "不允许", description: "" }] }], ac.signal, "consent-1");
   assert.equal(pendingOf(s.id).length, 3);
   const refused = await inboundManage(s.id, "answer", { id: "consent-1", answers: ["允许"] });
   assert.deepEqual([refused.ok, refused.code, refused.reason], [false, "refused", "这张卡只能用户本人在界面上答。"]);
   assert.ok(s.pendingAsks.has("consent-1"), "卡还挂着");
+  // 只说有这么一张，不带内容与编号
+  const marked = await inboundManage(s.id, "pending");
+  assert.deepEqual([(marked.pending as unknown[]).length, marked.userOnlyPending], [3, true]);
+  assert.doesNotMatch(JSON.stringify(marked), /consent-1|请求删除/);
+
+  // bridge 那边关着「敏感操作须本人批准」：确认卡不再标，助手照普通提问列得出、答得了
+  const asked: AskQuestionSpec[][] = [];
+  const ctx = { askUser: async (qs: AskQuestionSpec[]) => { asked.push(qs); return { answers: [{ header: "", selected: ["允许"], custom: false }] }; } } as unknown as ToolContext;
+  try {
+    assert.equal((await confirmCard(ctx, "是否允许？")).go, true);
+    setCollabConfig({ agents: [], spaces: [], userOnlyCards: false });
+    await confirmCard(ctx, "是否允许？");
+    setCollabConfig({ agents: [], spaces: [] }); // 老 bridge 不带这一项
+    await confirmCard(ctx, "是否允许？");
+  } finally {
+    _resetCollabConfig();
+  }
+  assert.deepEqual(asked.map((q) => q[0].userOnly === true), [true, false, true]);
 
   // 三张在等：不给 id 拒
   assert.equal((await inboundManage(s.id, "answer", { decision: "once" })).code, "bad_args");
@@ -183,9 +204,13 @@ test("inboundManage：pending 列出三种卡；answer 按卡的种类落定（a
   assert.equal(a3.ok, true);
   const v = await plan;
   assert.deepEqual([v.approved, v.note], [false, "再细一点"]);
-  assert.equal((await inboundManage(s.id, "answer", { decision: "once" })).code, "not_found");
+  // 只剩征求同意的卡：不说「没有在等的卡」，说清要用户去答
+  const left = await inboundManage(s.id, "answer", { decision: "once" });
+  assert.equal(left.code, "refused");
+  assert.match(String(left.reason), /只能用户本人在界面上答，请提醒用户打开该会话处理/);
   ac.abort();
   assert.equal((await consent).cancelled, true);
+  assert.equal((await inboundManage(s.id, "answer", { decision: "once" })).code, "not_found");
 });
 
 test("inboundManage：read 最近 N 条（只要文字）；rename / archive / unarchive；rewind 退掉最后 N 轮（文件不动）；delete 删掉会话", async (t) => {

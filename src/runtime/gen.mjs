@@ -224,11 +224,15 @@ export function genFinish(gen) { gen.done = true; for (const r of gen.subscriber
 let _bridgeSessionsPath = '';
 let _routineSessionsPath = '';
 let _escalatedSessionsPath = '';
+let _backgroundSessionsPath = '';
 export const bridgeSessions = new Set();
 export const routineSessions = new Set();
 // Sessions auto-promoted to the 1M-context model variant because their fill neared the
 // bare 200k ceiling. Latched one-way per session and persisted so the jump survives a restart.
 export const escalatedSessions = new Set();
+// 后台会话（agent 或插件用 background 开的）：侧栏不混进普通会话，跑完不通知。用户在里面发话或点「取消后台」即除名，
+// 规则见 runtime/claude-background.mjs。不设条数上限：按先后淘汰的话，最早开、一直在用的那条会自己跳回列表。
+export const backgroundSessions = new Set();
 
 function loadSet(file) {
   try { const a = JSON.parse(readFileSync(file, 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; }
@@ -241,6 +245,8 @@ export function initSessionStores(root) {
   _escalatedSessionsPath = path.join(root, 'escalated-sessions.json');
   if (existsSync(_bridgeSessionsPath)) for (const id of loadSet(_bridgeSessionsPath)) bridgeSessions.add(id);
   if (existsSync(_routineSessionsPath)) for (const id of loadSet(_routineSessionsPath)) routineSessions.add(id);
+  _backgroundSessionsPath = path.join(root, 'background-sessions.json');
+  for (const id of loadSet(_backgroundSessionsPath)) backgroundSessions.add(id);
   if (existsSync(_escalatedSessionsPath)) for (const id of loadSet(_escalatedSessionsPath)) escalatedSessions.add(id);
   _pluginSessionsPath = path.join(root, 'plugin-sessions.json');
   for (const e of loadSet(_pluginSessionsPath)) if (Array.isArray(e) && e[0] && e[1]) pluginSessions.set(e[0], e[1]);
@@ -264,6 +270,22 @@ export function markRoutineSession(id) {
   routineSessions.add(id);
   trimSet(routineSessions);
   try { writeFileSync(_routineSessionsPath, JSON.stringify([...routineSessions])); } catch {}
+}
+
+function saveBackgroundSessions() {
+  if (_backgroundSessionsPath) try { writeFileSync(_backgroundSessionsPath, JSON.stringify([...backgroundSessions])); } catch {}
+}
+export function isBackgroundSession(id) { return !!id && backgroundSessions.has(id); }
+export function markBackgroundSession(id) {
+  if (!id || backgroundSessions.has(id)) return;
+  backgroundSessions.add(id);
+  saveBackgroundSessions();
+}
+/** 除名。本来就不是后台会话返回 false，调用方据此不重复通知各端。 */
+export function clearBackgroundSession(id) {
+  if (!backgroundSessions.delete(id)) return false;
+  saveBackgroundSessions();
+  return true;
 }
 
 // 插件代为发起的会话（ctx.chat，见 plugins/chat.mjs）：id → { plugin, label }，会话列表据此标来源。

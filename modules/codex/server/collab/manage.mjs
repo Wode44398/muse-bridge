@@ -28,7 +28,7 @@ import { resolvePolicy } from '../approvals/index.mjs';
 import { PERMS, PERM_ORDER, permOf } from '../approvals/perms.mjs';
 import { effectiveSettings } from '../settings.mjs';
 import { codexGenKey } from '../agents/codex/gen.mjs';
-import { pendingOfGen, answerPlan } from '../pending-cards.mjs';
+import { pendingOfGen, answerPlan, userOnlyWaiting } from '../pending-cards.mjs';
 import * as ops from '../threads/ops.mjs';
 import { deleteCodexThread } from '../threads/delete.mjs';
 
@@ -422,4 +422,7 @@ export function codexPending(ctx, sid) {
   });
 }
 
-export const CODEX_API_HINT = 'review、goal、排队消息、shell、轮次列表等其余操作：POST /api/codex/thread/<op>（review / goal / goal/clear / queue/add / queue/update / queue/delete / queue/reorder / shell / steer，body 带 session: <会话 id>）、GET /api/codex/thread/turns?session=<会话 id>，经 bridge 操作 api.call 调';
+/** 这个会话在跑的这一轮是不是停在只能用户本人答的卡上。 */
+export const codexUserOnlyPending = (ctx, sid) => !!ctx?.allowCodex && !!sid && userOnlyWaiting(ctx, genOf(ctx, sid));
+
+export const CODEX_API_HINT = 'review、goal、排队消息、shell、轮次列表等其余操作：POST /api/codex/thread/<op>（review / goal / goal/clear / queue/add / queue/update / queue/delete / queue/reorder / shell / steer，body 带 session: <会话 id>）、GET /api/codex/thread/turns?session=<会话 id>、GET /api/codex/subagents?session=<会话 id>（它派生的子智能体，转录用 /api/codex/subagents/turns 再带 agent），经 bridge 操作 api.call 调';

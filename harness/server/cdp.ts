@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { browserEnv, clearBrowserLaunchFailure, findBrowser, noteBrowserLaunchFailure } from "./headless.ts";
+import { browserEnv, clearBrowserLaunchFailure, findBrowser, NO_RELAUNCH_ARG, noteBrowserLaunchFailure } from "./headless.ts";
 import "./control-plane.ts";
 import "./desktop-host.ts";
 import "./tools/bash.ts";
@@ -23,7 +23,7 @@ export type { HostLease, BrowserMountEvent } from "./cdp/pool.ts";
 export class CdpSession extends CdpSessionInput {
   get alive(): boolean {
     if (this.dead || this.ws?.readyState !== WebSocket.OPEN) return false;
-    return this.hostLease ? this.hostLease.alive : this.child?.exitCode == null;
+    return this.hostLease ? this.hostLease.alive : this.child == null || this.processAlive; // child 为空 = 附着的外部 app
   }
 
   // opts.profileDir：持久配置档（登录态跨会话保留）；不给 = 一次性临时 profile。
@@ -54,6 +54,8 @@ export class CdpSession extends CdpSessionInput {
       this.profileDir = opts.profileDir;
       mkdirSync(this.profileDir, { recursive: true });
       await retireOrphanProfile(this.profileDir, browser);
+      // 等的这一会儿里被关掉了（进程正要退出）：再拉起来就没人收了
+      if (this.dead) throw new Error("the browser was closed while it was starting");
     } else {
       this.tmp = mkdtempSync(path.join(tmpdir(), "harness-cdp-"));
       this.profileDir = path.join(this.tmp, "profile");
@@ -66,6 +68,7 @@ export class CdpSession extends CdpSessionInput {
       "--disable-gpu",
       "--no-first-run",
       "--no-default-browser-check",
+      NO_RELAUNCH_ARG,
       "--hide-scrollbars",
       "--force-device-scale-factor=1",
       `--window-size=${this.viewport.width},${this.viewport.height}`,
@@ -82,18 +85,29 @@ export class CdpSession extends CdpSessionInput {
       this.dead = true;
       this.spawnError = e;
     });
-    this.child.on("exit", () => {
-      this.dead = true;
+    // 以 code 0 退出的可能只是启动器（Edge 会自我重启，真浏览器是它另起的进程）：死活改看浏览器级连接，见 processAlive。
+    this.child.on("exit", (code) => {
+      if (code !== 0) this.dead = true;
     });
     this.url = startUrl;
+    try {
+      await this.attachOwn(browser);
+    } catch (e) {
+      await this.close(); // 起到一半的浏览器（可能已经不是 spawn 出来的那个进程）先收干净再报错
+      throw e;
+    }
+  }
 
+  // 接上自己刚拉起的浏览器
+  private async attachOwn(browser: string): Promise<void> {
     let port: number;
     try {
       port = await this.readDevToolsPort();
     } catch (e) {
       // D5：浏览器进程没开调试端口就退了 / 根本没拉起来（snap 空壳、No usable sandbox……）——记一笔，接下来的新会话不再
-      // 提供浏览器工具（headless.ts browserAvailable）；这一会话的工具已经定了，报错里直说别再试。超时不记（机器忙也会超时）。
-      if (this.spawnError || this.child?.exitCode != null) {
+      // 提供浏览器工具（headless.ts browserAvailable）；这一会话的工具已经定了，报错里直说别再试。超时不记（机器忙也会超时），
+      // 以 code 0 退出也不记（配置档正被另一个浏览器占用，或者重启出来的浏览器起得慢）。
+      if (this.spawnError || this.child?.exitCode || this.child?.signalCode) {
         noteBrowserLaunchFailure(browser);
         throw new Error(`${(e as Error).message}. The browser cannot start on this machine. ${NO_BUILTIN_BROWSER_HINT}`);
       }
@@ -109,6 +123,8 @@ export class CdpSession extends CdpSessionInput {
     await this.enableDomains();
     this.seedTabs(pages);
     await this.connectBrowserSocket().catch((e) => {
+      // 启动器已经退出时，这条连接是判断浏览器还在不在的唯一凭据，连不上就不能交出去
+      if (this.child?.exitCode != null) throw e;
       // 目标管理不可用时退化为单标签（面板只读，×/+ 会报错）
       console.warn("[cdp] tab management unavailable:", (e as Error).message);
     });

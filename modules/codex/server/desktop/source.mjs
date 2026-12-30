@@ -9,7 +9,7 @@ import { PROJECTLESS } from '../projectless.mjs';
 import { localHome } from '../pool/homes.mjs';
 import { authorizeProjectPath, listProjects } from '../codex-projects.mjs';
 import { readRollout } from '../journal/rollout.mjs';
-import { isAskReply } from '../agents/codex/ask-text.mjs';
+import { joinsPrevious } from '../agents/codex/continue-text.mjs';
 
 function open(prefix) {
   const home = localHome();
@@ -182,10 +182,10 @@ export async function transcript(row) {
         attachments: [], record: { at: t.at, turnId: t.turnId, model: t.model } });
     }
   }
-  // 提问的答复续出来的轮并回提问的那一轮：同一轮，编号认前一段的
+  // 提问的答复、没跑成接着跑的，都并回前一轮：同一轮，编号认前一段的
   let prev = null;
   for (const [id, t] of turns) {
-    if (prev && isAskReply(t.user[0])) {
+    if (prev && joinsPrevious(t.user[0])) {
       prev.assistant.push(...t.assistant);
       prev.record = { ...t.record, turnId: prev.record.turnId };
       turns.delete(id);

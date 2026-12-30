@@ -9,6 +9,7 @@
 //   · 设置按身份读（开跑时记下的数据目录），关了就只留「被中断」、不续。发出前再读一次（等的那几秒里可能刚关）。
 //   · 连续自动续跑最多 3 次：续跑轮自己又被打断也算一次，人发一条新消息即清零（次数随请求体 restartResume 带进台账）。
 //     防的是「这一轮一跑就把服务搞崩」变成重启—续跑—再崩的死循环。
+//   · 死在启动准备阶段（清理大会话的记录，还没起 CLI）的不续：再发一次还是先过这一步（inflight.mjs notePrep）。
 //   · 上一条命最后还活着的时刻（台账心跳）离现在超过 12 小时就不续：机器关了一整天，回来自动开跑多半不是人想要的。
 //   · 会话这时已有一轮在跑（人先接手了）就不发；发出的这轮也绝不顶掉同会话正在跑的轮（claude.mjs noPreempt）。
 //     被 Desktop / 终端占着、身份失效、transcript 不在了之类发不出去的，记日志、交还给「被中断」提示，不再重试。
@@ -161,7 +162,12 @@ export function initRestartResume(orphans = [], opts = {}) {
     if (!rec || !rec.sessionId || !rec.key || (rec.agent && rec.agent !== 'claude')) continue;
     const sid = String(rec.sessionId);
     const why = skipReason(rec, now);
-    if (why) { console.log(`[restart-resume] ${short(sid)} 不自动继续（${why}）`); continue; }
+    if (why) {
+      console.log(`[restart-resume] ${short(sid)} 不自动继续（${why}）`);
+      // 台账上有它 = 那一轮已经开跑：清单里更早的那条要么就是它、还没来得及销，要么人已先接手，不许绕过上面的判定再发
+      delete state.entries[K(rec.key, sid)];
+      continue;
+    }
     state.entries[K(rec.key, sid)] = {
       key: String(rec.key), sid, replay: rec.replay,
       attempt: (Number(rec.resume) || 0) + 1,
@@ -201,6 +207,7 @@ function skipReason(rec, now) {
   if (!rec.replay || !rec.replay.headers) return '没有可重放的请求身份';
   const attempt = (Number(rec.resume) || 0) + 1;
   if (attempt > MAX_ATTEMPTS) return `已连续自动继续 ${MAX_ATTEMPTS} 次`;
+  if (rec.prep) return '上次中断发生在启动准备阶段（会话记录较大）';
   const lastAlive = Number(rec.beat) || Number(rec.startedAt) || 0;
   if (!lastAlive || now - lastAlive > GIVE_UP_MS) return '中断已超过 12 小时';
   // transcript 都不在（预热空壳、被删掉的会话）：续了也是 No conversation found

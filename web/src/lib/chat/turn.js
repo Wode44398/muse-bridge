@@ -5,6 +5,7 @@ import { toolJoins, COMPACT_TOOL, isCompactTool } from '../toolVerbs.js';
 import { retractSegments } from '../retract.js';
 import { settleProgress, usageOf, taskRunning } from '../taskModel.js';
 import { t as tt } from '../i18n.js';   // 本文件的 t 是工具行/任务局部变量，翻译函数取别名 tt
+import { isClaudeName } from '../agentModel.js';
 import { cardOf } from '../toolCard.js';   // 插件工具的结果卡片（[[bridge-card]] 段）
 import { chat } from './store.svelte.js';
 import { pendingTools } from './runHint.js';
@@ -200,14 +201,15 @@ function makeTask(x) {
     ...(x.scriptPath ? { scriptPath: String(x.scriptPath) } : {}), // Workflow：落盘脚本路径，同上
     ...(x.reason ? { reason: String(x.reason) } : {}),            // unfinished_at_resume：恢复会话时收掉的遗留任务
     ...(x.agentStop ? { agentStop: true } : {}),                  // Workflow：这一版 CLI 能单停其中一个 agent
+    ...(x.servedModel ? { servedModel: String(x.servedModel) } : {}), // Agent：实际答话的型号（model 是点名的那个，两者可能不同）
   };
 }
 const SHORT_MODEL_ALIAS_RE = /^(?:opus|sonnet|haiku|fable|default|inherit)(?:\[[^\]]+\])?$/i;
-const PLACEHOLDER_MODEL_RE = /^(?:default|inherit)$/i;
+const PLACEHOLDER_MODEL_RE = /^(?:default|inherit|<.*)$/i;   // <synthetic>：CLI 自己补的消息，不是模型答的
 const isFullModel = (m) => typeof m === 'string' && !!m && !/^auto:/i.test(m) && !SHORT_MODEL_ALIAS_RE.test(m.trim());
 // 补齐/升级子 agent 的模型与 effort：精确模型可升级短别名（fable → claude-fable-5-2）或 auto:<档>，
-// 但不把精确模型/custom:<服务>:<模型> 降级回短别名；default/inherit 占位不写入。
-export function applyTaskSpec(t, model, effort, { overwriteEffort = false } = {}) {
+// 但不把精确模型/custom:<服务>:<模型> 降级回短别名；default/inherit 占位不写入。servedModel 先到的留着（与历史重建取第一条回答一致）。
+export function applyTaskSpec(t, model, effort, { overwriteEffort = false, servedModel = '' } = {}) {
   if (!t) return;
   const m = typeof model === 'string' ? model.trim() : '';
   if (m && !PLACEHOLDER_MODEL_RE.test(m)) {
@@ -218,6 +220,14 @@ export function applyTaskSpec(t, model, effort, { overwriteEffort = false } = {}
   }
   const e = typeof effort === 'string' ? effort.trim().toLowerCase() : '';
   if (e && (overwriteEffort || !t.effort)) t.effort = e;
+  const served = typeof servedModel === 'string' ? servedModel.trim() : '';
+  if (served && !t.servedModel && !PLACEHOLDER_MODEL_RE.test(served)) t.servedModel = served;
+}
+// 子 agent 自己的消息：里面的 model 就是答话的那个。点的、答的都是 Claude 名字时不记——服务端重建历史时不为它们打开转录，
+// 这里记了，刷新前后同一张卡就会不一样。
+export function applyAgentMsgSpec(t, ev) {
+  const claude = isClaudeName(ev.model) && (!t.model || isClaudeName(t.model));
+  applyTaskSpec(t, ev.model, ev.effort, claude ? undefined : { servedModel: ev.model });
 }
 // 工具行入段（官方 HD 分桶）：standalone 桶的工具（Workflow 等，toolVerbs.STANDALONE_TOOLS）自己一段，
 // 它后面的工具也另起一段；其余连续 tool_use 并进同一段。服务端历史重建 sessions.mjs 同构。
@@ -297,7 +307,7 @@ export function appendAgentEntry(t, ev) {
   } else if (ev.kind === 'thinking') {
     if (!last || last.kind !== 'thinking') list.push({ kind: 'thinking' });
   }
-  applyTaskSpec(t, ev.model, ev.effort);
+  applyAgentMsgSpec(t, ev);
 }
 // 模型切换 / 安全栅门通知段（直播 model_notice 事件与历史 notice 段共用一个形状）。
 export function noticeFromEvent(ev) {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const root = mkdtempSync(path.join(tmpdir(), 'inflight-'));
-const { initInflight, interruptedRunsOf, interruptedRun } = await import('./inflight.mjs');
+const { initInflight, beginInflight, endInflight, notePrep, interruptedRunsOf, interruptedRun } = await import('./inflight.mjs');
 
 test('过期的中断标记：启动时清盘，overview 不报', () => {
   const day = 24 * 3600_000;
@@ -24,4 +24,29 @@ test('过期的中断标记：启动时清盘，overview 不报', () => {
   assert.equal(interruptedRun('admin', 'stale'), null);
   const onDisk = JSON.parse(readFileSync(path.join(root, 'interrupted-runs.json'), 'utf8')).map((r) => r.sessionId).sort();
   assert.deepEqual(onDisk, ['fresh', 'other-key', 'stale-resuming']);
+});
+
+const ledger = () => JSON.parse(readFileSync(path.join(root, 'inflight-runs.json'), 'utf8'));
+
+test('启动准备标记：打上、撤下都当场落盘；没在跑的不受影响', () => {
+  initInflight(root);
+  beginInflight({ key: 'admin', sessionId: 'big' });
+  beginInflight({ key: 'admin', sessionId: 'other' });
+  notePrep('admin', 'big', true);
+  notePrep('admin', 'gone', true);
+  notePrep('u:bob', 'big', false);
+  assert.deepEqual(ledger().map((r) => [r.sessionId, r.prep > 0]), [['big', true], ['other', false]]);
+  notePrep('admin', 'big', false);
+  assert.deepEqual(ledger().map((r) => 'prep' in r), [false, false]);
+  notePrep('admin', 'big', true);
+  endInflight('admin', 'big');
+  notePrep('admin', 'big', false);
+  assert.deepEqual(ledger().map((r) => r.sessionId), ['other']);
+  assert.deepEqual(initInflight(root).map((r) => r.sessionId), ['other']);
+});
+
+test('没有启动准备字段的旧台账照常读', () => {
+  writeFileSync(path.join(root, 'inflight-runs.json'), JSON.stringify([{ key: 'admin', sessionId: 'old', startedAt: 1, beat: 2 }]));
+  assert.deepEqual(initInflight(root).map((r) => [r.sessionId, r.prep]), [['old', undefined]]);
+  assert.ok(interruptedRun('admin', 'old'));
 });

@@ -34,12 +34,12 @@ function deviceText(ctx, gen) {
 
 function phoneText(ctx, gen, groups) {
   const out = [];
-  if (groups.has('phone')) {
+  if (groups.has('phone') && !gen?.promptOff?.has('phoneFs')) {
     out.push(gen?.turnOrigin?.kind === 'phone'
       ? '这一轮从手机 App 发起：bridge_phone.* 能用。'
       : '这一轮不是从手机 App 发起的：bridge_phone.*（手机文件）用不了，用户要时请他在手机 App 里发。');
   }
-  if (groups.has('phoneControl')) out.push(isControlOnline(ctx.key) ? '手机操控服务在线。' : '手机操控服务眼下不在线（手机 App 设置里开了「手机操控」才连得上）。');
+  if (groups.has('phoneControl') && !gen?.promptOff?.has('phoneControl')) out.push(isControlOnline(ctx.key) ? '手机操控服务在线。' : '手机操控服务眼下不在线（手机 App 设置里开了「手机操控」才连得上）。');
   return out.join('');
 }
 
@@ -57,20 +57,21 @@ function workspaceText(ctx) {
 
 /**
  * @param {object} ctx 身份
- * @param {any} gen 这一轮
+ * @param {any} gen 这一轮（promptOff：所用系统提示词预设关掉的分段，对应的那片一起不给）
  * @param {Set<string>} groups 这个身份眼下能用的组（hub 的 key）
  * @returns {object|null}
  */
 export function buildTurnContext(ctx, gen, groups) {
   const out = {};
   const put = (id, text) => { if (text) out[id] = { kind: 'application', value: clip(text) }; };
-  try { put('bridge.origin', originText(gen)); } catch {}
-  if (groups.has('device')) { try { put('bridge.device', deviceText(ctx, gen)); } catch {} }
+  const on = (section) => !gen?.promptOff?.has(section);
+  if (on('identity')) { try { put('bridge.origin', originText(gen)); } catch {} }
+  if (groups.has('device') && on('device')) { try { put('bridge.device', deviceText(ctx, gen)); } catch {} }
   try { put('bridge.phone', phoneText(ctx, gen, groups)); } catch {}
-  if (groups.has('workspace')) { try { put('bridge.workspace', workspaceText(ctx)); } catch {} }
+  if (groups.has('workspace') && on('workspace')) { try { put('bridge.workspace', workspaceText(ctx)); } catch {} }
   // 协作空间（≤600 字，不在协作空间为空）：能派给谁、结果怎么回来、这一轮是谁派来的。老线程也生效，开关切换下一轮就跟上
-  if (groups.has('sessions')) { try { put('bridge.collab', collabTurnNote(ctx, { agent: 'codex', cwd: gen?.cwd || '', gen })); } catch {} }
+  if (groups.has('sessions') && on('collab')) { try { put('bridge.collab', collabTurnNote(ctx, { agent: 'codex', cwd: gen?.cwd || '', gen })); } catch {} }
   // 共用记忆（协作空间里、记忆目录已钉住才有；不要求会话协作组）：目录一句 + 自上一轮以来别家改了哪几篇。老线程的开场说明里没有记忆段，靠它
-  try { put('bridge.memory', codexMemoryTurnNote(ctx, gen)); } catch {}
+  if (on('memory')) { try { put('bridge.memory', codexMemoryTurnNote(ctx, gen)); } catch {} }
   return Object.keys(out).length ? out : null;
 }

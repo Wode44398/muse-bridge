@@ -1,5 +1,6 @@
 // 墙上的时间文字：时长 m:ss、日期小标题、mono 元信息里的时刻与用时。
 import { t, locale } from '../../../lib/i18n.js';
+import { jobStart } from '../../../modules/studio/jobs.js';
 
 export const ts = (x) => (typeof x === 'number' ? x : Date.parse(x) || 0);
 export const mmss = (s) => { const v = Math.max(0, Number(s) || 0); return Math.floor(v / 60) + ':' + String(Math.floor(v % 60)).padStart(2, '0'); };
@@ -28,9 +29,9 @@ export function stamp(x) {
   const md = pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   return (d.getFullYear() === now.getFullYear() ? md : d.getFullYear() + '-' + md) + ' ' + hm;
 }
-/** 用时：任务从发出到完成（12.4s / 1:05） */
+/** 用时：从开始生成到完成（12.4s / 1:05），排队的时间不算 */
 export function tookOf(job) {
-  const a = ts(job?.createdAt), b = ts(job?.finishedAt);
+  const a = jobStart(job), b = ts(job?.finishedAt);
   if (!(a && b && b > a)) return '';
   const s = (b - a) / 1000;
   return s >= 60 ? mmss(s) : (Math.round(s * 10) / 10) + 's';

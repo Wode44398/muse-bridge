@@ -23,18 +23,25 @@
 //   report(ctx, sid, max = 6000) → string | Promise      最近一轮的最终回答
 //   read?(ctx, sid, { limit = 20 }) → Promise<{ title, running, messages: [{ role, text }] }>    最近 limit 条
 //   exists?(ctx, sid) → bool | undefined | Promise       true = 确有这个会话且属于这个身份；false = 没有；undefined = 这次没结论
+//   traces?(ctx, sid) → bool | Promise             exists 回 false 之后再问：它那边还有没有这个会话留下的东西（记录还在、登记表读不出来）。
+//                                                  有、或没答上来 = 不能当成删了，内核不据此清会话树；没有这个钩子 = 按 exists 的 false 算
+//   inBackground?(ctx, sid) → bool                 同步：它此刻是不是后台会话（有后台会话的那几家给）；是的话它派出的会话也开在后台，
+//                                                  它当规划者的组不顶到侧栏最前
 //   info?(ctx, ids) → Promise<{ [sid]: { title, state, report } }>   批量问（ownInbox 那家给）
 //   models?(ctx) → { models?: [{ id, label, efforts?, default? }], efforts?: [{ id, label }] } | null    同步；label 照厂商原名
 //   autoTier?(ctx, tier) → { model, effort?, label? } | { native: true } | null    model 写 auto:<档> 时这一家的阶梯落点（collab/models.mjs）
 //   normalize?(ctx, { model, effort }) → { model?, effort?, note? }   同步；认不出的丢掉、在 note 里说明
 //
 //   —— 派活与往来（spawn + deliver + state 三样齐了才算能当派活目标）——
-//   spawn(ctx, req) → Promise<SpawnResult>         req.depth = 新会话的层数；形状与出错约定见 design/全agent协作-第3期落地方案.md 1.1
+//   spawn(ctx, req) → Promise<SpawnResult>         req.depth = 新会话的层数；req.quiet = 开成后台会话（没有后台会话的那几家不理）；
+//                                                  形状与出错约定见 design/全agent协作-第3期落地方案.md 1.1
 //   deliver(ctx, sid, text, opts) → Promise<DeliverResult>    同上 1.2
 //   relayText?(text) → string                      转给这一家的文本加转来前缀与措辞改写
 //   note?(ctx, sid, item) → Promise<{ ok, reason?, retry? }>    仅 ownInbox：汇报 / 回执交给它自己的收件箱
 //   childState?(ctx, parentSid, childSid, working)  仅 ownInbox：它的某个外部子会话开工 / 收工了
 //   noteState?(ctx, sid, working)                  对方那边报来它的某个会话开工 / 收工
+//   peerGone?(ctx, sid, agent)                     仅自己另存一份父子表的那家（dimensio）：agent 家的会话 sid 删了，让它那边的表跟着清。
+//                                                  异步、送不到就算了；不为此拉起实例。它自己的会话删了不会调
 //
 //   —— 管会话（runtime/session-family/manage.mjs；工具 configure_session / stop_session / manage_session 与 bridge 操作 sessions.manage）——
 //   stop?(ctx, sid) → Promise<{ ok, wasRunning, reason? }>     要 caps.stop 为真
@@ -50,6 +57,7 @@
 //                                                  标准名与说明见 manage.mjs ACTIONS（rename / archive / unarchive / delete / compact / fork / rewind / answer）；
 //                                                  专有操作带 desc。irreversible = 内核先问用户；idle = 在跑时内核直接拒
 //   pending?(ctx, sid) → Promise<[{ id, kind: 'approval' | 'question' | 'plan' | 'other', title, detail?, answerWith }]>    在等人回答的卡
+//   userOnlyPending?(ctx, sid) → boolean | Promise<boolean>    有没有只能用户本人答的卡在等（pending 不列它们）：内核据此提醒去找用户
 //   apiHint?: string                               其余操作去哪调（会话信息末尾一句，经 bridge 操作 api.call）
 //
 //   ops?: { list, search, read, send, wait, pending, answer, overview }   bridge 操作 sessions.* / chat.* 带 agent 参数时用（agent-api/ops/chat.mjs）

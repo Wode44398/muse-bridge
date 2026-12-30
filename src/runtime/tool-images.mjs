@@ -11,6 +11,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import readline from 'node:readline';
+import { renderImage } from './image-pool.mjs';
 
 export const TOOL_ID_RE = /^[A-Za-z0-9_]{6,80}$/;
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
@@ -95,7 +96,7 @@ export async function toolImageFile(mediaDir, toolUseId, n, transcriptFile) {
   return fileOf(dir, toolUseId, n);
 }
 
-// 缩略图（状态行 24px 高、悬停预览 320px）：sharp 懒生成 webp 并落盘；sharp 不在 / 失败回 null，调用方回原图。
+// 缩略图（状态行 24px 高、悬停预览 320px）：懒生成 webp 并落盘（image-pool.mjs）；失败回 null，调用方回原图。
 const _deriving = new Map();
 export async function toolImageThumb(file) {
   if (/\.gif$/i.test(file)) return null;
@@ -104,8 +105,9 @@ export async function toolImageThumb(file) {
   if (_deriving.has(out)) return _deriving.get(out);
   const job = (async () => {
     try {
-      const sharp = (await import('sharp')).default;
-      await sharp(file).rotate().resize(480, 480, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 72 }).toFile(out + '.tmp');
+      await renderImage(file, [
+        ['rotate'], ['resize', 480, 480, { fit: 'inside', withoutEnlargement: true }], ['webp', { quality: 72 }],
+      ], { file: out + '.tmp' });
       await fsp.rename(out + '.tmp', out);
       return out;
     } catch { return null; }

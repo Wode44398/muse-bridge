@@ -1,5 +1,5 @@
 {
-  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"what":"Antigravity 的头部与运行组件","taken":{"agents/agy":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"Antigravity 的头部与运行组件"}}},
+  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B8"],"what":"Antigravity 的头部与运行组件","taken":{"agents/agy":{"blob":"4e4c285985515526f5f67be06fe4b713155e224f","what":"Antigravity 的头部与运行组件"}}},
   "web/src/components/settings/ios/agy/AgyDefaultsSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/new":{"blob":"6c5b5c78141a78cc0618ab015f927726b4e14960"}}},
   "web/src/components/settings/ios/agy/AgyExtSubpages.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/tools":{"blob":"1174de18705d6a93370938c6de8705921088ad3a"}}},
   "web/src/components/settings/ios/agy/AgyPoolSection.svelte": {"from":"558f7c716d1c","batch":["B8"],"taken":{"agents/agy/accounts":{"blob":"ee047c553f22e807a08f69d8143329163c87c41c"}}},

@@ -38,6 +38,8 @@ test('本人看得到自己旧会话的图片，会话换过号也看得到', as
     assert.deepEqual(await image('lin', id, pics[id]), { status: 200, text: 'PNG-' + id });
   }
   assert.deepEqual(await image('lin', switched, fresh), { status: 200, text: 'PNG-new' }, '换号以后新画的也在');
+  const where = await get('lin', '/api/codex/artifact?id=' + his + '&locate=1&path=' + encodeURIComponent(pics[his]));
+  assert.equal(where.status, 200); assert.equal(JSON.parse(where.text).nav, null, '图在自己空间外面：看得到，但不给工作区一个打不开的目录');
 });
 
 test('拿着别人会话的编号、或拿自己的会话去要别人的图，都不给', async () => {
@@ -45,4 +47,5 @@ test('拿着别人会话的编号、或拿自己的会话去要别人的图，�
   const forged = JSON.parse((await get('lin', '/api/codex/session?id=' + theirs)).text); assert.deepEqual(forged.messages.at(-1).attachments, []);
   assert.equal((await image('lin', theirs, pics[theirs])).status, 403); assert.equal((await image('lin', his, pics[theirs])).status, 403); assert.ok((await image('zhou', his, pics[his])).status >= 400);
   assert.equal((await image('lin', his, put(path.join(root, 'elsewhere/shot.png'), 'PNG-host'))).status, 403, '管理员能看的项目外图片，成员看不到');
+  if (process.platform === 'win32') assert.equal((await image('lin', his, '\\\\127.0.0.1\\cx-none\\a.png')).status, 403, '网络共享路径不去查存在（查了会是 404）');
 });

@@ -11,7 +11,9 @@ import { cancelDownload, hasNativeDownload, startDownload } from '../../../lib/d
 import { cancelUpload as cancelUp, hasNativeUpload, onUploaded, pickNativeUpload, startUpload } from '../../../lib/uploads.svelte.js';
 import { cloudFileUrl } from '../../../lib/preview.svelte.js';
 import { hasShareMany, localCopy, localDelete, localFileUrl, localImgDataUrl, localList, localMove, localReadBlob, localReadText, localRename, openWith, shareFile, shareFiles } from '../../../lib/localfs.js';
-import { hasNativeCompressWizard, nativeCompressWizard, nativeWorkspaceCopy, nativeWorkspaceCreateFile, nativeWorkspaceImportDirectory, nativeWorkspaceImportFiles, nativeWorkspaceInspect, nativeWorkspaceList, nativeWorkspaceMkdir, nativeWorkspaceMove, nativeWorkspaceOpen, nativeWorkspaceOpenWith, nativeWorkspaceRename, nativeWorkspaceReveal, nativeWorkspaceSaveAs, nativeWorkspaceTrash } from '../../../lib/nativeDesktop.js';
+import { hasNativeCompressWizard, nativeCompressWizard, nativeWorkspaceCopy, nativeWorkspaceCreateFile, nativeWorkspaceImportDirectory, nativeWorkspaceImportFiles, nativeWorkspaceInspect, nativeWorkspaceList, nativeWorkspaceMkdir, nativeWorkspaceMove, nativeWorkspaceOpen, nativeWorkspaceOpenWith, nativeWorkspaceRename, nativeWorkspaceReveal, nativeWorkspaceSaveAs, nativeWorkspaceTrash, shellNeedsPageDownload } from '../../../lib/nativeDesktop.js';
+import { showToast } from '../../../lib/toast.svelte.js';
+import { downloadErrorText, downloadVerified, handOverText, mustHandOver } from '../../../lib/download/index.js';
 import { pcLocalMaterial, pcLocalText } from '../../../lib/pcLocal.js';
 import { pluginOn } from '../../../lib/state.svelte.js';
 import { compressDefaultName, formatShareExpiry, loadCompressFormats, runCompress, shareClipboardText, shareRequest, shareResult, untitledMdName } from '../../../lib/files-business.js';
@@ -534,7 +536,7 @@ export function createPanelOps(P) {
       return;
     }
     if (hasNativeDownload()) { appDownload(r); return; }
-    if (P.readonly) { downloadTracked(r); return; }
+    if (P.readonly || shellNeedsPageDownload()) { downloadTracked(r); return; }
     nativeDownload(r);
   }
   // 手机 App：app 自己下到手机「下载」文件夹（原生下载器，带 Bearer 头），进度进本页「传输」面板；
@@ -545,62 +547,46 @@ export function createPanelOps(P) {
     if (startDownload({ url, name, quiet: true })) P.toast(t('开始下载 {name}', { name }));
     else nativeDownload(r);
   }
-  // 分享页下载：fetch 流式读进度 → 顶栏环 + 传输面板有真实状态（访客在这页的核心动作就是
-  // 下载，不能毫无反馈）。数据攒成 Blob 后触发保存；大文件 Blob 内存风险大，超阈值掐掉这条
-  // 流退回浏览器原生下载（自带下载管理）；流式中途失败同样退回原生兜底。
-  const TRACK_MAX = 300 * 1024 * 1024;
-  async function downloadTracked(r) {
+  // 页内下载（只读面板，以及没有下载看护的桌面壳）：顶栏环与传输面板有真实进度，收到的字节数核对过才保存。
+  // 太大或说不出总长的改走系统下载；其余失败留在传输面板里等重试，不自动改走系统下载——那条路断了也看不出来。
+  async function downloadTracked(r, again = null) {
     const name = r.split('/').pop() || 'download';
-    const id = 'd' + Date.now() + (uid++);
-    P.tasks = [{ id, name, total: 0, sent: 0, status: 'up', kind: kindOf(name), bps: 0, lastT: 0, ctrl: new AbortController(), dl: true, at: Date.now() }, ...P.tasks];
+    const id = again || 'd' + Date.now() + (uid++);
+    const row = { id, name, total: 0, sent: 0, status: 'up', kind: kindOf(name), bps: 0, ctrl: new AbortController(), dl: true, at: Date.now() };
+    P.tasks = again ? P.tasks.map((x) => (x.id === id ? row : x)) : [row, ...P.tasks];
     // 【Svelte5 深代理坑】必须拿数组元素的代理来改——push 进 $state 后改裸字面量，
     // 代理 signal 不更新，UI 永远 0%（同 webview 上传 0% 卡死的老病，先例判法照抄）。
-    const tk = P.tasks[0];
+    const tk = P.tasks.find((x) => x.id === id);
+    const drop = (ms) => setTimeout(() => { P.tasks = P.tasks.filter((x) => x.id !== id); }, ms);
+    let lastT = performance.now(), lastGot = 0;
     try {
-      const res = await fetch(apiUrl(P.scoped('/api/file?path=' + encodeURIComponent(r))), { headers: authHeaders(), credentials: 'same-origin', signal: tk.ctrl.signal });
-      if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-      tk.total = Number(res.headers.get('content-length')) || 0;
-      if (tk.total > TRACK_MAX) {
-        try { tk.ctrl.abort(); } catch {}
+      const url = apiUrl(P.scoped('/api/file?path=' + encodeURIComponent(r)) + '&dl=1&name=' + encodeURIComponent(name));
+      const { total } = await downloadVerified({
+        url, name, headers: authHeaders(), signal: tk.ctrl.signal,
+        onRetry: () => { tk.note = 'retry'; tk.bps = 0; },
+        onProgress: ({ got, total: all }) => {
+          const now = performance.now(), dt = (now - lastT) / 1000;
+          const inst = dt > 0 ? Math.max(0, got - lastGot) / dt : 0;
+          tk.bps = tk.bps ? tk.bps * 0.6 + inst * 0.4 : inst;
+          lastT = now; lastGot = got;
+          tk.total = all; tk.sent = got; tk.note = '';
+        },
+      });
+      tk.total = tk.sent = total || 1; tk.status = 'done';
+      if (!shellNeedsPageDownload()) P.toast(t('已下载 {name}', { name }));   // 桌面壳接着弹「另存为」，用户还可能取消
+      drop(4000);
+    } catch (e) {
+      if (tk.status === 'cancelled' || e?.name === 'AbortError') { drop(2500); return; }   // 用户取消：短暂显示后清行
+      if (mustHandOver(e)) {
         P.tasks = P.tasks.filter((x) => x.id !== id);
         nativeDownload(r);
-        P.toast(t('文件较大，已改由浏览器下载'));
+        P.toast(handOverText(e));
         return;
       }
-      const reader = res.body.getReader();
-      const chunks = [];
-      tk.lastT = performance.now();
-      let uiSent = 0, lastUi = 0, sent = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        sent += value.byteLength;
-        const now = performance.now();
-        if (now - lastUi > 150) {   // 节流：chunk 很密，逐个驱动响应式会拖死列表
-          const dt = (now - tk.lastT) / 1000;
-          if (dt > 0) { const inst = (sent - uiSent) / dt; tk.bps = tk.bps ? tk.bps * 0.6 + inst * 0.4 : inst; }
-          tk.lastT = now; uiSent = sent; lastUi = now;
-          tk.sent = sent;
-        }
-      }
-      tk.sent = sent;
-      tk.total = Math.max(tk.total, sent) || 1;
-      const blob = new Blob(chunks);
-      const u = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 60000);
-      tk.sent = tk.total; tk.status = 'done';
-      P.toast(t('已下载 {name}', { name }));
-      setTimeout(() => { P.tasks = P.tasks.filter((x) => x.id !== id); }, 4000);
-    } catch (e) {
-      if (tk.status === 'cancelled' || e?.name === 'AbortError') {   // 用户取消：短暂显示后清行
-        setTimeout(() => { P.tasks = P.tasks.filter((x) => x.id !== id); }, 2500);
-        return;
-      }
-      P.tasks = P.tasks.filter((x) => x.id !== id);
-      nativeDownload(r);   // 流式失败退回原生下载，至少能下到
+      tk.error = downloadErrorText(e); tk.note = ''; tk.bps = 0;
+      tk.retry = () => downloadTracked(r, id);
+      tk.status = 'error';
+      showToast(t('下载失败：{reason}', { reason: tk.error }), 'err');   // 全局提示：面板可能已经关掉，任务行跟着没了
     }
   }
 

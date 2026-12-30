@@ -60,7 +60,7 @@ export function startupFailureCard(msg, { label = '', own = false } = {}) {
     case 'resume_target_not_found':
       return { kind: 'session', title: '未找到此会话的记录', hint: '会话记录可能已被删除、移动或暂时无法读取。请新建对话后继续。' };
     case 'org_signin_ended':
-      return { kind: 'auth', title: `${who}的组织登录已结束`, hint: own ? '请在设置 › Claude › 账号中重新登录此账号。' : '请重新运行 claude setup-token，并在「设置 › Claude › 订阅账号池」中更新该账号的令牌。' };
+      return { kind: 'auth', title: `${who}的组织登录已结束`, hint: own ? '请在设置 › Claude Code › 账号中重新登录此账号。' : '请重新运行 claude setup-token，并在「设置 › Claude Code › 账号（旧版为『订阅账号池』）」中更新该账号的令牌。' };
     case 'org_config_refused':
       return { kind: 'auth', title: label ? `组织拒绝了账号「${label}」使用 Claude Code` : '组织拒绝了此账号使用 Claude Code', hint: '登录可能已过期或被撤销，或组织未允许该账号使用 Claude Code。请重新登录或联系组织管理员。' };
     case 'org_config_required_unavailable':

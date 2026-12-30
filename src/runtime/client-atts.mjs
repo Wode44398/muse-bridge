@@ -1,21 +1,22 @@
 // 用户消息附件：从注入进 prompt 的「[用户上传了以下附件…]」清单里抽出附件，并换成前端能取图的形态。
 // 历史重开（routes/sessions.mjs）与直播插话（agents/claude.mjs 的 steer 事件）共用，两边气泡同形。
 import { statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseDeviceRefNote, basenameOf, parseDeviceRef } from './device-refs.mjs';
 import { parseChatRef } from './chat-ref.mjs';
+import { readJsonlLines, lineObj } from './session-jsonl.mjs';
 
 // 用户带附件发送时，claude.mjs 把「[用户上传了以下附件…绝对路径]」注入进 prompt，会转写进 transcript。
 // 重开历史会话时：① 把这段注入文本从气泡里剥掉（否则漏出服务端绝对路径）② 抽出附件——存盘名 file
 // （Date.now()-原名）+ 去时间戳前缀的显示名 name + 完整路径 raw（供 toClientAtt 按来源分类，
 // 不直接出服务器）；前端据此走 /api/upload/raw 或 /api/file 把图片渲染回缩略图。
 const ATT_MARK = '[用户上传了以下附件';
-export function splitAttachments(text) {
-  const mi = text.indexOf(ATT_MARK);
-  if (mi < 0) return { text, attachments: [] };
-  const clean = text.slice(0, mi).replace(/\n+$/, '');
+export function splitAttachments(raw) {
   const attachments = [];
+  const text = liftInlined(raw, attachments);
+  const mi = text.indexOf(ATT_MARK);
+  if (mi < 0) return { text, attachments };
+  const clean = text.slice(0, mi).replace(/\n+$/, '');
   const re = /^-\s+(.+)$/gm;
   let m;
   while ((m = re.exec(text.slice(mi)))) {
@@ -37,6 +38,19 @@ export function splitAttachments(text) {
     else attachments.push({ file, name: file.replace(/^\d+-/, ''), raw });
   }
   return { text: clean, attachments };
+}
+// 系统提示词预设开了「文本附件展开」的那几份：全文就在消息里（prompt-presets/context.mjs 的 inlineFiles），气泡里收回成附件
+const INLINED = /\n*<attachment name="([^"]*)" path="([^"]*)">\n[\s\S]*?\n<\/attachment>/g;
+const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function liftInlined(text, out) {
+  if (!text.includes('<attachment name="')) return text;
+  return text.replace(INLINED, (_, _name, p) => {
+    const raw = unesc(p);
+    const file = basenameOf(raw);
+    const q = parseQuoteFile(file);
+    out.push(q ? { file, name: q.title, raw, kind: 'chat', quoteId: q.id, quoteAgent: q.agent } : { file, name: file.replace(/^\d+-/, ''), raw });
+    return '';
+  });
 }
 // 「引用对话」附件（任何一家的会话拖进来，见 POST /api/session/quote 与 runtime/chat-ref.mjs）：存盘名
 // <时间戳>-chatref-<agent>~<会话 id>--<标题>.md（旧的 Claude 格式也认）。靠名字认出来，重开历史时气泡里画成对话卡而不是一份 .md；
@@ -101,12 +115,10 @@ export async function attachedPathOf(transcript, name) {
   const hit = attIndex.get(transcript);
   if (hit && (hit.map.has(base) || (hit.mt === st.mtimeMs && hit.size === st.size))) return hit.map.get(base) || null;
   const map = new Map();
-  let text = '';
-  try { text = await readFile(transcript, 'utf8'); } catch { return null; }
-  for (const line of text.split('\n')) {
-    if (!line.includes(ATT_MARK)) continue;
-    let o;
-    try { o = JSON.parse(line); } catch { continue; }
+  const mark = Buffer.from(ATT_MARK);
+  const collect = (line) => {
+    const o = line.includes(mark) ? lineObj(line) : null;
+    if (!o) return;
     const strs = [];
     collectStrings(o, strs);
     for (const s of strs) {
@@ -114,7 +126,8 @@ export async function attachedPathOf(transcript, name) {
         if (!a.device && a.raw && path.isAbsolute(a.raw) && a.file) map.set(a.file, a.raw);
       }
     }
-  }
+  };
+  try { await readJsonlLines(transcript, 0, st.size, collect); } catch { return null; }
   attIndex.delete(transcript);
   attIndex.set(transcript, { mt: st.mtimeMs, size: st.size, map });
   if (attIndex.size > 64) attIndex.delete(attIndex.keys().next().value);

@@ -19,6 +19,7 @@
   import { kindOf as fkKind, iconKindOf, extOf as fkExt } from '../lib/fileKinds.js';
   import { buildSequence } from '../lib/fileGrid.js';
   import { fileIcon, folderIcon } from '../lib/fileIcons.js';
+  import { anchorDownload, downloadErrorText, downloadVerified, handOverText, mustHandOver, pageDownloadLimit } from '../lib/download/index.js';
 
   // —— 文件分类：图标 / 缩略图 / 点开方式全部来自单一词表 lib/fileKinds.js（与文件管理器、查看器同一份）——
   // 类型大类：只用来出类型名与缩略图判断，下面 KIND_LABEL 里没有名字的（字体 / 电子书 / 设计稿 / 安装包）归「文件」；图标本身由 lib/fileIcons.js 按文件名画
@@ -183,47 +184,32 @@
     openPreview(seq.map(srcItem), index, { host: 'app' });
   }
 
-  // —— 下载：fetch 流式读进度 → 底部下载条；大文件交给浏览器原生下载（Blob 攒不动）——
-  const TRACK_MAX = 300 * 1024 * 1024;
+  // —— 下载：页面收流，核对过字节数才保存，进度在底部下载条；太大的交给浏览器（内存放不下）——
+  // 失败留在下载条里等重试，不自动改走浏览器下载：那条路断了也看不出来。
   let uid = 0;
-  function nativeDownload(it) {
-    const a = document.createElement('a');
-    a.href = cloudFileUrl(relOf(it), { dl: true }); a.download = it.name; a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); a.remove();
-  }
-  async function download(it) {
-    if (it.size > TRACK_MAX) { nativeDownload(it); toast(t('已转由浏览器下载')); return; }
-    const id = 'd' + Date.now() + (uid++);
-    tasks = [...tasks, { id, name: it.name, total: it.size || 0, sent: 0, status: 'run', ctrl: new AbortController() }];
-    // Svelte5 深代理：必须改数组里的代理元素，改裸字面量 UI 不动（同 FilesPanel.downloadTracked）。
-    const tk = tasks[tasks.length - 1];
+  function nativeDownload(it) { anchorDownload(cloudFileUrl(relOf(it), { dl: true }), it.name); }
+  async function download(it, again = null) {
+    if (it.size > pageDownloadLimit()) { nativeDownload(it); toast(handOverText({ code: 'too-large' })); return; }
+    const id = again || 'd' + Date.now() + (uid++);
+    const row = { id, name: it.name, total: it.size || 0, sent: 0, status: 'run', error: '', it, ctrl: new AbortController() };
+    tasks = again ? tasks.map((x) => (x.id === id ? row : x)) : [...tasks, row];
+    // Svelte5 深代理：必须改数组里的代理元素，改裸字面量 UI 不动（同 panelOps 的 downloadTracked）。
+    const tk = tasks.find((x) => x.id === id);
     try {
-      const res = await fetch(cloudFileUrl(relOf(it)), { credentials: 'same-origin', signal: tk.ctrl.signal });
-      if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-      tk.total = Number(res.headers.get('content-length')) || tk.total;
-      const reader = res.body.getReader();
-      const chunks = [];
-      let sent = 0, last = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value); sent += value.byteLength;
-        const now = performance.now();
-        if (now - last > 120) { tk.sent = sent; last = now; }   // 节流：chunk 很密，别逐个驱动渲染
-      }
-      tk.sent = sent; tk.total = Math.max(tk.total, sent) || 1;
-      const u = URL.createObjectURL(new Blob(chunks));
-      const a = document.createElement('a');
-      a.href = u; a.download = it.name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(u), 60000);
-      tk.status = 'done';
-      setTimeout(() => { tasks = tasks.filter((x) => x.id !== id); }, 2600);
+      const { total } = await downloadVerified({
+        url: cloudFileUrl(relOf(it), { dl: true }), name: it.name, signal: tk.ctrl.signal,
+        onProgress: ({ got, total: all }) => { tk.total = all; tk.sent = got; },
+      });
+      tk.sent = tk.total = total || 1; tk.status = 'done';
+      setTimeout(() => dismiss(tk), 2600);
     } catch (e) {
-      if (tk.status === 'cancel' || e?.name === 'AbortError') { setTimeout(() => { tasks = tasks.filter((x) => x.id !== id); }, 1200); return; }
-      tasks = tasks.filter((x) => x.id !== id);
-      nativeDownload(it);   // 流式失败退回原生下载，至少能下到
+      if (tk.status === 'cancel' || e?.name === 'AbortError') { setTimeout(() => dismiss(tk), 1200); return; }
+      if (mustHandOver(e)) { dismiss(tk); nativeDownload(it); toast(handOverText(e)); return; }
+      tk.error = downloadErrorText(e, { shared: true });
+      tk.status = 'error';
     }
   }
+  const dismiss = (task) => { tasks = tasks.filter((x) => x.id !== task.id); };
   function cancel(task) { if (task.status !== 'run') return; task.status = 'cancel'; try { task.ctrl.abort(); } catch {} }
   const pct = (task) => (task.total > 0 ? Math.min(100, Math.round((task.sent / task.total) * 100)) : 0);
 
@@ -466,11 +452,15 @@
 <div class="dock" aria-live="polite">
   {#if toastMsg}<div class="toast">{toastMsg}</div>{/if}
   {#each tasks as task (task.id)}
-    <div class="task" class:done={task.status === 'done'} class:cancel={task.status === 'cancel'}>
-      <span class="tname">{task.name}</span>
-      <span class="tstat">{task.status === 'done' ? t('已下载') : task.status === 'cancel' ? t('已取消') : task.total ? pct(task) + '%' : fmtSize(task.sent)}</span>
-      {#if task.status === 'run'}
-        <button class="tx" onclick={() => cancel(task)} aria-label={t('取消下载')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+    <div class="task" class:done={task.status === 'done'} class:cancel={task.status === 'cancel'} class:error={task.status === 'error'}>
+      <span class="tname">{task.name}{#if task.status === 'error'}<small>{t('下载失败：{reason}', { reason: task.error })}</small>{/if}</span>
+      {#if task.status === 'error'}
+        <button class="tgo" onclick={() => download(task.it, task.id)}>{t('重试')}</button>
+      {:else}
+        <span class="tstat">{task.status === 'done' ? t('已下载') : task.status === 'cancel' ? t('已取消') : task.total ? pct(task) + '%' : fmtSize(task.sent)}</span>
+      {/if}
+      {#if task.status === 'run' || task.status === 'error'}
+        <button class="tx" onclick={() => (task.status === 'run' ? cancel(task) : dismiss(task))} aria-label={task.status === 'run' ? t('取消下载') : t('关闭')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
       {:else if task.status === 'done'}
         <span class="tok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 12.5 4 4 9-9"/></svg></span>
       {/if}
@@ -667,6 +657,10 @@
   .tbar { position: absolute; left: 0; bottom: 0; height: 3px; background: #d97757; transition: width .2s linear; }
   .task.done .tbar { background: #5aa468; }
   .task.cancel { opacity: .7; }
+  .task.error { height: auto; min-height: 48px; padding-block: 8px; }
+  .task.error .tbar { display: none; }
+  .tname small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: #f0a08c; white-space: normal; }
+  .tgo { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; background: rgba(255,255,255,.12); color: #f3f2ed; font-size: 12.5px; }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
   /* —— 宽屏：更舒展的头部 —— */

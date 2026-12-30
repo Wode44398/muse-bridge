@@ -60,6 +60,7 @@
      "stars": [],
      "titles": {}
     },
+    "backgroundCount": 0,
     "cutoff": 0,
     "quickExpires": {},
     "quickPolicy": {
@@ -127,6 +128,7 @@
      "stars": [],
      "titles": {}
     },
+    "backgroundCount": 0,
     "quickCount": 0,
     "quickMore": false,
     "quickCursor": 0,
@@ -206,6 +208,7 @@
      "stars": [],
      "titles": {}
     },
+    "backgroundCount": 0,
     "cutoff": 1767427200000,
     "quickExpires": {},
     "quickPolicy": {
@@ -273,6 +276,7 @@
      "stars": [],
      "titles": {}
     },
+    "backgroundCount": 0,
     "cutoff": 0,
     "quickExpires": {},
     "quickPolicy": {
@@ -314,24 +318,9 @@
       "path": "<TMP:dimensio-char-bridge->\\home"
      },
      {
-      "id": "drive-C",
-      "name": "C:",
-      "path": "C:\\"
-     },
-     {
-      "id": "drive-D",
-      "name": "D:",
-      "path": "D:\\"
-     },
-     {
-      "id": "drive-E",
-      "name": "E:",
-      "path": "E:\\"
-     },
-     {
-      "id": "drive-G",
-      "name": "G:",
-      "path": "G:\\"
+      "id": "drive-<盘>",
+      "name": "<盘>:",
+      "path": "<盘>:\\"
      }
     ]
    }
@@ -505,7 +494,7 @@
     "cache": null
    },
    "body": {
-    "error": "这个临时对话已经不在了，请刷新后再试"
+    "error": "此临时对话已不存在，请刷新后重试"
    }
   },
   {
@@ -517,7 +506,7 @@
     "cache": null
    },
    "body": {
-    "error": "这个临时对话已经不在了，请刷新后再试"
+    "error": "此临时对话已不存在，请刷新后重试"
    }
   },
   {
@@ -541,7 +530,7 @@
     "cache": null
    },
    "body": {
-    "error": "参数不对"
+    "error": "参数无效"
    }
   },
   {
@@ -616,6 +605,7 @@
       "promptSuggestions": true,
       "inlineVisualizations": true,
       "enableWorkflows": true,
+      "phoneOperatorMaxTurns": 80,
       "switchModelsOnFlag": false,
       "planClearContext": false,
       "questionTimeout": "10m",
@@ -624,6 +614,8 @@
       "cacheExpiry": "hint",
       "newSessionPolicy": "ask",
       "crossSessionInbound": "default",
+      "userOnlyCards": true,
+      "backgroundSessions": true,
       "projectAskFirst": false,
       "projectMaxLive": 4,
       "projectDailyThreads": 100,
@@ -639,6 +631,7 @@
       "keepAwakeOnBattery": true,
       "allowBypass": false,
       "allowAutoMode": true,
+      "allowMemberAutoMode": false,
       "debugMode": false
      },
      "admin": true,
@@ -981,7 +974,8 @@
            "entries": [],
            "toolCount": 0,
            "latestToolName": "",
-           "model": ""
+           "model": "",
+           "effort": ""
           }
          }
         ],
@@ -1150,6 +1144,7 @@
       "<id:4>": "改过的标题"
      }
     },
+    "backgroundCount": 0,
     "cutoff": 0,
     "quickExpires": {},
     "quickPolicy": {
@@ -1173,7 +1168,7 @@
    "type": "text/plain",
    "head": {
     "disposition": "inline; filename*=UTF-8''report.html",
-    "cache": "private, max-age=3600"
+    "cache": "private, no-cache"
    },
    "body": "<title>report</title><h1>report</h1>"
   },
@@ -1183,7 +1178,7 @@
    "type": "text/plain",
    "head": {
     "disposition": "attachment; filename*=UTF-8''report.html",
-    "cache": "private, max-age=3600"
+    "cache": "private, no-cache"
    },
    "body": "<title>report</title><h1>report</h1>"
   },
@@ -1234,7 +1229,7 @@
     "cache": null
    },
    "body": {
-    "error": "找不到这个对话"
+    "error": "未找到该对话"
    }
   },
   {
@@ -1270,7 +1265,7 @@
     "cache": null
    },
    "body": {
-    "error": "参数不合法"
+    "error": "参数无效"
    }
   },
   {
@@ -1282,7 +1277,7 @@
     "cache": null
    },
    "body": {
-    "error": "参数不合法"
+    "error": "参数无效"
    }
   },
   {
@@ -1502,6 +1497,7 @@
       "<id:4>": "改过的标题"
      }
     },
+    "backgroundCount": 0,
     "cutoff": 0,
     "quickExpires": {},
     "quickPolicy": {

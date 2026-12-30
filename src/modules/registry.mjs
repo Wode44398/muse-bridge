@@ -22,6 +22,8 @@
 //   chat: { <聊天 agent 字段>: (req, res, { parsed, message, sessionId, ctx, attachments }) }
 //         POST /api/chat 的分支；attachments(额外根目录[]) 返回过了守卫的附件路径。准入（ctx.allow*）核心已判。
 //   claude: { hostNudge(ctx), nudge(ctx), mcp(ctx, { getGen }) }   给 Claude 主聊天 / 定时任务的提示段与工具
+//   pluginTurn: { <agent>: { refusal(ctx), run(ctx, opts), opened(ctx, sessionId, plugin), archive(ctx, sessionId, on) } }   插件代跑一轮（src/plugins/chat-engine.mjs）：
+//             refusal → { title, message } | null 这个身份用不用得了；run 的参数与返回同 runtime/headless-turn.mjs；archive → 是否归档 / 恢复成了
 //   routines: { <routine.agent>: async (ctx, r) => ({ sessionId, text, isError }) }   定时任务的引擎
 //   live(ctx) => { agent, label, runs: [{ sessionId, userText, startedAt }], asks: [{ sessionId, id, kind, header, question }] }
 //         这个身份眼下在跑的轮与在等人的卡（GET /api/active 的 ext：手机后台服务、桌面壳据此知道「还有别的分页在干活」）
@@ -519,6 +521,15 @@ export function moduleHarness(agent) {
   for (const r of loadedList()) {
     const h = r.exports.harness && Object.hasOwn(r.exports.harness, agent) ? r.exports.harness[agent] : null;
     if (h && typeof h.status === 'function') return h;
+  }
+  return null;
+}
+
+// 插件代跑一轮的执行器（ctx.chat.run({ agent }) → { refusal, run, archive }）；扩展没装就是 null。
+export function modulePluginTurn(agent) {
+  for (const r of loadedList()) {
+    const h = r.exports.pluginTurn && Object.hasOwn(r.exports.pluginTurn, agent) ? r.exports.pluginTurn[agent] : null;
+    if (h && typeof h.run === 'function') return h;
   }
   return null;
 }

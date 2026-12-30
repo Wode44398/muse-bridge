@@ -10,7 +10,8 @@
 // 包从哪来（按顺序，第一个可用的为准）：
 //   a. 程序目录里本地出的包：ClaudeBridge-offline-<versionCode>.apk（build-apk.ps1 写的；安装包 -WithApk 时也带这一份）。
 //      没有正好这一版时取 ≤ 服务端的最高一版；一个版本化文件都没有时才认旧的单一文件名 ClaudeBridge-offline.apk（手工构建）。
-//   b. 数据根 app/ 里的缓存：从公开 Release 按 sha256 下载下来的（见 d）。
+//   b. 数据根 app/ 里的缓存：从公开 Release 按 sha256 下载下来的（见 d）。服务端升级后留下的旧缓存排到最后：c、d 有更新的就发更新的，
+//      都没有才发它（公开库 #40：旧缓存曾挡住发布清单，升级后手机一直查不到新版）。
 //   c. OSS 镜像清单（config.apkMirror，VPS 用；见 apk-mirror.mjs）：下载 302 过去。
 //   d. 公开 Release 的 apk 资产：发布清单 latest.json 里的 android 条目（config.apkFeed；默认与桌面客户端的上游更新清单同一份，
 //      见 client-release.mjs clientFeedUrl()）。下载先 302 过去，同时后台按 sha256 拉一份到数据根缓存（config.apkPrefetch=false 关），
@@ -275,23 +276,28 @@ export function prefetchApk(entry, { dataRoot = DATA_ROOT, fetchImpl = null } = 
 
 // —— 对外 ————————————————————————————————————————————————————————————————————
 
+// 旧缓存之外有更新的一份才换；没有本机包时，有什么发什么
+const isOldCache = (loc, serverCode) => !!loc && loc.source === 'cache' && loc.code < serverCode;
+const newerThan = (loc, x) => (x && (!loc || x.code > loc.code) ? x : null);
+
 /**
  * 这台服务端此刻能发的那一份：
  *   { kind:'file', file, stat, code, name, size, sha256, source }  本机文件（流式发）
  *   { kind:'redirect', url, code, name, size, sha256, notes, source }  镜像 / Release（302 过去）
  *   null  没有
  */
-export function currentApk() {
-  const loc = localApk();
-  if (loc) return { kind: 'file', ...loc, name: loc.code === APP_VERSION_CODE ? APP_VERSION_NAME : String(loc.code), notes: loc.code === APP_VERSION_CODE ? APP_RELEASE_NOTES : '' };
-  const m = mirrorApk();
+export function currentApk({ serverCode = APP_VERSION_CODE, ...dirs } = {}) {
+  const loc = localApk({ serverCode, ...dirs });
+  const asFile = () => ({ kind: 'file', ...loc, name: loc.code === APP_VERSION_CODE ? APP_VERSION_NAME : String(loc.code), notes: loc.code === APP_VERSION_CODE ? APP_RELEASE_NOTES : '' });
+  if (loc && !isOldCache(loc, serverCode)) return asFile();
+  const m = newerThan(loc, mirrorApk());
   if (m) return { kind: 'redirect', ...m, source: 'mirror' };
-  const r = releaseApk();
+  const r = newerThan(loc, releaseApk(serverCode));
   if (r) {
     if (prefetchOn()) prefetchApk(r).catch(() => {});
     return { kind: 'redirect', ...r };
   }
-  return null;
+  return loc ? asFile() : null;
 }
 
 /** 发布页链接（「这台服务器没有可发的 App 版本」时给人去下载）。 */
@@ -313,8 +319,10 @@ export function appVersionInfo() {
 
 /** 控制台「服务控制」看安装包从哪来。 */
 export function apkStatus() {
-  const loc = localApk();
   const usable = pickBest(feed.entries, APP_VERSION_CODE);
+  const own = localApk();
+  // 旧缓存让位给更新的一份时不报它：界面写的是手机此刻拿到的那一份
+  const loc = isOldCache(own, APP_VERSION_CODE) && (newerThan(own, mirrorApk()) || newerThan(own, usable)) ? null : own;
   return {
     local: loc ? { code: loc.code, size: loc.size, source: loc.source } : null,
     mirror: mirrorStatus(),
@@ -323,9 +331,12 @@ export function apkStatus() {
   };
 }
 
-/** 启动后稍等预热一次发布清单（本机没包时才需要）。 */
+/** 启动后稍等预热一次发布清单（本机没包、或只有升级前留下的旧缓存时才需要）。 */
 export function warmApkFeed(delayMs = 20_000) {
   if (!apkFeedUrl() || process.env.BRIDGE_NO_AUTH === '1') return;
-  const t = setTimeout(() => { if (!localApk() && !mirrorApk()) refreshApkFeed().then(() => currentApk()).catch(() => {}); }, delayMs);
+  const t = setTimeout(() => {
+    const loc = localApk();
+    if ((!loc || isOldCache(loc, APP_VERSION_CODE)) && !mirrorApk()) refreshApkFeed().then(() => currentApk()).catch(() => {});
+  }, delayMs);
   t.unref?.();
 }

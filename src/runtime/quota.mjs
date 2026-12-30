@@ -11,7 +11,7 @@
 // 管理员代聊（routes/admin.mjs /api/admin/user/chat）的轮同样查被代的人的额度、记他的账，Claude 与 Gemini 一个口径；
 // 只是那一轮不按成员的高消耗功能开关管（memberRules），媒体的按次计数也不记（admitUsage）。
 import { getPolicy, LIMIT_KEYS } from './policy.mjs';
-import { getUser, usageWindow, noteUsageEvent } from '../users.mjs';
+import { getUser, usageWindow, noteUsageEvent, refundUsageEvent } from '../users.mjs';
 
 // 这个人实际生效的额度：默认打底（服务账号没有默认），个人覆盖里写了的键覆盖（0 = 这一项对他不限）。
 export function limitsFor(name) {
@@ -123,8 +123,8 @@ export function usageBlock(name, kind, n = 1) {
 
 /** 开始用就记（同轮数「开跑即记」：并行发几次也绕不过去）。n = 记几次。 */
 export function noteUsage(name, kind, n = 1) {
-  if (!name || !KIND[kind]) return;
-  try { noteUsageEvent(name, kind, n); } catch {}
+  if (!name || !KIND[kind]) return null;
+  try { return noteUsageEvent(name, kind, n) || null; } catch { return null; }
 }
 
 /**
@@ -132,9 +132,22 @@ export function noteUsage(name, kind, n = 1) {
  * 管理员、插件沙箱（本来就没有媒体工具）、管理员代操作一律放行不记。
  */
 export function admitUsage(ctx, kind, n = 1) {
-  if (!ctx || ctx.kind !== 'user' || !ctx.user || ctx.actor === 'admin') return null;
-  const b = usageBlock(ctx.user, kind, n);
-  if (b) return b;
-  noteUsage(ctx.user, kind, n);
-  return null;
+  return chargeUsage(ctx, kind, n).block || null;
+}
+
+/**
+ * 同 admitUsage，但把「扣了没有」说清楚：{ block } = 拦下；{ charge } = 放行，charge 是退额度用的凭据，没记账的是 null。
+ * 要在没用上时退回次数的（Media Studio 的等待队列）只能照这份凭据退：放行不等于记过账，自己拼一份会退掉从没扣过的次数。
+ */
+export function chargeUsage(ctx, kind, n = 1) {
+  if (!ctx || ctx.kind !== 'user' || !ctx.user || ctx.actor === 'admin') return { charge: null };
+  const block = usageBlock(ctx.user, kind, n);
+  if (block) return { block };
+  return { charge: noteUsage(ctx.user, kind, n) };
+}
+/** 按 chargeUsage 的凭据退回次数。true = 退了；false = 没有可退的；null = 用量文件写不进、次数没变，可以拿同一份凭据再试。
+ *  前两种凭据都该丢掉，这里不查重复。 */
+export function refundUsage(charge) {
+  if (!charge?.user || !KIND[charge.kind]) return false;
+  try { return refundUsageEvent(charge.user, charge.kind, charge.n, charge.day); } catch { return null; }
 }

@@ -3,18 +3,19 @@
   // 小球就是「Codex 现在在这儿」。判断（球什么样、写什么、最后一条思考归谁）在 lib/codex/thread/front.js。
   //
   // 小球（.ball data-s）：思考时呼吸 think、跑命令压成闪烁的 `_` exec、等你时停住 wait。
-  // 字：正在思考 / 正在处理 / 待批准 / 待回复（中性术语）；最后一条是还在写的思考摘要时，写它的小标题（扫着光）；
+  // 字：正在思考 / 正在处理 / 正在压缩上下文 / 待批准 / 待回复（中性术语）；最后一条是还在写的思考时，写它的小标题，没有小标题的写最后说完的一句（扫着光）；
   //     等批准的那条命令就在正上方、自己写着时不写字，只留停住的球和计时。换字时宽度从旧的弹到新的，后面的计时跟着平移、不跳。
   // 进场：首页发第一句时由标志本体变过来（chrome/hero.js 落地后叫 land）；在线程里接着发时原地弹出来；
   //       打开一条正在跑的线程时直接摆好。
   // 开始回答：小球贴着正文第一行滑到最后一个字后面（thread/fx.js handoff），之后由 .md.streaming::after 那颗领着字走，
   //           这一行收起。跑完：Turn 卸掉它，退场是收起 + 球缩没。
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from '../../lib/i18n.js';
   import { rolled, anim, EASE, reduced } from '../../lib/codex/motion.js';
   import { clock } from '../../lib/codex/thread/words.js';
   import { ballState, frontLabel, answering, tokenCount, tokenSpeed } from '../../lib/codex/thread/front.js';
   import { codexPrefs } from '../../lib/codex/prefs.svelte.js';
+  import { holdLatest } from '../../lib/codex/thread/thought.js';
   import { handoff } from '../../lib/codex/thread/fx.js';
   import { heroRef } from '../../lib/codex/chrome/hero.js';
   import { watchElapsed } from '../../lib/codex/thread/elapsed.js';
@@ -31,12 +32,34 @@
   // 跑完时如果正文已经接手了，这一行退场时也保持收着（不然 answering 一变假，它会先撑开一下再走）
   const away = $derived(answering(turn) || (!turn.live && !!turn.answer));
   const ball = $derived(ballState(turn));
-  const lab = $derived(frontLabel(turn, ask));
+  const now0 = $derived(frontLabel(turn, ask));
+  // 压完到这一轮收尾还隔着一小会儿：先不换成「正在思考」，单独压缩的那一轮就此退场；后面真接着想的，过一下再换
+  const packing = $derived(now0.key === 'compact');
+  let packed = $state(false);
+  let wasPacking = false;
+  $effect.pre(() => {
+    const was = wasPacking;
+    wasPacking = packing;
+    if (packing || !was) return;
+    packed = true;
+    const id = setTimeout(() => { packed = false; }, 600);
+    return () => { clearTimeout(id); packed = false; };
+  });
+  const lab = $derived(packed && now0.key === 'think' ? { key: 'compact', head: '' } : now0);
+  // 原文思考一秒能写完好几句：每句停够了才换，不然换字动画一直从头重播，字在闪、计时被推来推去
+  let line = $state('');
+  const lines = holdLatest((s) => { line = s; });
+  $effect.pre(() => { lines.push(lab.key === 'line' ? lab.head : ''); });
+  onDestroy(lines.stop);
   const label = $derived(
     lab.key === 'none' ? '' : lab.key === 'perm' ? t('待批准') : lab.key === 'ask' ? t('待回复') : lab.key === 'head' ? lab.head
+      : lab.key === 'line' && line ? line
+      : lab.key === 'compact' ? t('正在压缩上下文')
       : lab.key === 'work' ? t('正在处理') : t('正在思考'),
   );
   const shimmer = $derived(lab.key !== 'perm' && lab.key !== 'ask');
+  // 单独压缩的那一轮没有用量可报，不摆两个空的「—」
+  const metrics = $derived(lab.key !== 'compact' || !!turn.turnUsage);
 
   // 收起或滚出视口后，不再为不可见的秒数做数字翻滚。
   let now = $state(Date.now());
@@ -48,7 +71,7 @@
     return () => io.disconnect();
   });
   $effect(() => {
-    if (!away && !held && !outside) return watchElapsed(turn.startedAt, (t) => { now = t; });
+    if (!away && !held && !outside) return watchElapsed(turn.startedAt, (ms) => { now = ms; });
   });
   const elapsed = $derived(clock(now - (turn.startedAt || now)));
 
@@ -150,12 +173,12 @@
       <!-- 字和后面那个「·」一起量宽、一起伸缩：没有字时（等批准）只剩计时，往左平移过去 -->
       <span class="f-lbl" bind:this={lblEl}>{#if label}<span class="l" class:shimmer>{label}</span><span class="sep">·</span>{/if}</span>
       <span class="tm roll t" use:rolled={elapsed}></span>
-      {#if codexPrefs.tokenUsage}
+      {#if metrics && codexPrefs.tokenUsage}
         <span class="f-metric" title={t('本轮 Token 消耗') + ' · ' + (turn.turnUsage?.totalTokens ?? '—')}>
           <span class="sep">·</span>{tokenCount(turn.turnUsage?.totalTokens)} tok
         </span>
       {/if}
-      {#if codexPrefs.tokenSpeed}
+      {#if metrics && codexPrefs.tokenSpeed}
         <span class="f-metric" title={t('Token 平均输出速度')}>
           <span class="sep">·</span>{tokenSpeed(turn.turnUsage)} tok/s
         </span>

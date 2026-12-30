@@ -12,6 +12,7 @@ import { canQuoteRef, quoteRef, canRefFolder, refClaudeFolder } from '../chatQuo
 import { sessionDrag, rawSessionDrag, peekSessionDT, readSessionDT, dtHasSessionRef } from '../sessionRef.svelte.js';
 import { t, tc } from '../i18n.js';
 import { togglePalette } from '../palette.svelte.js';
+import { dragGrip } from '../gripDrag.js';
 
 /** @param {any} pc 页面上下文：各区段经它互相取用（getter / setter，见 ClaudePage.svelte） */
 export function createSplitPanes(pc) {
@@ -70,7 +71,7 @@ export function createSplitPanes(pc) {
   function closeMain() {
     const id = paneId;
     closePane();
-    if (id) { session.projectId = pc.sessions.find((s) => s.id === id)?.projectId || null; openSession(id); }
+    if (id) { session.projectId = pc.findSession(id)?.projectId || null; openSession(id); }
   }
   $effect(() => { dock.noAuto = splitOn; });
   function onPaneMsg(e) {
@@ -137,24 +138,16 @@ export function createSplitPanes(pc) {
   function splitGripDown(e) {
     const host = e.currentTarget.parentElement;
     if (!host) return;
-    e.preventDefault();
     const r = host.getBoundingClientRect();
-    const el = e.currentTarget;
-    splitDragging = true;
-    try { el.setPointerCapture(e.pointerId); } catch {}
-    document.body.style.userSelect = 'none';
-    const mv = (ev) => {
+    const move = (ev) => {
       const lo = MIN_PANE / r.width, hi = 1 - lo;
       splitR = Math.max(lo, Math.min(hi, (ev.clientX - r.left) / r.width));
     };
-    const up = () => {
-      splitDragging = false; document.body.style.userSelect = '';
-      el.removeEventListener('pointermove', mv);
+    const end = () => {
+      splitDragging = false;
       try { localStorage.setItem(SPLIT_LS, String(splitR)); } catch {}
     };
-    el.addEventListener('pointermove', mv);
-    el.addEventListener('pointerup', up, { once: true });
-    el.addEventListener('pointercancel', up, { once: true });
+    if (dragGrip(e, { move, end })) splitDragging = true;
   }
   function splitGripReset() { splitR = 0.5; try { localStorage.removeItem(SPLIT_LS); } catch {} }
 

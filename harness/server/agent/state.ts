@@ -18,7 +18,7 @@ import { repairToolPairing } from "./pairing.ts";
 import { PrefixAudit, type RewriteKind } from "./prefix-audit.ts";
 import { messageKind, skillLoadedIn } from "./injections.ts";
 import { worldBaseline, worldDelta, worldTokens, type WorldSection, type WorldTokens, type WorldValues } from "./world-state.ts";
-import { DEFAULT_MEDIA_BUDGET, fitImageBytes, planRetirement, retiredText, type MediaItem } from "./media-budget.ts";
+import { DEFAULT_MEDIA_BUDGET, fitImageBytes, heldText, planRetirement, retiredText, type MediaItem } from "./media-budget.ts";
 import { LoopGuard } from "./loop-guard.ts";
 import { defaultProfile, profileProviderExtras, type ModelProfile } from "./profile.ts";
 
@@ -497,6 +497,8 @@ export class AgentState {
   // 读出来的那个不知道上游按原始字节还是 base64 算，留 26% 余量（base64 = 原始 × 4/3）。
   private readonly learnedImageLimits = new Map<string, number>();
   private readonly imageSizeCache = new Map<string, number>();
+  // 超了单张上限、缩放又一时用不了的图：这次请求先不带，下次再压。只记在内存里——写进转录（retired）就再也发不出去了
+  private heldImages = new Set<Block>();
 
   learnImageLimit(bytes: number, fromError = true): void {
     const key = `${this.adapter.id}/${this.adapter.model}`;
@@ -512,11 +514,11 @@ export class AgentState {
     return limits.length ? Math.min(...limits) : undefined;
   }
 
-  // 最大那张图有多大（解码后字节；退役的不算）——报错里读不出上限时，按它的一半学一个上限
+  // 发出去的图里最大那张有多大（解码后字节；退役的、这次没带的不算）——报错里读不出上限时，按它的一半学一个上限
   largestImageBytes(): number {
     let max = 0;
     this.forEachImage((block) => {
-      max = Math.max(max, this.imageBytes(block) ?? 0);
+      if (!this.heldImages.has(block)) max = Math.max(max, this.imageBytes(block) ?? 0);
     });
     return max;
   }
@@ -546,24 +548,41 @@ export class AgentState {
 
   // 发请求之前：转录里（含工具结果里嵌的）超过单张上限的图，压到上限以内、改写进转录（存成新资产，之后每次请求字节都一样）；
   // 压不下来的退役成一句文字。这样已经卡在「图太大」上的会话，点「接着做」也能接着跑。没有上限就什么都不做。
-  // 返回改了几张。
+  // 缩放一时用不了的（heldImages）只是这次不带。返回发出去的内容变了几张。
   async fitImagesToLimit(): Promise<number> {
+    const before = this.heldImages;
+    this.heldImages = new Set();
     const limit = this.imageByteLimit();
-    if (!limit) return 0;
     const over: Extract<Block, { t: "image" }>[] = [];
-    this.forEachImage((block) => {
-      const n = this.imageBytes(block);
-      if (n !== undefined && n > limit) over.push(block);
-    });
-    if (!over.length) return 0;
+    if (limit) {
+      this.forEachImage((block) => {
+        const n = this.imageBytes(block);
+        if (n !== undefined && n > limit) over.push(block);
+      });
+    }
+    let changed = 0;
+    let unavailable = false;   // 一张试出来缩放用不了，这一批其余的就不逐张试了
     for (const block of over) {
       let fitted: Awaited<ReturnType<typeof fitImageBytes>> = null;
-      try {
-        const b64 = block.data ?? this.resolveImageAsset!(block.asset!);
-        fitted = await fitImageBytes(Buffer.from(b64, "base64"), limit);
-      } catch {
-        fitted = null;
+      if (!unavailable) {
+        let input: Buffer | null = null;
+        try {
+          input = Buffer.from(block.data ?? this.resolveImageAsset!(block.asset!), "base64");
+        } catch {
+          /* 资产读不到：按压不下来算 */
+        }
+        try {
+          if (input) fitted = await fitImageBytes(input, limit!);
+        } catch {
+          unavailable = true;
+        }
       }
+      if (unavailable) {
+        this.heldImages.add(block);
+        if (!before.has(block)) changed++;
+        continue;
+      }
+      changed++;
       if (!fitted) {
         console.warn(`[media] image ${block.name ?? block.asset ?? "(inline)"} is over the ${limit}-byte limit of ${this.adapter.model} and could not be shrunk; retiring it`);
         block.retired = true;
@@ -581,8 +600,9 @@ export class AgentState {
       delete block.fullRes;
       Object.assign(block, next);
     }
-    this.noteRewrite("media-retire");
-    return over.length;
+    // 上次没带、这次又带上的（换了没有上限的模型），发出去的历史同样变了
+    if (changed || [...before].some((block) => !this.heldImages.has(block))) this.noteRewrite("media-retire");
+    return changed;
   }
 
   // Resolve immutable session image references only at the provider boundary.
@@ -611,6 +631,7 @@ export class AgentState {
         };
       }
       if (block.t === "image" && block.retired) return { t: "text", text: retiredText(block.name) };
+      if (block.t === "image" && this.heldImages.has(block)) return { t: "text", text: heldText(block.name) };
       if ((block.t === "image" || block.t === "video" || block.t === "audio") && block.asset && !block.data && !block.url && this.resolveImageAsset) {
         const { asset: _asset, ...rest } = block;
         const data = this.resolveImageAsset(block.asset);

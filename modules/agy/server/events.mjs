@@ -3,6 +3,7 @@
 import { normalizeAgyPath, cleanTitlePaths } from './paths.mjs';
 import { isWakePrompt } from './wake-prompt.mjs';
 import { bridgeCallView } from './mcp/call-mcp-tool.mjs';
+import { stripNoteFromTitle } from './plugin-note.mjs';
 
 const VALID_KINDS = new Set([
   'read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'browser', 'other',
@@ -265,10 +266,10 @@ export function convertSessionUpdate(sessionId, update = {}, platform = process.
         used: Math.max(0, Number(update.used) || 0),
         size: Math.max(0, Number(update.size) || 0),
       }];
-    case 'session_info_update':
-      return typeof update.title === 'string' && update.title.trim()
-        ? [{ type: 'title', sessionId, title: update.title.trim() }]
-        : [];
+    case 'session_info_update': {
+      const title = stripNoteFromTitle(typeof update.title === 'string' ? update.title : '').trim();
+      return title ? [{ type: 'title', sessionId, title }] : [];
+    }
     case 'available_commands_update':
       return [{
         type: 'commands',
@@ -305,6 +306,8 @@ export function reconstructHistoryMessages(notifications = [], platform = proces
   const messages = [];
   let currentRole = null;
   let currentMsg = null;
+  // 当前这条回答里 toolCallId → 它在 tools / blocks 里的位置：一轮几千次工具调用时，每来一条都从头找一遍是平方级的
+  const toolAt = new Map();
   let usage = null;
   let title = '';
   let commands = [];
@@ -318,6 +321,7 @@ export function reconstructHistoryMessages(notifications = [], platform = proces
       ? { role: 'user', text: '', images: [], blocks: [] }
       : { role: 'assistant', text: '', thinking: '', tools: [], blocks: [] };
     messages.push(currentMsg);
+    toolAt.clear();
     return currentMsg;
   };
 
@@ -389,9 +393,9 @@ export function reconstructHistoryMessages(notifications = [], platform = proces
         if (tool.toolCallId && update.status === 'pending') {
           sawPendingIds.add(tool.toolCallId);
         }
-        const idx = m.tools.findIndex((x) => x.toolCallId && x.toolCallId === tool.toolCallId);
-        if (idx >= 0) {
-          const prev = m.tools[idx];
+        const at = tool.toolCallId ? toolAt.get(tool.toolCallId) : undefined;
+        if (at) {
+          const prev = m.tools[at.tool];
           const merged = {
             ...prev,
             status: tool.status || prev.status,
@@ -406,10 +410,10 @@ export function reconstructHistoryMessages(notifications = [], platform = proces
             ...(tool.diffs?.length ? { diffs: tool.diffs } : {}),
             ...(tool.content?.length ? { content: tool.content } : {}),
           };
-          m.tools[idx] = merged;
-          const bIdx = m.blocks.findIndex((b) => b.type === 'tool' && b.tool?.toolCallId === tool.toolCallId);
-          if (bIdx >= 0) m.blocks[bIdx] = { type: 'tool', tool: merged };
+          m.tools[at.tool] = merged;
+          m.blocks[at.block] = { type: 'tool', tool: merged };
         } else {
+          if (tool.toolCallId) toolAt.set(tool.toolCallId, { tool: m.tools.length, block: m.blocks.length });
           m.tools.push(tool);
           m.blocks.push({ type: 'tool', tool });
         }
@@ -422,9 +426,7 @@ export function reconstructHistoryMessages(notifications = [], platform = proces
         };
         break;
       case 'session_info_update':
-        if (typeof update.title === 'string' && update.title.trim()) {
-          title = update.title.trim();
-        }
+        if (typeof update.title === 'string') title = stripNoteFromTitle(update.title).trim() || title;
         break;
       case 'available_commands_update':
         if (Array.isArray(update.availableCommands)) {

@@ -303,19 +303,32 @@ export abstract class CdpSessionCore {
   }
 
   // Chrome writes the actual debug port to <user-data-dir>/DevToolsActivePort.
-  protected async readDevToolsPort(timeoutMs = 15_000): Promise<number> {
+  // spawn 到的进程以 code 0 退出不算失败：Edge 会自我重启，真浏览器是它另起的进程，通常不到一秒就写出端口。再等 graceMs；
+  // 参数被转交给占着同一个配置档的浏览器时也是 code 0，那时端口永远不会来，所以不等满 timeoutMs。
+  protected async readDevToolsPort(timeoutMs = 15_000, graceMs = 8_000): Promise<number> {
     const file = path.join(this.profileDir, "DevToolsActivePort");
-    const deadline = Date.now() + timeoutMs;
+    let deadline = Date.now() + timeoutMs;
+    let relaunched = false;
     while (Date.now() < deadline) {
       if (existsSync(file)) {
         const p = readDevToolsPortFile(file);
         if (p) return p;
       }
       if (this.spawnError) throw new Error(`failed to start the browser: ${this.spawnError.message}`);
-      if (this.child?.exitCode != null) throw new Error("browser exited before opening a debug port");
+      const { exitCode = null, signalCode = null } = this.child ?? {};
+      if (exitCode || signalCode) throw new Error(`browser exited before opening a debug port (${signalCode ?? `exit code ${exitCode}`})`);
+      if (this.dead) throw new Error("the browser was closed while it was starting");
+      if (exitCode === 0 && !relaunched) {
+        relaunched = true;
+        deadline = Math.min(deadline, Date.now() + graceMs);
+      }
       await delay(80);
     }
-    throw new Error("timed out waiting for the browser debug port");
+    throw new Error(
+      relaunched
+        ? "browser exited before opening a debug port (exit code 0; its profile may be in use by another browser)"
+        : "timed out waiting for the browser debug port",
+    );
   }
 
   // Poll the browser's /json/list until at least one real page target exists,
@@ -815,9 +828,11 @@ export abstract class CdpSessionCore {
   }
 
 
-  // 自己拉起的进程还在不在（共享宿主据此判活：锚点页的连接断了不等于进程没了）
+  // 自己拉起的浏览器还在不在（共享宿主据此判活：锚点页的连接断了不等于进程没了）。spawn 到的进程以 code 0 退出时，
+  // 浏览器可能是它另起的进程：改看浏览器级连接，连接断了才算没了。
   get processAlive(): boolean {
-    return this.child != null && this.child.exitCode == null && this.child.signalCode == null && !this.spawnError;
+    if (!this.child || this.spawnError || this.child.signalCode != null) return false;
+    return this.child.exitCode == null || (this.child.exitCode === 0 && this.browserWs?.readyState === WebSocket.OPEN);
   }
 
   // 进程退出路径专用：SIGINT/SIGTERM/exit 处理器是同步的，异步收尾来不及跑——同步整树杀、尽力删 profile。

@@ -4,6 +4,7 @@ import { findGenBySession } from './gen.mjs';
 import { sessionQuestions } from './questions.mjs';
 import { internalRequest } from '../agent-api/internal.mjs';
 import { identityOfCtx } from './identity.mjs';
+import { USER_ONLY_CODE, USER_ONLY_REASON } from './user-only.mjs';
 
 const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
@@ -72,12 +73,22 @@ export function answerBody(ctx, args = {}, card = null) {
   return { body };
 }
 
+const ownUserOnly = (ctx, sid) => sessionQuestions.list(sid)
+  .filter((e) => e.userOnly && (e.ownerKey ? e.ownerKey === ctx.key : ctx.key === 'admin'));
+
+/** 这个会话有没有只能用户本人答的卡在等（待答清单据此说一句，不带卡的内容）。 */
+export const userOnlyPending = (ctx, sid) => ownUserOnly(ctx, sid).length > 0;
+
+/** 这个 id 是不是这个会话里一张只能用户本人答的卡（pendingOf 不列它，答的时候要说清为什么答不了）。 */
+export const userOnlyWaiting = (ctx, sid, id) => ownUserOnly(ctx, sid).some((e) => String(e.qid) === String(id || ''));
+
 /** 替用户答一张卡（与用户本人在界面上答一样，界面上同一张卡同步消失）。返回 { ok } / { ok:false, code, reason }。 */
 export async function answerCard(ctx, args = {}, { identity, card } = {}) {
   const b = answerBody(ctx, args, card);
   if (b.error) return { ok: false, code: 'bad_args', reason: b.error };
   const r = await internalRequest(identity || identityOfCtx(ctx), 'POST', '/api/answer', b.body);
   if (r.status === 404) return { ok: false, code: 'not_found', reason: '这张卡已经答过、超时或不存在' };
+  if (r.status === 403 && r.json?.code === USER_ONLY_CODE) return { ok: false, code: USER_ONLY_CODE, reason: USER_ONLY_REASON };
   if (r.status === 403) return { ok: false, code: 'forbidden', reason: '这不是你的会话里的卡' };
   if (r.status !== 200) return { ok: false, code: 'failed', reason: (r.json && r.json.error) || `状态 ${r.status}` };
   return { ok: true };

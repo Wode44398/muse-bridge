@@ -14,12 +14,14 @@
   import { untrack } from 'svelte';
   import { openTaskDetail } from '../../lib/dock.svelte.js';
   import { toolVerb, mcpDisplayName, parseModel, morphText } from '../../lib/toolVerbs.js';
-  import { cp, ensureCustomModels, agentModelName, agentEffortName } from '../../lib/claudeProviders.svelte.js';
+  import { cp, isCustomModel, ensureCustomModels, agentModelName, agentModelParts, agentModelTip, agentEffortName } from '../../lib/claudeProviders.svelte.js';
+  import { isClaudeName } from '../../lib/agentModel.js';
   import { taskRunning } from '../../lib/taskModel.js';
   import { glyph, iconSvg } from '../../lib/claudeIcons.js';
   import { prefs } from '../../lib/state.svelte.js';
   import { agentTps } from '../../lib/tokRate.js';
   import TokRate from './TokRate.svelte';
+  import ModelName from './ModelName.svelte';
 
   let { tool, inGroup = false, live = false, onOpen = undefined } = $props();
   function open() { if (onOpen) onOpen(tool); else openTaskDetail(tool); }
@@ -62,15 +64,19 @@
   // 子 agent 活动（官方 subagentActivity，只在逻辑运行中显示）：最近工具名 + 工具计数
   const activity = $derived(H && task && task.toolCount > 0 ? { latestToolName: task.latestToolName || '', toolCount: task.toolCount } : null);
   const started = $derived(!!task && (task.toolCount > 0 || (Array.isArray(task.entries) && task.entries.length > 0)));
-  $effect(() => { if (!cp.modelsReady && task && String(task.model || '').startsWith('custom:')) ensureCustomModels(); });
+  $effect(() => { if (!cp.modelsReady && task && (isCustomModel(task.model) || isCustomModel(task.servedModel))) ensureCustomModels(); });
   // 模型短名（官方 te：子 agent 帧的 message.model / 历史 resolvedModel），有就一直显示
   // 第三方模型（自定义 API 会话的子 agent）用设置里的名字，别把 custom:p-xxxx: 拆成乱码
+  const rawModel = $derived(task && task.model && !/^(?:default|inherit)$/i.test(String(task.model).trim()) ? String(task.model).trim() : '');
+  const served = $derived((task && task.servedModel) || '');
+  const actual = $derived(agentModelParts(rawModel, served).actual);   // 点名的与实际答话的不是同一个型号时才有
   const modelName = $derived.by(() => {
-    const m = task && task.model ? String(task.model).trim() : '';
-    if (!m || /^(?:default|inherit)$/i.test(m)) return '';
-    const p = /^(claude-|opus|sonnet|haiku|fable)/i.test(m) ? parseModel(m) : null;
-    return p ? p.base : agentModelName(m);
+    if (!rawModel) return '';
+    const id = isClaudeName(rawModel) && !actual && served ? served : rawModel;
+    const p = isClaudeName(id) ? parseModel(id) : null;
+    return p ? p.base : agentModelName(id, served);
   });
+  const unserved = $derived(le && !served && !(task && task.usage && task.usage.tokens));   // 失败、又没有任何回答
   const effortName = $derived(task && task.effort ? agentEffortName(task.effort) : '');
   const modelSpec = $derived([modelName, effortName].filter(Boolean).join(' · '));
   // 运行速度（设置里开）：只在跑着时挂在模型后面——「Opus 5.5 · 92 tok/s」读作这个模型此刻的速度；跑完收进右侧任务面板
@@ -95,7 +101,8 @@
   <div class="wrap" class:ingroup={inGroup}>
     <div class="row" role="button" tabindex="0" onclick={open} onkeydown={onKey}>
       <span class="verb" class:cl-shine={V} class:danger={danger} class:trunc={!!ce} class:nowrap={!ce} use:morphText={verbText}>{verbText}</span>
-      {#if modelSpec}<span class="model trunc">{modelSpec}</span>{/if}
+      {#if actual}<span class="model differs" title={agentModelTip(rawModel, served)}><ModelName name={modelName} {actual} />{#if effortName}<span class="eff trunc">&nbsp;· {effortName}</span>{/if}</span>
+      {:else if modelSpec}<span class="model trunc" class:unserved>{modelSpec}</span>{/if}
       {#if rateV > 0}<span class="rate nowrap">{modelSpec ? '· ' : ''}<TokRate value={rateV} /></span>{/if}
       {#if activity}
         <span class="act trunc">{modelSpec || rateV > 0 ? '· ' : ''}{mcpDisplayName(activity.latestToolName)} · {activity.toolCount}</span>
@@ -150,6 +157,9 @@
   .nowrap { flex: none; white-space: nowrap; }
   .danger { color: var(--crit); }
   .model, .act, .meta { color: inherit; }
+  .model.unserved { color: var(--muted); }
+  .model.differs { display: flex; min-width: 0; }
+  .eff { flex-shrink: 1000000; }
   /* 窄屏放不下时先让最近工具 / 说明，再让型号；型号不许设成不可压缩，否则会压到行尾的计时上。
      权重要大到型号分不到 1/64px，差一丝也会冒出省略号 */
   .act, .meta { flex-shrink: 1000000; }

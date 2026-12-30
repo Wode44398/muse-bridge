@@ -775,6 +775,13 @@ export function resolveSubagentModel(name, owner) {
   return hits.length === 1 ? hits[0] : null;
 }
 
+/** 这个 owner 看得见的服务里叫这个裸型号 id 的全部模型，停用的与非对话的也算（只用来说清点名的型号为什么用不了）。 */
+export function subagentCandidates(name, owner) {
+  const n = String(name || '').toLowerCase();
+  return usableProviders(owner).flatMap((p) => p.models.filter((m) => m.id.toLowerCase() === n)
+    .map((m) => ({ provider: p, model: m, enabled: !!(p.enabled && m.enabled), kind: m.kind })));
+}
+
 /** 可派给子 agent 的模型清单（系统提示里列给 Claude）：[{ name, label, provider, contextWindow, vision, efforts, pid }]（pid = 服务 id）。 */
 export function subagentModelCatalog(owner) {
   // 本机模型（插件标了 local）：照常列上、带 local（成本记 0，阶梯只在没有云端模型够得着时才挑它，见 model-ratings ladderOf）。
@@ -820,5 +827,8 @@ export function subagentServiceUrl(providerId, owner) {
   const s = modelServices('claude').find((x) => x.plugin === HUB_PLUGIN && 'p-' + serviceHash(x.plugin, x.sid, 10) === p.id);
   return (s && hubRealUrls().get(s.sid)) || null;   // Vertex（vertex-c / vertex-d）不在模型中心的服务列表里 → null
 }
+
+/** 模型服务（modelServices 给的那种）真实的上游地址；没有固定地址的 → ''。 */
+export const modelServiceUrl = (s) => s.realUrl || (s.plugin === HUB_PLUGIN ? hubRealUrls().get(s.sid) : s.baseUrl) || '';
 
 export function _resetProvidersForTests() { regs.clear(); }

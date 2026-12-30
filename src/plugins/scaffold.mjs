@@ -180,7 +180,7 @@ export function apply(ctx, config) {
 
 bridge 插件。
 
-- 登记：设置 › 扩展 › 功能扩展 › 添加 › 本机目录，填 \`${dir}\`（或让 bridge 里的 Claude 调 plugins.link）
+- 登记：设置 › 管理插件 › 登记本机目录，填 \`${dir}\`（或让 bridge 里的 Claude 调 plugins.link）
 - 改完代码：在插件详情里点「重新加载」（或 plugins.reload）
 - 打包分发：把这个目录打成 zip，在 添加 › 上传 zip 里装
 `);
@@ -509,7 +509,7 @@ export function apply(ctx) {
 const TPL_README_COMMON = String.raw`
 ## 装上、改、看
 
-- 登记：设置 › 扩展 › 功能扩展 › 添加 › 本机目录，填这个目录的绝对路径（或让 bridge 里的 Claude 调 plugins.link）。
+- 登记：设置 › 管理插件 › 登记本机目录，填这个目录的绝对路径（或让 bridge 里的 Claude 调 plugins.link）。
 - 改完：在插件详情里点「重新加载」（或 plugins.reload），回主页就能看到「__TITLE__」。
 - 带人过去：bridge 里的 Claude 用 ui.open 的 app 参数（__ID__:main）直接打开这个应用。
 - 打包分发：把这个目录打成 zip，在 添加 › 上传 zip 里装。

@@ -35,6 +35,7 @@ export function serveMediaFile(req, res, file, { download = false } = {}) {
     contentType: mimeType(file),
     cacheControl: 'private, max-age=86400',
     range: RANGE_EXT.has(ext),
+    validators: true,         // 下载中断后凭它从断点接着下；没有校验头时 Chromium 只能从零重下
     headers: mediaSafetyHeaders(file),
     wavPlayable: !download,
   });

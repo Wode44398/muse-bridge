@@ -32,7 +32,7 @@ let settleMs = GROUPS_SETTLE_MS;
 /** 测试用：换掉补看的间隔（不给 = 复原）。 */
 export function _setGroupsSettle(ms) { settleMs = Number.isFinite(ms) && ms >= 0 ? ms : GROUPS_SETTLE_MS; }
 const hasSpaces = (ctx) => { try { return readSpaces(ctx).length > 0; } catch { return false; } };
-export const GROUPS_WATCHED = new Set(['collab.call', 'family', 'run.start', 'run.end', 'agy.run', 'codex.run', 'dimensio.run', 'notice', 'collab.runs', 'collab.space', 'net_resume']);
+export const GROUPS_WATCHED = new Set(['collab.call', 'family', 'run.start', 'run.end', 'agy.run', 'codex.run', 'dimensio.run', 'notice', 'collab.runs', 'collab.space', 'net_resume', 'session.background']);
 
 const BOOT_REV = Date.now();
 // key → { rev, sig, timer, allRev, allSig, allPub, settle }
@@ -177,7 +177,8 @@ export function noteGroupsChanged(ctxOrKey) {
   markGroupsDirty(key);
 }
 
-busTap((key, obj) => { if (obj && GROUPS_WATCHED.has(obj.type)) markGroupsDirty(key); });
+// Antigravity 改后台标记只发它自己的列表事件
+busTap((key, obj) => { if (obj && (GROUPS_WATCHED.has(obj.type) || (obj.type === 'agy.sessions' && obj.why === 'background'))) markGroupsDirty(key); });
 onGroupsChange((ctx) => { if (ctx && ctx.key) markGroupsDirty(ctx.key); });
 
 export function _resetGroupsPush() {

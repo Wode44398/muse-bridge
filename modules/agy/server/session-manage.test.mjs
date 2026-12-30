@@ -327,6 +327,17 @@ test('彻底删除：文件与侧车清干净，墓碑挡住列表 / 详情 / �
   assert.ok(!(await getJson('/api/agy/sessions?refresh=1')).sessions.some((s) => s.sessionId === sid));
 });
 
+test('会话树：隐藏（能恢复）不动它，彻底删除才移出', async () => {
+  const { addLink, familyLink } = await import('@bridge/core/runtime/session-family.mjs');
+  const sid = await newSession('会话树里的一条');
+  addLink(admin, sid, { parent: 'aaaaaaaa-0000-4000-8000-0000000000a1', title: '子', agent: 'agy' });
+  assert.equal((await postJson('/api/agy/session/delete', { id: sid })).status, 200);
+  assert.ok(familyLink(admin, sid), '隐藏之后还在树里');
+  assert.equal((await postJson('/api/agy/session/restore', { id: sid })).status, 200);
+  assert.equal((await postJson('/api/agy/session/purge', { id: sid })).status, 200);
+  assert.equal(familyLink(admin, sid), null);
+});
+
 test('彻底删除在跑的会话：先停掉这一轮；文件被占着就进清单', async () => {
   const sid = await newSession('先建一个');
   const key = agyGenKey(admin.key);

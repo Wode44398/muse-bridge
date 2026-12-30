@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, utimesSync, existsSync } from 'node:fs';
+import { clearBackgroundSession, isBackgroundSession, markBackgroundSession } from './gen.mjs';
 import { parseHead, buildRecord, mirrorOnce, currentAccountUuid, mirrorEnabled } from './desktop-mirror.mjs';
 
 const line = (o) => JSON.stringify(o) + '\n';
@@ -53,7 +54,7 @@ test('mirrorOnce：只登记 bridge 会话、Desktop 已有的不写、Desktop �
     const c = transcript(proj, 'aaaaaaaa-0000-0000-0000-000000000003', 'sdk-ts');
     const known = new Set(['aaaaaaaa-0000-0000-0000-000000000003']);
     const arch = new Set();
-    const run = (files) => mirrorOnce({ files, titleOf: async (f) => '标题 ' + f.id.slice(-1), archivedOf: (f) => arch.has(f.id), stateFile, orgDir: od, knownIds: known });
+    const run = (files) => mirrorOnce({ files, titleOf: async (f) => '标题 ' + f.id.slice(-1), archivedOf: (f) => arch.has(f.id), stateFile, orgDir: od, isBackground: () => false, knownIds: known });
 
     let r = await run([a, b, c].map(rowOf));
     assert.equal(r.wrote, 1);
@@ -116,7 +117,7 @@ test('mirrorOnce：新会话凭 init 的提示当场登记（transcript 还没�
     const id = 'bbbbbbbb-0000-0000-0000-000000000001';
     const r = await mirrorOnce({
       files: [{ id, mtime: 0, size: 0, hint: { fresh: true, cwd: 'E:\new', model: 'claude-opus-5-5', permissionMode: 'auto', title: '帮我看看' } }],
-      titleOf: async () => '', archivedOf: () => false, stateFile, orgDir: od, knownIds: new Set([id]),
+      titleOf: async () => '', archivedOf: () => false, stateFile, orgDir: od, isBackground: () => false, knownIds: new Set([id]),
     });
     assert.equal(r.wrote, 1);
     const f = readdirSync(od).find((n) => n.startsWith('local_'));
@@ -138,7 +139,7 @@ test('mirrorOnce：临时对话桶里的会话不登记、以前登记过的撤�
     const id = 'cccccccc-0000-0000-0000-000000000001';
     const a = transcript(proj, id, 'sdk-ts');
     let quick = false;
-    const run = (o = {}) => mirrorOnce({ files: [rowOf(a)], titleOf: async () => '临时', archivedOf: () => false, stateFile, orgDir: od, knownIds: new Set(), excludeCwd: () => quick, ...o });
+    const run = (o = {}) => mirrorOnce({ files: [rowOf(a)], titleOf: async () => '临时', archivedOf: () => false, stateFile, orgDir: od, isBackground: () => false, knownIds: new Set(), excludeCwd: () => quick, ...o });
     const locals = () => readdirSync(od).filter((n) => n.startsWith('local_'));
 
     // 桶里：不登记，也不记 skip
@@ -168,4 +169,27 @@ test('mirrorOnce：临时对话桶里的会话不登记、以前登记过的撤�
     assert.equal(r.retracted, 0);
     assert.equal(locals().length, 1);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('mirrorOnce：后台会话不登记（当场那路与全量那路都是），取消后台后下一趟全量补上；又成了后台的撤回自己写的那份', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'dm-'));
+  const id = 'dddddddd-0000-0000-0000-000000000001', other = 'dddddddd-0000-0000-0000-000000000002';
+  try {
+    const od = path.join(root, 'org'); mkdirSync(od);
+    const proj = path.join(root, 'proj'); mkdirSync(proj);
+    const run = (files) => mirrorOnce({ files, titleOf: async () => '跑批', archivedOf: () => false, stateFile: path.join(root, 'state.json'), orgDir: od, knownIds: new Set(), isBackground: isBackgroundSession });
+    markBackgroundSession(id);
+    assert.equal((await run([{ id, mtime: 0, size: 0, hint: { fresh: true, cwd: root, title: '跑批' } }])).wrote, 0);
+    const rows = [transcript(proj, id, 'sdk-ts'), transcript(proj, other, 'sdk-ts')].map(rowOf);
+    assert.equal((await run(rows)).wrote, 1, '只登记普通的那条');
+    clearBackgroundSession(id);
+    assert.equal((await run(rows)).wrote, 1);
+    const ids = () => readdirSync(od).map((n) => JSON.parse(readFileSync(path.join(od, n), 'utf8')).cliSessionId);
+    assert.ok(ids().includes(id));
+    markBackgroundSession(id);
+    assert.equal((await run(rows)).retracted, 1);
+    assert.deepEqual(ids(), [other]);
+    clearBackgroundSession(id);
+    assert.equal((await run(rows)).wrote, 1, '还能再登记');
+  } finally { clearBackgroundSession(id); rmSync(root, { recursive: true, force: true }); }
 });

@@ -15,6 +15,7 @@ import { laneKey, ranByAdmin } from '../principal.mjs';
 import { linkExtras, linkAgent, idReOf, reservedNames, claudeOwn, driverOverride, dirCache } from './links.mjs';
 import { attachedCalls, autoFamily } from './turn.mjs';
 import { _setWakeTiming, scheduleWake } from './wake.mjs';
+import { resetNeeds } from './needs.mjs';
 import { _setOpenForeignTimes } from './spawn.mjs';
 
 // 按会话查项目表一律用身份 ctx（claude-projects.mjs identityCtx）：这里拿到的常是「一轮的 ctx」（cwd = worktree 目录），
@@ -271,7 +272,7 @@ export const childLaunching = new Map();   // key|父会话 -> 正在派生、�
 export const startedForeign = new Map();
 
 // 测试用
-export function _resetFamily() { cache.clear(); inbox.clear(); streak.clear(); replayByKey.clear(); started.clear(); startedForeign.clear(); launching.clear(); childLaunching.clear(); for (const t of wakeTimers.values()) wakeTimer.clear(t); wakeTimers.clear(); waking.clear(); driverOverride.clear(); clearPersistMirror(); _resetCalls(); streakAt.clear(); attachedCalls.clear(); dirCache.clear(); reservedNames.clear(); autoFamily.clear(); claudeOwn.clear(); _setOpenForeignTimes(); _setWakeTiming(); REPLAY_WAKE_DELAY_MS = 60_000; }
+export function _resetFamily() { cache.clear(); inbox.clear(); streak.clear(); replayByKey.clear(); started.clear(); startedForeign.clear(); launching.clear(); childLaunching.clear(); for (const t of wakeTimers.values()) wakeTimer.clear(t); wakeTimers.clear(); waking.clear(); driverOverride.clear(); clearPersistMirror(); _resetCalls(); streakAt.clear(); attachedCalls.clear(); dirCache.clear(); reservedNames.clear(); autoFamily.clear(); claudeOwn.clear(); _setOpenForeignTimes(); _setWakeTiming(); resetNeeds(); REPLAY_WAKE_DELAY_MS = 60_000; }
 // 落盘缓存的内存镜像（收件箱读入标记、文件表、待写的脏标记）
 function clearPersistMirror() { loadedKeys.clear(); inboxFileByKey.clear(); dirtyKeys.clear(); inFlight.clear(); retryKeys.clear(); }
 /** 测试：模拟重启——先把待写的落盘，再只清内存（不删文件、不动登记的外部 agent）。 */
@@ -279,7 +280,7 @@ export function _reloadFamily() {
   flushFamilyNow();
   cache.clear(); inbox.clear(); streak.clear(); streakAt.clear(); replayByKey.clear(); started.clear(); launching.clear(); childLaunching.clear();
   for (const t of wakeTimers.values()) wakeTimer.clear(t);
-  wakeTimers.clear(); waking.clear(); startedForeign.clear(); attachedCalls.clear(); dirCache.clear(); reservedNames.clear(); autoFamily.clear();
+  wakeTimers.clear(); waking.clear(); startedForeign.clear(); attachedCalls.clear(); dirCache.clear(); reservedNames.clear(); autoFamily.clear(); resetNeeds();
   clearPersistMirror();
   _reloadCalls();
 }

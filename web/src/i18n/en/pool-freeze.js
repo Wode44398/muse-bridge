@@ -42,6 +42,14 @@ export default {
   '原来的号被冻结了': 'The previous account was frozen',
   '原账号已被冻结': 'The previous account was frozen',
   '原账号已被冻结，已切换至 {to} 继续运行': 'The previous account was frozen. Switched to {to} to continue.',
+  '原账号已被移除，已切换至 {to} 继续运行': 'The previous account was removed. Switched to {to} to continue.',
+  '原账号登录已失效，已切换至 {to} 继续运行': 'The previous account was signed out. Switched to {to} to continue.',
+  '本机账号的登录已失效，请在 Codex 桌面版中重新登录。': 'The local account is signed out. Sign in again in the Codex desktop app.',
+  '该账号的 Codex 进程已停止': 'This account’s Codex process has stopped',
+  '此账号的登录已失效，请联系管理员。': 'This account is signed out. Contact your admin.',
+  '此账号的 API Key 已失效，请在设置 › Codex › 账号中重新添加。': 'This account’s API key no longer works. Add it again in Settings › Codex › Accounts.',
+  'API Key 已失效': 'API key no longer works',
+  '任务已停止': 'Task stopped',
 
   // 服务端报错（显示处 tr()）
   '至少要留一个没冻结的号': 'Keep at least one account unfrozen',
@@ -60,5 +68,11 @@ export default {
   '{date} {time} 解冻': 'Unfreezes {date} at {time}',
   '此 Codex 账号未共享给你': 'This Codex account isn’t shared with you',
   '该会话所属的 Codex 账号已被移除，可迁移到其他账号继续': 'This chat’s Codex account was removed. Move the chat to another account to continue.',
+  '当前对话使用模型中心的模型，其中没有「{model}」。请在模型列表中重新选择模型。': 'This chat uses Model Hub models, and “{model}” isn’t one of them. Choose a model again in the model list.',
+  '模型中心中已没有模型「{model}」，请在模型列表中重新选择模型。': 'Model Hub no longer has the model “{model}”. Choose a model again in the model list.',
+  '当前对话使用 ChatGPT 账号，无法使用模型中心的模型。请在模型列表中重新选择模型。': 'This chat uses a ChatGPT account and can’t use Model Hub models. Choose a model again in the model list.',
+  'Codex 调用失败：内容被模型服务的安全过滤拦截，未返回回答': 'Codex request failed: the model service’s safety filter blocked this content, so no answer was returned',
+  'Codex 调用失败：内容被模型服务的安全过滤拦截，未返回回答（{detail}）': 'Codex request failed: the model service’s safety filter blocked this content, so no answer was returned ({detail})',
+  'Codex 调用失败：模型服务返回了空的应答，未说明原因': 'Codex request failed: the model service returned an empty response without a reason',
   'Codex 账号「{name}」尚未完成登录': 'Sign-in for Codex account “{name}” isn’t finished yet',
 };

@@ -41,7 +41,7 @@
 
   /**
    * mode：overlay 盖在主界面上；window 独立窗口（不要进出场，关闭等于关窗口）。
-   * openOld：点了还没搬的页，换成旧外壳；onready：把「请求关闭」交给外面（Ctrl+, 要先问未保存）。
+   * openOld：点了还没搬的页，换成旧外壳；onready：把「请求关闭」（Ctrl+, 要先问未保存）和「此刻停在哪」交给外面。
    */
   let { mode = 'overlay', openOld, onready } = $props();
 
@@ -106,7 +106,9 @@
     if (closing || !(await leave('close'))) return;
     shut();
   }
-  $effect(() => onready?.(close));
+  // 条件还没定、正要换页时说不准，回 null
+  const spot = () => (nav.waiting || settingsNav.sec ? null : nav.here ? formatLoc({ page: nav.here.page, arg: nav.here.arg, tab: nav.here.tab }) : '');
+  $effect(() => onready?.(close, spot));
 
   /* —— 返回：只有这一个，谁调都走它。菜单、弹层开着时各自登记的返回层先接 —— */
 

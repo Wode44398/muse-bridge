@@ -1,7 +1,7 @@
 {
   "web/src/components/settings/ChangelogList.svelte": {"from":"558f7c716d1c","batch":["B4"],"taken":{"tail/changelog":{"blob":"4052c5fec20ef1ba17fd36aee9a2624aabf29de2","what":"更新日志"}}},
   "web/src/components/settings/ios/RootPages.svelte": {"from":"eff80f862dce","batch":["B4"],"what":"关于、下载","taken":{"tail/about":{"blob":"06b736273ada81bee0c8656771b274b0152c6a02","what":"关于"},"tail/get":{"blob":"06b736273ada81bee0c8656771b274b0152c6a02","what":"下载与二维码"}}},
-  "web/src/components/settings/ios/SettingsDialogs.svelte": {"from":"558f7c716d1c","batch":["B4"],"what":"反馈表单","taken":{"tail/feedback":{"blob":"f230ea2b3ebdddcebc318310c3c0156a75b28b96","what":"反馈表单"}}},
+  "web/src/components/settings/ios/SettingsDialogs.svelte": {"from":"558f7c716d1c","batch":["B4"],"what":"反馈表单","taken":{"tail/feedback":{"blob":"7cd2646ea20337078c4597d0865f29103bf14046","what":"反馈表单"}}},
   "web/src/components/settings/ios/about.svelte.js": {"from":"19f9b95f043f","batch":["B4"],"what":"关于、反馈","taken":{"tail/about":{"blob":"efec9af7b425f40343577108994df473ee102260","what":"关于"},"tail/get":{"blob":"efec9af7b425f40343577108994df473ee102260","what":"下载与二维码"},"tail/feedback":{"blob":"efec9af7b425f40343577108994df473ee102260","what":"反馈表单"}}},
   "web/src/desktop/settings/ConnectSection.svelte": {"from":"eff80f862dce","batch":["B4"],"what":"更新日志、下载二维码","taken":{"tail/changelog":{"blob":"11f38e1346c0a1f8e8098ab7de7f55deb5345031","what":"更新日志"},"tail/get":{"blob":"11f38e1346c0a1f8e8098ab7de7f55deb5345031","what":"下载与二维码"}}},
   "web/src/desktop/settings/HelpSection.svelte": {"from":"558f7c716d1c","batch":["B4"],"taken":{"tail/feedback":{"blob":"e51a4a692771ed64a377c7dd6a27351eaf264e60","what":"反馈表单"}}},

@@ -22,9 +22,21 @@ const REF = { type: 'string', desc: '可选：参考图——服务器上的绝�
 // 没标来源的（内部调用）按外部 agent 算。不能 → 目录里标不可用、执行时拒，原因照实说。
 const deny = (kind) => (ctx) => agentMediaDeny(ctx && ctx.agentCaller ? String(ctx.agentCaller) : 'api', kind);
 
-function fail(r, what) {
-  const code = r.status === 403 ? 'forbidden' : r.status === 429 ? 'quota' : r.status === 400 ? 'bad_args' : 'failed';
-  throw new OpError(code, what + '：' + routeError(r));
+// 满载、队列已满与次数用完都是 429，处理办法不同：先认路由给的 code，没有才看状态码
+const BY_CODE = { busy: 'busy', queue_full: 'queue_full', quota: 'quota', unavailable: 'unavailable', idempotency_conflict: 'conflict' };
+const BY_STATUS = { 400: 'bad_args', 403: 'forbidden', 404: 'not_found', 409: 'conflict', 429: 'quota', 503: 'unavailable' };
+// 路由明说没受理（accepted: false）时把能不能重试、多久后重试写进 hint 与 data；查询类的 503 没有这个字段，
+// 那个任务可能早就受理了，不能说成没受理。studio.* 也用它（ops/studio.mjs）
+export function httpFail(r, what) {
+  const j = r.json || {}, message = what + '：' + routeError(r);
+  const code = BY_CODE[j.code] || BY_STATUS[r.status] || 'failed';
+  if (j.accepted !== false) throw new OpError(code, message);
+  const hint = /未受理/.test(message) ? ''
+    : j.retryAfter ? `本次未受理、未扣费，约 ${j.retryAfter} 秒后可重试`
+      : code === 'quota' ? '本次未受理、未扣费；次数恢复前重试无效' : '本次未受理、未扣费';
+  throw new OpError(code, message, { hint, data: {
+    accepted: false, ...(j.code !== code ? { reason: j.code } : {}), ...(j.retryAfter ? { retryAfter: j.retryAfter } : {}), ...(j.capacity ? { capacity: j.capacity } : {}),
+  } });
 }
 
 // 作品 → { id, kind, url, serverPath, savedTo? }；studio.generate 也用它（ops/studio.mjs）
@@ -47,14 +59,14 @@ export function deliver(ctx, env, id, kind, saveTo) {
 
 async function jsonGen(ctx, env, url, body, kind, what, saveTo) {
   const r = await internalRequest(env.identity, 'POST', url, body, { timeoutMs: 300_000 });
-  if (r.status !== 200 || !r.json) fail(r, what);
+  if (r.status !== 200 || !r.json) httpFail(r, what);
   if (!r.json.ok) throw new OpError('failed', r.json.error || what + '失败');
   return deliver(ctx, env, r.json.id, kind, saveTo);
 }
 
 async function sseGen(ctx, env, url, body, kind, doneType, what, saveTo) {
   const r = await internalRequest(env.identity, 'POST', url, body, { timeoutMs: 15 * 60_000 });
-  if (!r.sse) fail(r, what);
+  if (!r.sse) httpFail(r, what);
   const done = r.events.find((ev) => ev.type === doneType);
   const err = r.events.find((ev) => ev.type === 'error');
   if (!done) throw new OpError(r.timedOut ? 'timeout' : 'failed', (err && err.message) || (r.timedOut ? what + '超时' : what + '失败'));
@@ -143,7 +155,7 @@ defineOp({
 const SX_GROUP = Object.fromEntries(STUDIO_SETTING_GROUPS.map((g) => [g.id, g.label]));
 const sxView = (values) => STUDIO_SETTINGS.map((d) => ({
   key: d.key, group: SX_GROUP[d.group] || d.group, label: d.label, ...(d.desc ? { desc: d.desc } : {}), type: d.type,
-  value: values?.[d.key], default: d.default,
+  value: values?.[d.key], default: d.default, ...(d.type === 'int' ? { min: d.min, max: d.max } : {}),
   ...(d.options ? { options: d.options.map((v, i) => ({ value: v, label: (d.optionLabels || [])[i] || v })) } : {}),
   ...(d.dependsOn ? { dependsOn: d.dependsOn } : {}), ...(d.agent ? { onlyWithAgent: d.agent } : {}),
 }));
@@ -152,12 +164,13 @@ defineOp({
   name: 'media.settings', title: '看 Media Studio 的设置',
   desc: '设置 › Media Studio 上的主机级开关：claudeMedia / claudeProactive（Claude 能不能生成、要不要主动生成）、dimensioMedia、codexMedia、agyMedia、apiMedia（外部 agent）、'
     + 'agentImage / agentSpeech / agentMusic / agentVideo（agent 能生成哪几种）、agentVideoMaxRes（agent 生成视频的分辨率上限）、safety*（内容安全过滤四类）、'
-    + 'defaults（每种媒体的默认 { provider, model }）、autoSave / saveDir（在 Studio 里生成的作品自动存进工作空间的哪个文件夹）。'
-    + '只管 agent 自己调用（默认模型与存储除外），用户在 Media Studio 里手动生成不受开关影响。',
+    + 'defaults（每种媒体的默认 { provider, model }）、autoSave / saveDir（在 Studio 里生成的作品自动存进工作空间的哪个文件夹）、'
+    + 'maxActive / memberMaxActive（管理员 / 成员每个账号同时进行的任务总数）、maxImage / maxVideo / maxSpeech / maxMusic（各种类的上限，0 = 不单独限制，合计仍不超过总数）、maxQueued（每个账号可等待的任务数，默认 0 = 不排队，满了直接拒绝）。'
+    + '只管 agent 自己调用（默认模型、存储与并发除外），用户在 Media Studio 里手动生成不受开关影响。',
   need: ['agent:studio', 'server.manage'],
   handler: async (ctx, args, env) => {
     const r = await internalRequest(env.identity, 'GET', '/api/studio/settings');
-    if (r.status !== 200 || !r.json?.ok) fail(r, '读取 Media Studio 设置');
+    if (r.status !== 200 || !r.json?.ok) httpFail(r, '读取 Media Studio 设置');
     return { settings: sxView(r.json.host?.values || r.json.effective) };
   },
 });
@@ -173,7 +186,7 @@ defineOp({
     if (!keys.length) throw new OpError('bad_args', 'values 是空的', { hint: '例：{ "claudeProactive": false }' });
     const before = await internalRequest(env.identity, 'GET', '/api/studio/settings');
     const r = await internalRequest(env.identity, 'POST', '/api/studio/settings', { scope: 'host', values: args.values });
-    if (r.status !== 200 || !r.json?.ok) fail(r, '修改 Media Studio 设置');
+    if (r.status !== 200 || !r.json?.ok) httpFail(r, '修改 Media Studio 设置');
     const was = before.json?.host?.values || {}, now = r.json.host?.values || {};
     const changed = keys.filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k])).map((k) => ({ key: k, from: was[k], to: now[k] }));
     return { changed, ...(changed.length ? {} : { note: '值和原来一样，没有改动' }) };

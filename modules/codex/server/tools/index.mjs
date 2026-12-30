@@ -12,48 +12,51 @@ import { legacyBridgeMcp } from './legacy-mcp.mjs';
 import { extensionParams } from './extensions.mjs';
 import * as hub from './hub.mjs';
 import { codexMemoryTurnNote } from '../collab-memory.mjs';
+import { renderBlocks } from '../prompt/sections.mjs';
 
 /**
  * 这次起 / 恢复线程要带的参数。
  * @param {object} ctx 身份
- * @param {{ cwd:string, server:any, tooling?:string|null, resume:boolean }} o
+ * @param {{ cwd:string, server:any, tooling?:string|null, resume:boolean, viaHub?:boolean }} o
  *   tooling：会话 sidecar 里记的工具形态（新会话不给）；resume：有没有已存在的线程 id
- * @returns {Promise<{ params:object, tooling:string|null, onBound:(id:string)=>void, onFailed:()=>void }>}
+ * @returns {Promise<{ params:object, blocks:[string,string][][], tooling:string|null, onBound:(id:string)=>void, onFailed:()=>void }>}
+ *   blocks：说明原文，一块是几行 [段名, 文字]（系统提示词预设按段名开关）；params.developerInstructions 是它们拼好的样子
  *   tooling：这个线程的工具形态，新会话要写进 sidecar（以后 resume 据此判断还要不要挂旧 MCP）
  */
-export async function threadTooling(ctx, { cwd, server, tooling = null, resume = false }) {
+export async function threadTooling(ctx, { cwd, server, tooling = null, resume = false, viaHub = false }) {
   const admin = ctx?.kind === 'admin';
   const ext = await extensionParams({ admin });
-  const instructions = [...ext.instructions];
+  const blocks = ext.instructions.map((text) => [['extensions', text]]);
   const mcpServers = { ...ext.mcpServers };
   const params = {};
   let legacy = null;
   let form = tooling || null;
 
-  const useHub = resume ? form === hub.TOOLING : hub.enabledFor(ctx);
+  const useHub = resume ? hub.isHub(form) : hub.enabledFor(ctx);
   if (useHub) {
-    form = hub.TOOLING;
     if (!resume) {
-      const built = await hub.threadSpec(ctx, { cwd });
+      const built = await hub.threadSpec(ctx, { cwd, viaHub });
+      form = built.tooling;
       if (built.dynamicTools.length) params.dynamicTools = built.dynamicTools;
-      if (built.instructions) instructions.unshift(built.instructions);
+      blocks.unshift(built.parts);
     } else {
       // 动态工具随线程冻结，resume 不重给；指令照样带上（进程重启后首次 resume 时与旧逻辑同口径）
-      const text = await hub.threadInstructions(ctx, { cwd });
-      if (text) instructions.unshift(text);
+      blocks.unshift(hub.threadInstructionParts(ctx, { cwd }));
     }
   } else {
     form = null;
     // 老形态的工具是另起的本机进程、回头连服务端的端口：成员沙箱里连不到，不挂
     legacy = await legacyBridgeMcp({ workDir: cwd, browserEnabled: !!ctx?.shell && !boxed(ctx), admin });
-    instructions.unshift(...legacy.instructions);
+    blocks.unshift(...legacy.instructions.map((text) => [['legacy', text]]));
     for (const [key, server0] of Object.entries(legacy.mcpServers)) if (!(key in mcpServers)) mcpServers[key] = server0;
   }
 
-  if (instructions.length) params.developerInstructions = instructions.join('\n\n');
+  const instructions = renderBlocks(blocks);
+  if (instructions) params.developerInstructions = instructions;
   if (Object.keys(mcpServers).length) params.config = { mcp_servers: mcpServers };
   return {
     params,
+    blocks,
     tooling: form,
     onBound: (threadId) => { legacy?.bind(server, threadId); },
     onFailed: () => { legacy?.release(); },
@@ -72,10 +75,13 @@ export function turnContext(ctx, gen, tooling = null) {
 }
 
 function toolContext(ctx, gen, tooling) {
-  if (tooling === hub.TOOLING) return hub.turnContext(ctx, gen);
-  const mem = codexMemoryTurnNote(ctx, gen);
+  if (hub.isHub(tooling)) return hub.turnContext(ctx, gen);
+  const mem = gen?.promptOff?.has('memory') ? '' : codexMemoryTurnNote(ctx, gen);
   return mem ? { 'bridge.memory': { kind: 'application', value: mem } } : null;
 }
+
+/** 这个线程有没有派外部子智能体的工具。 */
+export const hasExtAgents = hub.hasExtAgents;
 
 /** 一轮开跑（gen 上的这一轮上下文已就绪；新会话此时还没有 sessionId）。 */
 export function turnStarted(ctx, gen) {

@@ -5,10 +5,8 @@
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chatRefFileName } from '@bridge/core/runtime/chat-ref.mjs';
+import { chatRefFileName, refCountLine, trimRefTitle } from '@bridge/core/runtime/chat-ref.mjs';
 import * as codexHist from './codex-history.mjs';
-
-const trimTitle = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
 /** 只要双方正文：空消息跳过，附件只列名字（被引线程里的图/文件路径对新线程没意义，也可能已被清掉）。 */
 export function extractCodexTurns(messages = []) {
@@ -31,6 +29,7 @@ export function codexThreadMarkdown(turns = [], { id = '', title = '', at = new 
     '---',
     `title: "${String(title).replace(/"/g, '\\"')}"`,
     `thread_id: ${id}`,
+    refCountLine(turns.length),
     `exported_at: "${iso}"`,
     'source: "claude-bridge 引用对话（Codex）"',
     '---',
@@ -53,7 +52,7 @@ export async function quoteCodexThread(ctx, { id = '', title = '' } = {}) {
   if (!conv) throw Object.assign(new Error('找不到这条线程'), { status: 404 });
   const turns = extractCodexTurns(conv.messages);
   if (!turns.length) throw Object.assign(new Error('此线程暂无内容'), { status: 422 });
-  const finalTitle = trimTitle(title) || trimTitle(conv.title) || ('线程 ' + sid.slice(0, 8));
+  const finalTitle = trimRefTitle(title) || trimRefTitle(conv.title) || ('线程 ' + sid.slice(0, 8));
   mkdirSync(ctx.uploads, { recursive: true });
   const { file, name: safeTitle } = chatRefFileName({ agent: 'codex', id: sid, title: finalTitle });
   const dest = path.join(ctx.uploads, file);

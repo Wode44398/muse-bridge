@@ -1,5 +1,7 @@
 <script lang="ts">
   import { WIDE_MQ } from "./lib/breakpoints.ts";
+  // @ts-ignore —— bridge 的共用库（JS、没有类型声明）：拖动把手的捕获与收尾各分页共用一份
+  import { dragGrip } from "../../../web/src/lib/gripDrag.js";
   // 应用壳：侧栏 | 对话 | 工作区 三栏（≥700px），手机单栏 + 抽屉 + 底部工作区；浮层路由、灯箱、提示、返回键链。
   //
   // 布局门槛：700 = 分栏（折叠屏展开约 752px 也算宽）；1100 = 真宽，侧栏与工作区可以并存。
@@ -164,8 +166,6 @@
     const bar = e.currentTarget as HTMLElement;
     const shell = bar.parentElement as HTMLElement;
     const rect = shell.getBoundingClientRect();
-    bar.setPointerCapture(e.pointerId);
-    splitting = true;
     const two = dockTwo;
     const room = Math.max(1, rect.width - railW);
     const lo = dockNeed(dockSpan);
@@ -175,19 +175,12 @@
       if (two) paneRatio2 = px / room;
       else paneRatio = px / room;
     };
-    const up = () => {
+    const end = () => {
       splitting = false;
-      bar.removeEventListener("pointermove", move);
-      bar.removeEventListener("pointerup", up);
-      bar.removeEventListener("pointercancel", up);
-      bar.removeEventListener("lostpointercapture", up);
       const r = two ? paneRatio2 : paneRatio;
       if (r != null) localStorage.setItem(two ? "harness.dockRatio2" : "harness.dockRatio", String(r));
     };
-    bar.addEventListener("pointermove", move);
-    bar.addEventListener("pointerup", up);
-    bar.addEventListener("pointercancel", up);
-    bar.addEventListener("lostpointercapture", up);
+    if (dragGrip(e, { move, end })) splitting = true;
   }
   function splitReset() {
     if (dockTwo) {
@@ -358,25 +351,16 @@
   let splitRatio = $state(clampSplit(Number(localStorage.getItem("harness.splitRatio")) || 0.5));
   let seaming = $state(false);
   function seamDown(e: PointerEvent) {
-    const bar = e.currentTarget as HTMLElement;
     const rect = mainEl?.getBoundingClientRect();
     if (!rect) return;
-    e.preventDefault(); // 按住中缝拖的时候别顺手选中两格里的字
-    bar.setPointerCapture(e.pointerId);
-    seaming = true;
     const move = (ev: PointerEvent) => {
       splitRatio = clampSplit((ev.clientX - rect.left) / rect.width);
     };
-    const up = () => {
+    const end = () => {
       seaming = false;
-      bar.removeEventListener("pointermove", move);
-      bar.removeEventListener("pointerup", up);
-      bar.removeEventListener("pointercancel", up);
       localStorage.setItem("harness.splitRatio", String(splitRatio));
     };
-    bar.addEventListener("pointermove", move);
-    bar.addEventListener("pointerup", up);
-    bar.addEventListener("pointercancel", up);
+    if (dragGrip(e, { move, end })) seaming = true;
   }
   function seamReset() {
     splitRatio = 0.5;

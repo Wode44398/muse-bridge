@@ -10,7 +10,7 @@
     hideAgySession,
     refreshAgySessions,
   } from '../../lib/agy/store.svelte.js';
-  import { setAgyFavorite, purgeAgySession } from '../../lib/agy/session-manage.js';
+  import { setAgyFavorite, clearAgyBackground, purgeAgySession } from '../../lib/agy/session-manage.js';
   import {
     AGY_CHAT_REF,
     AGY_SIDE_DT,
@@ -174,7 +174,7 @@
   function upFrom(el) {
     const scroller = el?.closest?.('.sb-list');
     if (!el || !scroller) return false;
-    return scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom < 230;   // 菜单最多约六项（含工作组的两项）
+    return scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom < (item.background ? 262 : 230);   // 菜单最多约六项（含工作组的两项）
   }
   function handleMoreClick(ev) {
     ev.stopPropagation();
@@ -287,17 +287,26 @@
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="sb-menu" class:up={openUpward} onclick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onclick={() => { onCloseMenu?.(); setAgyFavorite(item.sessionId, !item.favorite); }}
-          >
-            <span class="msr" class:filled={item.favorite}>star</span>
-            <span>{item.favorite ? t('取消收藏') : t('收藏')}</span>
-          </button>
+          {#if !item.background || item.favorite}
+            <!-- 后台会话不进收藏区：先取消后台才有意义 -->
+            <button
+              type="button"
+              onclick={() => { onCloseMenu?.(); setAgyFavorite(item.sessionId, !item.favorite); }}
+            >
+              <span class="msr" class:filled={item.favorite}>star</span>
+              <span>{item.favorite ? t('取消收藏') : t('收藏')}</span>
+            </button>
+          {/if}
           <button type="button" onclick={startRename}>
             <span class="msr">edit</span>
             <span>{t('重命名')}</span>
           </button>
+          {#if item.background}
+            <button type="button" onclick={() => { onCloseMenu?.(); clearAgyBackground(item.sessionId); }}>
+              <span class="msr">arrow_upward</span>
+              <span>{t('取消后台')}</span>
+            </button>
+          {/if}
           {#each groupItems as it (it.key)}
             <button type="button" disabled={it.busy} aria-expanded={it.stay ? it.open : undefined} onclick={() => { if (!it.stay) onCloseMenu?.(); runGroupItem(it); }}>
               <span class="gi" aria-hidden="true">{@html it.svg}</span>

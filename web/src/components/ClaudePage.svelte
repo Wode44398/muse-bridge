@@ -40,7 +40,9 @@
   import ClaudeDialogs from './claude/page/ClaudeDialogs.svelte';
   import AgyPeek from './claude/workspace/AgyPeek.svelte';   // 右侧的 Antigravity 对话预览栏（共用项目里点 Antigravity 的会话）
   import { expose, providePage } from '../lib/claudePage/context.js';
+  import { dragGrip } from '../lib/gripDrag.js';
   import { createSessionList } from '../lib/claudePage/sessionList.svelte.js';
+  import { createBackgroundSessions } from '../lib/claudePage/backgroundSessions.svelte.js';
   import { createQuickChats } from '../lib/claudePage/quickChats.svelte.js';
   import { createSessionTree } from '../lib/claudePage/sessionTree.svelte.js';
   import { createSessionActions } from '../lib/claudePage/sessionActions.svelte.js';
@@ -340,16 +342,11 @@
   let sbDrag = $state(false);
   const sbSave = () => { try { localStorage.setItem(SB_LS, String(sbW)); } catch {} };
   function sbDown(e) {
-    e.preventDefault();
-    const el = e.currentTarget, sx = e.clientX, sw = sbW;
-    sbDrag = true;
-    try { el.setPointerCapture(e.pointerId); } catch {}
-    document.body.style.userSelect = 'none';   // 拖拽期间禁选字（官方 sidebar 本身 user-select:none）
-    const mv = (ev) => { sbW = sbClamp(sw + ev.clientX - sx); };
-    const up = () => { sbDrag = false; document.body.style.userSelect = ''; el.removeEventListener('pointermove', mv); sbSave(); };
-    el.addEventListener('pointermove', mv);
-    el.addEventListener('pointerup', up, { once: true });
-    el.addEventListener('pointercancel', up, { once: true });
+    const sx = e.clientX, sw = sbW;
+    if (dragGrip(e, {
+      move: (ev) => { sbW = sbClamp(sw + ev.clientX - sx); },
+      end: () => { sbDrag = false; sbSave(); },
+    })) sbDrag = true;
   }
   function sbKey(e) {
     if (e.key === 'ArrowLeft') sbW = sbClamp(sbW - 16);
@@ -373,7 +370,7 @@
     lastWho = w;
     if (!prev) return;   // 没登录 → 登录：上一个人退出时已经清过
     untrack(() => {
-      pc.sessions = []; pc.projects = []; pc.projOrder = []; pc.provRows.clear();
+      pc.sessions = []; pc.projects = []; pc.projOrder = []; pc.provRows.clear(); pc.background.reset();
       cacheSessions([]); pc.cacheProjects([]); pc.cacheOrder([]); resetLibrary();
       resetArchive(); pc.older = []; pc.projCounts = {}; pc.pager = {}; pc.cutoff = 0; pc.searchOpen = false;
       pc.quickExp = {}; pc.quickBin = 0; pc.binOpen = false; pc.binItems = []; pc.shownQuick = 0;
@@ -381,6 +378,7 @@
       newConversation();
     });
   });
+  expose(pc, createBackgroundSessions(pc));   // 先于会话列表：它收到总线事件时要用
   expose(pc, createSessionList(pc));
   // Stick to bottom while content grows — but only if the user is already near the
   // bottom. New messages (a send or a new turn) always scroll into view.
@@ -647,7 +645,7 @@
   function newChat() {
     closeDrawer();
     pc.sideApp = null;   // 新对话 = 换了上下文，侧栏应用收起（同切会话）
-    const cur = pc.splitOn && pc.paneFocus ? ((pc.paneId && pc.sessions.find((s) => s.id === pc.paneId)?.projectId) || pc.paneProjId) : sessionProjId;
+    const cur = pc.splitOn && pc.paneFocus ? ((pc.paneId && pc.findSession(pc.paneId)?.projectId) || pc.paneProjId) : sessionProjId;
     openNew(newChatTarget({ currentProjectId: cur, projects: pc.projects, sessions: pc.listed }));
   }
   const IS_DESKTOP_SHELL = typeof window !== 'undefined' && !!window.BridgeDesktop;
@@ -662,7 +660,7 @@
   // 所以这里再用会话列表回查一次：有 id 就以列表里的归属为准，列表还没有它（刚拿到 id 的
   // 新会话）才回落 session.projectId。少了这一步，临时对话在冷启动后会被当成"没选目录"。
   const sessionProjId = $derived(session.id
-    ? (pc.sessions.find((s) => s.id === session.id)?.projectId || session.projectId || null)
+    ? (pc.findSession(session.id)?.projectId || session.projectId || null)
     : (session.projectId || null));
 
   // 别的分页点了共用文件夹上 Claude 的标识（lib/pluginUi/workspace.svelte.js 的 gotoPeerFolder）：落到这个项目。
@@ -688,7 +686,7 @@
   // worktree 会话（输入栏 worktree 勾选框开出来的）跑在 <仓库>/.claude/worktrees/<名> 里：
   // 工作台与芯片要看它，不看项目主检出。列表条目自带 wt 优先，首轮/重开时 sessionWt 兜底。
   const sessionWtCwd = $derived(session.id
-    ? (pc.sessions.find((s) => s.id === session.id)?.wt?.cwd || sessionWt[session.id]?.cwd || '')
+    ? (pc.findSession(session.id)?.wt?.cwd || sessionWt[session.id]?.cwd || '')
     : '');
   const dockWs = $derived(sessionWtCwd || (dockProject ? dockProject.path : ''));
   // 归属芯片的标签取【项目名】而不是路径末段：真实项目里两者本就相同（项目名固定=文件夹名），
@@ -714,7 +712,7 @@
   const curQuickLive = $derived(curQuick && (!!session.id || pc.orphanBlank));
   const curQuickDays = $derived(curQuickLive ? daysLeft(pc.quickExp[chipProject.id]) : null);
   const curQuickWarn = $derived(curQuickLive && expiryWarn(pc.quickExp[chipProject.id], pc.quickPol));
-  const saveCurQuick = () => { if (curQuick) pc.saveQuick(chipProject.id, pc.sessions.find((s) => s.id === session.id)); };
+  const saveCurQuick = () => { if (curQuick) pc.saveQuick(chipProject.id, pc.findSession(session.id)); };
   const keepCurQuick = () => { if (curQuick) pc.keepQuick(chipProject.id); };
   $effect(() => setDockWs(dockWs));
   function toggleDock() { if (dock.open) closeDock(); else openDock(dock.view === 'menu' ? 'menu' : dock.view); }

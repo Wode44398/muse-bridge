@@ -111,6 +111,9 @@ export const OAUTH_ENV_ONLY = !!process.env.CLAUDE_CODE_OAUTH_TOKEN && process.e
 export const OAUTH = process.env.CLAUDE_CODE_OAUTH_TOKEN || config.oauthToken || '';
 if (OAUTH) process.env.CLAUDE_CODE_OAUTH_TOKEN = OAUTH;
 if (process.env.ANTHROPIC_API_KEY === '') delete process.env.ANTHROPIC_API_KEY;
+// 自动压缩窗口由每个会话自己注（agents/claude/retune.mjs）。它当场换窗口走的就是这个变量，会话里跑的命令会继承到；
+// bridge 要是由这样的命令拉起来，变量又会传给它起的每一个 CLI、盖过设置里的压缩点——所以启动时去掉。
+delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 // 按量 API Key 也可以写在 config.json 的 anthropicApiKey（安装向导 / 手改；Docker、Linux 不必再另配环境变量）。
 // 但 Claude Code 非交互模式下只要有 ANTHROPIC_API_KEY 就整个关掉 OAuth（CLI utils/auth.ts isAnthropicAuthEnabled），
 // 注进进程环境后号池里的订阅号全被它顶掉、悄悄改走按量计费。所以只在「没有任何订阅凭据」时注入：

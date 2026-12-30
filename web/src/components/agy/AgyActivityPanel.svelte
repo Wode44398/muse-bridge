@@ -2,14 +2,18 @@
   // Antigravity 本会话活动时间线：按时间序列出读写、编辑、命令执行与权限审批，点击跳回对话对应卡片。
   import { closeAgyDock } from '../../lib/dock.svelte.js';
   import { agy, scrollToAgyCard } from '../../lib/agy/store.svelte.js';
-  import { buildActivityTimeline, formatActivityDuration } from '../../lib/agy/workspace-logic.js';
+  import { agyOlderSteps, agyOutline, ensureAgyOutline } from '../../lib/agy/history.svelte.js';
+  import { buildActivityTimeline, formatActivityDuration, joinTimelines } from '../../lib/agy/workspace-logic.js';
   import { t, tc, tr } from '../../lib/i18n.js';
 
   const { wide = true } = $props();
 
   let filter = $state('all');
 
-  const timeline = $derived(buildActivityTimeline(agy.messages, agy.cwd));
+  // 对话只载入了末尾一段，更早的由服务端给一份概要；两段分开算，流式期间只重算后一段
+  $effect(() => { ensureAgyOutline(); });
+  const older = $derived(buildActivityTimeline(agyOlderSteps(), agy.cwd));
+  const timeline = $derived(joinTimelines(older, buildActivityTimeline(agy.messages, agy.cwd)));
 
   const filterOptions = $derived([
     { id: 'all', label: t('全部'), count: timeline.counts.total },
@@ -29,13 +33,18 @@
     return timeline.items.filter((x) => x.category === filter);
   });
 
-  function jumpToItem(item) {
+  // 跳到还没载入的一步要先往前翻页，期间那一行转圈
+  let jumping = $state('');
+  async function jumpToItem(item) {
+    if (jumping) return;
     if (!wide) {
       closeAgyDock();
-      setTimeout(() => scrollToAgyCard(item.entryType, item.targetId), 90);
+      setTimeout(() => scrollToAgyCard(item.entryType, item.targetId, item.turnIndex), 90);
       return;
     }
-    scrollToAgyCard(item.entryType, item.targetId);
+    jumping = item.id;
+    try { await scrollToAgyCard(item.entryType, item.targetId, item.turnIndex); }
+    finally { jumping = ''; }
   }
 </script>
 
@@ -58,7 +67,15 @@
     </div>
   {/if}
 
-  {#if visibleItems.length === 0}
+  {#if agyOutline.loading}
+    <div class="act-older"><span class="act-spin"></span><span>{t('正在加载更早的活动…')}</span></div>
+  {:else if agyOutline.error}
+    <button type="button" class="act-older" title={agyOutline.error} onclick={() => ensureAgyOutline(true)}>
+      <span class="msr">refresh</span><span>{t('加载更早的活动失败')}</span>
+    </button>
+  {/if}
+
+  {#if visibleItems.length === 0 && !agyOutline.loading}
     <div class="act-empty">
       <span class="msr4">checklist</span>
       <span>{timeline.items.length === 0 ? t('本会话尚无工具调用记录') : t('该分类下暂无记录')}</span>
@@ -73,7 +90,7 @@
           title={tr(item.summary)}
         >
           <span class="act-dot" aria-hidden="true">
-            {#if item.status === 'running'}
+            {#if item.status === 'running' || jumping === item.id}
               <span class="act-spin"></span>
             {:else if item.status === 'pending'}
               <span class="msr4 warn">shield</span>
@@ -162,6 +179,18 @@
     font-size: 11.5px;
     opacity: 0.78;
   }
+
+  .act-older {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 20px 0;
+    font-size: 12px;
+    color: var(--ag-on-dim);
+  }
+  button.act-older:hover { color: var(--ag-on); }
+  .act-older .msr { font-size: 16px; }
 
   .act-empty {
     flex: 1;
@@ -279,6 +308,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  :global(.agy-root.ag-touch) button.act-older { min-height: 40px; padding-top: 0; }
   :global(.agy-root.ag-touch) .act-chip { height: 34px; padding: 0 12px; font-size: 13.5px; }
   :global(.agy-root.ag-touch) .act-top { font-size: 14.5px; }
   :global(.agy-root.ag-touch) .act-sum { font-size: 13px; }

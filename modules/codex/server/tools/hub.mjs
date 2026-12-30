@@ -12,6 +12,7 @@
 //
 // 组的写法（groups/ 下一组一个文件，这里只登记）：
 //   key（Claude 的服务键）/ description（命名空间说明）/ available(ctx) / build({ ctx, getGen, cwd }) → 进程内 MCP（.instance）；
+//   build 另收 callId（这次调用的条目号）与 turnOver（派它的那一轮一结束就触发，不管怎么结束的）；verbatim：结果是别的模型写的话，不改口；timeoutMs：单次调用的上限。
 //   可选 callable(ctx, gen, tool, args) → '' 或调不了的原因；readOnly(ctx, gen, tool) → 组自己声明的只读（插件工具）；
 //   mustAsk(ctx, gen, tool, args) → 真值时这次调用一定先问用户（不给「始终允许」，策略 never 也问）：true = 协作空间的「先问我」，
 //                                   'consent' = 要用户本人同意的调用（这张卡只许用户答，agent 列不出也答不了，见 pending-cards.mjs）。
@@ -23,7 +24,7 @@ import * as approvals from '../approvals/index.mjs';
 import { genEmit } from '@bridge/core/runtime/gen.mjs';
 import { hubAutoAllow } from './approval.mjs';
 import { codexWording, rewordResult, namespaceOf } from './wording.mjs';
-import { buildInstructions } from './prompt.mjs';
+import { instructionParts } from './prompt.mjs';
 import { buildTurnContext } from './context.mjs';
 import { runTurnStart, runTurnEnd, runUserTurn } from './turn-hooks.mjs';
 import { relayTurn } from './deliver.mjs';
@@ -34,12 +35,17 @@ import { PHONE_FILES_GROUP, PHONE_CONTROL_GROUP } from './groups/phone.mjs';
 import { PR_GROUP } from './groups/pr.mjs';
 import { PROJECT_GROUP } from './groups/project.mjs';
 import { PLUGINS_GROUP } from './groups/plugins.mjs';
+import { AGENTS_GROUP } from './groups/agents.mjs';
 
 /** sidecar 里记的工具形态：线程建时带了中枢的动态工具。 */
 export const TOOLING = 'hub1';
+// 同上，另带外部子智能体的工具（groups/agents.mjs）：没有它的老线程，调用策略不能指派模型中心的型号
+const WITH_AGENTS = 'hub2';
+export const isHub = (form) => form === TOOLING || form === WITH_AGENTS;
+export const hasExtAgents = (form) => form === WITH_AGENTS;
 
 export const HUB_GROUPS = Object.freeze([
-  ...BASIC_GROUPS, SESSIONS_GROUP, PHONE_FILES_GROUP, PHONE_CONTROL_GROUP, PR_GROUP, PROJECT_GROUP, PLUGINS_GROUP,
+  ...BASIC_GROUPS, SESSIONS_GROUP, PHONE_FILES_GROUP, PHONE_CONTROL_GROUP, PR_GROUP, PROJECT_GROUP, PLUGINS_GROUP, AGENTS_GROUP,
 ]);
 const STATIC_KEYS = new Set(HUB_GROUPS.map((g) => g.key));
 
@@ -132,11 +138,12 @@ export async function namespaceSpec(group, ctx, cwd) {
   };
 }
 
-/** 新线程的动态工具与说明。 */
-export async function threadSpec(ctx, { cwd = '' } = {}) {
+/** 新线程的动态工具与说明（parts：[段名, 文字]，见 prompt.mjs）。viaHub：跑在模型中心的线程自己就派得了模型中心的型号，不带那一组。 */
+export async function threadSpec(ctx, { cwd = '', viaHub = false } = {}) {
   const dynamicTools = [];
   const keys = [];
   for (const group of enabledGroups(ctx)) {
+    if (viaHub && group === AGENTS_GROUP) continue;
     try {
       const spec = await namespaceSpec(group, ctx, cwd || ctx?.cwd || '');
       if (!spec) continue;
@@ -146,20 +153,21 @@ export async function threadSpec(ctx, { cwd = '' } = {}) {
       console.error(`[codex-hub] 列出 ${group.key} 组工具失败：`, e?.message || e);
     }
   }
-  return { dynamicTools, instructions: buildInstructions(ctx, keys, { cwd: cwd || ctx?.cwd || '' }) };
+  const parts = instructionParts(ctx, keys, { cwd: cwd || ctx?.cwd || '' });
+  return { dynamicTools, parts, instructions: parts.map(([, text]) => text).join('\n'), tooling: keys.includes(AGENTS_GROUP.key) ? WITH_AGENTS : TOOLING };
 }
 
 /** resume 时重给的说明（动态工具不重给；按眼下能用的组拼，与冻结的清单可能略有出入）。 */
-export async function threadInstructions(ctx, { cwd = '' } = {}) {
-  return buildInstructions(ctx, enabledGroups(ctx).map((g) => g.key), { cwd: cwd || ctx?.cwd || '' });
+export function threadInstructionParts(ctx, { cwd = '' } = {}) {
+  return instructionParts(ctx, enabledGroups(ctx).map((g) => g.key), { cwd: cwd || ctx?.cwd || '' });
 }
 
 // —— 结果转换 ——
 const MAX_TEXT = 200_000;
 /** MCP CallToolResult → Codex 的 { contentItems, success }：text→inputText，image→inputImage（data URL），其余转成文本。 */
-export function toToolResponse(result) {
+export function toToolResponse(result, { verbatim = false } = {}) {
   const items = [];
-  const r = rewordResult(result) || {};
+  const r = (verbatim ? result : rewordResult(result)) || {};
   for (const c of Array.isArray(r.content) ? r.content : []) {
     if (!c || typeof c !== 'object') continue;
     if (c.type === 'text') items.push({ type: 'inputText', text: String(c.text ?? '').slice(0, MAX_TEXT) });
@@ -192,7 +200,7 @@ function summarize(args) {
 
 /** item/tool/call 处理器：不是中枢的调用返回 undefined，交给下一级（安全默认回错误）。 */
 export function callHandler(ctx, getGen) {
-  return async (req) => {
+  return async (req, client) => {
     if (req?.method !== 'item/tool/call') return undefined;
     const params = req.params || {};
     const ns = params.namespace;
@@ -204,7 +212,7 @@ export function callHandler(ctx, getGen) {
     if (bad) return fail(bad);
     const group = groupOfNamespace(ctx, ns);
     if (!group) return fail(`没有 ${ns} 这组 bridge 工具。`);
-    if (!isOn(group, ctx)) return fail(`${ns}.${tool} 现在用不了：对应的功能没开（扩展中心 / 设置里关了），或这个身份没有这项能力。`);
+    if (!isOn(group, ctx)) return fail(`${ns}.${tool} 现在用不了：对应的功能没开（在 设置 › 管理插件 或 Codex 的设置里关了），或这个身份没有这项能力。`);
     let why = '';
     try { why = group.callable ? String(group.callable(ctx, gen, tool, args) || '') : ''; } catch (e) { why = String(e?.message || e); }
     if (why) return fail(`${ns}.${tool} 现在用不了：${why}`);
@@ -239,13 +247,13 @@ export function callHandler(ctx, getGen) {
     }
 
     try {
-      const result = await withClient(group.build({ ctx, getGen: () => gen, cwd: gen.cwd || ctx?.cwd || '' }), (c) => c.callTool(
+      const result = await withClient(group.build({ ctx, getGen: () => gen, cwd: gen.cwd || ctx?.cwd || '', callId: params.callId || '', turnOver: client?.turns?.get(params.threadId)?.over.signal || null }), (c) => c.callTool(
         { name: tool, arguments: args },
         undefined,
         // Codex 那头挂着不回不会超时：放宽到 2 小时，真正的上限由各工具自己掐；停止这一轮时随 signal 取消
-        { timeout: 2 * 60 * 60_000, resetTimeoutOnProgress: true, ...(signal ? { signal } : {}) },
+        { timeout: group.timeoutMs || 2 * 60 * 60_000, resetTimeoutOnProgress: true, ...(signal ? { signal } : {}) },
       ));
-      return { result: toToolResponse(result) };
+      return { result: toToolResponse(result, { verbatim: group.verbatim }) };
     } catch (e) {
       if (signal?.aborted) return fail('这一轮已停止，工具调用已取消。');
       return fail(`${ns}.${tool} 出错：${codexWording(String(e?.message || e)).slice(0, 2000)}`);

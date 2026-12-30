@@ -16,6 +16,8 @@
 // uri delivery (download needs the x-goog-api-key header). background+poll is
 // mandatory — a blocking create hits the SDK client timeout on 4k renders.
 import { geminiGenAI, geminiFileUrl, vertexGenAI, vertexAccessToken, vertexClientKey } from '@bridge/core/runtime/google-clients.mjs';
+import { AdapterError } from './http.mjs';
+import { pollGoogle, queryError } from './google-poll.mjs';
 //
 // 2026-12-10：Vertex 也能跑了——目录里 gemini-omni-1.2-flash 转 GA，global 区 Interactions 受理（假模型名报「not supported by the
 // Interactions API」，真模型受理开跑）。传 vertex:{ project, location, credentials } 就走 Vertex 客户端（同一套请求体）；不传照旧走 dev key。
@@ -35,8 +37,7 @@ function vxClient({ project, location, credentials }) {
 }
 
 // 续改响应可能回显完整历史。与 SDK 一样只取本轮最后一条成片，不能把历史成片或用户输入当成本轮结果。
-function latestVideo(out) {
-  const video = (part) => part?.type === 'video' && (part.data || part.uri);
+function latestVideo(out, video = (part) => part?.type === 'video' && (part.data || part.uri)) {
   if (video(out.output_video)) return out.output_video;
   for (const steps of [out.steps, out.outputs]) {
     if (!Array.isArray(steps)) continue;
@@ -94,7 +95,7 @@ export function buildRequest({ model, prompt, task, source, image, lastFrame, re
 
 export async function generate({
   model, prompt, task, source, image, lastFrame, referenceImages, aspectRatio, durationSeconds, resolution, maxDuration = 10, seed,
-  apiKey, vertex, onProgress, onSubmit, signal, pollMs = 8000, timeoutMs = 600000,
+  apiKey, vertex, onProgress, onSubmit, signal, pollMs, timeoutMs,
 }) {
   if (!vertex && !apiKey) throw new Error('Omni 要用 Gemini API 服务（填好 API Key）或 Google Vertex AI 服务');
   if (signal?.aborted) throw new Error('aborted');
@@ -109,33 +110,44 @@ export async function generate({
     if (!source?.previousInteractionId || ![404, 410].includes(e.status) || signal?.aborted) throw e;
     out = await submit({ ...request, source: { ...source, previousInteractionId: null } });
   }
-  const interactionId = out.id;
   if (onSubmit) onSubmit(out);   // 后台任务已经开跑，取消只能放弃等待
-  const start = Date.now();
-  while (/^(queued|in_progress|running|pending|processing)$/i.test(out?.status)) {
-    if (signal && signal.aborted) throw new Error('aborted');
-    if (!interactionId) throw new Error('Omni 未返回任务编号，无法查询结果');
-    if (Date.now() - start > timeoutMs) throw new Error('timeout');
-    await new Promise((r) => setTimeout(r, pollMs));
-    if (signal?.aborted) throw new Error('aborted');
-    if (onProgress) onProgress(Math.round((Date.now() - start) / 1000));
-    out = await ai.interactions.get(interactionId);
-  }
-  if (!/^completed$/i.test(out?.status)) {
-    throw new Error('Omni 生成失败：status=' + (out && out.status) + ' ' + JSON.stringify((out && out.errors) || '').slice(0, 200));
-  }
+  return finish({ interactionId: out.id, first: out, apiKey, vertex, onProgress, signal, pollMs, timeoutMs });
+}
+
+const running = (out) => /^(queued|in_progress|running|pending|processing)$/i.test(out?.status);
+
+/** 按任务编号等到成片并取回，不提交新任务。first 是提交的返回；服务重启后继续查询时没有。 */
+export async function finish({ interactionId, first, apiKey, vertex, onProgress, signal, pollMs, timeoutMs }) {
+  if (!interactionId && (!first || running(first))) throw new AdapterError('Omni 未返回任务编号，无法查询结果');
+  const ai = vertex ? vxClient(vertex) : client(apiKey);
+  // SDK 自带的重试会在一次查询里反复等待，间隔与上限交给外层
+  const query = () => ai.interactions.get(interactionId, null, { retries: { strategy: 'none' } });
+  // 不认识的状态不能算「完成」，在这里就抛
+  const read = (o) => {
+    if (running(o)) return null;
+    if (/^completed$/i.test(o?.status)) return { done: true, value: o };
+    throw new AdapterError('Omni 生成失败：status=' + (o && o.status) + ' ' + JSON.stringify((o && o.errors) || '').slice(0, 200),
+      { code: /^(failed|cancelled|canceled|incomplete|budget_exceeded)$/i.test(o?.status) ? 'upstream_failed' : '' });
+  };
+  const out = await pollGoogle(query, read, { first, label: 'Omni 任务', onProgress, signal, pollMs, timeoutMs });
   const vid = latestVideo(out);
-  if (!vid) throw new Error('Omni 未返回视频，可能已被安全策略拦截或仅返回了文本');
+  // 只回文字、不回成片就是最终答复，再查也一样；给了成片却没给数据和地址的，是我们没取到
+  if (!vid) throw new AdapterError('Omni 未返回视频，可能已被安全策略拦截或仅返回了文本', { code: latestVideo(out, (p) => p?.type === 'video') ? '' : 'upstream_failed' });
   const mime = vid.mime_type || vid.mimeType || 'video/mp4';
   if (vid.data) return { bytes: Buffer.from(vid.data, 'base64'), mime, interactionId };
-  // uri delivery（片子太大不内联）：dev API 带 key 头下载；Vertex 带 OAuth 令牌（https 直链照取；gs:// 换成 GCS JSON API 的下载地址）
+  try { return { bytes: await fetchVideo(vid.uri, { apiKey, vertex, signal }), mime, interactionId }; }
+  catch (e) { throw signal?.aborted ? new AdapterError('已取消', { code: 'aborted' }) : queryError(e); }
+}
+
+// uri delivery（片子太大不内联）：dev API 带 key 头下载；Vertex 带 OAuth 令牌（https 直链照取；gs:// 换成 GCS JSON API 的下载地址）
+async function fetchVideo(uri, { apiKey, vertex, signal }) {
   let r;
   if (vertex) {
     const tok = await vertexAccessToken(vertex.credentials);
-    const gs = /^gs:\/\/([^/]+)\/(.+)$/.exec(vid.uri || '');
-    const url = gs ? `https://storage.googleapis.com/storage/v1/b/${gs[1]}/o/${encodeURIComponent(gs[2])}?alt=media` : vid.uri;
-    r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok } });
-  } else r = await fetch(geminiFileUrl(vid.uri), { headers: { 'x-goog-api-key': apiKey } });
-  if (!r.ok) throw new Error('Omni 视频下载失败：HTTP ' + r.status);
-  return { bytes: Buffer.from(await r.arrayBuffer()), mime, interactionId };
+    const gs = /^gs:\/\/([^/]+)\/(.+)$/.exec(uri || '');
+    const url = gs ? `https://storage.googleapis.com/storage/v1/b/${gs[1]}/o/${encodeURIComponent(gs[2])}?alt=media` : uri;
+    r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok }, signal });
+  } else r = await fetch(geminiFileUrl(uri), { headers: { 'x-goog-api-key': apiKey }, signal });
+  if (!r.ok) throw new AdapterError('Omni 视频下载失败：HTTP ' + r.status, { status: r.status });
+  return Buffer.from(await r.arrayBuffer());
 }

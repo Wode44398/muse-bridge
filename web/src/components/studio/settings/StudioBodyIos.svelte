@@ -1,16 +1,18 @@
 <script>
   // 设置 › Media Studio 的手机 / 网页正文（iOS 27 设置 App 那套，墨与象牙；StudioSettings 按 shell='ios' 挂）。
   // 外壳的分组卡 / 行样式是 Settings.svelte 的 scoped 样式够不着，这里照它的尺寸另写一份（.ig / .r / .ghead / .gfoot），
-  // 颜色读 StudioSettings 根上统一好的 --c-*。行下面不写解释小字、组后不写脚注，只留状态值（已关闭 / 缺 Key / 模型名 / 路径；2026-11-06 维护者：小字太多、像 AI 生成）。四种页：
+  // 颜色读 StudioSettings 根上统一好的 --c-*。行下面不写解释小字、组后不写脚注，只留状态值（已关闭 / 缺 Key / 模型名 / 路径；2026-11-06 维护者：小字太多、像 AI 生成）；
+  // 数字上限那一组例外：0 是什么意思、几个上限之间怎么算，从标签看不出来。四种页：
   //   'studio'          一键导入 Vertex（管理员）→ 媒体服务 → 默认模型 → 存储 →（管理员）「高级」
-  //   'st:adv'          （管理员）别的 agent 能不能生成 / agent 能生成什么 / 内容安全过滤
+  //   'st:adv'          （管理员）别的 agent 能不能生成 / agent 能生成什么 / 并发与排队 / 内容安全过滤
   //   'st:def:<种类>'    这个种类的默认模型：按服务分组列出目录里的模型，选中打勾；成员多一行「跟随管理员」
   //   'st:ch:<键>'       枚举项单选（视频最高分辨率、安全阈值）：选中打勾，改过才出「恢复默认」
   import Toggle from '../../ios27/Toggle.svelte';
   import ImportVertexCard from './ImportVertexCard.svelte';
+  import IntField from './IntField.svelte';
   import {
     sp, ss, KINDS, kindName, kindSvg, lacksCredential, hasNewModels, syncFailed, STUDIO_SETTING_GROUPS, STUDIO_SETTING_BY_KEY,
-    groupKeys, groupLabel, settingLabel, settingOptions, settingValueLabel, valueOf, changedOf, setSetting,
+    groupKeys, groupLabel, groupFoot, settingLabel, settingOptions, settingValueLabel, valueOf, changedOf, setSetting,
     defaultOf, defaultMine, setDefault, catalogGroups, resolvePick, logoFor, cat, safetyApplies, providerSummary,
   } from '../../../modules/studio/settings.svelte.js';
   import { t, tc, tr } from '../../../lib/i18n.js';
@@ -199,9 +201,15 @@
               <span class="r-main"><span class="r-tx"><span class="r-lbl">{settingLabel(key)}{@render chgDot(key)}</span></span>
                 <span class="r-d">{settingValueLabel(key)}</span>{@render chev()}</span>
             </button>
+          {:else if STUDIO_SETTING_BY_KEY[key].type === 'int'}
+            <div class="r">
+              <span class="r-main"><span class="r-tx"><span class="r-lbl">{settingLabel(key)}{@render chgDot(key)}</span></span>
+                <IntField ios {key} /></span>
+            </div>
           {/if}
         {/each}
       </div>
+      {#if groupFoot(g) && keys.some((k) => STUDIO_SETTING_BY_KEY[k].type === 'int')}<p class="gfoot">{groupFoot(g)}</p>{/if}
     {/if}
   {/each}
   {#if ss.err}<p class="gfoot err">{ss.err}</p>{/if}

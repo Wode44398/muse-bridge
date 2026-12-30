@@ -16,10 +16,12 @@
 //   object + fields: { 子字段: spec }           固定结构的对象（不写 fields 就是任意 JSON 对象，同以前）
 //   map    + key?: { label?, max?, pattern? }   按键编辑的表（如「按群设置」），键是字符串；
 //          + value: spec 或 { 子字段: spec }     值按 value 校验（不带 type 的写法 = 一组子字段）。max = 最多几行
-//   user   + grant?: 'chat' + allowHost?        选一个 bridge 账号（值 = 登录名 / 账号 id，'@host' = 服务器主机，要 allowHost）。
+//   user   + grant?: 'chat' | 'chat.agy' + allowHost?   选一个 bridge 账号（值 = 登录名 / 账号 id，'@host' = 服务器主机，要 allowHost）。
 //          grant:'chat' = 选中即授权插件以这个账号跑 Claude（plugins/chat.mjs）
+//          grant:'chat.agy' = 同上，跑的是 Antigravity。两种授权互不包含；这种字段的 default 不能预选账号（授权要由管理员亲自选）
 
 export const MASK = '••••••••';
+const USER_GRANTS = new Set(['chat', 'chat.agy']);
 const TYPES = new Set(['string', 'integer', 'number', 'boolean', 'array', 'object', 'map', 'user']);
 
 export class ConfigError extends Error {
@@ -70,7 +72,10 @@ function normalizeSpec(k, s, depth) {
     spec.key = s.key && typeof s.key === 'object' ? { ...s.key } : {};
     if (spec.key.pattern != null) { try { new RegExp(spec.key.pattern); } catch { throw new ConfigError(k, 'key.pattern 不是合法正则'); } }
   }
-  if (s.type === 'user' && s.grant != null && s.grant !== 'chat') throw new ConfigError(k, "grant 只能是 'chat'");
+  if (s.type === 'user' && s.grant != null && !USER_GRANTS.has(s.grant)) throw new ConfigError(k, "grant 只能是 'chat' 或 'chat.agy'");
+  // 带账号的默认值等于没人选过也算授权
+  const grants = (spec.type === 'array' ? spec.items : spec)?.grant;
+  if (grants === 'chat.agy' && [s.default ?? []].flat().some(Boolean)) throw new ConfigError(k, "grant:'chat.agy' 的字段不能预选账号，要由管理员在设置里选");
   if (s.pattern != null) { try { new RegExp(s.pattern); } catch { throw new ConfigError(k, 'pattern 不是合法正则'); } }
   return spec;
 }
@@ -213,6 +218,17 @@ export function validateConfig(schema, next, prev = {}) {
 }
 
 // 对外展示用：secret 字段有值就换成打码串。
+// next 比 prev 多授权了哪些账号的字段名（只看顶层字段和列表项，与 plugins/chat.mjs grantFields 同一口径）。
+export function addedGrants(schema, prev, next, grant) {
+  const vals = (v) => (Array.isArray(v) ? v : [v]).map((x) => String(x ?? '').trim()).filter(Boolean);
+  return Object.entries(schema || {}).filter(([k, s]) => {
+    const spec = s.type === 'array' ? s.items : s;
+    if (!spec || spec.type !== 'user' || spec.grant !== grant) return false;
+    const had = new Set(vals(prev?.[k]));
+    return vals(next?.[k]).some((v) => !had.has(v));
+  }).map(([k]) => k);
+}
+
 export function maskConfig(schema, config) {
   const out = { ...(config || {}) };
   for (const [k, spec] of Object.entries(schema || {})) {

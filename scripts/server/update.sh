@@ -3,7 +3,7 @@
 #
 #   sudo bridgectl update                           系统服务（推荐）：以服务用户跑本脚本的 --no-restart 模式，有新代码再由
 #                                                   root 重启（在跑的对话会被打断，记录保留）
-#   sudo bridgectl update --no-restart              只更新，不重启：再到「服务器管理 › 运行与网络」点「空闲时重启」，
+#   sudo bridgectl update --no-restart              只更新，不重启：再到「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」，
 #                                                   等所有人的对话跑完再换新代码
 #   bash scripts/server/update.sh [--no-restart]    用户服务（不带 sudo 装的）：同上，重启走 systemctl --user
 #   sudo bash scripts/server/update.sh [--no-restart]  老办法，仍然可用；但本脚本在程序目录里、归服务用户（agent 就以它的
@@ -12,7 +12,7 @@
 #
 # 代码从仓库的 origin 拉（公开仓库不用任何凭据）。自己的 fork / 私有远端：服务用户要能 git pull
 # （给它配一把只读的部署密钥：~bridge/.ssh/，或用带令牌的 https 远端）。
-# 「服务器管理 › 运行与网络」以服务用户的身份调本脚本的 --no-restart 模式，看最后一行 BRIDGE_UPDATE_RESULT。
+# 「设置 › 服务器 › 运行状况」以服务用户的身份调本脚本的 --no-restart 模式，看最后一行 BRIDGE_UPDATE_RESULT。
 set -euo pipefail
 
 RESTART=1
@@ -33,7 +33,7 @@ if [ "$(id -u)" = 0 ]; then
   fi
   as_svc() { runuser -u "$SVC_USER" -- env HOME="$SVC_HOME" "${PROXY_ENV[@]}" "$@"; }
 else
-  # 不是 root：要么是服务用户自己（「服务器管理 › 运行与网络」就是这样调的，代码本来就归它，环境里已有代理），
+  # 不是 root：要么是服务用户自己（「设置 › 服务器 › 运行状况」就是这样调的，代码本来就归它，环境里已有代理），
   # 要么是用户服务（install.sh 不带 sudo 装的）的主人在终端里跑。
   as_svc() { "$@"; }
   SVC_USER="$(id -un)"
@@ -56,7 +56,7 @@ after="$(as_svc git rev-parse HEAD)"
 as_svc node scripts/server/channel.mjs || echo "[!] 没写进反馈中继地址，继续更新" >&2
 if [ "$before" = "$after" ]; then
   echo "已经是最新（$(as_svc git log -1 --format='%h %s')）"
-  # 最后一行给控制台看（「服务器管理 › 运行与网络」据此决定要不要接着重启）
+  # 最后一行给控制台看（「设置 › 服务器 › 运行状况」据此决定要不要接着重启）
   [ "$RESTART" = 1 ] || { echo "BRIDGE_UPDATE_RESULT=unchanged $after"; exit 0; }
 fi
 
@@ -73,6 +73,6 @@ if [ "$RESTART" = 1 ]; then
   "${SCTL[@]}" restart bridge.service
   echo "已重启：${SCTL[*]} status bridge"
 else
-  echo "没有重启：到「服务器管理 › 运行与网络」点「空闲时重启」（或 ${SCTL[*]} restart bridge）"
+  echo "没有重启：到「设置 › 服务器 › 运行状况」点「重新启动」，选「对话结束后」（或 ${SCTL[*]} restart bridge）"
 fi
 echo "BRIDGE_UPDATE_RESULT=updated $after"

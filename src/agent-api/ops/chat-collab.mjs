@@ -23,6 +23,7 @@ import { sendFor, reportOf, sessionTitleOf, familyLink, sessionFileOf } from '..
 import { messageBlock, envelopeNonce, crossAgent } from '../../runtime/session-family/envelopes.mjs';
 import { newCall, updateCall, callById, setCollecting } from '../../collab/calls.mjs';
 import { getDriver, labelOf } from '../../collab/drivers.mjs';
+import { needLine } from '../../collab/need.mjs';
 import '../../collab/claude-driver.mjs';   // 登记 Claude 驱动（replace 要它的 stop / state）
 import { genOf } from '../caller-origin.mjs';
 
@@ -123,8 +124,9 @@ export async function sendFromSession(ctx, args, env, caller, deps) {
     if (got) return { ...got, callId, ...(note && !got.note ? { note } : {}) };
   }
   const how = r.how;
-  if (how === 'inserted') return { ...base, status: 'steered', note: '已插进正在跑的这一轮；' + receiptNote + (note ? '；' + note : ''), next: 'chat.wait 等这一轮结束，或等回执' };
-  if (how === 'queued') return { ...base, status: 'queued', note: '对方这一轮结束后送进去；' + receiptNote + (note ? '；' + note : ''), next: '等回执，或之后 chat.wait' };
+  const stuck = r.need ? `对方停在一张卡片上（${needLine(r.need)}），那张卡处理之后它才会读到这条消息；` : '';
+  if (how === 'inserted') return { ...base, status: 'steered', note: '已插进正在跑的这一轮；' + stuck + receiptNote + (note ? '；' + note : ''), next: 'chat.wait 等这一轮结束，或等回执' };
+  if (how === 'queued') return { ...base, status: 'queued', note: '对方这一轮结束后送进去；' + stuck + receiptNote + (note ? '；' + note : ''), next: '等回执，或之后 chat.wait' };
   const running = agent === 'claude' ? partialOf(ctx, sid, deps) : null;
   return { ...base, status: 'running', ...(running || {}), note: receiptNote + (note ? '；' + note : ''), next: 'chat.wait 等结果，或等回执' };
 }
@@ -180,7 +182,7 @@ async function waitCall(ctx, { agent, sid, callId, how, seconds, signal }, deps)
         // Claude 目标答完了这一段、整轮还挂着等后台：同样只是阶段结果
         if (!bg && agent === 'claude') { const g = findGenBySession(ctx.key, sid); bg = !!(g && !g.done && g.familyAnswered?.has(callId)); }
         const fin = await finalOf(ctx, { agent, sid, callId, c }, deps);
-        if (bg) return { ...fin, background: true, note: '对方本体这一轮说完了，后台还在跑；这是阶段结果，最终结果会以回执送到（不用一直等）' };
+        if (bg) return { ...fin, background: true, backgroundStillRunning: true, note: '对方本体这一轮说完了，后台还在跑；这是阶段结果，最终结果会以回执送到（不用一直等）' };
         updateCall(ctx, callId, { state: 'collected' });
         return fin;
       }

@@ -23,10 +23,18 @@ function slice(kind, band, r, REF, CAP) {
   const url = c.toDataURL('image/png'); cache.set(key, url); return url;
 }
 
+/** 靠边那一圈：帽宽 CAP（停稳时圆角处要整张画完，往里再留一点）、透镜带宽 band（矮的提示胶囊窄一些） */
+const edgeOf = (L, r, ref) => ({ CAP: Math.ceil(r + 6), band: Math.min(L.band, ref * 0.25) });
+/** 卡是 w × h 时那一圈多宽：[左右, 上下]，跟着位移图三片的拉伸走。底在这一圈里要跟着薄下去 */
+export function edgeRing(L, r, ref) {
+  const { CAP, band } = edgeOf(L, r, ref);
+  return (w, h) => [band * Math.min(1, w / 2 / CAP), (band * h) / ref];
+}
+
 let seq = 0;
-/** svg 里建一个滤镜。W × H：挂滤镜的那个元素多大；r / ref：停稳时的圆角与高。返回 { url, place(x, y, w, h) } */
+/** svg 里建一个滤镜。W × H：挂滤镜的那个元素最大到多大；r / ref：停稳时的圆角与高。返回 { url, place(x, y, w, h) } */
 export function lens(svg, W, H, L, r, ref) {
-  const CAP = Math.ceil(r + 6), band = Math.min(L.band, ref * 0.25), bend = L.bend * (band / L.band);
+  const { CAP, band } = edgeOf(L, r, ref), bend = L.bend * (band / L.band);
   const id = `nd-lens-${++seq}`, el = (n, a, p) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); p.append(e); return e; };
   svg.replaceChildren();
   const f = el('filter', { id, x: 0, y: 0, width: W, height: H, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB' }, svg);
@@ -53,8 +61,7 @@ export function lens(svg, W, H, L, r, ref) {
   const set = (e, x, y, w, h) => { e.setAttribute('x', x); e.setAttribute('y', y); e.setAttribute('width', w); e.setAttribute('height', h); };
   return {
     url: `url(#${id})`,
-    /** 卡是 w × h 时靠边那一圈多宽：[左右, 上下]，跟着位移图三片的拉伸走。底在这一圈里要跟着薄下去 */
-    ring: (w, h) => [band * Math.min(1, w / 2 / CAP), (band * h) / ref],
+    ring: edgeRing(L, r, ref),
     place(x, y, w, h) {
       const q = (v) => Math.round(v * 4) / 4; x = q(x); y = q(y); w = q(w); h = q(h);
       const key = `${x}|${y}|${w}|${h}`; if (key === last) return; last = key;

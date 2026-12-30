@@ -3,7 +3,7 @@
 // 除「在此设备上」都是一台服务器一份，只有管理员能改；成员看到「管理员设定」、共享给他的账号的用量、自己的归档和本机项，
 // 以及他自己登录的账号：键和管理员的账号池相同（ext/codex/pool.svelte.js 分流），所以账号那两页多数行两边共用
 import { t, tc } from '../../lib/i18n.js';
-import { admin, agentCommon, agentSetup, usable } from './make.js';
+import { admin, agentCommon, agentSetup, shell, usable } from './make.js';
 
 /** @type {import('./types').Cond} */
 const on = { agent: 'codex' };
@@ -38,7 +38,7 @@ const pages = [
       { id: 'mine', title: t('会话'), owner: 'account', when: [use, member], rows: [
         { type: 'link', id: 'codex.archivedMine', label: t('已归档的对话'), value: 'codex.archived', go: { page: 'agents/codex/archived' } },
       ] },
-      { id: 'all', when: [use], rows: [{ type: 'panel', id: 'codex.pages', panel: 'AgentPages', props: { page: 'agents/codex', values: { 'agents/codex/accounts': 'codexPool.count' } } }] },
+      { id: 'all', when: [use], rows: [{ type: 'panel', id: 'codex.pages', panel: 'AgentPages', uses: ['codexPrompt.count', 'codexDispatch.state'], props: { page: 'agents/codex', values: { 'agents/codex/accounts': 'codexPool.count', 'agents/codex/prompt': 'codexPrompt.count', 'agents/codex/dispatch': 'codexDispatch.state' } } }] },
     ] },
 
   sub('accounts', tc('page', '账号'), { hero: 'accounts', wet: 'codexPool.quotaWide', when: [on, use],
@@ -92,13 +92,13 @@ const pages = [
         { type: 'panel', id: 'codexAccount.freeze', panel: 'AgentFreeze', props: { pool: 'codexPool' }, when: [{ is: 'codexPool.freezable' }] },
         { type: 'toggle', id: 'codexAccount.disabled', label: t('停用'), bind: 'codexPool.disabled', when: [admin] },
       ] },
-      { id: 'resets', title: t('重置卡'), when: [admin, { is: 'codexPool.resets' }], rows: [
-        { type: 'action', id: 'codexAccount.reset', label: t('使用重置卡'), value: 'codexPool.resets', act: 'codexPool.useReset', verb: t('使用'), busy: t('正在使用…'), done: t('已使用'), danger: true, qa: 'skip',
-          confirm: { title: (cx, at) => t('对「{name}」使用重置卡？', { name: String(cx.read('codexPool.name', at) || '') }), body: t('该账号的额度将立即重置。重置卡使用后无法撤回。'), yes: t('使用') } },
+      { id: 'resets', title: t('重置卡'), when: [admin, { is: 'codexPool.mayReset' }], acts: [{ id: 'reload', label: t('刷新'), act: 'codexPool.readCards', busy: t('正在刷新…') }], rows: [
+        { type: 'list', id: 'codexAccount.resets', label: t('重置卡'), items: 'codexPool.cards', empty: t('此账号暂无可用的重置卡。'), qa: 'skip' },
       ] },
       { id: 'remove', when: [admin], rows: [
         { type: 'action', id: 'codexAccount.delete', label: t('删除账号'), act: 'codexPool.delete', busy: t('正在删除…'), danger: true, when: [{ is: 'codexPool.removable' }],
-          confirm: { title: (cx, at) => t('删除账号「{name}」？', { name: String(cx.read('codexPool.name', at) || '') }), body: t('该账号将退出登录，其在此服务器上的 Codex 目录将被删除。'), yes: t('删除') } },
+          confirm: { title: (cx, at) => t('删除账号「{name}」？', { name: String(cx.read('codexPool.name', at) || '') }), yes: t('删除'),
+            body: (cx, at) => { const n = Number(cx.read('codexPool.threads', at)) || 0; return n ? t('该账号将退出登录，其在此服务器上的 Codex 目录将被删除。名下 {n} 个会话将保留，下次发送消息时自动切换至其他可用账号。', { n }) : t('该账号将退出登录，其在此服务器上的 Codex 目录将被删除。'); } } },
       ] },
       { id: 'drop', when: kept, rows: [
         { type: 'action', id: 'codexOwnAccount.remove', label: t('移除账号'), act: 'codexPool.delete', busy: t('正在移除…'), danger: true,
@@ -146,6 +146,29 @@ const pages = [
         { type: 'text', id: 'codex.instructions', label: t('自定义指令'), bind: 'codex.instructions', lines: 7, max: 8000, clear: true, confirm: { title: t('清空自定义指令？'), yes: t('清空'), on: [''] } },
       ] },
     ] }),
+
+  sub('prompt', t('系统提示词'), { owner: 'account', admin: true, width: 'split', status: ['codexPrompt.when'], when: [on, use, admin],
+    sections: [
+      { id: 'main', rows: [
+        // 各节由面板画；能搜到、能直达的列在 find 里
+        { type: 'panel', id: 'codexPrompt.presets', panel: 'codex/PromptPresets', find: [
+          { row: 'codexPrompt.source', label: t('正文来源') }, { row: 'codexPrompt.g-base', label: t('Bridge 说明') }, { row: 'codexPrompt.append', label: t('追加指令') },
+          { row: 'codexPrompt.files', label: t('附加文件') }, { row: 'codexPrompt.assign', label: t('适用项目') },
+        ] },
+      ] },
+    ] }),
+
+  sub('dispatch', t('子智能体调用策略'), { owner: 'account', width: 'wide', when: [on, use, shell],
+    sections: [{ id: 'main', rows: [
+      { type: 'panel', id: 'codexDispatch.policy', panel: 'Dispatch', props: { agent: 'codex' }, find: [
+        { row: 'codexDispatch.pool', label: t('可用模型') },
+        { row: 'codexDispatch.scope', label: t('生效范围') },
+        { row: 'codexDispatch.strategy', label: t('策略') },
+        { row: 'codexDispatch.tiers', label: t('四档落点') },
+        { row: 'codexDispatch.chart', label: t('性价比图') },
+        { row: 'codexDispatch.note', label: t('口述备注') },
+      ] },
+    ] }] }),
 
   sub('memory', t('记忆'), {
     sections: [

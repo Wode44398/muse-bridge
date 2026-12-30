@@ -59,15 +59,15 @@
 
 ## 「服务刚才重启了，我让它做的事呢」
 
-`overview` 的 `claude.interrupted` 列出被服务中途退出打断、还没人打开看过的会话（`autoResume: true` = 服务器约 15 秒后会自动让 Claude 接着做）；某个会话用 `chat.wait`，返回 `status: interrupted`。没排上自动继续的（设置关着、中断超过 12 小时、已连续自动继续 3 次），要接着做就 `chat.send { sessionId, message: "继续" }`。
+`overview` 的 `claude.interrupted` 列出被服务中途退出打断、还没人打开看过的会话（`autoResume: true` = 服务器约 15 秒后会自动让 Claude 接着做）；某个会话用 `chat.wait`，返回 `status: interrupted`。没排上自动继续的（设置关着、中断超过 12 小时、已连续自动继续 3 次），要接着做就 `chat.send { sessionId, message: "继续" }`；带 `undelivered: true` 的是最后一条消息没有送达 Claude，要把原文重新发送一次。
 
 ## 「把某个 Claude 设置打开 / 关掉」
 
-`settings.claude` 看全部存在服务器的项（当前值、可选值、界面上的名字与分组），`settings.claude_set { values: { 键: 值 } }` 改，null 恢复默认。例：关掉「自动恢复中断的对话」= `{ values: { autoResumeOnRestart: false } }`。只存在各台设备上的项（通知三项、思考动画、使用 worktree）接口改不了，带用户去 设置 › Claude（`ui.open { page: "settings" }`）。
+`settings.claude` 看全部存在服务器的项（当前值、可选值、界面上的名字与分组），`settings.claude_set { values: { 键: 值 } }` 改，null 恢复默认。例：关掉「自动恢复中断的对话」= `{ values: { autoResumeOnRestart: false } }`。只存在各台设备上的项接口改不了，带用户过去：思考动画、使用 worktree 在 设置 › Claude Code › 在此设备上（`ui.open { page: "settings", section: "agents/claude/device" }`），通知在 设置 › 通知（`section: "device/notify"`）。其他页的地址见 settings 章「直达地址」。
 
 ## 「我还剩多少额度」
 
-`usage`：成员返回今天 / 本周已用与上限、哪些功能对他开着；主机身份不限额。界面：设置 › 账户。
+`usage`：成员返回今天 / 本周已用与上限、哪些功能对他开着；主机身份不限额。界面：设置 › 账户 › 用量。
 
 ## 外部 agent 长期值守
 

@@ -1,5 +1,6 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { killTree } from "./tools/bash.ts";
@@ -132,6 +133,10 @@ export function browserLaunchFailedRecently(exe: string, now = Date.now()): bool
   return true;
 }
 
+// Edge 自我重启的另一道闸：触发它的不只 __COMPAT_LAYER。Edge 自己的参数、没有公开文档，别的浏览器忽略；所以只当减少重启的手段，
+// 真重启了照样要接得住（cdp.ts processAlive、下面的 runBrowser）。
+export const NO_RELAUNCH_ARG = "--edge-skip-compat-layer-relaunch";
+
 // 浏览器专用 env：helperEnv（不带凭据，S7）之上再去掉 __COMPAT_LAYER。Edge 看到它（会话里的
 // Git Bash 就带着）会「自我重启」：spawn 拿到的 pid 约 1 秒内退出，真浏览器成了孤儿，
 // child.kill / taskkill /T 都够不着（#64，2026-09-23 实测）；截图路径还会因此提前收场。
@@ -141,41 +146,69 @@ export function browserEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-// #64 兜底：按 profile 目录指纹收掉还活着的浏览器进程（早退的启动壳留下的真身、残留的子进程）。
+// #64 兜底：按 profile 目录收掉还活着的浏览器进程（早退的启动壳留下的真身、残留的子进程）。
 // 命中的就是这个 profile 的全部进程（主进程和各子进程命令行里都带 --user-data-dir），逐个结束即可——
 // #77：不再 taskkill /T，它会顺着悬空的父 PID 杀到不相干的进程。
+// 只认 --user-data-dir 的完整取值：按子串找会把 browser-profile-2、profile 里的子目录这些别人的浏览器一起收掉。
+// 三种写法都见过："--user-data-dir=C:\a b"、--user-data-dir="C:\a"（Edge 自我重启后）、不带引号；重复给出时以最后一个为准。
 function reapScript(browser: string): string {
   const names = [...new Set(["chrome.exe", "msedge.exe", path.basename(browser).toLowerCase()])]
     .filter((n) => /^[\w.-]+\.exe$/i.test(n));
-  const filter = names.map((n) => `Name='${n}'`).join(" OR ");
-  return [
-    "$d = $env:DIMENSIO_REAP_PROFILE",
-    `$hit = @(Get-CimInstance Win32_Process -Filter "${filter}" | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($d, [StringComparison]::OrdinalIgnoreCase) -ge 0 })`,
-    "foreach ($p in $hit) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }",
-    "$hit.Count",
-  ].join("; ");
+  return `$d = $env:DIMENSIO_REAP_PROFILE
+$rx = '"--user-data-dir=([^"]+)"|--user-data-dir="([^"]+)"|--user-data-dir=([^\\s"]+)'
+$n = 0
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "${names.map((n) => `Name='${n}'`).join(" OR ")}")) {
+  $m = [regex]::Matches([string]$p.CommandLine, $rx)
+  if ($m.Count -eq 0) { continue }
+  $g = $m[$m.Count - 1].Groups
+  $v = ($g[1].Value + $g[2].Value + $g[3].Value).Replace('/', '\\').TrimEnd('\\')
+  if (-not [string]::Equals($v, $d, [StringComparison]::OrdinalIgnoreCase)) { continue }
+  $n++
+  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+}
+$n`;
+}
+
+// ps 给出的一行命令行（引号已经没了）里，浏览器用的配置档是不是恰好是 dir。
+export function usesProfile(commandLine: string, dir: string): boolean {
+  const key = "--user-data-dir=";
+  const i = commandLine.lastIndexOf(` ${key}`);
+  if (i < 0) return false;
+  const rest = commandLine.slice(i + 1 + key.length);
+  // 目录名里可能有空格：后面要么结束，要么接着下一个参数或起始页，否则是一个更长的目录名
+  return rest.startsWith(dir) && /^\/?(\s+(-|[a-z]+:)|\s*$)/i.test(rest.slice(dir.length));
+}
+
+// 目录说不清（空、相对路径、盘根）就一个都不收
+function reapTarget(profileDir: string): string {
+  if (!profileDir || !path.isAbsolute(profileDir)) return "";
+  const full = path.resolve(profileDir);
+  return full === path.parse(full).root ? "" : full;
 }
 
 // 进程退出路径专用的同步版本（exit 处理器里等不了异步）。返回命中的进程数；失败算 0，永不抛。
 export function reapProfileProcessesSync(profileDir: string, browser = ""): number {
-  if (process.platform !== "win32") return 0;
+  const dir = reapTarget(profileDir);
+  if (process.platform !== "win32" || !dir) return 0;
   const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", reapScript(browser)], {
     encoding: "utf8",
     windowsHide: true,
     timeout: 15_000,
-    env: { ...helperEnv(), DIMENSIO_REAP_PROFILE: profileDir },
+    env: { ...helperEnv(), DIMENSIO_REAP_PROFILE: dir },
   });
   return r.status === 0 ? Number(String(r.stdout ?? "").trim().split(/\s+/).pop()) || 0 : 0;
 }
 
 // 返回命中的进程数；查询失败算 0，永不抛。
 export function reapProfileProcesses(profileDir: string, browser = ""): Promise<number> {
+  const dir = reapTarget(profileDir);
+  if (!dir) return Promise.resolve(0);
   return new Promise((resolve) => {
     if (process.platform === "win32") {
       execFile(
         "powershell.exe",
         ["-NoProfile", "-NonInteractive", "-Command", reapScript(browser)],
-        { windowsHide: true, timeout: 30_000, env: { ...helperEnv(), DIMENSIO_REAP_PROFILE: profileDir } },
+        { windowsHide: true, timeout: 30_000, env: { ...helperEnv(), DIMENSIO_REAP_PROFILE: dir } },
         (err, stdout) => resolve(err ? 0 : Number(String(stdout).trim().split(/\s+/).pop()) || 0),
       );
       return;
@@ -185,7 +218,7 @@ export function reapProfileProcesses(profileDir: string, browser = ""): Promise<
       let n = 0;
       for (const line of String(stdout).split("\n")) {
         const m = /^\s*(\d+)\s+(.*)$/.exec(line);
-        if (!m || !m[2].includes(profileDir)) continue;
+        if (!m || !usesProfile(m[2], dir)) continue;
         try {
           process.kill(Number(m[1]), "SIGKILL");
           n++;
@@ -205,6 +238,8 @@ export interface ShotOptions {
   // apps need this; a static page ignores it.
   settleMs?: number;
   timeoutMs?: number;
+  // 浏览器正常退出却还没有图时，在 settleMs 之外再等多久（只给测试换）
+  graceMs?: number;
 }
 
 export interface ShotResult {
@@ -227,6 +262,7 @@ export async function screenshot(url: string, opts: ShotOptions = {}): Promise<S
   const height = opts.height ?? 900;
   const settleMs = opts.settleMs ?? 2500;
   const timeoutMs = opts.timeoutMs ?? 30_000;
+  const graceMs = settleMs + (opts.graceMs ?? 8_000);
 
   const tmp = mkdtempSync(path.join(tmpdir(), "harness-shot-"));
   const outFile = path.join(tmp, "shot.png");
@@ -237,6 +273,7 @@ export async function screenshot(url: string, opts: ShotOptions = {}): Promise<S
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
+    NO_RELAUNCH_ARG,
     "--hide-scrollbars",
     "--force-device-scale-factor=1",
     `--user-data-dir=${path.join(tmp, "profile")}`,
@@ -247,29 +284,41 @@ export async function screenshot(url: string, opts: ShotOptions = {}): Promise<S
   ];
 
   try {
-    await runBrowser(browser, args, timeoutMs, path.join(tmp, "profile"));
-    if (!existsSync(outFile)) {
+    await runBrowser(browser, args, { timeoutMs, graceMs }, path.join(tmp, "profile"), outFile);
+    if (!pngWritten(outFile)) {
       throw new Error("browser exited without writing a screenshot (page may have failed to load)");
     }
-    const png = readFileSync(outFile);
-    if (png.length === 0) throw new Error("screenshot file was empty");
-    return { png, width, height, browser: path.basename(browser) };
+    return { png: readFileSync(outFile), width, height, browser: path.basename(browser) };
   } finally {
-    try {
-      rmSync(tmp, { recursive: true, force: true });
-    } catch {
-      /* best-effort temp cleanup */
-    }
+    // 进程退干净之前文件还锁着，隔一会儿再试；删不掉就算了
+    await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
   }
 }
 
-function runBrowser(browser: string, args: string[], timeoutMs: number, profileDir: string): Promise<void> {
+// 图写完了没有：PNG 以 IEND 块收尾，只看文件在不在会读到半截
+function pngWritten(file: string): boolean {
+  try {
+    return readFileSync(file).subarray(-8, -4).toString("latin1") === "IEND";
+  } catch {
+    return false;
+  }
+}
+
+function runBrowser(
+  browser: string,
+  args: string[],
+  { timeoutMs, graceMs }: { timeoutMs: number; graceMs: number },
+  profileDir: string,
+  outFile: string,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(browser, args, { stdio: "ignore", windowsHide: true, env: browserEnv() });
     // 浏览器是一整棵进程树（renderer / GPU / utility）——超时必须 killTree，
     // 否则一次卡住的截图会留下一窝无头浏览器进程接着烧 CPU。树外的（#64）按 profile 指纹收。
     let timedOut = false;
+    let poll: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
+      clearInterval(poll);
       timedOut = true; // 收尸期间 child 的 exit 会先到——结局仍是「超时」
       killTree(child);
       void reapProfileProcesses(profileDir, browser).finally(() =>
@@ -280,9 +329,21 @@ function runBrowser(browser: string, args: string[], timeoutMs: number, profileD
       clearTimeout(timer);
       if (!timedOut) reject(e);
     });
-    child.on("exit", () => {
-      clearTimeout(timer);
-      if (!timedOut) resolve();
+    child.on("exit", (code) => {
+      if (timedOut) return;
+      if (code !== 0 || pngWritten(outFile)) {
+        clearTimeout(timer);
+        return resolve();
+      }
+      // 正常退出却没有图：退的只是启动器（Edge 自我重启），图由它另起的进程写。等写完，再按 profile 收掉那个进程。
+      // 也可能就是没出图：过了宽限不再等，由调用方报「没写出图」
+      const until = Date.now() + graceMs;
+      poll = setInterval(() => {
+        if (!pngWritten(outFile) && Date.now() < until) return;
+        clearInterval(poll);
+        clearTimeout(timer);
+        void reapProfileProcesses(profileDir, browser).finally(resolve);
+      }, 100);
     });
   });
 }

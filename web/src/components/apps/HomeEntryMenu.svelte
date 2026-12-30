@@ -54,7 +54,7 @@
         label: t('从主页隐藏'), icon: EYE_OFF,
         onclick: () => {
           setHomeHidden(key, true);
-          showToast(t('已从主页隐藏「{name}」。可在「设置 › 主页」中恢复。', { name: label }));
+          showToast(t('已从主页隐藏「{name}」。可在「设置 › 外观 › 主页布局」中恢复。', { name: label }));
         },
       });
     }

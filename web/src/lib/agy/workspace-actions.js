@@ -1,5 +1,6 @@
 // Antigravity 工作区联动与附件动作：文件路径跳「文件」面板定位、活动时间线跳对话卡片闪烁、以及输入栏附件上传。
 
+import { tick } from 'svelte';
 import { api } from '../api.js';
 import { openAgyDockFiles } from '../dock.svelte.js';
 import { showToast } from '../toast.svelte.js';
@@ -9,6 +10,7 @@ import { attLook } from './attach-look.js';
 import { walkEntries, groupByRoot, skipNote, pool } from '../dirDrop.js';
 import { nativePathForFile } from '../nativeDesktop.js';
 import { agyApi } from './api.js';
+import { agyHistory, loadAgyMessagesUntil } from './history.svelte.js';
 import { agyPrefs } from './settings.svelte.js';
 import { askRename } from '../renamePrompt.js';
 import { runSpaceSwitch } from '../collab/spaceSwitch.svelte.js';
@@ -241,18 +243,19 @@ export function locateAgyFileInWorkspace(filePath, { openFile = false } = {}) {
   return true;
 }
 
-export function scrollToAgyCard(entryType, targetId) {
+function flash(el, block = 'center') {
+  el.scrollIntoView({ behavior: 'smooth', block });
+  el.classList.remove('agy-card-flash');
+  void el.offsetWidth;
+  el.classList.add('agy-card-flash');
+  setTimeout(() => { el.classList.remove('agy-card-flash'); }, 1600);
+}
+
+function showCard(entryType, targetId) {
   if (typeof document === 'undefined' || !targetId) return false;
   const attr = entryType === 'permission' ? 'data-agy-perm' : 'data-agy-tool';
   const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(String(targetId)) : String(targetId);
   const find = () => document.querySelector(`.agy-thread [${attr}="${escaped}"]`);
-  const flash = (el) => {
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    el.classList.remove('agy-card-flash');
-    void el.offsetWidth;
-    el.classList.add('agy-card-flash');
-    setTimeout(() => { el.classList.remove('agy-card-flash'); }, 1600);
-  };
   // 工具行可能折在 StepGroup 的汇总头里（明细没挂载或 hidden）：先叫组展开，等两帧再定位
   if (entryType !== 'permission') {
     const grp = document.querySelector(`.agy-thread [data-agy-group-tools~="${escaped}"]`);
@@ -269,6 +272,36 @@ export function scrollToAgyCard(entryType, targetId) {
   if (!el) return false;
   flash(el);
   return true;
+}
+
+/**
+ * 跳到对话里的一张步骤卡或审批卡。index = 所在消息在整条会话里的下标：还没载入、或载入了没画出来的，先补上再跳。
+ * 回是否跳到了。
+ */
+export async function scrollToAgyCard(entryType, targetId, index = -1) {
+  if (showCard(entryType, targetId)) return true;
+  const sid = agy.sessionId;
+  if (index >= 0 && agyHistory.sid === sid) {
+    // 连同前面那条提问一起载入，跳过去时看得到上下文
+    const from = Math.max(0, index - 1);
+    const loaded = await loadAgyMessagesUntil(from);
+    if (agy.sessionId !== sid) return false;
+    if (!loaded) {
+      showToast(agyHistory.error || t('加载更早的消息失败'), 'err');
+      return false;
+    }
+    agyHistory.showFrom = agyHistory.showFrom === null ? from : Math.min(agyHistory.showFrom, from);
+    await tick();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    if (agy.sessionId !== sid) return false;
+    if (showCard(entryType, targetId)) return true;
+    // 首条纯图的会话在跑与空闲时下标差 1，步骤行也可能没有自己的编号：退到所在的那条消息
+    const id = agy.messages[index - agyHistory.start]?.id;
+    const el = id && document.querySelector(`.agy-thread [data-agy-msg="${CSS.escape(String(id))}"]`);
+    if (el) { flash(el, 'start'); return true; }
+  }
+  showToast(t('未找到对应的步骤'), 'err');
+  return false;
 }
 
 export async function uploadAgyFile(file) {
@@ -394,13 +427,16 @@ export async function renameAgySession(sessionId, newTitle) {
 
 export async function hideAgySession(sessionId) {
   const prev = [...agy.sessions];
+  const prevBackground = agy.backgroundSessions;
   agy.sessions = agy.sessions.filter((s) => s.sessionId !== sessionId);
+  agy.backgroundSessions = prevBackground.filter((s) => s.sessionId !== sessionId);
   try {
     await agyApi.hideSession(sessionId);
     if (agy.sessionId === sessionId) newAgyChat();
     await refreshAgySessions();
   } catch (err) {
     agy.sessions = prev;
+    agy.backgroundSessions = prevBackground;
     showToast(tr(err?.body?.error || err?.message) || t('隐藏对话失败'), 'err');
   }
 }

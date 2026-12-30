@@ -30,7 +30,7 @@ import { spawnTargets, labelOf } from '../collab/drivers.mjs';
 import { collabPolicy, turnCwd } from '../collab/spaces.mjs';
 import { confirmInSession } from '../runtime/confirm-card.mjs';
 import { PROJECT_AUTO_MAX, projectState, updateProject } from '../runtime/project-mode.mjs';
-import { runModesFor, modeFor } from '../runtime/claude-modes.mjs';
+import { modeParamDesc, resolveStartMode, startModeOk, startModesFor } from './session-tools/modes.mjs';
 import { inlineTextFiles } from '../runtime/text-files.mjs';
 import { sandboxFence } from '../agents/claude/sandbox.mjs';
 import { prView, prBrief, identityCtx as prIdentity } from '../runtime/pr-monitor.mjs';
@@ -112,8 +112,8 @@ const PARAM_DESC = {
     + `Only with context "fresh" and ${direct ? 'any initiation (it starts at once, no card)' : 'initiation "user_asked"'}; no mode / files / use_worktree. project is then the name, id or path of one of that agent's projects (omit to let it pick: this folder or its default workspace). `
     + `model / effort are then that agent's own ids — to pick by difficulty without knowing them, write model "auto:top" / "auto:hard" / "auto:normal" / "auto:light" (hardest / hard / routine / mechanical): bridge turns it into that agent's model and effort per its dispatch ladder, or opens its default model with a matching effort when it has none (never fails); `
     + `its concrete models and efforts are listed by the bridge operation collab.agents. Its report, send_message and read_session work the same.`,
-  // 插件登记的运行模式（runtime/claude-modes.mjs）：这个身份有可选的才多一个 mode 参数
-  mode: (modes) => `"fresh" only, Claude sessions only: start it in a run mode a plugin added instead of a normal Claude session — ${modes.map((m) => `"${m.shape.split('/').pop()}" (${m.label}${m.description ? '：' + m.description : ''})`).join(', ')}. Such a session has none of your tools or instructions: only what that plugin puts in (e.g. its project's CLAUDE.md and memory) plus your prompt, background and files. It usually cannot read files or start sessions itself, so put everything it needs into background / files; its replies still come back to you as usual, and send_message reaches it. Omit for a normal Claude session.`,
+  // 插件的运行模式与系统提示词预设（session-tools/modes.mjs）：这个身份有可选的才多一个 mode 参数
+  mode: modeParamDesc,
 };
 
 const DISMISS_DESC = `Withdraw a session card you made with start_session (an "own_initiative" proposal, or an "offer" still waiting) that the user has not started — when it went stale: the work got done here after all, it turned out unnecessary, or you proposed a better-scoped replacement (propose the new one first, then dismiss the old task_id). A card the user already answered needs no call. Right before you begin a step you yourself proposed as a card, call this with its task_id: skip the step only if the result says it already started.`;
@@ -183,7 +183,7 @@ function worktreeNote(r) {
   const lack = sb.missing > 0 ? `，起点缺你这里 HEAD 上的 ${sb.missing} 个提交——如果它的任务用得上，等它第一条汇报回来后用 send_message 告诉它这些提交改了什么` : '';
   return ` 它在自己的 worktree 里干活（分支 ${r.worktree.branch}${sb.from ? `，从 ${sb.from} 切出` : ''}${lack}）；你这里没提交的改动它看不到。`;
 }
-const modeNote = (r) => (r.modeLabel ? ` 它是「${r.modeLabel}」运行模式的会话：只有那个插件给的背景和你写的任务${r.files ? `、附带的 ${r.files} 个文件` : ''}，没有你这里的工具和说明，多半也读不了别的文件——要补充材料就用 send_message 把内容直接发给它。` : r.files ? ` 附带的 ${r.files} 个文件已经全文放进它的第一条消息。` : '');
+const modeNote = (r) => (r.modeLabel && r.narrow === false ? ` 它用的是提示词预设「${r.modeLabel}」，工具照常。${r.files ? `附带的 ${r.files} 个文件已经全文放进它的第一条消息。` : ''}` : r.modeLabel ? ` 它是「${r.modeLabel}」会话：只有那一套给的背景和你写的任务${r.files ? `、附带的 ${r.files} 个文件` : ''}，没有你这里的工具和说明，多半也读不了别的文件——要补充材料就用 send_message 把内容直接发给它。` : r.files ? ` 附带的 ${r.files} 个文件已经全文放进它的第一条消息。` : '');
 const startedText = (r, extra = '') => `已开出子会话「${r.title}」（id: ${r.id}，name: ${r.name}），它正在后台干活，用户能在侧栏${r.project ? '' : '当前会话下面'}点开它。${worktreeNote(r)}${modeNote(r)}它这一轮结束时你会自动收到 <side-sessions-event> 汇报——别轮询、别等它：告诉用户一句已经交给它了，然后结束这一轮（或者接着做手头别的事）。要追加指示用 send_message（to="${r.name}"）。${extra}`;
 const DO_HERE = '照常在这个会话里做这件事。';
 // 子会话数到上限（按这个会话开过的全部子会话数）：点卡片也开不了，不落卡、照实说
@@ -315,17 +315,8 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
   }
   const startQuestion = (a) => `Claude 请求新建${isForeign(a.agent) ? ` ${labelOf(a.agent)} ` : ''}会话「${a.title}」，是否允许？`;
   const ASK_START_NO = '没有开：这个文件夹的协作空间开着「先问我」，用户没有同意（或没人回答）。在回复里用一句话说明想开什么、为什么，等用户决定。';
-  const modes = runModesFor(ctx);       // 插件登记的运行模式：有可选的才多一个 mode 参数
-  // mode 参数 → 形态（'mode:<插件>/<模式>'）：认模式 id（「blank」）、完整形态或菜单名；认不出 / 撞名 → { err }
-  function resolveMode(v) {
-    const s = String(v || '').trim();
-    if (!s) return { shape: '' };
-    const live = runModesFor(ctx);
-    const hits = live.filter((m) => m.shape === s || m.shape.split('/').pop() === s || m.label === s);
-    if (hits.length === 1) return { shape: hits[0].shape, label: hits[0].label };
-    if (hits.length > 1) return { err: `mode「${s}」不止一个插件有：写完整的 ${hits.map((m) => m.shape).join(' 或 ')}。` };
-    return { err: live.length ? `没有叫「${s}」的运行模式，可选：${live.map((m) => m.shape.split('/').pop()).join('、')}。` : '没有可用的运行模式（登记它的插件没开）：不带 mode 开普通会话，或者告诉用户。' };
-  }
+  const modes = startModesFor(ctx);     // 运行模式与提示词预设：有可选的才多一个 mode 参数
+  const resolveMode = (v) => resolveStartMode(ctx, v);
   // 沙箱身份读 files 也只认它自己能读的地方（同它的 Read 工具）
   const fenceOf = (p) => (ctx.sandbox ? sandboxFence(ctx, 'Read', { file_path: p }) : null);
   const initiations = policy === 'onRequest' ? ['user_asked'] : ['user_asked', 'offer', 'own_initiative'];
@@ -366,13 +357,13 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
   }
 
   // 真的开一个（user_asked / 卡片接受 / 直接开始档）
-  async function spawn(sid, a, { task, toolUseId, auto } = {}) {
+  async function spawn(sid, a, { task, toolUseId, auto, byUser } = {}) {
     // 运行模式与附带文件：开的这一刻再认（卡片可能隔了几天才点开始）
-    let mode = '', modeLabel = '';
+    let mode = '', modeLabel = '', narrow = false;
     if (a.mode) {
       const m = resolveMode(a.mode);
-      if (m.err || !modeFor(ctx, m.shape)) return { ok: false, code: 'mode', reason: m.err || '那个运行模式现在用不了（插件停了）', userReason: '运行模式用不了' };
-      mode = m.shape; modeLabel = m.label;
+      if (m.err || !startModeOk(ctx, m.shape)) return { ok: false, code: 'mode', reason: m.err || '那个运行模式或提示词预设现在用不了', userReason: '运行模式或提示词预设不可用' };
+      mode = m.shape; modeLabel = m.label; narrow = m.narrow;
     }
     let attach = '', nFiles = 0;
     if (Array.isArray(a.files) && a.files.length) {
@@ -381,10 +372,10 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
       if (r.skipped.length) return { ok: false, code: 'files', reason: '这些文件放不进去：' + r.skipped.map((x) => `${x.path}（${x.why}）`).join('；'), userReason: '附带的文件读不了' };
       attach = r.text; nFiles = r.used.length;
     }
-    const r0 = await spawnInner(sid, { ...a, mode, attach }, { task, toolUseId, auto });
-    return r0 && r0.ok ? { ...r0, ...(modeLabel ? { modeLabel } : {}), ...(nFiles ? { files: nFiles } : {}) } : r0;
+    const r0 = await spawnInner(sid, { ...a, mode, attach }, { task, toolUseId, auto, byUser });
+    return r0 && r0.ok ? { ...r0, ...(modeLabel ? { modeLabel, narrow } : {}), ...(nFiles ? { files: nFiles } : {}) } : r0;
   }
-  async function spawnInner(sid, a, { task, toolUseId, auto } = {}) {
+  async function spawnInner(sid, a, { task, toolUseId, auto, byUser } = {}) {
     // auto:<档> 在真开的这一刻才解析（卡片上记的是原样的 auto:<档>，点开始时按那时的策略落）；dimensio 会话不归这套策略管
     // 项目讨论串没写 model：调用策略的「发起新会话」范围开着就按 auto:normal 落（讨论串的模型、档位 12-04 起不再定死，
     // 协调者按难度写 auto:<档>，漏写按「常规」）；没开 → autoTarget 返回 null，跟协调者一样
@@ -398,11 +389,12 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
     const effort = a.effort || (picked ? picked.effort || null : undefined);
     // 项目里讨论串默认开自己的 worktree（方案 D2）；没给 use_worktree、又不在 git 仓库里，就退回共用目录
     const defWt = !!project && a.context !== 'fork' && typeof a.useWorktree !== 'boolean' && !a.agent && !a.project;
+    const lastUserUuid = a.context === 'fork' && lastUserUuidFor ? await lastUserUuidFor(sid) : null;
     const go = (wt) => spawnChild(ctx, sid, {
       ...spawnArgs(a), ...(wt === undefined ? {} : { useWorktree: wt }), model, effort, mode: a.mode || '', attach: a.attach || '',
       worktree: ctx.worktree || null,
-      lastUserUuid: a.context === 'fork' && lastUserUuidFor ? lastUserUuidFor(sid) : null,
-      task, toolUseId, auto,
+      lastUserUuid,
+      task, toolUseId, auto, byUser,
     });
     if (!defWt) return go(undefined);
     const r = await go(true);
@@ -477,8 +469,10 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
           : out(`任务 ${p.id} 用户已经在卡上点了开始，正在开，稍后它会出现在侧栏里。`);
       }
     }
+    const chosen = p.kind === 'offer' && p.status === 'accepted' && !p.auto;
     updateProposal(ctx, p.id, { status: 'starting', ...(p.kind === 'offer' ? { prompt: brief.prompt, background: brief.background, context: brief.context } : {}) });
-    const r = await spawn(sid, brief, { task: p.id, toolUseId: p.toolUseId || toolUseId, auto: p.auto });
+    // 用户在卡上点过「新会话」的，是他亲手开的（「直接开始」档替他记的不算）
+    const r = await spawn(sid, brief, { task: p.id, toolUseId: p.toolUseId || toolUseId, auto: p.auto, byUser: chosen });
     if (!r.ok) {
       if (p.auto) releaseAutoStart(ctx, sid);
       updateProposal(ctx, p.id, { status: 'start_failed', reason: r.userReason || r.reason });
@@ -630,12 +624,11 @@ export const makeSessionsMcp = ({ getGen, ctx, lastUserUuidFor, project = null, 
   // 共用会话工具的 Claude 宿主（见 ./session-tools/verbs.mjs）
   const toolUseIdOf = (extra) => String((extra && extra._meta && extra._meta['claudecode/toolUseId']) || '').slice(0, 128);
   const AGENT_REF = /^[a-z][a-z0-9-]{1,15}:[A-Za-z0-9_-]{8,100}$/;
-  // list_sessions 每行：自己开的 Claude 子会话带上它眼下的模型 · 档位；卡在等人的写明（那时它不会收尾、也不会汇报）；项目讨论串带 PR 与已解决
+  // list_sessions 每行：自己开的 Claude 子会话带上它眼下的模型 · 档位；项目讨论串带 PR 与已解决
   const tuneOf = (s) => {
     if (s.relation !== 'child' || isForeign(s.agent)) return '';
     let t = '';
     try { const p = chatPrefsFor(ctx, s.id); if (p && (p.model || p.effort)) t = `，${p.model ? modelName(p.model) : '默认模型'}${p.effort ? ' · ' + p.effort : ''}${p.ultracode ? ' · Ultracode' : ''}`; } catch {}
-    try { if (s.state === 'working' && pendingFor(s.id, ctx.key)) t += '，在等人回答提问或批准工具（它这一轮停在那里、不会汇报；manage_session action:"answer" 能替它答）'; } catch {}
     return t;
   };
   const projectExtra = (s) => {

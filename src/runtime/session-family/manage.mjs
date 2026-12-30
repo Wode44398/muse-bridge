@@ -9,11 +9,13 @@
 import { driverAvailable, labelOf } from '../../collab/drivers.mjs';
 import { resolveAutoFor, tierOf } from '../../collab/models.mjs';
 import { claudeDriver } from '../../collab/claude-driver.mjs';
-import { familyLink, resolveTargetEx, directTarget, driverFor, relationOf, forgetSession } from './links.mjs';
+import { familyLink, resolveTargetEx, directTarget, driverFor, relationOf } from './links.mjs';
+import { inFamily, sessionGone } from './gone.mjs';
 import { stateOf, titleOf } from './status.mjs';
 import { MULTICAST_RE } from './group-hooks.mjs';
 import { haltInbox } from './wake.mjs';
 import { cancelAutoResume } from '../auto-resume.mjs';
+import { USER_ONLY_CODE, USER_ONLY_WAITING } from '../user-only.mjs';
 import { _inbox } from './state.mjs';
 
 // 标准操作（名字与说明只在这里写一份；驱动实现其中几样，另可声明自己的专有操作并带 desc）
@@ -47,6 +49,18 @@ export function driverOf(ctx, agent) {
   return d;
 }
 
+// 那一家还有没有这个会话：true / false；没答上来、超时、出错都是 undefined（没有结论，不能当成没了）
+async function existsIn(ctx, d, sid) {
+  try { return typeof d.exists === 'function' ? await withTimeout(d.exists(ctx, sid), 5000) : undefined; } catch { return undefined; }
+}
+// exists 的 false 也可能是登记表读坏、项目被移除：那一家还留着它的痕迹就不算删了（清掉的父子关系找不回来）
+async function tracesIn(ctx, d, sid) {
+  if (typeof d.traces !== 'function') return false;
+  try { return (await withTimeout(d.traces(ctx, sid), 5000)) !== false; } catch { return true; }
+}
+// 会话树里留着、那一家确实没有了的
+const goneInTree = async (ctx, d, agent, sid) => inFamily(ctx, sid, agent) && (await existsIn(ctx, d, sid)) === false && !(await tracesIn(ctx, d, sid));
+
 /**
  * 认出要管的会话。caller = { agent, sid, cwd }；to = list_sessions 里的 id / name、parent、call_…、grp_…，或 <agent>:<会话 id>。
  * 返回 { id, agent, title, name, relation } 或 { err }。relation：child / parent / sibling / linked / other（按 <agent>:<id> 点名、和发起方没关系的）。
@@ -73,9 +87,8 @@ export async function targetOf(ctx, caller = {}, to) {
       const d = driverOf(ctx, dt.agent);
       if (!d) return { err: `${labelOf(dt.agent)} 没开，管不了它的会话。` };
       const dl = labelFor(dt.agent, d);
-      let had;
-      try { had = typeof d.exists === 'function' ? await withTimeout(d.exists(ctx, dt.sid), 5000) : undefined; } catch { had = undefined; }
-      if (had === false) return { err: `${dl} 那边没有会话 ${dt.sid}（或不属于这个账号）。` };
+      // 已经查不到、却还留在自己会话树里的照样认得：不然就没法把它移出去
+      if ((await existsIn(ctx, d, dt.sid)) === false && !inFamily(ctx, dt.sid, dt.agent)) return { err: `${dl} 那边没有会话 ${dt.sid}（或不属于这个账号）。` };
       id = dt.sid; agent = dt.agent; direct = true;
     }
   }
@@ -118,8 +131,13 @@ export function actionsOf(d) {
   return [...std, ...extra];
 }
 
+// 有没有只能用户本人答的卡在等；驱动没有这个钩子、没问成都当没有
+async function userOnlyWaiting(ctx, d, sid) {
+  try { return typeof d.userOnlyPending === 'function' && (await d.userOnlyPending(ctx, sid)) === true; } catch { return false; }
+}
+
 /**
- * 一个会话的全貌：{ ok, id, agent, label, title, relation, state, settings, actions, pending, apiHint } / { ok:false, reason }。
+ * 一个会话的全貌：{ ok, id, agent, label, title, relation, state, settings, actions, pending, userOnlyPending?, apiHint } / { ok:false, reason }。
  * settings 的形状见 collab/drivers.mjs；actions 不带 run。
  */
 export async function describeSession(ctx, agent, sid, { title = '', relation = '' } = {}) {
@@ -127,10 +145,12 @@ export async function describeSession(ctx, agent, sid, { title = '', relation = 
   const d = driverOf(ctx, agent);
   const label = labelFor(agent, d);
   if (!d) return { ok: false, code: 'unsupported', target: sid, reason: `${label} 没开，看不了它的会话。` };
+  if (await goneInTree(ctx, d, agent, sid)) return { ok: false, code: 'not_found', target: sid, reason: `${label} 中查不到此会话，它仍在会话树中；可用 delete 移出。` };
   let settings = [];
   try { settings = await settingsOf(ctx, d, sid); } catch (e) { settings = []; }
   let pending = [];
   try { pending = typeof d.pending === 'function' ? (await d.pending(ctx, sid)) || [] : []; } catch { pending = []; }
+  const own = await userOnlyWaiting(ctx, d, sid);
   let t = title;
   if (!t) { try { t = await titleOf(ctx, sid, agent); } catch { t = ''; } }
   return {
@@ -139,6 +159,7 @@ export async function describeSession(ctx, agent, sid, { title = '', relation = 
     settings,
     actions: actionsOf(d).map(({ run, ...rest }) => rest),
     pending: Array.isArray(pending) ? pending : [],
+    ...(own ? { userOnlyPending: true } : {}),
     apiHint: typeof d.apiHint === 'string' ? d.apiHint : '',
   };
 }
@@ -209,7 +230,7 @@ export async function configureSession(ctx, agent, sid, req = {}, opts = {}) {
     if (au.model === undefined) delete patch.model; else patch.model = au.model;
     if (mode !== 'native' && au.effort !== undefined) patch.effort = au.effort;
     if (mode === 'ladder' && au.note) notes.push(String(au.note));
-    if (mode === 'default') notes.push(`${label} 没有配档位阶梯：auto:${tier} 只${patch.effort ? `把推理强度换成 ${patch.effort}` : '动推理强度'}，模型不动。`);
+    if (mode === 'default') notes.push(`${label} 没有生效的档位阶梯：auto:${tier} 只${patch.effort ? `把推理强度换成 ${patch.effort}` : '动推理强度'}，模型不动。`);
   }
   // 别家的模型 / 档位写法按那一家的 normalize 认；认不出照实报错（别悄悄什么都不改）。Claude 的由它的 configure 校验
   if (agent !== 'claude' && typeof d.normalize === 'function' && (patch.model || patch.effort)) {
@@ -326,12 +347,20 @@ export async function manageSession(ctx, agent, sid, action = 'info', args = {},
     ? { ok: false, code: 'busy', target: sid, reason: `${who}正在跑，「${name}」只能在空闲时做：先 stop_session，或等它这一轮结束。` } : null);
   const b0 = busy();
   if (b0) return b0;
+  // 那一家已经没有它、只剩会话树里这一条：没有东西可删，清掉树里的就算做成（不用点头）
+  if (name === 'delete' && await goneInTree(ctx, d, agent, sid)) {
+    sessionGone(ctx, sid, { agent });
+    return { ok: true, target: sid, agent, action: name, text: `${label} 中查不到此会话，已从会话树中移除。` };
+  }
   const input = { ...(args && typeof args === 'object' ? args : {}) };
   // 替它答卡：一定要点名是哪一张（不点名的话，等到真答时在等的可能已经换了一张）
   if (name === 'answer' && !String(input.id || '').trim()) {
     let list = [];
     try { list = typeof d.pending === 'function' ? (await d.pending(ctx, sid)) || [] : []; } catch { list = []; }
-    if (!list.length) return { ok: false, code: 'not_found', target: sid, reason: `${who}现在没有在等人回答的卡。` };
+    if (!list.length) {
+      if (await userOnlyWaiting(ctx, d, sid)) return { ok: false, code: USER_ONLY_CODE, target: sid, reason: `${who}：${USER_ONLY_WAITING}` };
+      return { ok: false, code: 'not_found', target: sid, reason: `${who}现在没有在等人回答的卡。` };
+    }
     return { ok: false, code: 'bad_args', target: sid, reason: `要给 id：${who}在等的卡：${list.map((p) => `${p.id}（${clip(p.title || p.kind || '', 40)}）`).join('、')}。` };
   }
   // 要用户点头的：撤不回的操作；替它把审批答成「以后都允许 / 切到自动模式」（等于放宽它以后的权限）
@@ -350,7 +379,7 @@ export async function manageSession(ctx, agent, sid, action = 'info', args = {},
   try { r = await a.run(ctx, sid, input); } catch (e) { r = { ok: false, reason: String((e && e.message) || e) }; }
   if (!r || !r.ok) return { ok: false, code: (r && r.code) || 'failed', target: sid, reason: (r && r.reason) || `${label} 没答应` };
   // 会话没了：父子表、收件箱、调用台账一并清掉（各家的删除路由不一定都会清）
-  if (name === 'delete') { try { forgetSession(ctx, sid); } catch {} }
+  if (name === 'delete') { try { sessionGone(ctx, sid, { agent }); } catch {} }
   return { ok: true, target: sid, agent, action: name, ...(r.text ? { text: String(r.text) } : {}), ...(r.id ? { id: String(r.id) } : {}) };
 }
 
@@ -413,6 +442,7 @@ export function describeText(info, refs = {}) {
     lines.push(`在等人回答的卡（${mng} ${arg}:"answer" 替它答）：`);
     for (const p of info.pending.slice(0, 10)) lines.push(`- ${p.id}：${p.kind || 'other'}，${clip(p.title || '', 160)}${p.detail ? ` — ${clip(p.detail, 200)}` : ''}${p.answerWith ? `（${p.answerWith}）` : ''}`);
   }
+  if (info.userOnlyPending) lines.push(USER_ONLY_WAITING);
   if (info.apiHint) lines.push(`别的操作：${info.apiHint}`);
   return lines.join('\n');
 }

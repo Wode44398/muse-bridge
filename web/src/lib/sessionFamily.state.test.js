@@ -188,6 +188,31 @@ test('重开历史：本轮流里没有这条链接，从 /api/collab/family 的
   off();
 });
 
+test('移出会话树的 family 事件（gone）：不当成新增的链接记进来，侧栏照样重拉；已有的派出卡不受影响', async () => {
+  // 侧栏没有的一条：gone 不能把它变成一条「刚派生」的链接，更不能拿它去补正在等 id 的卡
+  m.noteFamilyLink({ type: 'family_link', title: '等 id', parent: 'G', agent: 'codex', auto: true, toolUseId: 'tu-g' });
+  emit({ type: 'family', sessionId: 'G', child: 'codex-gone', title: '等 id', agent: 'codex', gone: true });
+  assert.equal(m.autoStartForTool('tu-g').status, 'starting');
+  assert.equal(m.sessionTarget('G', { title: '等 id', agent: 'codex' }), null);
+  // 开出来过的：派出卡是对话里的历史，会话移出后照样点得开
+  emit({ type: 'family', sessionId: 'P', child: 'codex-1', title: '审接口', agent: 'codex', gone: true });
+  assert.equal(m.autoStartForTool('tu-x').child, 'codex-1');
+  // 侧栏那份以服务端为准：挂着时重拉，那一条不见了
+  apiStub.reply.links = [{ id: 'codex-old', agent: 'codex', parent: 'P', parentAgent: 'claude', title: '残留', name: '', at: 1 }];
+  const off = m.usePeerFamily();
+  await sleep(10);
+  assert.equal(m.peerFamily.links.length, 1);
+  apiStub.reply.links = [];
+  emit({ type: 'family', sessionId: 'P', child: 'codex-old', title: '残留', agent: 'codex', gone: true });
+  await sleep(450);
+  assert.equal(m.peerFamily.links.length, 0);
+  // 移出动作自己也能当场重拉（事件流断着时不靠它）
+  apiStub.reply.links = [{ id: 'codex-b', agent: 'codex', parent: 'P', parentAgent: 'claude', title: 'B', name: '', at: 1 }];
+  await m.reloadPeerFamily();
+  assert.equal(m.peerFamily.links.length, 1);
+  off();
+});
+
 test('拉别家链接被拒（404 / 临时的 401）：先不问；下一次 hello 清掉、重新拉', async () => {
   apiStub.reply.status = 401;
   const off = m.usePeerFamily();

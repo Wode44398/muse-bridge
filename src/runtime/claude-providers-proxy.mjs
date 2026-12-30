@@ -34,7 +34,10 @@ import { KEEPALIVE, withWarm, fetchReconnect, textWithin } from './upstream-conn
 import { emitBridgeEvent } from '../plugins/events.mjs';
 import { ensurePublicKnown } from './model-public-catalog.mjs';
 import { isAutoModel, resolveAuto, applyAutoTarget } from './model-ratings.mjs';
+import { checkSubagentTarget } from './subagent-target.mjs';
+import { envModels, isEnvModel } from './claude-model-env.mjs';
 import { applyParams, pickTarget, keepsBetas, isOfficial, stripBillingHeader, toOpenAI, openAIReasoning, OpenAIStream, fromOpenAI, estimateTokens, estimateInputTokens } from './claude-providers-transform.mjs';
+import { officialChat } from './model-hub/official-direct.mjs';
 import { toGemini, fromGemini, GeminiStream, wantsSearch } from './claude-providers-gemini.mjs';
 import {
   claudeSearchPolicy, unifiedSearch, extractClaudeWebSearchQuery, buildAnthropicSearchMessage, buildAnthropicSearchSse,
@@ -58,6 +61,9 @@ const DROP_RES = new Set(['connection', 'keep-alive', 'transfer-encoding', 'cont
 
 let server = null, origin = '', secret = null, starting = null;
 const tokens = new Map();   // 路径令牌 → owner
+// CLI 的环境变量里除主模型以外的型号（服务 id → 型号名）：没点名的子 agent、它们的后台小请求带的是这些，不是谁点的名。
+// 主模型不记：它靠 mainId 认；记下来的话，停用以后别的会话再点它也会被放过去
+const issued = new Map();
 /** owner 的路径令牌（同一进程里固定）。 */
 function tokenFor(owner) {
   owner = owner || HOST_OWNER;
@@ -335,6 +341,19 @@ async function handle(req, res) {
     if (!t) { sendJson(res, 400, apiError(`「${body.model}」这一档没有可用的模型（「设置 › 模型中心」中启用的模型均无评分）`, 'invalid_request_error')); return; }
     body = applyAutoTarget(body, t);
   }
+  // 点名的型号用不了就当场报错：mapModel 认不出名字会退回主模型，那是给后台小任务准备的，不能替点错名的子 agent 花主模型的钱
+  const want = checkSubagentTarget(body.model, {
+    owner, provider, mainId: model.id,
+    background: !req.headers['x-claude-code-agent-id'] || isEnvModel(body.model, issued.get(provider.id) || new Set(), owner === HOST_OWNER),
+  });
+  const counting = /count_tokens/.test(sub);
+  if (!want.ok) {
+    // 算 token 那几次不记：CLI 点错一次名会连着算好几遍，把真实记录挤出去；正文那次照记
+    if (!counting) note(provider, { model: String(body.model).slice(0, 120), effort: '', stream: !!body.stream, status: 400, ms: 0, error: want.message });
+    sendJson(res, 400, apiError(want.message, 'invalid_request_error'));
+    return;
+  }
+  if (want.name !== body.model) body = { ...body, model: want.name };
   // 子 agent 选模型 / 选档（transform 的 pickTarget）：写了别的服务里的模型名就整个换成那个服务（Key、协议、地址、日志跟着走）
   const pick = pickTarget(body, provider, model, effort, (name) => resolveSubagentModel(name, owner));
   provider = pick.provider; model = pick.model; effort = pick.effort;
@@ -343,7 +362,6 @@ async function handle(req, res) {
   // 成员在用管理员共享的服务：进沙箱的要有对话正在跑（同 claude-upstream 的代签），不然终端里拼得出地址就能白用
   const lentTo = isMemberOwner(owner) && (provider.owner || HOST_OWNER) !== owner ? boxed(parseOwnerKey(owner)?.id) : '';
   if (lentTo && !sharedHeld(lentTo)) { sendJson(res, 403, apiError('只有正在运行的对话可以使用服务器的模型服务', 'permission_error')); return; }
-  const counting = /count_tokens/.test(sub);
   const over = lentTo && !counting ? lentBlock(lentTo) : null;
   if (over) { sendJson(res, 403, apiError(`${over.title}：${over.message}`, 'permission_error')); return; }
   const apiKey = providerKey(provider.id, provider.owner);
@@ -507,7 +525,9 @@ async function handle(req, res) {
       upUrl = openaiUrl(provider.baseUrl, '/chat/completions');
     }
     const headers = { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, apiKey), ...agentHeader(provider), ...sessionHeader(req, provider) };
-    const up = await upstreamFetch(provider, upUrl, { method: 'POST', headers, body: JSON.stringify(upBody) }, ac.signal);
+    const up = gem
+      ? await upstreamFetch(provider, upUrl, { method: 'POST', headers, body: JSON.stringify(upBody) }, ac.signal)
+      : await officialChat(provider, upBody, headers, (sub, init) => upstreamFetch(provider, openaiUrl(provider.baseUrl, sub), init, ac.signal), ac.signal);
     if (!up.ok) {
       const text = await up.text().catch(() => '');
       const mapped = upstreamError(provider, upUrl, up.status, text, target.id);
@@ -526,7 +546,13 @@ async function handle(req, res) {
     // 输入粗估只进 message_start，让 CLI 在回复进行中就有 token 数（见 OpenAIStream#start）
     const inputEstimate = estimateInputTokens(out);
     const tr = gem ? new GeminiStream(target.id, { search: wantsSearch(out), inputEstimate }) : new OpenAIStream(target.id, { inputEstimate });
-    sofar = () => { const u = logUsage(tr.usage); return u.inTok ? u : { inTok: inputEstimate, outTok: u.outTok }; };
+    // 用量在最后一块里，半路断开时多半还没到：输入用粗估，输出按收到的正文估。
+    // 上游一个字没给就断开或报错的，当它没有受理，输入不收；是会话自己停下的照收
+    const meter = lentTo ? cutMeter() : null;
+    sofar = (stopped) => {
+      const u = logUsage(tr.usage), outTok = meter ? meter.output(u.outTok) : u.outTok;
+      return { inTok: u.inTok || (outTok || stopped ? inputEstimate : 0), outTok };
+    };
     const dec = new TextDecoder();
     let buf = '', firstMs = 0;
     const flush = (line) => {
@@ -537,11 +563,14 @@ async function handle(req, res) {
       if (!d || d === '[DONE]') return;
       let j; try { j = JSON.parse(d); } catch { return; }
       if (!firstMs) firstMs = Date.now() - t0;   // 首字按第一块真数据算，不算保活注释
-      if (j.error) { res.write(tr.error(j.error.message || JSON.stringify(j.error))); return; }
+      // 上游说不下去了：按断流收尾（下面的 catch），不能再补一个正常结束、记成成功
+      if (j.error) throw new Error(j.error.message || JSON.stringify(j.error));
       const s = tr.push(j);
-      if (s) res.write(s);
+      if (!s) return;
+      if (meter) for (const l of s.split('\n')) meter.line(l);
+      res.write(s);
     };
-    for await (const c of up.body) {
+    for await (const c of readUntil(up.body, ac.signal)) {
       buf += dec.decode(c, { stream: true });
       let i;
       while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1); flush(line); }
@@ -550,8 +579,9 @@ async function handle(req, res) {
     res.end(tr.end());
     book({ ...logBase, status: 200, ms: Date.now() - t0, firstMs, ...logUsage(tr.usage) });
   } catch (e) {
-    if (lentTo && sofar) { const u = sofar(); noteLentTokens({ member: lentTo, sid: session, tokens: u.inTok + u.outTok }); }
-    if (e && e.aborted) { note(provider, { ...logBase, status: 499, ms: Date.now() - t0, error: '客户端中止' }); return; }
+    const stopped = !!(e && e.aborted) || ac.signal.aborted;
+    if (lentTo && sofar) { const u = sofar(stopped); noteLentTokens({ member: lentTo, sid: session, tokens: u.inTok + u.outTok }); }
+    if (stopped) { note(provider, { ...logBase, status: 499, ms: Date.now() - t0, error: '客户端中止' }); return; }
     if (res.headersSent) {
       const why = (e && e.message) || String(e);
       try { res.write(new OpenAIStream(target.id).error(lent() ? lentMessage(provider, why) : why)); res.end(); } catch {}
@@ -559,6 +589,23 @@ async function handle(req, res) {
       return;
     }
     fail((e && e.status) || 502, (e && e.message) || String(e), 'api_error');
+  }
+}
+
+/** 读上游的正文；对面断开（signal）就马上关掉它并抛 aborted，不等下一块来：不然它在后台一直说完，继续耗额度。 */
+async function* readUntil(body, signal) {
+  const rd = body.getReader(), stop = () => { rd.cancel().catch(() => {}); };
+  if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+  try {
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (signal.aborted) throw Object.assign(new Error('aborted'), { aborted: true });
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    signal.removeEventListener('abort', stop);
+    stop();
   }
 }
 
@@ -637,6 +684,9 @@ export async function providerEngineEnv(base, { provider, model, effort, fast = 
   // 官方端点照订阅给 1 小时（1h 写入按 2× 计价、读仍 0.1×）；第三方不一定认 cache_control.ttl，不动。
   if (provider.compat?.promptCaching && isOfficial(provider)) env.CLAUDE_CODE_PROMPT_CACHE_TTL = '1h'; else delete env.CLAUDE_CODE_PROMPT_CACHE_TTL;
   for (const k of ['NO_PROXY', 'no_proxy']) if (!/(^|,)\s*127\.0\.0\.1\s*(,|$)/.test(env[k] || '')) env[k] = (env[k] ? env[k] + ',' : '') + '127.0.0.1';
+  const names = issued.get(provider.id) || new Set();
+  for (const name of envModels(env)) if (name !== model.id) names.add(name);
+  issued.set(provider.id, names);
   return env;
 }
 
@@ -702,21 +752,22 @@ async function callOnce(provider, model, key, { messages, maxTokens = 256, tier 
   body.max_tokens = maxTokens;
   if (body.thinking && body.thinking.budget_tokens && body.thinking.budget_tokens >= maxTokens) body.max_tokens = body.thinking.budget_tokens + 256;
   const t0 = Date.now();
-  let url, init;
+  let url, init, oai = null;
   if (provider.protocol === 'gemini') {
     url = geminiUrl(provider.baseUrl, m.id, false);
     init = { method: 'POST', headers: { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, key) }, body: JSON.stringify(toGemini({ ...body, stream: false }, prov, m, effort)) };
   } else if (provider.protocol === 'openai') {
-    const oai = openAIReasoning(toOpenAI({ ...body, stream: false }, prov, m), m, effort);
+    oai = openAIReasoning(toOpenAI({ ...body, stream: false }, prov, m), m, effort);
     if (body.openai && typeof body.openai === 'object') Object.assign(oai, body.openai);
     if (oaiPatch) Object.assign(oai, oaiPatch);
     url = openaiUrl(provider.baseUrl, '/chat/completions');
-    init = { method: 'POST', headers: { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, key) }, body: JSON.stringify(oai) };
+    init = { headers: { 'content-type': 'application/json', ...customHeaders(provider), ...authHeaders(provider, key) } };
   } else {
     url = anthropicUrl(provider.baseUrl, '/v1/messages');
     init = { method: 'POST', headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...customHeaders(provider), ...authHeaders(provider, key) }, body: JSON.stringify(body) };
   }
-  const up = await upstreamFetch(quick(provider, timeoutSec), url, init);
+  const q = quick(provider, timeoutSec);
+  const up = oai ? await officialChat(provider, oai, init.headers, (sub, i) => upstreamFetch(q, openaiUrl(provider.baseUrl, sub), i)) : await upstreamFetch(q, url, init);
   const text = await up.text().catch(() => '');
   let json = null; try { json = JSON.parse(text); } catch {}
   let msg = null;

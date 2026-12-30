@@ -100,11 +100,15 @@ test('S3：presentCard 登记的卡 → live 的 need 带 obj / tool（条目对
     assert.deepEqual(Object.keys(entry).sort(), ['agent', 'kind', 'ownerKey', 'qid', 'questions', 'ts'], '条目形状不变');
     assert.deepEqual(cardNeedOf(entry), { obj: 'rm -rf build', tool: 'commandExecution' });
     const [r] = codexCollabDriver.live(ctx);
-    assert.deepEqual(r.need, { kind: 'permission', text: '允许运行 rm -rf build？', obj: 'rm -rf build', tool: 'commandExecution' });
+    assert.deepEqual(r.need, { kind: 'permission', text: '允许运行 rm -rf build？', obj: 'rm -rf build', tool: 'commandExecution', id: 'codex:t:1' });
     ac.abort();
     await p;
+    // 只能用户本人答的那张：带标记；卡号照给，行上由 normNeed 剥掉
+    sessionQuestions.set(tid, { qid: 'c8', kind: 'permission', ownerKey: key, agent: 'codex', userOnly: true, questions: [{ question: '停下别的会话？' }], ts: 2 });
+    assert.deepEqual(codexCollabDriver.live(ctx)[0].need, { kind: 'permission', text: '停下别的会话？', userOnly: true, id: 'c8' });
+    sessionQuestions.clear();
     sessionQuestions.set(tid, { qid: 'c9', kind: 'question', ownerKey: key, agent: 'codex', questions: [{ question: '老卡' }], ts: 2 });
-    assert.deepEqual(codexCollabDriver.live(ctx)[0].need, { kind: 'question', text: '老卡' });
+    assert.deepEqual(codexCollabDriver.live(ctx)[0].need, { kind: 'question', text: '老卡', id: 'c9' });
   } finally { clearCurrentGenIfMatches(codexGenKey(key), g); sessionQuestions.clear(); }
 });
 

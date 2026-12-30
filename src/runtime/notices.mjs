@@ -15,6 +15,7 @@
 // 手机原生后台服务每 5 秒轮询，人不在屏幕前也能按会话弹进通知栏）。
 
 import { busPublish } from './bus.mjs';
+import { inBackground } from './background-session.mjs';
 import { onQuestionSet } from './questions.mjs';
 import { plainOfEnvelope } from './session-family/envelopes.mjs';
 
@@ -146,6 +147,8 @@ export function noticeRunEnd(ctx, gen) {
   if (gen.family && gen.family.origin && gen.family.origin.kind === 'routine') return;
   // 提示缓存快过期前服务端替用户发的 /compact（runtime/claude-cache.mjs）：没人在等它，不发完成通知
   if (gen.family && gen.family.origin && gen.family.origin.kind === 'idle-compact') return;
+  // 后台会话跑完、出错都不打扰；停在审批或提问上走下面的 onQuestionSet，照常通知
+  if (inBackground(ctx, gen.sessionId)) return;
   const o = turnOutcome(gen);
   if (o.kind !== 'done' && o.kind !== 'error') return;
   // 有人正盯着这个会话（例：插件应用页开着它，plugins/page-chat.mjs 的 _bridge/chat/watch 报到）：完成 / 出错不再弹通知。

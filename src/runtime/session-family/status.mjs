@@ -8,6 +8,7 @@ import { transcriptTitles } from '../session-titles.mjs';
 import { lineageFor } from '../desktop-lineage.mjs';
 import { driverAvailable } from '../../collab/drivers.mjs';
 import { callsOf, peersOf } from '../../collab/calls.mjs';
+import { needsOf } from '../../collab/need.mjs';
 import { idc, NOTE_CHARS, load, enabled } from './state.mjs';
 import { familyLink, childrenOf, agentOf, driverFor, isThenable, inSpace, cwdOf } from './links.mjs';
 
@@ -170,6 +171,14 @@ export async function linkedSessions(ctx, sid, { reports = false } = {}) {
     } else if (reports) {
       for (const r of rows) if (!r.report) r.report = await reportOf(ctx, r.id, NOTE_CHARS);
     }
+  }
+  // 停在卡片上的那几行带上在等什么：它不会收尾，光写「正在干活」会让人一直等下去
+  const cards = new Map();
+  for (const r of all) {
+    if (r.state !== 'working') continue;
+    if (!cards.has(r.agent)) cards.set(r.agent, needsOf(ctx, r.agent));
+    const need = cards.get(r.agent).get(r.id);
+    if (need) r.need = need;
   }
   return { self: link ? { id: sid, name: link.name, title: link.title, ...(link.parentAgent ? { parentAgent: link.parentAgent } : {}) } : null, parent, children, siblings, linked };
 }

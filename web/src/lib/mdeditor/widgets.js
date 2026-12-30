@@ -9,6 +9,7 @@ import { escapeHtml, renderObsInline } from '../obsmd.js';
 import { ensureKatex } from '../md.js';
 import { t } from '../i18n.js';
 import { mediaFallbackUrl } from '../server.js';
+import { dragGrip } from '../gripDrag.js';
 
 // —— KaTeX（渲染结果按公式缓存，上限 300 条）——
 const mathCache = new Map();
@@ -174,23 +175,16 @@ export class ImageWidget extends WidgetType {
     h.className = 'mde-img-rs';
     h.title = t('拖动调整大小');
     h.addEventListener('pointerdown', (e) => {
-      if (e.button > 0) return;
-      e.preventDefault(); e.stopPropagation();
       const x0 = e.clientX, w0 = img.getBoundingClientRect().width;
       const max = Math.max(40, (view.contentDOM.clientWidth || w0) - 8);
       let w = Math.round(w0), moved = false;
-      try { h.setPointerCapture(e.pointerId); } catch {}
-      el.classList.add('mde-img-resizing');
       const move = (ev) => {
         if (Math.abs(ev.clientX - x0) > 2) moved = true;
         w = Math.round(Math.min(max, Math.max(40, w0 + ev.clientX - x0)));
         img.style.width = w + 'px';
         img.style.height = 'auto';
       };
-      const up = () => {
-        h.removeEventListener('pointermove', move);
-        h.removeEventListener('pointerup', up);
-        h.removeEventListener('pointercancel', up);
+      const end = () => {
         el.classList.remove('mde-img-resizing');
         if (!moved || view.state.readOnly) { img.style.width = this.w ? this.w + 'px' : ''; img.style.height = this.h ? this.h + 'px' : ''; return; }
         const r = imgRangeAt(view, el);
@@ -198,9 +192,9 @@ export class ImageWidget extends WidgetType {
         if (!next) return;
         view.dispatch({ changes: { from: r.from, to: r.to, insert: next }, userEvent: 'input.resize' });
       };
-      h.addEventListener('pointermove', move);
-      h.addEventListener('pointerup', up);
-      h.addEventListener('pointercancel', up);
+      if (!dragGrip(e, { move, end })) return;
+      e.stopPropagation();
+      el.classList.add('mde-img-resizing');
     });
     return h;
   }

@@ -1,10 +1,10 @@
 {
-  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B9"],"what":"Media Studio 的头部","taken":{"agents/studio":{"blob":"055202ea7c0575510c2d405856f8b8d30abf0871","what":"Media Studio 的头部"}}},
+  "web/src/components/settings/ios/AgentPages.svelte": {"from":"558f7c716d1c","batch":["B9"],"what":"Media Studio 的头部","taken":{"agents/studio":{"blob":"4e4c285985515526f5f67be06fe4b713155e224f","what":"Media Studio 的头部"}}},
   "web/src/components/studio/settings/FolderPicker.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio/storage":{"blob":"1bc7d8470fd8a81cb1a6e2ea9e75c18dcbf070b7"}}},
-  "web/src/components/studio/settings/ImportVertexCard.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio/services":{"blob":"a4ac935bd250b3846bc522e70a2905a71aeaf82e"}}},
+  "web/src/components/studio/settings/ImportVertexCard.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio/services":{"blob":"af4f64964cff3f35046742b6b62d61fc608f94cc"}}},
   "web/src/components/studio/settings/MediaProviderEditor.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio/services":{"blob":"af644a4a219a935a275a5e3c047d8bdb802eade3"}}},
   "web/src/components/studio/settings/MediaProviderManager.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio/services":{"blob":"fba4028a43c9d609bb985c21d769d95b6d1670c7"}}},
-  "web/src/components/studio/settings/StudioBodyDesk.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio":{"blob":"be115dfa92013766597c360c1d9646ffb992f093"}}},
-  "web/src/components/studio/settings/StudioBodyIos.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio":{"blob":"4faed84427dc008474dc6c75437577767b04e01e"}}},
+  "web/src/components/studio/settings/StudioBodyDesk.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio":{"blob":"10a71cda9e3f2bb1db6c1a5a81930d39133cef66"}}},
+  "web/src/components/studio/settings/StudioBodyIos.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio":{"blob":"bad5dfc06b0dcafb42547adb3ce76c0aab43724f"}}},
   "web/src/components/studio/settings/StudioSettings.svelte": {"from":"558f7c716d1c","batch":["B9"],"taken":{"agents/studio":{"blob":"354a2d90a970457d5cdc327e20cecdc44f88fbe9"}}}
 }

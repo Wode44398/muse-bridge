@@ -731,6 +731,131 @@ test('插件审批策略回 ask：绕过权限、bridge 自家只读工具都不
   assert.equal(asked.length, 3);
 });
 
+// —— 只能用户本人答的审批（插件策略回 ask + userOnly）——
+const uoAsk = async () => ({ behavior: 'ask', message: '涉及客户资料', by: 'guard-plugin', userOnly: true });
+const RULES = [{ type: 'addRules', behavior: 'allow', destination: 'localSettings', rules: [{ toolName: 'Bash', ruleContent: 'npm test' }] }];
+const reqIn = (h) => h.events.find((e) => e.type === 'perm_request');
+
+test('userOnly 审批卡：卡面与两张待答表都标上，不给「始终允许」「改用自动」；硬塞 always / auto 也只当允许一次', async () => {
+  S._resetClaudeSettingsCache();
+  Q.sessionQuestions.clear();
+  for (const decision of ['once', 'always', 'auto']) {
+    const sid = 'sess-uo-' + decision;
+    const h = harness(admin, { sid, mode: 'default', pluginPolicy: uoAsk });
+    const p = h.gate.canUseTool('Bash', { command: 'npm test' }, optsFor({ suggestions: RULES }));
+    await flush();
+    const req = reqIn(h);
+    assert.deepEqual([req.userOnly, req.canAlways, req.canAuto, req.always?.items || [], req.note, req.by], [true, false, false, [], '涉及客户资料', 'guard-plugin']);
+    assert.equal(Q.pendingQuestions.get(req.qid).userOnly, true);
+    const entry = Q.sessionQuestions.get(sid);
+    assert.deepEqual([entry.userOnly, entry.tool, entry.obj], [true, 'Bash', 'npm test']);
+    answer(req.qid, { decision, ack: true });
+    const r = await p;
+    assert.equal(r.behavior, 'allow');
+    assert.equal(r.updatedPermissions, undefined, decision + ' 不写规则、不换模式');
+    assert.equal(h.events.find((e) => e.type === 'perm_answer').decision, 'once');
+    assert.notEqual(chatPrefsFor(admin, sid)?.permissionMode, 'auto');
+  }
+});
+
+test('userOnly 审批卡：会话还没有 id 时，待答条目自己带着标记', async () => {
+  Q.sessionQuestions.clear();
+  const events = [];
+  const gate = P.makePermissionGate({ ctx: admin, send: (e) => events.push(e), sid: () => '', currentMode: () => 'default', pluginPolicy: uoAsk });
+  const p = gate.canUseTool('Bash', { command: 'npm test' }, optsFor());
+  await flush();
+  const { qid } = events.find((e) => e.type === 'perm_request');
+  assert.equal(Q.sessionQuestions.findByQid(qid), undefined);
+  assert.equal(Q.pendingQuestions.get(qid).userOnly, true);
+  answer(qid, { decision: 'deny' });
+  assert.equal((await p).behavior, 'deny');
+});
+
+test('userOnly 审批：绕过权限、「先问我」、自家只读工具都越不过；宿主策略的轮直接拒；无人值守到点按拒绝', async (tc) => {
+  S._resetClaudeSettingsCache();
+  S.setClaudeSettings(admin, { allowBypass: true });
+  for (const [sid, tool, extra] of [['sess-uo-b1', 'Bash', { mode: 'bypassPermissions' }], ['sess-uo-b2', 'mcp__bridge__call', {}], ['sess-uo-b3', 'Bash', { collabAsk: () => true }]]) {
+    const h = harness(admin, { sid, pluginPolicy: uoAsk, ...extra });
+    const p = h.gate.canUseTool(tool, { command: 'x', op: 'sessions.list' }, optsFor({ suggestions: RULES }));
+    await flush();
+    assert.equal(reqIn(h)?.userOnly, true, sid);
+    answer(reqIn(h).qid, { decision: 'once' });
+    assert.equal((await p).behavior, 'allow');
+  }
+  const host = harness(admin, { sid: 'sess-uo-h', policy: 'host', pluginPolicy: uoAsk });
+  assert.equal((await host.gate.canUseTool('Bash', { command: 'x' }, optsFor())).behavior, 'deny');
+  assert.equal(host.events.length, 0);
+  tc.mock.timers.enable({ apis: ['setTimeout'] });
+  const lone = harness(admin, { sid: 'sess-uo-t', unattended: true, pluginPolicy: uoAsk });
+  const p = lone.gate.canUseTool('Bash', { command: 'x' }, optsFor());
+  await flush();
+  assert.ok(reqIn(lone));
+  tc.mock.timers.tick(30 * 60_000 + 1);
+  const r = await p;
+  assert.deepEqual([r.behavior, r.interrupt], ['deny', true]);
+  S.setClaudeSettings(admin, { allowBypass: null });
+});
+
+test('计划模式：只有 userOnly 越得进来；插件的放行、拒绝与普通 ask 照旧不看', async () => {
+  const planOpts = () => optsFor({ decisionReason: 'plan mode', decisionReasonType: 'mode' });
+  const seen = [];
+  const run = async (policy) => {
+    const h = harness(admin, { sid: 'sess-uo-plan', mode: 'plan', pluginPolicy: async () => { seen.push(1); return policy; } });
+    const p = h.gate.canUseTool('Write', { file_path: 'a.txt', content: 'x' }, planOpts());
+    await flush();
+    const req = reqIn(h);
+    assert.ok(req, '计划模式的卡照出');
+    answer(req.qid, { decision: 'once' });
+    await p;
+    return req;
+  };
+  for (const r of [null, { behavior: 'allow', updatedInput: {} }, { behavior: 'deny', message: '不行' }, { behavior: 'ask', message: '普通' }]) {
+    const req = await run(r);
+    assert.deepEqual([req.planMode, 'userOnly' in req, 'note' in req], [true, false, false]);
+  }
+  const uo = await run({ behavior: 'ask', message: '涉及客户资料', by: 'g', userOnly: true });
+  assert.deepEqual([uo.planMode, uo.userOnly, uo.canAlways], [true, true, false]);
+  assert.equal(seen.length, 5);
+});
+
+test('问策略期间用户停了：不再登记卡、不发「在等你」，按取消答复', async () => {
+  Q.sessionQuestions.clear();
+  for (const verdict of [null, { behavior: 'ask', message: 'x', by: 'g', userOnly: true }]) {
+    const ac = new AbortController();
+    const h = harness(admin, { sid: 'sess-uo-abort', mode: 'default', pluginPolicy: async () => { ac.abort(); return verdict; } });
+    const r = await h.gate.canUseTool('Bash', { command: 'x' }, { ...optsFor(), signal: ac.signal });
+    assert.deepEqual([r.behavior, r.interrupt], ['deny', false]);
+    assert.equal(h.events.length, 0);
+    assert.equal(Q.sessionQuestions.list('sess-uo-abort').length, 0);
+  }
+});
+
+test('普通 ask 的卡一个字段都不多，「始终允许」照样给', async () => {
+  const h = harness(admin, { sid: 'sess-uo-plain', mode: 'default', pluginPolicy: async () => ({ behavior: 'ask', message: '先问我', by: 'g' }) });
+  const p = h.gate.canUseTool('Bash', { command: 'npm test' }, optsFor({ suggestions: RULES }));
+  await flush();
+  const req = reqIn(h);
+  assert.deepEqual(['userOnly' in req, 'note' in req, 'by' in req, req.canAlways], [false, false, false, true]);
+  assert.equal('userOnly' in Q.pendingQuestions.get(req.qid), false);
+  answer(req.qid, { decision: 'always' });
+  assert.ok((await p).updatedPermissions.length);
+});
+
+test('挂起接力重发 userOnly 卡：卡面与会话条目的标记都还在', async () => {
+  Q.sessionQuestions.clear();
+  const h = harness(admin, { sid: 'sess-uo-re', mode: 'default', pluginPolicy: uoAsk });
+  const p = h.gate.canUseTool('Bash', { command: 'x' }, optsFor());
+  await flush();
+  const { qid } = reqIn(h);
+  Q.sessionQuestions.delete('sess-uo-re');
+  assert.equal(h.gate.rehome(), 1);
+  const again = h.events.filter((e) => e.type === 'perm_request');
+  assert.deepEqual([again.length, again[1].userOnly, again[1].note], [2, true, '涉及客户资料']);
+  assert.equal(Q.sessionQuestions.findByQid(qid).userOnly, true);
+  answer(qid, { decision: 'once' });
+  await p;
+});
+
 // —— 第三方模型够不着自动模式（runtime/auto-mode-reach.mjs）——
 test('第三方模型：要自动就按接受编辑跑，带回 wanted / autoBlock；会话记着的「自动」不动，停放前也不切进去', async () => {
   S._resetClaudeSettingsCache(); P._resetPermissions();

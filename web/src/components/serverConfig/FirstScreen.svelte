@@ -43,8 +43,8 @@
       <button class="ob-lnk" type="button" bind:this={whereBtn} aria-expanded={whereOpen} onclick={toggleWhere}>{t('二维码位置')}</button>
       {#if whereOpen}
         <div class="card" bind:this={whereCard} role="dialog" aria-label={t('二维码位置')}>
-          <div class="row"><b>{t('桌面客户端')}</b><span>{t('设置 › 连接与更新 › 添加设备，或系统托盘菜单中的「访问信息」')}</span></div>
-          <div class="row"><b>{t('网页版')}</b><span>{t('设置 › 关于 › 添加设备')}</span></div>
+          <div class="row"><b>{t('桌面客户端')}</b><span>{t('设置 › 我的设备 › 添加设备，或系统托盘菜单中的「访问信息」')}</span></div>
+          <div class="row"><b>{t('网页版')}</b><span>{t('设置 › 我的设备 › 添加设备')}</span></div>
           <div class="row"><b>{t('Linux 服务器')}</b><span>{t('在服务器终端运行')} <code>bridgectl pair</code></span></div>
         </div>
       {/if}

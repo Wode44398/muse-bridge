@@ -15,8 +15,10 @@ const instances = new Map();
  */
 export function getAppServer(id = LOCAL_ID, options = {}) {
   let server = instances.get(id);
-  if (!server) {
+  if (!server || server.retired) {
+    const after = server?.stopping || server?.after || null;   // 正在停的作废了，但号还在用（刚停用又启用、刚冻结又解冻）：换一个新的接着
     server = new CodexAppServer({ label: id === LOCAL_ID ? '本机' : id, ...options, id });
+    server.after = after;
     instances.set(id, server);
   }
   return server;
@@ -30,8 +32,10 @@ export function listAppServers() {
 export async function removeAppServer(id, { graceful = true } = {}) {
   const server = instances.get(id);
   if (!server) return true;
-  const stopped = await server.stop({ graceful });
-  if (stopped && instances.get(id) === server) instances.delete(id);
+  let stopped = false;
+  // 停的时候出错的也已经作废：留在表里，这个号以后每次都会拿到它
+  try { stopped = await server.stop({ graceful, retire: true }); }
+  finally { if ((stopped || server.retired) && instances.get(id) === server) instances.delete(id); }
   return stopped;
 }
 

@@ -2,7 +2,7 @@
 //
 // 按身份数据目录落 claude-session-archive.json：
 //   { rev, archived: { [sessionId]: { at, reason } }, unarchived: { [sessionId]: at } }
-//   reason：'manual'（手动）| 'inactive'（N 天不活跃自动归档）| 'pr_closed'（PR 合并或关闭后自动归档）
+//   reason：'manual'（手动）| 'plugin'（开它的插件归档，插件续聊时自动放回）| 'inactive'（N 天不活跃自动归档）| 'pr_closed'（PR 合并或关闭后自动归档）
 //   unarchived：用户手动取消归档过的会话——它盖过「跟随 Desktop 的归档」，也不再被自动归档（官方同款语义）。
 // 归档只是列表层的状态：不停会话、不删转录；worktree 也不动（bridge 有意不删：worktree 里常有联接目录，
 // 删目录可能顺着联接删到主树依赖，见记忆 feedback_worktree_commit_discipline / reference_bridge_deploy_baseline）。
@@ -44,20 +44,21 @@ export function localArchiveFlag(ctx, id) {
 
 /**
  * 归档 / 取消归档一批会话。on=true 归档（reason 记来源）；on=false 取消归档并记进 unarchived。
- * 自动归档（reason !== 'manual'）跳过用户取消归档过的会话。返回 { changed, archive }。
+ * 自动归档（manual、plugin 以外的 reason）跳过用户取消归档过的会话。返回 { changed, archive }。
  */
 export function setArchived(ctx, ids, on, { reason = 'manual', at = Date.now() } = {}) {
   if (!ctx?.dataDir || ctx.snap) throw Object.assign(new Error('not allowed'), { status: 403 });
   const d = load(ctx);
+  const asked = reason === 'manual' || reason === 'plugin';
   let changed = false;
   for (const id of (Array.isArray(ids) ? ids : [ids])) {
     if (typeof id !== 'string' || !ID_RE.test(id)) continue;
     if (on) {
-      if (reason !== 'manual' && d.unarchived[id]) continue;
+      if (!asked && d.unarchived[id]) continue;
       if (d.archived[id]) continue;
       if (Object.keys(d.archived).length >= MAX) break;
       d.archived[id] = { at, reason };
-      if (reason === 'manual') delete d.unarchived[id];
+      if (asked) delete d.unarchived[id];
       changed = true;
     } else {
       if (d.archived[id]) { delete d.archived[id]; changed = true; }

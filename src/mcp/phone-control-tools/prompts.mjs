@@ -31,13 +31,14 @@ const OPERATOR_PROMPT = [
   '【回报】最后一条消息写：做成了什么（附画面上的证据，如搜索结果标题、已发出的消息）、没做成什么及原因、需要用户自己做什么。你说的话会显示在用户手机上，写成一两句完整的话。',
 ].join('\n');
 
-export function phoneOperatorAgent() {
+/** maxTurns：一次委派最多走几步（设置项 phoneOperatorMaxTurns）；0 = 不限，做法是不带这个字段：SDK 只收正整数，没有表示不限的数 */
+export function phoneOperatorAgent({ maxTurns = 80 } = {}) {
   return {
     description: '手机操作员：在用户的安卓手机上执行多步操作任务（在 app 里搜索、发消息、找设置项、填表、查信息……）。它有独立上下文，截图不会占用主对话；做完回报结果。委派时写清：目标、哪台手机（phone_devices 的句柄）、用户原话里明确授权的不可撤回动作（对象+内容）、要回报什么。',
     prompt: OPERATOR_PROMPT,
     tools: PHONE_TOOL_NAMES.map((n) => 'mcp__phoneControl__' + n),
     omitClaudeMd: true,
-    maxTurns: 80,
+    ...(maxTurns > 0 ? { maxTurns } : {}),
   };
 }
 

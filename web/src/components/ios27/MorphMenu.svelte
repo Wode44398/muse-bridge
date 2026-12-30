@@ -3,7 +3,7 @@
   //   · 按钮菜单：点一下就从按钮长出来（iOS 26「下拉按钮」：Pull-Down Button / GlassMenu）；
   //   · 长按菜单：长按 / 右键时从按压点弹出（iOS 26 上下文菜单：GlassContextMenu 的动作盘）。
   // 长什么样 = kit「Menu」：Liquid Glass - Regular - Medium 圆角 34、上下内距 10；行与 kit Menu Items 同一套排版。
-  //           材质对页面实时折射（lib/liquid/glass.js MorphGlass：形状按距离场逐帧重算）；WebKit / Firefox 退回 CSS 毛玻璃。
+  //           材质对页面实时折射（lib/liquid/glass.js MorphGlass：形状按距离场逐帧重算）；WebKit / Firefox 上同样的形状与边光、只是磨砂不折射（frost.js）。
   // 怎么动（按钮）= sdegenaar/liquid_glass_widgets 1.17.0 GlassMenu（liquid_morph_physics.dart + glass_menu_internal.dart，样稿逐数核对）：
   //           单个不限范围的弹簧 v（展开 k120/c16 初速 0；收起 k200/c21 初速 −3.2），位置走 back-out J 曲线（幅度 2.5，漂移钳 ±8），
   //           尺寸 linearToEaseOut（收起 v^1.4），圆角 easeInExpo 收到 34；按钮幽灵在前 40% 缩没，两块用 SDF 二次平滑并集融合
@@ -55,7 +55,8 @@
   import Sym from './Sym.svelte';
   import { Spring, flutterSpring, durSpring, register, wake, clamp, lerp, linearToEaseOut, easeInExpo, flutterEaseOut, easeOutCubic, reduceMotion, triggers } from '../../lib/liquid/core.js';
   import { KIT } from '../../lib/liquid/kit.js';
-  import { LIQUID, MorphGlass, sdfOf, cssShadow, smin, fuseSdf } from '../../lib/liquid/glass.js';
+  import { LIQUID, FROST, sdfOf, cssShadow, smin, fuseSdf } from '../../lib/liquid/glass.js';
+  import { newMorph } from '../../lib/liquid/frost.js';
   import { warmAct, warmHold, onScreen } from '../../lib/liquid/warm.js';
   import { haptic } from '../../lib/dragdrop.svelte.js';
   import { pushBackLayer } from '../../lib/nav/layers.js';
@@ -135,15 +136,16 @@
     for (const d of ctl.morph?.decor || []) v(d.el, 'transform, opacity');
   }
 
-  // —— 材质（触屏 Chromium：实时折射；其余：CSS 毛玻璃）。头一次展开才建（一页挂着好几个菜单，没开过的不占滤镜）——
+  // —— 材质（Chromium：实时折射；WebKit / Firefox：磨砂液滴）。头一次展开才建（一页挂着好几个菜单，没开过的不占滤镜）——
+  const GLASS = LIQUID || FROST;
   function buildMorph() {
     ctl.morph?.destroy(); ctl.morph = null;
-    if (!LIQUID || flat || !root) return;
-    ctl.morph = new MorphGlass({ layers: KIT.medium(dark, 238, 300), dark, fastDpr: .5 });
+    if (!GLASS || flat || !root) return;
+    ctl.morph = newMorph({ layers: KIT.medium(dark, 238, 300), dark, fastDpr: .5 });
     ctl.morph.mount(root, clipEl);
     for (const d of ctl.morph.decor) d.el.style.zIndex = '96';
     ctl.morph.setDecorVisible(false);
-    glassEl.style.backdropFilter = glassEl.style.webkitBackdropFilter = `url(#${ctl.morph.id})`;
+    ctl.morph.attach(glassEl);
     ctl.lastKey = '';
   }
   const kitShadow = $derived(KIT.medium(dark, 238, 300)[0].effects.find((e) => e.type === 'DROP_SHADOW' && e.blend === 'NORMAL'));
@@ -167,7 +169,7 @@
       releaseNb();
     };
   });
-  $effect(() => { dark; untrack(() => { if (root && ctl.morph) { warm?.halt(); unseed(); buildMorph(); if (shown) { ctl.morph?.setDecorVisible(true); layers(true); } } }); });
+  $effect(() => { dark; untrack(() => { if (root && ctl.morph) { warm?.halt(); unseed(); buildMorph(); if (shown) { ctl.morph?.setDecorVisible(true); layers(true); wake(ctl); } } }); });   // wake：停稳的菜单帧循环在休眠，不叫醒的话新材质一帧都没画过
   // 排练：两种出场（从按钮长出来 / 从按压点弹出）各算一类，明暗再各算一类（滤镜图不同）；纸面菜单没有玻璃，不用
   let warm = null;
   $effect(() => {
@@ -472,13 +474,14 @@
       return;
     }
     releaseNb();
-    if (LIQUID && !flat && !ctl.morph) buildMorph();
+    if (GLASS && !flat && !ctl.morph) buildMorph();
     ctl.anchor = a; ctl.ar = null; ctl.held = null; ctl.ctx = !a;
     const B = bounds();
     const natural = measure(ctl, B);
     ctl.closing = false; ctl.handedOff = false; ctl.dragging = false;
     ctl.lastKey = ''; ctl.clipKey = ''; ctl.shQ = '';
     glassEl.style.opacity = shadowEl.style.opacity = '';
+    ctl.morph?.fade(1);
     sel = -1;
     if (ctl.ctx) {
       // 手指下方 14 处展开，放不下放上方，再放不下就夹进屏内；横向以手指为中、夹进容器；从靠手指那条边、手指的横坐标处放大
@@ -546,11 +549,19 @@
     if (ctl.handedOff) barrierEl.style.visibility = ctl.block ? 'visible' : '';   // 交接后根节点藏了，挡板要单独露着才挡得住
   }
   // 竖向摆放（按钮菜单）：贴着按钮的那条边展开（向下＝上缘对齐按钮上缘，向上＝下缘对齐按钮下缘），放不下就整块挪进可用范围
+  const topAt = (H) => { const B = ctl.B; return clamp(ctl.align.y < 0 ? ctl.acy - ctl.th / 2 : ctl.acy + ctl.th / 2 - H, B.t + 12, Math.max(B.t + 12, B.b - 12 - H)); };
   function placeV(H) {
-    const B = ctl.B; if (!B) return;
+    if (!ctl.B) return;
     ctl.H = H;
-    const top = clamp(ctl.align.y < 0 ? ctl.acy - ctl.th / 2 : ctl.acy + ctl.th / 2 - H, B.t + 12, Math.max(B.t + 12, B.b - 12 - H));
-    ctl.fdy = top + H / 2 - ctl.acy;
+    ctl.fdy = topAt(H) + H / 2 - ctl.acy;
+  }
+  // 外包范围（ctl.ext）是按展开那一刻的尺寸定的：改到比它还高就一起放大。融着邻钮时玻璃只画在这个范围里，不放大的话长出去的那截没有底
+  function growExt(H) {
+    const E = ctl.ext;
+    if (!E) return;
+    const top = topAt(H) - root.getBoundingClientRect().top;
+    const y0 = Math.min(E[1], Math.floor(top - 40)), y1 = Math.max(E[1] + E[3], Math.ceil(top + H + 40));
+    if (y0 !== E[1] || y1 !== E[1] + E[3]) ctl.ext = [E[0], y0, E[2], y1 - y0];
   }
   export function refit() {
     if (!shown || ctl.closing || ctl.ctx || !ctl.B || !bodyEl) return;
@@ -561,6 +572,7 @@
     const B = ctl.B, H = Math.max(ctl.th, Math.min(natural, B.b - B.t - 24));
     ctl.tall = H < natural - .5;
     if (Math.abs(H - ctl.H) < .5) return;
+    growExt(H);
     // 临界阻尼略带一点回弹的弹簧：长高 / 缩短像同一块玻璃在变形，不是换了一块
     if (!ctl.hs) ctl.hs = new Spring(ctl.H, .82, 260);
     ctl.hs.t = H;
@@ -723,7 +735,7 @@
       if (E && (ctl.nb.length || (box[0] >= E[0] && box[1] >= E[1] && box[0] + box[2] <= E[0] + E[2] && box[1] + box[3] <= E[1] + E[3]))) box = E;
       else { box[2] = Math.ceil(box[2] / 24) * 24; box[3] = Math.ceil(box[3] / 24) * 24; }
       const key = box.join() + [W, H, R, k, ax, ay, aS].map((t) => t.toFixed(2)).join() + bodyOn + dkey.join();
-      if (anyGlass && key !== ctl.lastKey) { ctl.lastKey = key; ctl.morph.frame(box, sdf, [Ox, Oy]); }
+      if (anyGlass && key !== ctl.lastKey) { ctl.lastKey = key; ctl.morph.frame(box, sdf, [Ox, Oy], { body: bodyOn ? { x: bL, y: bT, w: W, h: H, r: R } : null, plain: !sA && !drops.length }); }
       place(glassEl, box[0], box[1], box[2], box[3]);
       // 内阴影、边缘高光只贴菜单本体：按钮残影消失、接近终态尺寸时才淡入（免得和液滴错位、省掉逐帧重画）
       const near = clamp((Math.min(W / ctl.W, H / ctl.H) - .85) / .15, 0, 1);
@@ -788,14 +800,14 @@
     if (ctl.morph) {
       const box = [Math.floor(bL - 24), Math.floor(bT - 24), Math.ceil(W + 48), Math.ceil(H + 48)];
       const key = box.join() + 'c';
-      if (key !== ctl.lastKey) { ctl.lastKey = key; ctl.morph.frame(box, sdfOf({ x: bL, y: bT, w: W, h: H, r: R }), [bL + W / 2, bT + H / 2]); }
+      if (key !== ctl.lastKey) { ctl.lastKey = key; ctl.morph.frame(box, sdfOf({ x: bL, y: bT, w: W, h: H, r: R }), [bL + W / 2, bT + H / 2], { body: { x: bL, y: bT, w: W, h: H, r: R }, plain: true }); }
       place(glassEl, box[0], box[1], box[2], box[3]);
       ctl.morph.placeDecor(bL, bT, W, H, R, at, a);
     } else {
       place(glassEl, bL, bT, W, H);
       glassEl.style.borderRadius = R + 'px';
     }
-    glassEl.style.opacity = a >= .9999 ? '' : a.toFixed(4);
+    if (ctl.morph) ctl.morph.fade(a); else glassEl.style.opacity = a >= .9999 ? '' : a.toFixed(4);
     placeShadow(bL, bT, W, H, R, at, a);
     placeClip(bL, bT, W, H, R, at);
     const bs = bodyEl.style;
@@ -893,7 +905,7 @@
   }
 </script>
 
-<div class="mm {cls}" class:dark class:liquid={LIQUID && !flat} class:flat bind:this={root} style="visibility:hidden">
+<div class="mm {cls}" class:dark class:liquid={GLASS && !flat} class:flat bind:this={root} style="visibility:hidden">
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="mm-barrier" bind:this={barrierEl} onpointerdown={(e) => { e.preventDefault(); if (!ctl.closing) requestClose(); }} oncontextmenu={(e) => e.preventDefault()}></div>
   <div class="mm-shadow" bind:this={shadowEl} style:box-shadow={kitShadow && !flat ? cssShadow(kitShadow) : null}></div>
@@ -929,7 +941,7 @@
   .mm-shadow, .mm-glass, .mm-clip { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
   .mm-shadow { z-index: 94; }
   .mm-glass { z-index: 95; }
-  /* 退路（WebKit / Firefox）：CSS 毛玻璃，跟着本体的圆角矩形走 */
+  /* 连背景滤镜都没有的浏览器：一块半透的底，跟着本体的圆角矩形走 */
   .mm:not(.liquid):not(.flat) .mm-glass { background: rgba(250, 250, 250, .8); -webkit-backdrop-filter: blur(20px) saturate(1.7); backdrop-filter: blur(20px) saturate(1.7); }
   .mm.dark:not(.liquid):not(.flat) .mm-glass { background: rgba(32, 32, 32, .74); }
   .mm-clip { z-index: 97; overflow: hidden; touch-action: pan-y; }

@@ -262,6 +262,17 @@ test('configure 碰上老 harness（没有 /api/family/manage）：只改 model 
   assert.match((await d.configure(ctx, D, { effort: 'high' })).reason, /还没有改会话设置的接口/);
 });
 
+test('管会话钩子：harness 说有只能用户本人答的卡就带出来；老实例没有这个字段、没问成都当没有', async () => {
+  _resetDimensioFamily();
+  let reply = { ok: true, pending: [], userOnlyPending: true, collabV: 2 };
+  stub(() => reply);
+  assert.equal(await d.userOnlyPending(ctx, D), true);
+  reply = { ok: true, pending: [], collabV: 2 };
+  assert.equal(await d.userOnlyPending(ctx, D), false);
+  reply = { ok: false, code: 'not_found', collabV: 2 };
+  assert.equal(await d.userOnlyPending(ctx, D), false);
+});
+
 test('管会话钩子：settings / actions（rename / archive / unarchive / delete 撤不回 / compact 与 rewind 只在空闲时 / answer）/ pending / read 都经 /api/family/manage；老 harness 设置只报两项', async () => {
   _resetDimensioFamily();
   const S = [{ key: 'model', label: '模型', value: 'm' }, { key: 'permission_mode', label: '权限模式', value: 'auto', default: 'auto', choices: [{ id: 'auto' }], loosens: ['read-only', 'plan', 'auto', 'bypass'] }];
@@ -498,4 +509,35 @@ test('第 5 期 M5：空间钉住了共用记忆目录 → 配置带 memory { di
     _resetCollabDrivers();
     _clearSpacesCache();
   }
+});
+
+test('设置「敏感操作须本人批准」随协作配置下发；改了这一项才重推，改别的不推', async () => {
+  const { setClaudeSettings } = await import('@bridge/core/runtime/claude-settings.mjs');
+  const { dimensioCollabConfig, configTouched } = await import('./collab.mjs');
+  const c4 = { ...ctx, key: 'admin-own', dataDir: mkdtempSync(path.join(tmp, 'own-')) };
+  const change = (patch) => configTouched(c4.key, { type: 'claude.settings', settings: setClaudeSettings(c4, patch).settings });
+  assert.equal(dimensioCollabConfig(c4).userOnlyCards, true);
+  assert.equal(change({ userOnlyCards: false }), true);
+  assert.equal(dimensioCollabConfig(c4).userOnlyCards, false);
+  assert.equal(change({ autoArchiveDays: 7 }), false);
+  assert.equal(change({ userOnlyCards: true }), true);
+  assert.equal(configTouched(c4.key, { type: 'collab.space' }), true);
+  assert.equal(configTouched(c4.key, { type: 'run.end' }), false);
+});
+
+test('peerGone：别家的会话删了告诉在跑的实例；实例没起、身份没有 dimensio 时不发（不为此拉起）；老版本回 404 或连不上不抛', async () => {
+  _resetDimensioFamily();
+  try {
+    stub();
+    _setInstanceOf(() => null);
+    await d.peerGone(ctx, A, 'claude');
+    assert.equal(calls.length, 0, '实例没起');
+    _setInstanceOf(() => ({}));
+    await d.peerGone({ ...ctx, allowDimensio: false }, A, 'claude');
+    assert.equal(calls.length, 0, '没有 dimensio');
+    await d.peerGone(ctx, A, 'claude');
+    assert.deepEqual(calls.map(({ op, body }) => ({ op, body })), [{ op: 'gone', body: { id: A, agent: 'claude' } }]);
+    _setFamilyCall(async () => { throw Object.assign(new Error('HTTP 404'), { status: 404 }); });
+    await d.peerGone(ctx, A, 'claude');
+  } finally { _setInstanceOf(null); }
 });

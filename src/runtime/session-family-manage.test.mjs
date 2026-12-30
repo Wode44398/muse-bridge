@@ -210,3 +210,91 @@ test('回默认也可能是放宽：null / "default" 按驱动报的默认值比
   assert.equal(d.st.calls.length, before);
   d.settings = orig;
 });
+
+test('树里的会话在那一家已经查不到：按 <agent>:<id> 也认得出（不必在协作空间里）；看信息照实说；delete 把它移出会话树、不另问', async () => {
+  const kid = 'fake-sess-0002';
+  F.addLink(ctx, 'fake-sess-0003', { parent: KID, title: '孙', agent: 'fakeag', parentAgent: 'fakeag' });
+  d.st.exists.delete(KID);
+  const t = await F.targetOf(ctx, caller(), `fakeag:${KID}`);
+  assert.deepEqual([t.err, t.id, t.agent], [undefined, KID, 'fakeag']);
+  let r = await F.describeFor(ctx, caller(), { to: `fakeag:${KID}` });
+  assert.deepEqual([r.ok, r.code, r.reason], [false, 'not_found', 'Fake 中查不到此会话，它仍在会话树中；可用 delete 移出。']);
+  let asked = 0;
+  r = await F.manageFor(ctx, caller(), { to: `fakeag:${KID}`, action: 'delete' }, { confirm: async () => { asked++; return true; } });
+  assert.deepEqual([r.ok, r.action, r.text, asked], [true, 'delete', 'Fake 中查不到此会话，已从会话树中移除。', 0]);
+  assert.equal(d.st.calls.length, 0, '没有惊动驱动');
+  assert.deepEqual(F.familySnapshot(ctx).links, [], '它自己那条与它名下的都清掉');
+  // 清完就不在表里了：和从来不认识的一样
+  assert.match((await F.targetOf(ctx, caller(), `fakeag:${KID}`)).err, /那边没有会话/);
+  assert.match((await F.targetOf(ctx, caller(), `fakeag:${kid}`)).err, /那边没有会话/);
+});
+
+test('按名字点到的、只作为父会话留在树里的：delete 一样能收尾；不在链接表里的、别的操作不走这条', async () => {
+  d.st.exists.delete(KID);
+  let r = await F.manageFor(ctx, caller(), { to: 'fake-line', action: 'delete' }, { confirm: async () => false });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(F.familyLink(ctx, KID), null);
+  F.addLink(ctx, ME, { parent: KID, title: '我', parentAgent: 'fakeag' });
+  r = await F.manageFor(ctx, caller(), { to: 'parent', action: 'delete' }, { confirm: async () => false });
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(F.familyLink(ctx, ME), null);
+  // 不在表里：照旧先问、再交给驱动
+  d.st.exists.delete(OTHER);
+  r = await F.manageSession(ctx, 'fakeag', OTHER, 'delete', {}, { confirm: async () => false });
+  assert.equal(r.code, 'declined');
+  // 别的操作照旧交给驱动
+  F.addLink(ctx, KID, { parent: ME, title: '外家线', name: 'fake-line', agent: 'fakeag' });
+  r = await F.manageFor(ctx, caller(), { to: 'fake-line', action: 'rename', title: '新' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(d.st.calls.at(-1), ['rename', KID, '新']);
+});
+
+test('在不在没有结论（没答上来、抛错）时不收尾：delete 仍要用户点头，不同意就什么都不动', async () => {
+  for (const exists of [() => undefined, () => { throw new Error('没连上'); }, async () => { throw new Error('没连上'); }, () => null]) {
+    d.exists = exists;
+    let asked = 0;
+    const r = await F.manageFor(ctx, caller(), { to: `fakeag:${KID}`, action: 'delete' }, { confirm: async () => { asked++; return false; } });
+    assert.deepEqual([r.code, asked], ['declined', 1]);
+    assert.ok(F.familyLink(ctx, KID), '还在树里');
+    assert.equal((await F.describeFor(ctx, caller(), { to: 'fake-line' })).ok, true);
+  }
+  assert.equal(d.st.calls.length, 0);
+});
+
+test('只剩用户本人才能答的卡：不点名答卡说清要提醒用户；会话信息带标记与一行说明；没有这类卡时照旧', async () => {
+  let r = await F.describeSession(ctx, 'fakeag', KID);
+  assert.equal('userOnlyPending' in r, false, '驱动没有这个钩子：形状不变');
+  let own = true;
+  d.userOnlyPending = async (c, sid) => own && sid === KID;
+  r = await F.describeSession(ctx, 'fakeag', KID);
+  assert.equal(r.userOnlyPending, true);
+  assert.match(F.describeText(r), /有一张卡只能用户本人在界面上答，请提醒用户打开该会话处理/);
+  assert.doesNotMatch(F.describeText(r), /替它答）：/);
+  r = await F.manageFor(ctx, caller(), { to: 'fake-line', action: 'answer', decision: 'once' });
+  assert.deepEqual([r.ok, r.code], [false, 'user_only']);
+  assert.match(r.reason, /请提醒用户打开该会话处理/);
+  d.st.pending.push({ sid: KID, id: 'q1', kind: 'approval', title: 'a' });
+  r = await F.manageFor(ctx, caller(), { to: 'fake-line', action: 'answer', decision: 'once' });
+  assert.equal(r.code, 'bad_args');
+  assert.match(r.reason, /q1（a）/);
+  own = false; d.st.pending.length = 0;
+  r = await F.manageFor(ctx, caller(), { to: 'fake-line', action: 'answer', decision: 'once' });
+  assert.equal(r.code, 'not_found');
+  assert.match(r.reason, /没有在等人回答的卡/);
+  assert.equal('userOnlyPending' in await F.describeSession(ctx, 'fakeag', KID), false);
+});
+
+test('那一家说没有、但还留着它的痕迹（登记读不出来、记录还在）：不当成删了，delete 仍要用户点头；痕迹没问出来的也一样', async () => {
+  d.st.exists.delete(KID);
+  for (const traces of [() => true, async () => true, () => { throw new Error('读不了'); }, () => undefined]) {
+    d.traces = traces;
+    let asked = 0;
+    const r = await F.manageFor(ctx, caller(), { to: `fakeag:${KID}`, action: 'delete' }, { confirm: async () => { asked++; return false; } });
+    assert.deepEqual([r.code, asked], ['declined', 1]);
+    assert.ok(F.familyLink(ctx, KID), '还在树里');
+  }
+  assert.equal(d.st.calls.length, 0);
+  d.traces = () => false;
+  assert.equal((await F.manageFor(ctx, caller(), { to: `fakeag:${KID}`, action: 'delete' })).ok, true);
+  assert.equal(F.familyLink(ctx, KID), null);
+});

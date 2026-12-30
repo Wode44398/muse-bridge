@@ -66,7 +66,7 @@ export const IMAGE_MIME = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jp
 const AUDIO_MIME = { mp3: 'audio/mpeg', opus: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', wav: 'audio/wav', pcm: 'audio/L16' };
 
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
-const needKey = (ctx) => { if (!ctx?.secret?.key) throw new AdapterError('此服务尚未配置 API Key'); return ctx.secret.key; };
+const needKey = (ctx) => { if (!ctx?.secret?.key) throw new AdapterError('此服务尚未配置 API Key', { code: 'no_key' }); return ctx.secret.key; };
 const needBase = (provider) => { if (!provider.baseUrl) throw new AdapterError('此服务尚未填写接口地址'); return provider.baseUrl; };
 const who = (provider) => provider.name || 'OpenAI 接口';   // 错误前缀：兼容服务显示它自己的名字
 const timeoutOf = (provider) => (provider.timeoutSec || 600) * 1000;
@@ -215,7 +215,18 @@ async function runVideo(req, provider, ctx) {
   const created = await http(joinUrl(base, 'videos'), { method: 'POST', headers, body, timeoutMs, signal: ctx.signal, dispatcher: ctx.dispatcher, label });
   if (!created?.id) throw new AdapterError('服务方没有返回任务 id');
   ctx.submitted?.();   // 任务已在服务方排上：之后取消只能丢弃结果，仍可能计费
-  const vid = encodeURIComponent(created.id);
+  const state = { via: 'openai', id: String(created.id) };
+  ctx.checkpoint?.({ upstreamId: state.id, state });
+  return finishVideo(state, provider, ctx);
+}
+
+// 有了任务 id 之后的部分：查到终态、下载。刚提交的和重启后继续查询的走同一段
+async function finishVideo({ id }, provider, ctx) {
+  const base = needBase(provider);
+  const headers = authHeaders(provider, needKey(ctx));
+  const timeoutMs = timeoutOf(provider);
+  const label = who(provider);
+  const vid = encodeURIComponent(id);
   const video = await poll(async () => {
     let j;
     // 查询偶发的网络错误 / 5xx / 429：跳过这一轮再查（钱已经花了，别因一次抖动丢结果）
@@ -224,7 +235,7 @@ async function runVideo(req, provider, ctx) {
     if (j?.status === 'completed') return { done: true, value: j };
     if (j?.status === 'failed') return { failed: true, error: j.error?.message || j.error?.code || '' };
     return { progress: typeof j?.progress === 'number' ? Math.min(0.99, j.progress / 100) : undefined };
-  }, { intervalMs: ctx.pollMs ?? 4000, timeoutMs: longWaitMs(provider), signal: ctx.signal, label: '视频生成', onTick: ({ elapsed, progress }) => ctx.progress?.({ elapsed, progress }) });
+  }, { intervalMs: ctx.pollMs ?? 4000, timeoutMs: ctx.pollTimeoutMs ?? longWaitMs(provider), signal: ctx.signal, label: '视频生成', onTick: ({ elapsed, progress }) => ctx.progress?.({ elapsed, progress }) });
   // 下载：GET /videos/{id}/content（默认 variant=video，即 MP4）。文档没写 Content-Type，固定按 video/mp4
   const res = await http(joinUrl(base, `videos/${vid}/content`), { headers, timeoutMs, signal: ctx.signal, dispatcher: ctx.dispatcher, raw: true, label });
   const bytes = Buffer.from(await res.arrayBuffer());
@@ -383,4 +394,7 @@ export const openaiAdapter = {
     if (req.kind === 'video') return runVideo(req, provider, ctx);
     throw new AdapterError(`openai 方言不做 ${req.kind}`);
   },
+
+  // 图像、配音是同步接口，没有任务号，只有视频能继续查询
+  resume: finishVideo,
 };
